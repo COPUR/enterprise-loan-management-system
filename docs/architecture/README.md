@@ -60,12 +60,13 @@ docs/
 - **Ports Pattern**: Clear separation between business logic and external concerns
 
 ### Technology Stack
-- **Framework**: Spring Boot 3.2.0 with Java 21
+- **Framework**: Spring Boot 3.3.6 with Java 23.0.2
 - **Database**: PostgreSQL with HikariCP connection pooling
 - **Cache**: Redis with Lettuce/Jedis clients
 - **AI Integration**: Spring AI 1.0.0-M3 with OpenAI GPT-4
 - **Security**: Spring Security with FAPI compliance
 - **Monitoring**: Micrometer with Prometheus integration
+- **Build**: Gradle 9.3.1
 
 ### Domain-Driven Design
 - **Bounded Contexts**: Customer Management, Loan Origination, Payment Processing
@@ -164,6 +165,11 @@ docs/
 
 ## 🔗 Related Documentation
 
+- [API Catalogue](../API_CATALOGUE.md) - Contract-generated endpoint and security inventory
+- [Architecture Catalogue](./overview/ARCHITECTURE_CATALOGUE.md) - System-level architecture baseline
+- [Secure Microservices Architecture](./overview/SECURE_MICROSERVICES_ARCHITECTURE.md) - Enforceable AAA and zero-trust security chain
+- [Security Container Diagram](./security-architecture.puml) - Gateway, IdP, DPoP, mesh, bounded context security
+- [Security Request Sequence](./security-request-flow.uml) - PKCE + DPoP authorization sequence
 - [Component Diagram](./component-diagram.puml) - Detailed component relationships
 - [Hexagonal Architecture](./hexagonal-architecture.puml) - Ports and adapters pattern
 - [System Context](./system-context.puml) - External system dependencies

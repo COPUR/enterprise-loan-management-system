@@ -1,0 +1,8 @@
+include:
+  - local: '/ci/templates/bounded-context/gitlab-ci.yml'
+
+variables:
+  CONTEXT_DIR: "services/bounded-contexts/payment-context"
+  CONTEXT_README: "services/bounded-contexts/payment-context/README.md"
+  CONTEXT_MANIFEST: "services/bounded-contexts/payment-context/REPO_MANIFEST.md"
+  CONTEXT_OPENAPI: "api/openapi/payment-context.yaml"

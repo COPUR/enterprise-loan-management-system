@@ -1,24 +1,10 @@
-# Archive Directory
+# Archive Folder Policy
 
-This directory contains files migrated from the root directory during repository cleanup.
+This directory is frozen by default.
 
-## Directory Structure
+Allowed changes:
 
-- `backup-code/` - Legacy backup source code and compiled files
-- `logs/` - Historical application log files
-- `temp-files/` - Temporary files and downloads
-- `alternative-builds/` - Alternative build configurations not actively used
+1. Metadata-only governance updates (for example this policy file).
+2. Approved migration-only edits with explicit architecture sign-off.
 
-## Migration Date
-Files migrated on: 2025-06-24
-
-## Files Migrated
-
-### Phase 1 - Low Risk Files
-- `backup-src/` → `backup-code/`
-- Log files (*.log) → `logs/`
-- `spring-boot-cli.tar.gz` → `temp-files/`
-- `pom-*.xml` → `alternative-builds/`
-- `uv.lock` → `temp-files/`
-
-These files had minimal or no references in the main codebase documentation.
+Any functional code changes under `archive/` require an approved exception documented in the PR and architecture review.

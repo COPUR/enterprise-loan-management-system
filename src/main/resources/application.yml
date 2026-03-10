@@ -1,72 +1,62 @@
-# Application properties for Loan Management System
 spring:
   application:
-    name: loan-management-system
-  config:
-    fail-fast: true
-
+    name: ${SPRING_APP_NAME:app}
+  
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:}
+  
+  threads:
+    virtual:
+      enabled: true
+  
   datasource:
-    url: jdbc:h2:mem:testdb
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
-
+    url: ${DATABASE_URL:jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driverClassName: ${DATABASE_DRIVER:org.h2.Driver}
+    username: ${DATABASE_USERNAME:sa}
+    password: ${DATABASE_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:20}
+      minimum-idle: ${DATABASE_MIN_IDLE:5}
+      idle-timeout: 300000
+      connection-timeout: 20000
+  
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+    properties:
+      hibernate:
+        format_sql: true
+        show_sql: false
+        jdbc:
+          batch_size: 20
+        order_inserts: true
+        order_updates: true
+    show-sql: false
+  
   h2:
     console:
       enabled: true
       path: /h2-console
+      settings:
+        web-allow-others: false
+  
+  cache:
+    type: simple
+  
+  security:
+    user:
+      name: ${SECURITY_USER_NAME:admin}
+      password: ${SECURITY_USER_PASSWORD:}
+      roles: ${SECURITY_USER_ROLES:ADMIN}
+  
+  sql:
+    init:
+      mode: always
+      continue-on-error: true
 
-  jpa:
-    hibernate:
-      ddl-auto: create-drop
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.H2Dialect
-        format_sql: true
-    show-sql: true
-
-  liquibase:
-    enabled: false
-
-springdoc:
-  api-docs:
-    path: /v3/api-docs
-  swagger-ui:
-    path: /swagger-ui.html
-
-logging:
-  level:
-    com.loanmanagement: DEBUG
-    org.springframework.security: DEBUG
-
-# Security configuration - externalized per 12-Factor App principles
-security:
-  admin:
-    username: ${ADMIN_USERNAME:admin}
-    password: ${ADMIN_PASSWORD:admin123}
-  customer:
-    username: ${CUSTOMER_USERNAME:customer1}
-    password: ${CUSTOMER_PASSWORD:customer123}
-    id: ${CUSTOMER_ID:1}
-
-# Business rules externalized per 12-Factor App principles
-loan:
-  validation:
-    interest-rate:
-      min: ${LOAN_MIN_INTEREST_RATE:0.01}
-      max: ${LOAN_MAX_INTEREST_RATE:0.50}
-    installments:
-      min: ${LOAN_MIN_INSTALLMENTS:1}
-      max: ${LOAN_MAX_INSTALLMENTS:60}
-    max-payment: ${LOAN_MAX_PAYMENT:1000000}
-    amount:
-      min: ${LOAN_MIN_AMOUNT:1000}
-      max: ${LOAN_MAX_AMOUNT:500000}
-  payment:
-    early-discount-rate: ${EARLY_PAYMENT_DISCOUNT:0.001}
-    late-penalty-rate: ${LATE_PAYMENT_PENALTY:0.001}
-
-# Management endpoints for monitoring
 management:
   endpoints:
     web:
@@ -74,16 +64,46 @@ management:
         include: health,info,metrics
   endpoint:
     health:
-      show-details: when-authorized
+      show-details: always
+
+logging:
+  level:
+    com.bank.loan: DEBUG
+    org.springframework.security: DEBUG
+    org.hibernate.SQL: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+
+server:
+  port: 8080
 
 ---
-# Production profile with stricter settings
 spring:
   config:
     activate:
-      on-profile: production
+      on-profile: test
+  
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driverClassName: org.h2.Driver
+    username: sa
+    password: ${TEST_DATABASE_PASSWORD:}
+  
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        format_sql: false
+        show_sql: false
+  
+  security:
+    user:
+      name: ${TEST_USER_NAME:testuser}
+      password: ${TEST_USER_PASSWORD:}
 
-loan:
-  payment:
-    early-discount-rate: ${EARLY_PAYMENT_DISCOUNT:0.0005}
-    late-penalty-rate: ${LATE_PAYMENT_PENALTY:0.002}
+logging:
+  level:
+    com.bank.loan: WARN
+    org.springframework: WARN
+    org.hibernate: WARN

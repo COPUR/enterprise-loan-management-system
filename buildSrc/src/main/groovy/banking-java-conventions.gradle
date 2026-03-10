@@ -1,0 +1,11 @@
+// Deprecated: Use banking-quality-conventions instead
+// This file maintained for backward compatibility only
+
+plugins {
+    id 'banking-quality-conventions'
+}
+
+// Additional legacy dependencies if needed
+dependencies {
+    implementation 'com.google.guava:guava:32.1.3-jre'
+}
