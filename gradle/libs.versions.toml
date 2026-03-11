@@ -198,6 +198,7 @@ resilience4j-retry = { group = "io.github.resilience4j", name = "resilience4j-re
 postgresql-driver = { group = "org.postgresql", name = "postgresql", version.ref = "postgresql" }
 h2-database = { group = "com.h2database", name = "h2", version.ref = "h2" }
 flyway-core = { group = "org.flywaydb", name = "flyway-core", version.ref = "flyway" }
+flyway-database-postgresql = { group = "org.flywaydb", name = "flyway-database-postgresql", version.ref = "flyway" }
 liquibase-core = { group = "org.liquibase", name = "liquibase-core", version.ref = "liquibase" }
 hibernate-core = { group = "org.hibernate", name = "hibernate-core", version.ref = "hibernate" }
 redis-embedded = { group = "it.ozimov", name = "embedded-redis", version.ref = "redis-embedded" }
