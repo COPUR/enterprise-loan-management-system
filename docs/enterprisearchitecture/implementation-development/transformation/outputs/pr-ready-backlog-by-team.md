@@ -1,8 +1,8 @@
 # PR-Ready Backlog Split by Team (First Execution Batch)
 
 Reference baseline:
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-remediation-plan.md`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-remediation-plan.md`
 
 ## Scope
 This first batch targets Wave 0 gate hardening and Wave 1 core-context stabilization.
@@ -58,8 +58,8 @@ This first batch targets Wave 0 gate hardening and Wave 1 core-context stabiliza
 
 ## GitHub Execution Artifacts
 - Milestone map:
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-milestone-map.md`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-milestone-map.md`
 - Issue drafts (one per PR ID):
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
 - Reusable issue form:
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/.github/ISSUE_TEMPLATE/transformation_work_item.yml`
+  `<repo-root>/.github/ISSUE_TEMPLATE/transformation_work_item.yml`

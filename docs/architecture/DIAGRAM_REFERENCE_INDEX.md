@@ -44,7 +44,7 @@ This document provides a comprehensive index of all architectural diagrams, Plan
 - **security-architecture.puml** - canonical security container diagram
   - Source location: `docs/architecture/security-architecture.puml`
   - Covers gateway, IdP, DPoP replay store, mesh, and bounded contexts
-  - Aligned with `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/API_CATALOGUE.md`
+  - Aligned with `<repo-root>/docs/API_CATALOGUE.md`
 
 - **security-request-flow.uml** - PKCE and DPoP sequence for protected APIs
   - Source location: `docs/architecture/security-request-flow.uml`

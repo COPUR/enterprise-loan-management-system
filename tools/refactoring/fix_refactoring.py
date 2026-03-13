@@ -1,5 +1,6 @@
 import os
 import shutil
+from pathlib import Path
 
 def find_and_replace_in_files(root_dir, replacements):
     """Find and replace strings in all .java files under root_dir."""
@@ -24,9 +25,10 @@ def find_and_replace_in_files(root_dir, replacements):
                     print(f"Updated imports in: {filepath}")
 
 def main():
-    base_src_path = "/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/src"
-    main_java_path = os.path.join(base_src_path, "main/java/com/bank")
-    test_java_path = os.path.join(base_src_path, "test/java/com/bank")
+    repo_root = Path(__file__).resolve().parents[2]
+    base_src_path = repo_root / "src"
+    main_java_path = os.path.join(str(base_src_path), "main/java/com/bank")
+    test_java_path = os.path.join(str(base_src_path), "test/java/com/bank")
 
     # 1. Consolidate com.bank.loan.loan into com.bank.loan
     for base_path in [main_java_path, test_java_path]:

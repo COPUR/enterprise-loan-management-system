@@ -20,7 +20,7 @@ class CustomerJpaEntityTest {
 
         assertThat(entity.getCustomerId()).isEqualTo("CUST-INFRA-001");
         assertThat(entity.getFirstName()).isEqualTo("Ali");
-        assertThat(entity.getLastName()).isEqualTo("Copur");
+        assertThat(entity.getLastName()).isEqualTo("Sample");
         assertThat(entity.getEmail()).isEqualTo("a@example.com");
         assertThat(entity.getCreditLimit()).isEqualByComparingTo("10000.00");
         assertThat(entity.getUsedCredit()).isEqualByComparingTo("1200.00");
@@ -64,7 +64,7 @@ class CustomerJpaEntityTest {
         return Customer.create(
             CustomerId.of(id),
             "Ali",
-            "Copur",
+            "Sample",
             email,
             "+971500000001",
             Money.aed(new BigDecimal(creditLimit))

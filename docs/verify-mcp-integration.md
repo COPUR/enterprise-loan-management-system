@@ -77,7 +77,7 @@
 
 ### 1. Start the Application
 ```bash
-cd /Users/alicopur/Documents/GitHub/enterprise-loan-management-system/src/main/java
+cd <repo-root>/src/main/java
 export OPENAI_API_KEY="your_openai_api_key_here"
 java com.bank.loanmanagement.LoanManagementApp
 ```

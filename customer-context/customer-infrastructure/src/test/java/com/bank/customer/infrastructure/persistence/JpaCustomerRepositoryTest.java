@@ -101,7 +101,7 @@ class JpaCustomerRepositoryTest {
         return Customer.create(
             CustomerId.of(id),
             "Ali",
-            "Copur",
+            "Sample",
             email,
             "+971500000001",
             Money.aed(new BigDecimal("10000.00"))

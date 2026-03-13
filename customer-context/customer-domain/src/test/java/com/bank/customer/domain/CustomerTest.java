@@ -20,14 +20,14 @@ class CustomerTest {
         Customer customer = Customer.create(
             CustomerId.of("CUST-UNIT-001"),
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             Money.aed(new BigDecimal("10000.00"))
         );
 
         assertThat(customer.getId().getValue()).isEqualTo("CUST-UNIT-001");
-        assertThat(customer.getFullName()).isEqualTo("Ali Copur");
+        assertThat(customer.getFullName()).isEqualTo("Ali Sample");
         assertThat(customer.getCreditProfile().getCreditLimit())
             .isEqualTo(Money.aed(new BigDecimal("10000.00")));
         assertThat(customer.getDomainEvents())
@@ -41,7 +41,7 @@ class CustomerTest {
         assertThatThrownBy(() -> Customer.create(
             CustomerId.of("CUST-UNIT-002"),
             "Ali",
-            "Copur",
+            "Sample",
             "invalid-email",
             "+971500000001",
             Money.aed(new BigDecimal("10000.00"))
@@ -175,7 +175,7 @@ class CustomerTest {
         return Customer.create(
             CustomerId.of("CUST-UNIT-BASE"),
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             Money.aed(new BigDecimal("10000.00"))

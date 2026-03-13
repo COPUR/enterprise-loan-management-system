@@ -13,7 +13,7 @@ class CreateCustomerRequestTest {
     void getCreditLimitAsMoneyShouldDefaultToUsdWhenCurrencyMissing() {
         CreateCustomerRequest request = new CreateCustomerRequest(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             new BigDecimal("5000.00"),
@@ -28,7 +28,7 @@ class CreateCustomerRequestTest {
     void validateShouldRejectShortFirstName() {
         CreateCustomerRequest request = new CreateCustomerRequest(
             "A",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             new BigDecimal("5000.00"),
@@ -44,7 +44,7 @@ class CreateCustomerRequestTest {
     void validateShouldRejectTooSmallAndTooLargeCreditLimit() {
         CreateCustomerRequest small = new CreateCustomerRequest(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             new BigDecimal("999.00"),
@@ -52,7 +52,7 @@ class CreateCustomerRequestTest {
         );
         CreateCustomerRequest large = new CreateCustomerRequest(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             new BigDecimal("1000001.00"),

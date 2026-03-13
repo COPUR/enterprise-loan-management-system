@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+from pathlib import Path
 
 def rename_package_and_imports(root_dir):
     for dirpath, dirnames, filenames in os.walk(root_dir):
@@ -29,14 +30,14 @@ def rename_package_and_imports(root_dir):
         print(f"Renamed directory: {root_dir} to {new_root_dir}")
 
 if __name__ == "__main__":
-    base_path = "/Users/alicopur/Documents/GitHub/enterprise-loan-management-system"
+    base_path = Path(__file__).resolve().parents[2]
     
     # Process main Java files
     rename_package_and_imports(
-        os.path.join(base_path, "src/main/java/com/banking")
+        os.path.join(str(base_path), "src/main/java/com/banking")
     )
     
     # Process test Java files
     rename_package_and_imports(
-        os.path.join(base_path, "src/test/java/com/banking")
+        os.path.join(str(base_path), "src/test/java/com/banking")
     )

@@ -33,6 +33,6 @@
 1. Create the three milestones.
 2. Ensure label taxonomy exists.
 3. Create issues from draft files under:
-   - `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
+   - `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
 4. Assign by team lead placeholders or mapped usernames.
 5. Add dependency links between issues using `Depends on #<issue-number>`.

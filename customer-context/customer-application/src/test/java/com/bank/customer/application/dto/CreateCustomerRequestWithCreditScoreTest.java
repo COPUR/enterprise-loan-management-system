@@ -14,7 +14,7 @@ class CreateCustomerRequestWithCreditScoreTest {
     void validateShouldPassForValidInput() {
         CreateCustomerRequestWithCreditScore request = new CreateCustomerRequestWithCreditScore(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             Money.aed(new BigDecimal("2500.00")),
@@ -28,7 +28,7 @@ class CreateCustomerRequestWithCreditScoreTest {
     void validateShouldRejectOutOfRangeCreditScore() {
         CreateCustomerRequestWithCreditScore request = new CreateCustomerRequestWithCreditScore(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             Money.aed(new BigDecimal("2500.00")),
@@ -44,7 +44,7 @@ class CreateCustomerRequestWithCreditScoreTest {
     void validateShouldRejectNonPositiveIncome() {
         CreateCustomerRequestWithCreditScore request = new CreateCustomerRequestWithCreditScore(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             Money.aed(BigDecimal.ZERO),

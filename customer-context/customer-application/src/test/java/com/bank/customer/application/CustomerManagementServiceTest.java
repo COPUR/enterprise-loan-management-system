@@ -38,7 +38,7 @@ class CustomerManagementServiceTest {
     void createCustomerShouldPersistAndReturnResponse() {
         CreateCustomerRequest request = new CreateCustomerRequest(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             new BigDecimal("5000.00"),
@@ -59,7 +59,7 @@ class CustomerManagementServiceTest {
     void createCustomerShouldRejectDuplicateEmail() {
         CreateCustomerRequest request = new CreateCustomerRequest(
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             new BigDecimal("5000.00"),
@@ -185,7 +185,7 @@ class CustomerManagementServiceTest {
         return Customer.create(
             CustomerId.of("CUST-APP-BASE"),
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             Money.aed(new BigDecimal("10000.00"))

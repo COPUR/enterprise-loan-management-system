@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-**Ali Copur** presents AmanahFi Platform, an enterprise-grade Islamic banking architecture that strategically addresses the convergence of traditional Sharia-compliant finance with next-generation digital currency infrastructure. This modular platform demonstrates sophisticated technical leadership in Islamic finance technology, delivering a comprehensive solution that bridges regulatory compliance with innovative CBDC integration across MENAT jurisdictions.
+**Alex Sample** presents AmanahFi Platform, an enterprise-grade Islamic banking architecture that strategically addresses the convergence of traditional Sharia-compliant finance with next-generation digital currency infrastructure. This modular platform demonstrates sophisticated technical leadership in Islamic finance technology, delivering a comprehensive solution that bridges regulatory compliance with innovative CBDC integration across MENAT jurisdictions.
 
 The platform exemplifies architectural excellence through its flexible, domain-driven design that enables financial institutions to seamlessly configure Islamic banking products while maintaining full regulatory compliance and operational scalability. With native UAE Digital Dirham support and multi-jurisdictional capabilities, AmanahFi represents a strategic evolution in ethical finance technology.
 
@@ -426,7 +426,7 @@ docker-compose up -d
 
 ## Let's Connect!
 
-**Ali Copur - Principal Enterprise Architect**  
+**Alex Sample - Principal Enterprise Architect**  
 **LinkedIn**: [linkedin.com/in/acopur](https://linkedin.com/in/acopur)
 
 Strategic expertise in Islamic banking technology architecture, CBDC integration frameworks, and enterprise-grade modular design patterns. Available for executive consultations on digital transformation initiatives in Islamic finance and multi-jurisdictional banking architecture.  
@@ -436,7 +436,7 @@ Strategic expertise in Islamic banking technology architecture, CBDC integration
 **AmanahFi Islamic Banking Platform**  
 *Enterprise-Grade Modular Architecture for Islamic Finance Innovation*  
 *Version 1.0.0-ENTERPRISE*  
-*Architected by Ali Copur - Strategic Integration of Sharia Compliance with Advanced Financial Technology*
+*Architected by Alex Sample - Strategic Integration of Sharia Compliance with Advanced Financial Technology*
 
 ---
 

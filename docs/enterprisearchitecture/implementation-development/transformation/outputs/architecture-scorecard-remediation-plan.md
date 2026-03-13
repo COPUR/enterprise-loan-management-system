@@ -1,8 +1,8 @@
 # Architecture Scorecard Remediation Plan (Wave 0 -> Wave 3)
 
 Generated from:
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.csv`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.csv`
 
 ## Objective
 Raise module alignment from current baseline to enforceable engineering gates while preserving existing delivery flow.

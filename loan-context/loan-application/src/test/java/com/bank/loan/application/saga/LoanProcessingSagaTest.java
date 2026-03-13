@@ -31,7 +31,7 @@ class LoanProcessingSagaTest {
         CustomerId customerId = CustomerId.of("CUST-SAGA-001");
         LoanId loanId = LoanId.of("LOAN-SAGA-001");
 
-        saga.handleCustomerCreated(new CustomerCreatedEvent(customerId, "Ali Copur"));
+        saga.handleCustomerCreated(new CustomerCreatedEvent(customerId, "Alex Sample"));
         saga.handleLoanApproved(new LoanApprovedEvent(loanId, customerId, Money.aed(new BigDecimal("10000.00"))));
         saga.handleCreditReserved(new CustomerCreditReservedEvent(customerId, Money.aed(new BigDecimal("10000.00"))));
         saga.handleLoanDisbursed(

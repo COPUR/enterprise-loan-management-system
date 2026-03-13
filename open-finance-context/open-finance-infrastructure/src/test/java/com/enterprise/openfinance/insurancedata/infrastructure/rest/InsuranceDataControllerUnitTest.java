@@ -88,7 +88,7 @@ class InsuranceDataControllerUnitTest {
         return new MotorPolicy(
                 policyId,
                 "MTR-1",
-                "Ali Copur",
+                "Alex Sample",
                 "A***",
                 "Toyota",
                 "Camry",

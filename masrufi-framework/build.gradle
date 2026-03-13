@@ -190,7 +190,7 @@ publishing {
                 developers {
                     developer {
                         id = 'acopur'
-                        name = 'Ali Copur'
+                        name = 'Alex Sample'
                         email = 'linkedin.com/in/acopur'
                         organization = 'Independent'
                         organizationUrl = 'https://linkedin.com/in/acopur'

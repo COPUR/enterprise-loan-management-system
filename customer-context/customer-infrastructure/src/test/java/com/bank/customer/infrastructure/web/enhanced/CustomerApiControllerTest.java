@@ -52,7 +52,7 @@ class CustomerApiControllerTest {
     @Test
     void createCustomerShouldReturnCreatedWithIdempotencyHeaders() {
         CreateCustomerRequest request = new CreateCustomerRequest(
-            "Ali", "Copur", "ali@example.com", "+971500000001", new BigDecimal("10000.00"), "AED"
+            "Ali", "Sample", "ali@example.com", "+971500000001", new BigDecimal("10000.00"), "AED"
         );
         CustomerResponse response = sampleResponse("CUST-API-001");
         when(customerService.createCustomer(request)).thenReturn(response);
@@ -158,7 +158,7 @@ class CustomerApiControllerTest {
         return new CustomerResponse(
             id,
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             new BigDecimal("10000.00"),

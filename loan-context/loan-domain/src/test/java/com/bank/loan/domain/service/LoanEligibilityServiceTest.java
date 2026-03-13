@@ -175,7 +175,7 @@ class LoanEligibilityServiceTest {
 
             @Override
             public String getLastName() {
-                return "Copur";
+                return "Sample";
             }
 
             @Override

@@ -22,7 +22,7 @@ public class InMemoryMotorPolicyReadAdapter implements MotorPolicyReadPort {
         policies.put("POL-MTR-001", new MotorPolicy(
                 "POL-MTR-001",
                 "MTR-2026-0001",
-                "Ali Copur",
+                "Alex Sample",
                 null,
                 "Toyota",
                 "Camry",

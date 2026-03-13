@@ -15,11 +15,11 @@
 3. Prioritized canonical guardrail documents for enforceable static rules.
 
 ## Primary Source Documents Used
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/HEXAGONAL_ARCHITECTURE_GUARDRAILS.md`
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/architecture/ARCHITECTURE_GUARDRAILS.md`
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/scripts/README.md`
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/readme.md`
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/architecture/MONGODB_BCNF_DKNF_BASELINE.md`
+- `<repo-root>/docs/HEXAGONAL_ARCHITECTURE_GUARDRAILS.md`
+- `<repo-root>/docs/architecture/ARCHITECTURE_GUARDRAILS.md`
+- `<repo-root>/scripts/README.md`
+- `<repo-root>/readme.md`
+- `<repo-root>/docs/architecture/MONGODB_BCNF_DKNF_BASELINE.md`
 
 ## Guardrails Derived From Documentation
 - Domain layer must be framework/infrastructure independent.
@@ -30,7 +30,7 @@
 
 ## PMD Enhancements Implemented
 Rules added to:
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/config/pmd/banking-rules.xml`
+- `<repo-root>/config/pmd/banking-rules.xml`
 
 New custom rules:
 1. `HexagonalDomainLayerPurity`

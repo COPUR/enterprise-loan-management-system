@@ -66,5 +66,5 @@ Adopt **service-first runtime ownership**:
 - Architecture scorecard shows duplicate-runtime risk removed for Open Finance modules.
 
 ## References
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/CROSS_DOMAIN_ARCHITECTURE_ALIGNMENT_ROADMAP.md`
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/CROSS_DOMAIN_ARCHITECTURE_ALIGNMENT_ROADMAP.md`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`

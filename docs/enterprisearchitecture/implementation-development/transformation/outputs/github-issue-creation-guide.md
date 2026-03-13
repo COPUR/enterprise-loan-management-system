@@ -12,7 +12,7 @@
 
 ## 1) Create Milestones
 Use milestone names from:
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-milestone-map.md`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-milestone-map.md`
 
 ```bash
 gh api repos/COPUR/enterprise-loan-management-system/milestones \
@@ -45,7 +45,7 @@ gh label create priority:high --color D93F0B --description 'High priority'
 
 ## 3) Create Issues From Drafts
 Drafts are stored in:
-- `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
+- `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
 
 Example:
 ```bash

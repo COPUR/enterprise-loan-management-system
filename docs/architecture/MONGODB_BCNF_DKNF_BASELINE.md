@@ -4,8 +4,8 @@
 
 - CI and repository guardrails now treat this document as the canonical normalization baseline for analytics collections.
 - Migration support scripts and validation checks are part of the required delivery path:
-  - `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/scripts/mongodb/migrate-open-finance-analytics.sh`
-  - `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/scripts/validation/validate-mongodb-analytics-design.sh`
+  - `<repo-root>/scripts/mongodb/migrate-open-finance-analytics.sh`
+  - `<repo-root>/scripts/validation/validate-mongodb-analytics-design.sh`
 - New analytics schema changes must preserve BCNF/DKNF constraints before merge.
 
 ## Scope
@@ -79,13 +79,13 @@ Before merging analytics changes:
 Use the migration scripts to enforce key constraints safely on existing data.
 
 1. Dry-run preflight checks:
-`/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/scripts/mongodb/migrate-open-finance-analytics.sh`
+`<repo-root>/scripts/mongodb/migrate-open-finance-analytics.sh`
 
 2. Apply indexes after preflight passes:
-`/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/scripts/mongodb/migrate-open-finance-analytics.sh --apply`
+`<repo-root>/scripts/mongodb/migrate-open-finance-analytics.sh --apply`
 
 3. Override connection settings when needed:
-`MONGO_URI='mongodb://localhost:27017' MONGO_DB='open_finance' /Users/alicopur/Documents/GitHub/enterprise-loan-management-system/scripts/mongodb/migrate-open-finance-analytics.sh --apply`
+`MONGO_URI='mongodb://localhost:27017' MONGO_DB='open_finance' <repo-root>/scripts/mongodb/migrate-open-finance-analytics.sh --apply`
 
 4. Run static design guardrail checks:
-`/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/scripts/validation/validate-mongodb-analytics-design.sh`
+`<repo-root>/scripts/validation/validate-mongodb-analytics-design.sh`

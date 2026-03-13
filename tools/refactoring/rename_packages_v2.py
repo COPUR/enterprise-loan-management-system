@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+from pathlib import Path
 
 def rename_package_and_imports(root_src_dir, root_dest_dir):
     # Ensure destination root directory exists
@@ -35,16 +36,16 @@ def rename_package_and_imports(root_src_dir, root_dest_dir):
         print(f"Removed original directory: {root_src_dir}")
 
 if __name__ == "__main__":
-    base_path = "/Users/alicopur/Documents/GitHub/enterprise-loan-management-system"
+    base_path = Path(__file__).resolve().parents[2]
     
     # Process main Java files
     rename_package_and_imports(
-        os.path.join(base_path, "src/main/java/com/banking"),
-        os.path.join(base_path, "src/main/java/com/bank")
+        os.path.join(str(base_path), "src/main/java/com/banking"),
+        os.path.join(str(base_path), "src/main/java/com/bank")
     )
     
     # Process test Java files
     rename_package_and_imports(
-        os.path.join(base_path, "src/test/java/com/banking"),
-        os.path.join(base_path, "src/test/java/com/bank")
+        os.path.join(str(base_path), "src/test/java/com/banking"),
+        os.path.join(str(base_path), "src/test/java/com/bank")
     )

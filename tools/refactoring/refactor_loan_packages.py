@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+from pathlib import Path
 
 def move_and_refactor(src_dir, dest_dir, old_pkg, new_pkg):
     if not os.path.exists(src_dir):
@@ -30,9 +31,10 @@ def move_and_refactor(src_dir, dest_dir, old_pkg, new_pkg):
     print(f"Moved and refactored {src_dir} to {dest_dir}")
 
 def main():
-    base_path = "/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/src"
-    main_java_path = os.path.join(base_path, "main/java/com/bank")
-    test_java_path = os.path.join(base_path, "test/java/com/bank")
+    repo_root = Path(__file__).resolve().parents[2]
+    base_path = repo_root / "src"
+    main_java_path = os.path.join(str(base_path), "main/java/com/bank")
+    test_java_path = os.path.join(str(base_path), "test/java/com/bank")
 
     # 1. Consolidate loan packages
     move_and_refactor(

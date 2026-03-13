@@ -254,7 +254,7 @@ class InsuranceDataServiceTest {
         return new MotorPolicy(
                 policyId,
                 "MTR-2026-" + policyId.substring(policyId.length() - 3),
-                "Ali Copur",
+                "Alex Sample",
                 null,
                 "Toyota",
                 "Camry",

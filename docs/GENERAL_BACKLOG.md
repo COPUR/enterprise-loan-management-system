@@ -12,28 +12,28 @@ This backlog consolidates enterprise-level work required to move from current-st
 ## Execution Artifacts
 
 - Consolidated categorized backlog (single planning view):
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/CONSOLIDATED_BACKLOG_BY_CATEGORY_2026-03-10.md`
+  `<repo-root>/docs/CONSOLIDATED_BACKLOG_BY_CATEGORY_2026-03-10.md`
 - Architecture scorecard baseline:
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md`
 - Architecture remediation plan:
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-remediation-plan.md`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-remediation-plan.md`
 - First PR-ready backlog split by team:
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/pr-ready-backlog-by-team.md`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/pr-ready-backlog-by-team.md`
 - GitHub milestone map:
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-milestone-map.md`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-milestone-map.md`
 - GitHub issue drafts and creation guide:
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-creation-guide.md`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
+  `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-creation-guide.md`
 - Verified critique-to-backlog conversion (2026-03-10):
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/REPORT_VERIFIED_BACKLOG_2026-03-10.md`
+  `<repo-root>/docs/REPORT_VERIFIED_BACKLOG_2026-03-10.md`
 - API/platform technical debt remediation backlog (Q042-Q050, DB) (2026-03-10):
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/architecture/API_TECH_DEBT_REMEDIATION_BACKLOG_2026-03-10.md`
+  `<repo-root>/docs/architecture/API_TECH_DEBT_REMEDIATION_BACKLOG_2026-03-10.md`
 - Extended remediation set added (Q036/Q063/Q064/Q065/Q066/Q067/Q068/Q070):
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/architecture/API_TECH_DEBT_REMEDIATION_BACKLOG_2026-03-10.md`
+  `<repo-root>/docs/architecture/API_TECH_DEBT_REMEDIATION_BACKLOG_2026-03-10.md`
 - Additional matrix intake added (Q048/Q049/Q069/ADR-011/ADR-012/DB Code):
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/architecture/API_TECH_DEBT_REMEDIATION_BACKLOG_2026-03-10.md`
+  `<repo-root>/docs/architecture/API_TECH_DEBT_REMEDIATION_BACKLOG_2026-03-10.md`
 - Proven execution log (2026-03-10):
-  `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/operations/PROVEN_ACTION_LOG_2026-03-10.md`
+  `<repo-root>/docs/operations/PROVEN_ACTION_LOG_2026-03-10.md`
 
 ## Prioritization Model
 

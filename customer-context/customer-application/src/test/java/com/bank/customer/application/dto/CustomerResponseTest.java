@@ -16,7 +16,7 @@ class CustomerResponseTest {
         Customer customer = Customer.createWithCreditScore(
             CustomerId.of("CUST-RESP-001"),
             "Ali",
-            "Copur",
+            "Sample",
             "ali@example.com",
             "+971500000001",
             Money.aed(new BigDecimal("2000.00")),
@@ -28,7 +28,7 @@ class CustomerResponseTest {
 
         assertThat(response.customerId()).isEqualTo("CUST-RESP-001");
         assertThat(response.firstName()).isEqualTo("Ali");
-        assertThat(response.lastName()).isEqualTo("Copur");
+        assertThat(response.lastName()).isEqualTo("Sample");
         assertThat(response.email()).isEqualTo("ali@example.com");
         assertThat(response.creditLimit()).isEqualByComparingTo("8000.00");
         assertThat(response.usedCredit()).isEqualByComparingTo("500.00");

@@ -14,13 +14,13 @@ class CustomerDomainEventsTest {
 
     @Test
     void createdEventShouldExposeFieldsAndToString() {
-        CustomerCreatedEvent event = new CustomerCreatedEvent(CustomerId.of("CUST-EVT-001"), "Ali Copur");
+        CustomerCreatedEvent event = new CustomerCreatedEvent(CustomerId.of("CUST-EVT-001"), "Alex Sample");
 
         assertThat(event.getEventId()).isNotBlank();
         assertThat(event.getOccurredOn()).isNotNull();
         assertThat(event.getCustomerId().getValue()).isEqualTo("CUST-EVT-001");
-        assertThat(event.getCustomerName()).isEqualTo("Ali Copur");
-        assertThat(event.toString()).contains("CUST-EVT-001").contains("Ali Copur");
+        assertThat(event.getCustomerName()).isEqualTo("Alex Sample");
+        assertThat(event.toString()).contains("CUST-EVT-001").contains("Alex Sample");
     }
 
     @Test

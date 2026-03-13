@@ -7,8 +7,8 @@ This document defines the enforceable security architecture baseline for the pla
 - Identity: Keycloak (OAuth2.1/OIDC)
 - Trust model: Zero Trust with mTLS service mesh
 - API proof model: Bearer token + DPoP for protected endpoints
-- Contract source: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/api/openapi`
-- API inventory source: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/API_CATALOGUE.md`
+- Contract source: `<repo-root>/api/openapi`
+- API inventory source: `<repo-root>/docs/API_CATALOGUE.md`
 
 ## Scope
 
@@ -109,15 +109,15 @@ This baseline applies to:
 
 ## Reference Diagrams
 
-- Security container view: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/architecture/security-architecture.puml`
-- Request sequence view: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/architecture/security-request-flow.uml`
-- Service-level security view: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/puml/security/service-level-security.puml`
+- Security container view: `<repo-root>/docs/architecture/security-architecture.puml`
+- Request sequence view: `<repo-root>/docs/architecture/security-request-flow.uml`
+- Service-level security view: `<repo-root>/docs/puml/security/service-level-security.puml`
 
 ## Delivery Guardrails
 
 Changes are considered incomplete if any of the following are missing:
 
 - Updated OpenAPI contract in `api/openapi`
-- Updated API catalogue in `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/API_CATALOGUE.md`
+- Updated API catalogue in `<repo-root>/docs/API_CATALOGUE.md`
 - Updated security diagrams listed above
 - Tests proving authn/authz behavior for changed endpoints
