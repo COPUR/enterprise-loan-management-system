@@ -8,6 +8,15 @@
 
 This document outlines the comprehensive implementation of Istio Service Mesh for the Enterprise Banking Loan Management System, providing banking-grade security, observability, and traffic management with full FAPI 2.0 compliance.
 
+## Local Environment Quick Start
+
+For local Kubernetes + Istio execution (kind-based), use:
+
+- Runbook: `docs/technical/LOCAL_K8S_ISTIO_RUNBOOK.md`
+- Bootstrap script: `scripts/istio/local/bootstrap-local-istio.sh`
+- Verification script: `scripts/istio/local/verify-local-istio.sh`
+- Cleanup script: `scripts/istio/local/cleanup-local-istio.sh`
+
 ## Architecture Overview
 
 ### 🏗️ **Service Mesh Components**
