@@ -1,4 +1,21 @@
 # =================================================================
+<<<<<<< HEAD
+# ENTERPRISE LOAN MANAGEMENT PLATFORM - GITATTRIBUTES CONFIGURATION
+# =================================================================
+# ⚠️  CRITICAL: This file ensures CI/CD compatibility and security
+# ⚠️  Banking Compliance: Ensures consistent builds across platforms
+# ⚠️  Any modifications must be reviewed by DevOps Team
+# =================================================================
+
+# ============================================
+# TEXT FILES - NORMALIZED LINE ENDINGS
+# ============================================
+# Ensure consistent line endings across platforms for CI/CD
+* text=auto
+
+# Java source files - always use LF
+*.java text eol=lf
+=======
 # ENTERPRISE BANKING SYSTEM - GITATTRIBUTES CONFIGURATION
 # =================================================================
 # Document Information:
@@ -27,11 +44,27 @@
 # ============================================
 # Java source files - critical for banking applications
 *.java text eol=lf diff=java
+>>>>>>> main
 *.kt text eol=lf
 *.kts text eol=lf
 *.scala text eol=lf
 *.groovy text eol=lf
 
+<<<<<<< HEAD
+# Build files - always use LF for cross-platform compatibility
+*.gradle text eol=lf
+*.gradle.kts text eol=lf
+*.xml text eol=lf
+*.pom text eol=lf
+build.gradle text eol=lf
+settings.gradle text eol=lf
+gradlew text eol=lf
+
+# Configuration files - always use LF
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+=======
 # Web source files
 *.js text eol=lf diff=javascript
 *.jsx text eol=lf diff=javascript
@@ -66,11 +99,16 @@ pom.xml text eol=lf diff=xml
 *.yml text eol=lf diff=yaml
 *.yaml text eol=lf diff=yaml
 *.json text eol=lf diff=json
+>>>>>>> main
 *.properties text eol=lf
 *.conf text eol=lf
 *.config text eol=lf
 *.toml text eol=lf
 *.ini text eol=lf
+<<<<<<< HEAD
+
+# Scripts - always use LF for Unix-like systems
+=======
 *.cfg text eol=lf
 
 # Spring Boot configuration files
@@ -108,17 +146,31 @@ docker-compose*.yaml text eol=lf diff=yaml
 # SCRIPTS - PLATFORM-SPECIFIC LINE ENDINGS
 # ============================================
 # Unix/Linux shell scripts - use LF
+>>>>>>> main
 *.sh text eol=lf
 *.bash text eol=lf
 *.zsh text eol=lf
 *.fish text eol=lf
+<<<<<<< HEAD
+=======
 *.ksh text eol=lf
+>>>>>>> main
 
 # Windows batch files - use CRLF
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 
+<<<<<<< HEAD
+# Documentation - use LF
+*.md text eol=lf
+*.txt text eol=lf
+*.rst text eol=lf
+*.adoc text eol=lf
+
+# SQL files - use LF
+*.sql text eol=lf
+=======
 # ============================================
 # DOCUMENTATION - ENFORCE LF
 # ============================================
@@ -150,17 +202,26 @@ NOTICE text eol=lf
 *.migration text eol=lf diff=sql
 *.flyway text eol=lf diff=sql
 *.liquibase text eol=lf diff=sql
+>>>>>>> main
 
 # ============================================
 # BINARY FILES - NO TEXT PROCESSING
 # ============================================
+<<<<<<< HEAD
+# Essential JAR files for CI/CD (not using Git LFS)
+gradle/wrapper/gradle-wrapper.jar binary
+=======
 # Java binary files
+>>>>>>> main
 *.jar binary
 *.war binary
 *.ear binary
 *.nar binary
 *.class binary
 
+<<<<<<< HEAD
+# Images
+=======
 # Essential JAR files for CI/CD (keep as binary)
 gradle/wrapper/gradle-wrapper.jar binary
 
@@ -168,6 +229,7 @@ gradle/wrapper/gradle-wrapper.jar binary
 # IMAGES AND MEDIA - BINARY
 # ============================================
 # Common image formats
+>>>>>>> main
 *.png binary
 *.jpg binary
 *.jpeg binary
@@ -178,11 +240,16 @@ gradle/wrapper/gradle-wrapper.jar binary
 *.bmp binary
 *.tiff binary
 *.tif binary
+<<<<<<< HEAD
+
+# Archives
+=======
 *.pdf binary
 
 # ============================================
 # ARCHIVES AND COMPRESSED FILES - BINARY
 # ============================================
+>>>>>>> main
 *.zip binary
 *.tar binary
 *.gz binary
@@ -190,6 +257,10 @@ gradle/wrapper/gradle-wrapper.jar binary
 *.xz binary
 *.7z binary
 *.rar binary
+<<<<<<< HEAD
+
+# Certificates and Keys (CRITICAL SECURITY)
+=======
 *.lz4 binary
 *.zst binary
 
@@ -197,6 +268,7 @@ gradle/wrapper/gradle-wrapper.jar binary
 # SECURITY CERTIFICATES AND KEYS - BINARY
 # ============================================
 # Certificate and key files (CRITICAL SECURITY)
+>>>>>>> main
 *.p12 binary
 *.pfx binary
 *.jks binary
@@ -207,12 +279,25 @@ gradle/wrapper/gradle-wrapper.jar binary
 *.crt binary
 *.cer binary
 *.der binary
+<<<<<<< HEAD
+
+# Database files
+*.db binary
+*.sqlite binary
+*.sqlite3 binary
+
+# ============================================
+# BANKING-SPECIFIC FILE FORMATS
+# ============================================
+# Banking message formats (binary - preserve exact format)
+=======
 *.csr binary
 
 # ============================================
 # BANKING-SPECIFIC FILE FORMATS - BINARY
 # ============================================
 # Banking message formats (preserve exact binary format)
+>>>>>>> main
 *.ach binary
 *.nacha binary
 *.mt940 binary
@@ -221,6 +306,11 @@ gradle/wrapper/gradle-wrapper.jar binary
 *.swift binary
 *.qif binary
 *.ofx binary
+<<<<<<< HEAD
+
+# ============================================
+# WORKING TREE ENCODING
+=======
 *.iso20022 binary
 *.pain binary
 *.camt binary
@@ -242,15 +332,22 @@ gradle/wrapper/gradle-wrapper.jar binary
 
 # ============================================
 # WORKING TREE ENCODING - UTF-8
+>>>>>>> main
 # ============================================
 # Ensure UTF-8 encoding for international banking compliance
 *.java working-tree-encoding=UTF-8
 *.kt working-tree-encoding=UTF-8
 *.scala working-tree-encoding=UTF-8
+<<<<<<< HEAD
+*.js working-tree-encoding=UTF-8
+*.ts working-tree-encoding=UTF-8
+*.jsx working-tree-encoding=UTF-8
+=======
 *.groovy working-tree-encoding=UTF-8
 *.js working-tree-encoding=UTF-8
 *.jsx working-tree-encoding=UTF-8
 *.ts working-tree-encoding=UTF-8
+>>>>>>> main
 *.tsx working-tree-encoding=UTF-8
 *.json working-tree-encoding=UTF-8
 *.yml working-tree-encoding=UTF-8
@@ -259,6 +356,12 @@ gradle/wrapper/gradle-wrapper.jar binary
 *.sql working-tree-encoding=UTF-8
 *.md working-tree-encoding=UTF-8
 *.txt working-tree-encoding=UTF-8
+<<<<<<< HEAD
+
+# =================================================================
+# END OF ENTERPRISE GITATTRIBUTES CONFIGURATION
+# =================================================================
+=======
 *.properties working-tree-encoding=UTF-8
 *.html working-tree-encoding=UTF-8
 
@@ -337,3 +440,4 @@ out/ linguist-generated
 # =================================================================
 # END OF ENTERPRISE BANKING SYSTEM GITATTRIBUTES CONFIGURATION
 # =================================================================
+>>>>>>> main
