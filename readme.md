@@ -152,22 +152,17 @@ cd enterprise-loan-management-system
 # 2. Build the application
 ./gradlew clean bootJar
 
-<<<<<<< HEAD
-# 3. Start infrastructure services
-docker-compose -f docker-compose.enhanced-test.yml up -d postgres redis keycloak
-
-# 4. Start the banking application
-docker-compose -f docker-compose.enhanced-test.yml up -d banking-app-enhanced
-=======
 # 3. Configure runtime via environment variables
 # (See .env.template for non-secret runtime flags only)
 
 # 4. Provision real secret material at runtime (never in .env/source)
 # POST /internal/v1/system/secrets
 # (stores masked/hash-only records in DB)
->>>>>>> main
 
-# 5. Run the application
+# 5. (Optional) Start local infrastructure dependencies with Docker
+docker-compose -f docker-compose.yml up -d postgres redis keycloak
+
+# 6. Run the application
 java -jar build/libs/*.jar
 ```
  

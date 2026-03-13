@@ -1,11 +1,9 @@
 # =================================================================
-<<<<<<< HEAD
 # ENTERPRISE LOAN MANAGEMENT PLATFORM - GITIGNORE CONFIGURATION
 # =================================================================
 # ⚠️  CRITICAL: This file enforces enterprise security standards
 # ⚠️  Any modifications must be reviewed by Security Team
 # ⚠️  Banking Compliance: PCI DSS, SOX, ISO 27001, GDPR
-=======
 # ENTERPRISE BANKING SYSTEM - GITIGNORE CONFIGURATION
 # =================================================================
 # Document Information:
@@ -18,28 +16,21 @@
 # CRITICAL: This configuration enforces banking security standards
 # Compliance: PCI DSS, SOX, ISO 27001, GDPR, FAPI
 # Any modifications require Security Team approval
->>>>>>> main
 # =================================================================
 
 # ============================================
 # CRITICAL SECURITY - NEVER COMMIT
 # ============================================
-<<<<<<< HEAD
 # Secrets and Credentials
-=======
 # Secrets and Credentials (PCI DSS Requirement)
->>>>>>> main
 secrets/
 credentials/
 vault/
 encryption-keys/
 certificates/
-<<<<<<< HEAD
-=======
 keys/
 certs/
 private/
->>>>>>> main
 *.key
 *.pem
 *.p12
@@ -56,8 +47,6 @@ private/
 *token*
 *api-key*
 *private-key*
-<<<<<<< HEAD
-=======
 *jwt*
 *bearer*
 *auth*
@@ -72,7 +61,6 @@ private/
 !api/openapi/consent-authorization-service.yaml
 !services/openfinance-consent-authorization-service/
 !services/openfinance-consent-authorization-service/**
->>>>>>> main
 
 # Environment Configuration Files
 .env
@@ -83,7 +71,6 @@ private/
 *.env.*
 environment.properties
 local.properties
-<<<<<<< HEAD
 
 # Application Configuration with Sensitive Data
 application-local.properties
@@ -106,7 +93,6 @@ application-production.yml
 application-production.yaml
 
 # Database Configuration
-=======
 production.properties
 staging.properties
 uat.properties
@@ -125,16 +111,13 @@ config-local.*
 config-prod.*
 
 # Database Configuration (SOX Compliance)
->>>>>>> main
 database.yml
 database.yaml
 database.properties
 *database*config*
-<<<<<<< HEAD
 
 # ============================================
 # FINANCIAL DATA PROTECTION (CRITICAL)
-=======
 datasource.*
 connection.*
 jdbc.*
@@ -149,20 +132,17 @@ fintech-*.config
 
 # ============================================
 # FINANCIAL DATA PROTECTION (GDPR/PCI DSS)
->>>>>>> main
 # ============================================
 # Customer Data (GDPR/PII Compliance)
 customer-data/
 personal-data/
 pii-data/
 gdpr-data/
-<<<<<<< HEAD
 customer-*.csv
 customer-*.json
 customer-*.xml
 
 # Financial Records
-=======
 sensitive-data/
 customer-*.csv
 customer-*.json
@@ -171,18 +151,14 @@ pii-*.csv
 personal-*.json
 
 # Financial Records (PCI DSS Scope)
->>>>>>> main
 financial-data/
 transaction-data/
 payment-data/
 loan-data/
 credit-data/
 account-data/
-<<<<<<< HEAD
-=======
 card-data/
 merchant-data/
->>>>>>> main
 *.sql
 *.db
 *.sqlite
@@ -191,10 +167,7 @@ sample-data.*
 test-data.*
 *-data.sql
 *-sample-data.*
-<<<<<<< HEAD
-=======
 *-financial-data.*
->>>>>>> main
 
 # Banking File Formats
 *.ach
@@ -205,8 +178,6 @@ test-data.*
 *.qif
 *.ofx
 *.swift
-<<<<<<< HEAD
-=======
 *.iso20022
 *.pain
 *.camt
@@ -226,7 +197,6 @@ crypto-*.data
 digital-currency.*
 blockchain-*.data
 wallet-*.data
->>>>>>> main
 
 # Compliance and Audit
 audit-logs/
@@ -236,10 +206,8 @@ pci-data/
 sox-reports/
 iso-reports/
 gdpr-reports/
-<<<<<<< HEAD
 *.audit
 *.compliance
-=======
 fapi-reports/
 aml-reports/
 kyc-reports/
@@ -247,7 +215,6 @@ kyc-reports/
 *.compliance
 *.sox
 *.pci
->>>>>>> main
 
 # ============================================
 # BUILD ARTIFACTS (CI/CD COMPATIBILITY)
@@ -261,14 +228,11 @@ dist/
 */dist/
 out/
 */out/
-<<<<<<< HEAD
-=======
 # Keep hexagonal architecture outbound ports tracked
 !**/src/main/java/**/port/out/
 !**/src/main/java/**/port/out/**
 !**/src/test/java/**/port/out/
 !**/src/test/java/**/port/out/**
->>>>>>> main
 bin/
 */bin/
 *.jar
@@ -284,10 +248,7 @@ bin/
 gradle-app.setting
 !gradle-wrapper.jar
 !gradle-wrapper.properties
-<<<<<<< HEAD
-=======
 gradle.properties.local
->>>>>>> main
 
 # Maven
 .mvn/
@@ -296,13 +257,10 @@ mvnw.cmd
 .m2/
 */.m2/
 
-<<<<<<< HEAD
-=======
 # Spring Boot
 spring-*.properties
 bootRun/
 
->>>>>>> main
 # ============================================
 # DEVELOPMENT ENVIRONMENT
 # ============================================
@@ -322,8 +280,6 @@ bootRun/
 .recommenders/
 .metadata/
 .sts4-cache/
-<<<<<<< HEAD
-=======
 .eclipse/
 .netbeans/
 
@@ -344,7 +300,6 @@ __pycache__/
 *.pyd
 .venv/
 .venv-*/
->>>>>>> main
 
 # ============================================
 # OPERATING SYSTEM FILES
@@ -384,11 +339,8 @@ $RECYCLE.BIN/
 # ============================================
 # LOGS AND TEMPORARY FILES
 # ============================================
-<<<<<<< HEAD
 # Logs
-=======
 # Application Logs
->>>>>>> main
 *.log
 *.log.*
 logs/
@@ -400,14 +352,11 @@ error.log
 access.log
 debug.log
 trace.log
-<<<<<<< HEAD
-=======
 security.log
 audit.log
 transaction.log
 payment.log
 loan.log
->>>>>>> main
 *.log.gz
 *.log.zip
 
@@ -430,28 +379,22 @@ tmp/
 cache/
 .cache/
 *-cache/
-<<<<<<< HEAD
 
 # ============================================
 # CONTAINERIZATION
-=======
 .gradle-cache/
 maven-cache/
 
 # ============================================
 # CONTAINERIZATION & ORCHESTRATION
->>>>>>> main
 # ============================================
 # Docker
 .dockerignore
 docker-compose.override.yml
 docker-compose.local.yml
 docker-compose.dev.yml
-<<<<<<< HEAD
-=======
 docker-compose.staging.yml
 docker-compose.prod.yml
->>>>>>> main
 .docker/
 *.dockerfile.local
 
@@ -460,8 +403,6 @@ docker-compose.prod.yml
 *secrets*.yml
 *secret*.yaml
 *secret*.yml
-<<<<<<< HEAD
-=======
 kube-secrets/
 k8s-secrets/
 
@@ -501,7 +442,6 @@ azure-credentials/
 .gcp/
 gcp-credentials/
 *.json.key
->>>>>>> main
 
 # ============================================
 # TESTING AND QUALITY ASSURANCE
@@ -522,8 +462,6 @@ htmlcov/
 .hypothesis/
 junit.xml
 *.xml.test
-<<<<<<< HEAD
-=======
 jacoco.exec
 jacoco-it.exec
 
@@ -557,7 +495,6 @@ zipkin-data/
 health-check-results/
 readiness-probe-data/
 liveness-probe-data/
->>>>>>> main
 
 # ============================================
 # BACKUP AND ARCHIVE FILES
@@ -577,10 +514,8 @@ liveness-probe-data/
 *.bak
 *.old
 
-<<<<<<< HEAD
 # =================================================================
 # END OF ENTERPRISE GITIGNORE CONFIGURATION
-=======
 # Database Backups (CRITICAL)
 *.sql.backup
 *.sql.dump
@@ -663,5 +598,4 @@ jspm_packages/
 
 # =================================================================
 # END OF ENTERPRISE BANKING SYSTEM GITIGNORE CONFIGURATION
->>>>>>> main
 # =================================================================
