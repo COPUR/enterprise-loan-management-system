@@ -61,7 +61,7 @@ Define these variables in your Postman Environment (`OFTF_Sandbox`):
 | --- | --- | --- |
 | `base_url` | API Gateway URL | `https://api.sandbox.openfinance.ae` |
 | `client_id` | TPP Client ID | `TPP_12345` |
-| `signing_key` | Private Key for JWS | `-----BEGIN PRIVATE KEY...` |
+| `signing_key` | Private Key for JWS | `<injected-at-runtime-via-secrets-manager>` |
 | `test_iban` | Valid IBAN for testing | `AE21000...` |
 | `consent_id` | Dynamic ID from previous step | -- |
 

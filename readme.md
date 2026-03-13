@@ -170,6 +170,9 @@ java -jar build/libs/*.jar
 
 - Do not store real secrets in local `.env` or `.env.local` files.
 - Do not hardcode secrets in source code, test fixtures, or OpenAPI examples.
+- Use runtime-injected secrets only:
+  - `OAUTH_CLIENT_SECRET_FILE` (preferred secret-file mount)
+  - `OAUTH_CLIENT_SECRET` (orchestrator/Vault injected environment variable)
 - Provision real secret values only through runtime API:
   - `POST /internal/v1/system/secrets`
 - Persist secret material as masked + hashed records; never expose raw values in API responses.
@@ -177,6 +180,8 @@ java -jar build/libs/*.jar
   - encrypted database volumes/backups,
   - least-privilege DB access,
   - audit trails for secret mutation.
+- Keep secret references (no values) in:
+  - `security/secrets/secret-references.yaml`
 
 ### Note
 
@@ -215,6 +220,7 @@ Deployment and infrastructure guides are intentionally omitted from this public-
 | [Security Architecture](docs/architecture/overview/SECURE_MICROSERVICES_ARCHITECTURE.md) | Comprehensive security implementation | Security |
 | [OAuth 2.1 Integration](docs/OAuth2.1-Architecture-Guide.md) | Authentication and authorization guide | Security |
 | [FAPI Compliance](docs/enterprisearchitecture/compliance-security/FAPI2_DPOP_ANALYSIS.md) | Financial-grade API compliance | Compliance |
+| [Enterprise Anonymity & Security Standard](docs/enterprisearchitecture/compliance-security/ENTERPRISE_ANONYMITY_SECURITY_STANDARD.md) | Product-grade secrecy, anonymity, and CI enforcement baseline | Compliance |
 
 ### Testing & Quality
 
@@ -245,7 +251,7 @@ Deployment and infrastructure guides are intentionally omitted from this public-
 ---
 
 **Document Version**: 1.0.0  
-**Author**: Ali Copur  
+**Author**: Alex Sample  
 **LinkedIn**: [linkedin.com/in/acopur](https://linkedin.com/in/acopur)  
 **Classification**: Open Source Technical Documentation
 

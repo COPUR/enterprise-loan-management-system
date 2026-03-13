@@ -54,6 +54,18 @@ jobs:
           STRICT_DEPRECATED_ROOTS: "true"
         run: bash tools/validation/validate-repo-governance.sh
 
+  anonymity-security-baseline:
+    name: Anonymity and Secret Hygiene Baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: repository-governance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate anonymity and secret hygiene baseline
+        run: bash tools/validation/validate-anonymity-security.sh
+
   validation-node-tests:
     name: Validation Node Tests
     runs-on: ubuntu-latest
@@ -456,6 +468,7 @@ jobs:
       - provider-consumer-contract
       - api-catalog-governance
       - security-event-contract
+      - anonymity-security-baseline
       - coverage-gates
       - strict-mtls-baseline
       - dependency-resilience-baseline
