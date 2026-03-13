@@ -7,6 +7,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+source "$PROJECT_ROOT/scripts/lib/secrets.sh"
 
 # Colors for output
 RED='\033[0;31m'
@@ -22,6 +23,11 @@ BASE_URL="https://localhost"
 AUTH_URL="http://localhost:8080"
 VAULT_URL="https://vault:8200"
 POSTGRES_URL="postgres://localhost:5432/banking_db"
+OAUTH_CLIENT_ID="${OAUTH_CLIENT_ID:-banking-app}"
+OAUTH_SCOPE="${OAUTH_SCOPE:-banking}"
+OAUTH_CLIENT_SECRET="${OAUTH_CLIENT_SECRET:-}"
+OAUTH_CLIENT_SECRET_FILE="${OAUTH_CLIENT_SECRET_FILE:-}"
+SECRET_REFERENCE_DOC="${SECRET_REFERENCE_DOC:-$PROJECT_ROOT/security/secrets/secret-references.yaml}"
 
 # Test counters
 TOTAL_TESTS=0
@@ -58,6 +64,21 @@ log_info() {
     echo -e "${CYAN}[$(date +'%Y-%m-%d %H:%M:%S')] ℹ️  $1${NC}"
 }
 
+validate_oauth_config() {
+    if ! require_secret_reference_doc "$SECRET_REFERENCE_DOC"; then
+        log_critical "Missing secret reference document: $SECRET_REFERENCE_DOC"
+        return 1
+    fi
+
+    OAUTH_CLIENT_SECRET="$(resolve_secret_value OAUTH_CLIENT_SECRET)"
+
+    if [ -z "$OAUTH_CLIENT_SECRET" ]; then
+        log_critical "OAUTH_CLIENT_SECRET is required via OAUTH_CLIENT_SECRET or OAUTH_CLIENT_SECRET_FILE."
+        return 1
+    fi
+    return 0
+}
+
 # Test function wrapper
 run_test() {
     local test_name="$1"
@@ -90,7 +111,7 @@ test_oauth_token_validation() {
     # Test valid token
     local token_response=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null)
     
     if echo "$token_response" | jq -e '.access_token' >/dev/null 2>&1; then
@@ -144,7 +165,7 @@ test_fapi_compliance_headers() {
     
     local token=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null | jq -r '.access_token')
     
     if [ "$token" != "null" ] && [ -n "$token" ]; then
@@ -189,7 +210,7 @@ test_pii_masking() {
     
     local token=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null | jq -r '.access_token')
     
     if [ "$token" != "null" ] && [ -n "$token" ]; then
@@ -213,7 +234,7 @@ test_sql_injection_protection() {
     
     local token=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null | jq -r '.access_token')
     
     if [ "$token" != "null" ] && [ -n "$token" ]; then
@@ -450,7 +471,7 @@ test_gdpr_compliance() {
     
     local token=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null | jq -r '.access_token')
     
     if [ "$token" != "null" ] && [ -n "$token" ]; then
@@ -481,7 +502,7 @@ test_fraud_detection_response() {
     
     local token=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null | jq -r '.access_token')
     
     if [ "$token" != "null" ] && [ -n "$token" ]; then
@@ -510,7 +531,7 @@ test_anomaly_detection() {
     
     local token=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null | jq -r '.access_token')
     
     if [ "$token" != "null" ] && [ -n "$token" ]; then
@@ -573,7 +594,7 @@ test_memory_leak_security() {
     
     local token=$(curl -s -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token" 2>/dev/null | jq -r '.access_token')
     
     if [ "$token" != "null" ] && [ -n "$token" ]; then
@@ -727,6 +748,10 @@ EOF
 
 main() {
     cd "$PROJECT_ROOT"
+
+    if ! validate_oauth_config; then
+        exit 2
+    fi
     
     echo -e "${PURPLE}"
     cat << 'EOF'

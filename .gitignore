@@ -61,6 +61,9 @@ private/
 !api/openapi/consent-authorization-service.yaml
 !services/openfinance-consent-authorization-service/
 !services/openfinance-consent-authorization-service/**
+!scripts/lib/secrets.sh
+!security/secrets/
+!security/secrets/secret-references.yaml
 
 # Environment Configuration Files
 .env
@@ -405,6 +408,8 @@ docker-compose.prod.yml
 *secret*.yml
 kube-secrets/
 k8s-secrets/
+!security/secrets/
+!security/secrets/secret-references.yaml
 
 # Helm
 charts/*/values-local.yaml

@@ -7,6 +7,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+source "$PROJECT_ROOT/scripts/lib/secrets.sh"
 
 # Colors for output
 RED='\033[0;31m'
@@ -23,6 +24,11 @@ AUTH_URL="http://localhost:8080"
 CONCURRENT_USERS=50
 TEST_DURATION=300  # 5 minutes
 RAMP_UP_TIME=60    # 1 minute
+OAUTH_CLIENT_ID="${OAUTH_CLIENT_ID:-banking-app}"
+OAUTH_SCOPE="${OAUTH_SCOPE:-banking}"
+OAUTH_CLIENT_SECRET="${OAUTH_CLIENT_SECRET:-}"
+OAUTH_CLIENT_SECRET_FILE="${OAUTH_CLIENT_SECRET_FILE:-}"
+SECRET_REFERENCE_DOC="${SECRET_REFERENCE_DOC:-$PROJECT_ROOT/security/secrets/secret-references.yaml}"
 
 # Logging functions
 log() {
@@ -73,6 +79,18 @@ check_prerequisites() {
         log_error "Banking services are not running. Please start with ./scripts/deploy.sh"
         exit 1
     fi
+
+    if ! require_secret_reference_doc "$SECRET_REFERENCE_DOC"; then
+        log_error "Missing secret reference document: $SECRET_REFERENCE_DOC"
+        exit 1
+    fi
+
+    OAUTH_CLIENT_SECRET="$(resolve_secret_value OAUTH_CLIENT_SECRET)"
+
+    if [ -z "$OAUTH_CLIENT_SECRET" ]; then
+        log_error "OAUTH_CLIENT_SECRET is required via OAUTH_CLIENT_SECRET or OAUTH_CLIENT_SECRET_FILE."
+        exit 1
+    fi
     
     log_success "Prerequisites check passed"
 }
@@ -83,7 +101,7 @@ get_oauth_token() {
     
     local response=$(curl -s --max-time 10 -X POST \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "grant_type=client_credentials&client_id=banking-app&client_secret=banking-secret&scope=banking" \
+        -d "grant_type=client_credentials&client_id=${OAUTH_CLIENT_ID}&client_secret=${OAUTH_CLIENT_SECRET}&scope=${OAUTH_SCOPE}" \
         "$AUTH_URL/realms/banking/protocol/openid-connect/token")
     
     if [ $? -eq 0 ]; then
