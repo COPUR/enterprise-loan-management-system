@@ -18,7 +18,7 @@ This repository now contains standards files and workflows, but some controls mu
 
 ## Required repository settings (manual in GitHub UI)
 
-1. Protect `main`:
+1. Protect `master`:
    - Require pull request before merging
    - Require approvals
    - Dismiss stale approvals on new commits
@@ -27,20 +27,21 @@ This repository now contains standards files and workflows, but some controls mu
    - Restrict force-push and deletion
    - Require linear history (recommended)
    - Require deployments to succeed before merge (if environments are configured)
-2. Protect `develop` with the same policy (if used as integration branch).
-3. Configure a repository ruleset for `main`/`develop` to enforce:
+2. Protect `dev` with the same policy (integration branch).
+3. Protect `staging` with deployment-gate focused policy.
+4. Configure a repository ruleset for `master`/`dev`/`staging` to enforce:
    - PR-only merges
    - Required status checks
    - Code scanning enabled
    - Restriction of bypass permissions to repository administrators only
-4. Enable:
+5. Enable:
    - Dependabot alerts
    - Dependabot security updates
    - Secret scanning
    - Push protection for secrets
    - Private vulnerability reporting
-5. Ensure default branch is `main`.
-6. Enforce signed commits (optional but recommended for regulated environments).
+6. Ensure default branch is `master`.
+7. Enforce signed commits (optional but recommended for regulated environments).
 
 ## Required status checks to add in branch protection/rulesets
 

@@ -27,5 +27,4 @@ body:
     id: version
     attributes:
       label: Branch or commit
-      placeholder: main @ 61eacb6
-
+      placeholder: master @ b04b935

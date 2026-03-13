@@ -3,12 +3,14 @@ name: CI
 on:
   pull_request:
     branches:
-      - main
-      - develop
+      - master
+      - dev
+      - staging
   push:
     branches:
-      - main
-      - develop
+      - master
+      - dev
+      - staging
   workflow_dispatch:
 
 concurrency:

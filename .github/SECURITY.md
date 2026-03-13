@@ -4,7 +4,9 @@
 
 | Version | Supported |
 | --- | --- |
-| `main` | Yes |
+| `master` | Yes |
+| `dev` | Integration only |
+| `staging` | Pre-production validation |
 | Tagged releases (`v*`) | Yes |
 | Other branches | No |
 
@@ -26,4 +28,3 @@ Do not open public issues for vulnerabilities.
 - We follow coordinated disclosure.
 - Fixes are prioritized by severity and exploitability.
 - Security patches are released with release notes and mitigation guidance.
-
