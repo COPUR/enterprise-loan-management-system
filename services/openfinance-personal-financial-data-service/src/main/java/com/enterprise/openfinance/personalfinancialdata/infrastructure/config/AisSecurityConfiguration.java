@@ -80,7 +80,8 @@ public class AisSecurityConfiguration {
 
     @Bean
     public JwtDecoder jwtDecoder(AisSecurityProperties properties) {
-        SecretKeySpec key = new SecretKeySpec(properties.getJwtSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        String jwtSecret = requireJwtSecret(properties.getJwtSecret());
+        SecretKeySpec key = new SecretKeySpec(jwtSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
@@ -100,5 +101,12 @@ public class AisSecurityConfiguration {
         return token -> token.getAudience().contains(audience)
                 ? OAuth2TokenValidatorResult.success()
                 : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Missing required audience", null));
+    }
+
+    private static String requireJwtSecret(String value) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException("openfinance.personalfinancialdata.security.jwt-secret must be configured");
+        }
+        return value;
     }
 }

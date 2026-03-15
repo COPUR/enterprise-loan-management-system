@@ -7,6 +7,9 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+GRAFANA_URL="${GRAFANA_URL:-http://localhost:3000}"
+GRAFANA_USER="${GRAFANA_USER:-}"
+GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -38,6 +41,13 @@ log_info() {
     echo -e "${CYAN}[$(date +'%Y-%m-%d %H:%M:%S')] ℹ️  $1${NC}"
 }
 
+require_grafana_credentials() {
+    if [ -z "$GRAFANA_USER" ] || [ -z "$GRAFANA_PASSWORD" ]; then
+        log_error "Grafana credentials must be provided via GRAFANA_USER and GRAFANA_PASSWORD"
+        exit 1
+    fi
+}
+
 # Wait for services to be ready
 wait_for_service() {
     local service_url="$1"
@@ -65,7 +75,8 @@ setup_grafana_datasources() {
     log "📊 Setting up Grafana datasources..."
     
     # Wait for Grafana to be ready
-    wait_for_service "http://localhost:3000/api/health" "Grafana"
+    wait_for_service "${GRAFANA_URL}/api/health" "Grafana"
+    require_grafana_credentials
     
     # Add Prometheus datasource
     curl -s -X POST \
@@ -78,8 +89,8 @@ setup_grafana_datasources() {
             "isDefault": true,
             "basicAuth": false
         }' \
-        -u admin:admin \
-        http://localhost:3000/api/datasources || log_warning "Prometheus datasource may already exist"
+        -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" \
+        "${GRAFANA_URL}/api/datasources" || log_warning "Prometheus datasource may already exist"
     
     # Add Elasticsearch datasource
     curl -s -X POST \
@@ -96,8 +107,8 @@ setup_grafana_datasources() {
                 "esVersion": "8.0.0"
             }
         }' \
-        -u admin:admin \
-        http://localhost:3000/api/datasources || log_warning "Elasticsearch datasource may already exist"
+        -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" \
+        "${GRAFANA_URL}/api/datasources" || log_warning "Elasticsearch datasource may already exist"
     
     # Add Jaeger datasource
     curl -s -X POST \
@@ -109,8 +120,8 @@ setup_grafana_datasources() {
             "access": "proxy",
             "basicAuth": false
         }' \
-        -u admin:admin \
-        http://localhost:3000/api/datasources || log_warning "Jaeger datasource may already exist"
+        -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" \
+        "${GRAFANA_URL}/api/datasources" || log_warning "Jaeger datasource may already exist"
     
     log_success "Grafana datasources configured"
 }
@@ -137,8 +148,8 @@ import_grafana_dashboards() {
                     }
                 ]
             }" \
-            -u admin:admin \
-            http://localhost:3000/api/dashboards/import
+            -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" \
+            "${GRAFANA_URL}/api/dashboards/import"
         
         log_success "Banking overview dashboard imported"
     fi
@@ -220,8 +231,8 @@ EOF
     curl -s -X POST \
         -H "Content-Type: application/json" \
         -d @/tmp/system-dashboard.json \
-        -u admin:admin \
-        http://localhost:3000/api/dashboards/db
+        -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" \
+        "${GRAFANA_URL}/api/dashboards/db"
     
     rm -f /tmp/system-dashboard.json
     log_success "System performance dashboard created"
@@ -310,8 +321,8 @@ EOF
     curl -s -X POST \
         -H "Content-Type: application/json" \
         -d @/tmp/security-dashboard.json \
-        -u admin:admin \
-        http://localhost:3000/api/dashboards/db
+        -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" \
+        "${GRAFANA_URL}/api/dashboards/db"
     
     rm -f /tmp/security-dashboard.json
     log_success "Security monitoring dashboard created"
@@ -400,8 +411,8 @@ EOF
     curl -s -X POST \
         -H "Content-Type: application/json" \
         -d @/tmp/compliance-dashboard.json \
-        -u admin:admin \
-        http://localhost:3000/api/dashboards/db
+        -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" \
+        "${GRAFANA_URL}/api/dashboards/db"
     
     rm -f /tmp/compliance-dashboard.json
     log_success "Compliance monitoring dashboard created"
@@ -432,13 +443,13 @@ create_monitoring_summary() {
 ## 🎯 Dashboard URLs
 
 ### Primary Dashboards
-- **Banking Overview**: http://localhost:3000/d/banking-overview
-- **System Performance**: http://localhost:3000/d/system-performance
-- **Security Monitoring**: http://localhost:3000/d/security-monitoring
-- **Compliance Dashboard**: http://localhost:3000/d/compliance-monitoring
+- **Banking Overview**: ${GRAFANA_URL}/d/banking-overview
+- **System Performance**: ${GRAFANA_URL}/d/system-performance
+- **Security Monitoring**: ${GRAFANA_URL}/d/security-monitoring
+- **Compliance Dashboard**: ${GRAFANA_URL}/d/compliance-monitoring
 
 ### Infrastructure Monitoring
-- **Grafana**: http://localhost:3000 (admin/admin)
+- **Grafana**: ${GRAFANA_URL}
 - **Prometheus**: http://localhost:9090
 - **AlertManager**: http://localhost:9093
 - **Jaeger**: http://localhost:16686
@@ -545,13 +556,13 @@ show_dashboard_urls() {
 ╠══════════════════════════════════════════════════════════════════════════════════════════════════════════╣
 ║                                                                                                          ║
 ║  🏦 Banking Dashboards:                                                                                 ║
-║    • Banking Overview:        http://localhost:3000/d/banking-overview                                 ║
-║    • System Performance:      http://localhost:3000/d/system-performance                               ║
-║    • Security Monitoring:     http://localhost:3000/d/security-monitoring                              ║
-║    • Compliance Dashboard:    http://localhost:3000/d/compliance-monitoring                            ║
+║    • Banking Overview:        ${GRAFANA_URL}/d/banking-overview                                         ║
+║    • System Performance:      ${GRAFANA_URL}/d/system-performance                                       ║
+║    • Security Monitoring:     ${GRAFANA_URL}/d/security-monitoring                                      ║
+║    • Compliance Dashboard:    ${GRAFANA_URL}/d/compliance-monitoring                                    ║
 ║                                                                                                          ║
 ║  🔧 Infrastructure:                                                                                     ║
-║    • Grafana:                 http://localhost:3000 (admin/admin)                                      ║
+║    • Grafana:                 ${GRAFANA_URL}                                                            ║
 ║    • Prometheus:              http://localhost:9090                                                     ║
 ║    • AlertManager:            http://localhost:9093                                                     ║
 ║    • Jaeger Tracing:          http://localhost:16686                                                    ║
@@ -589,7 +600,7 @@ main() {
             
         "status")
             log "🔍 Checking monitoring services status..."
-            curl -s http://localhost:3000/api/health && log_success "Grafana is healthy" || log_error "Grafana is not responding"
+            curl -s "${GRAFANA_URL}/api/health" && log_success "Grafana is healthy" || log_error "Grafana is not responding"
             curl -s http://localhost:9090/-/healthy && log_success "Prometheus is healthy" || log_error "Prometheus is not responding"
             curl -s http://localhost:9093/-/healthy && log_success "AlertManager is healthy" || log_error "AlertManager is not responding"
             ;;

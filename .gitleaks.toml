@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow non-production docs, generated artifacts, and test fixtures"
+paths = [
+  '''(^|.*/)build/''',
+  '''(^|.*/)docs/''',
+  '''(^|.*/)tools/api-testing/''',
+  '''(^|.*/)open-finance-context/.*/src/(test|integrationTest|functionalTest)/''',
+  '''(^|.*/)services/.*/src/test/''',
+  '''(^|.*/)payment-context/README\.md$''',
+  '''(^|.*/)k8s/envoy/envoy-security-policies\.yaml$'''
+]

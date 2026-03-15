@@ -7,7 +7,8 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "openfinance.personalfinancialdata.security")
 public class AisSecurityProperties {
 
-    private String jwtSecret = "0123456789abcdef0123456789abcdef";
+    // Must be provided via environment/runtime configuration.
+    private String jwtSecret = "";
     private String issuer = "";
     private String audience = "";
     private boolean dpopRequired = true;

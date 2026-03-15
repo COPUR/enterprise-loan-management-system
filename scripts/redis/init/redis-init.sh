@@ -209,11 +209,11 @@ redis_exec SETEX "session:user:sarah.johnson@email.com:session_002" 1800 \
     "{\"user_id\":\"sarah.johnson@email.com\",\"customer_id\":\"110e8400-e29b-41d4-a716-446655440002\",\"roles\":[\"CUSTOMER\"],\"login_time\":\"2024-04-15T09:45:00Z\",\"ip_address\":\"192.168.1.101\",\"user_agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}"
 
 # OAuth tokens
-redis_exec SETEX "oauth:access_token:abc123def456" 3600 \
+redis_exec SETEX "oauth:access_token:sample-token-john-001" 3600 \
     "{\"client_id\":\"banking-app\",\"user_id\":\"john.smith@email.com\",\"scope\":\"read write\",\"token_type\":\"Bearer\",\"expires_in\":3600}"
 
-redis_exec SETEX "oauth:refresh_token:def456ghi789" 86400 \
-    "{\"client_id\":\"banking-app\",\"user_id\":\"john.smith@email.com\",\"access_token\":\"abc123def456\"}"
+redis_exec SETEX "oauth:refresh_token:sample-refresh-john-001" 86400 \
+    "{\"client_id\":\"banking-app\",\"user_id\":\"john.smith@email.com\",\"access_token\":\"sample-token-john-001\"}"
 
 # DPoP proof cache
 redis_exec SETEX "dpop:proof:jti_001" 300 \
