@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.bankingmetadata.infrastructure.persistence;
 
+
 import com.enterprise.openfinance.bankingmetadata.domain.model.MetadataConsentContext;
 import com.enterprise.openfinance.bankingmetadata.domain.port.out.MetadataConsentPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -11,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Profile({"test", "local"})
 @Repository
 @ConditionalOnProperty(prefix = "openfinance.bankingmetadata.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryMetadataConsentAdapter implements MetadataConsentPort {

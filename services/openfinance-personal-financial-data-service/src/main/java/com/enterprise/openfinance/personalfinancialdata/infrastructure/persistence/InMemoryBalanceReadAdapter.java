@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.personalfinancialdata.infrastructure.persistence;
 
+
 import com.enterprise.openfinance.personalfinancialdata.domain.model.BalanceSnapshot;
 import com.enterprise.openfinance.personalfinancialdata.domain.port.out.BalanceReadPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -10,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+@Profile({"test", "local"})
 @Repository
 @ConditionalOnProperty(prefix = "openfinance.personalfinancialdata.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryBalanceReadAdapter implements BalanceReadPort {

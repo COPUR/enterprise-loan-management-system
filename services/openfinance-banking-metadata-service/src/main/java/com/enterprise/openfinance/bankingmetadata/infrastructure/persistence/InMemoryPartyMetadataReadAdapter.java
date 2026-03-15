@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.bankingmetadata.infrastructure.persistence;
 
+
 import com.enterprise.openfinance.bankingmetadata.domain.model.PartyMetadata;
 import com.enterprise.openfinance.bankingmetadata.domain.port.out.PartyMetadataReadPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -10,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Profile({"test", "local"})
 @Repository
 @ConditionalOnProperty(prefix = "openfinance.bankingmetadata.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryPartyMetadataReadAdapter implements PartyMetadataReadPort {

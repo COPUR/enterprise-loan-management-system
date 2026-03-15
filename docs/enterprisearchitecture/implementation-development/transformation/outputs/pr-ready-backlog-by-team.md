@@ -19,6 +19,7 @@ This document is the single source of truth for backlog status. Historical narra
 | Wave 3 release tags after coverage trend pass | Completed | `v0.3.1` (`initiation`, `lending`), `v0.4.1` (`recurring`, `bulk`, `request-to-pay`) | Release Engineering |
 | Root runtime security leak guardrail uplift | Completed | `enterprise-loan-management-system` commits `2755600`, `cd4f4e9` | Security + Architecture Enablement |
 | Banking metadata legacy test-suite stabilization | Completed | `openfinance-banking-metadata-service` test scope narrowed to active bounded-context infrastructure suites; `gradle test` green in service module | Metadata Squad |
+| In-memory adapter profile hardening across Wave 2 AIS/metadata services | Completed | `@Profile({\"test\", \"local\"})` added to all in-memory adapters in personal/business financial data + banking metadata; integration/UAT tests aligned with `@ActiveProfiles(\"test\")`; compile/test + gitleaks green | Retail + Corporate + Metadata Squads |
 
 ## In Progress
 | Workstream | Status | Current State | Owner Team |

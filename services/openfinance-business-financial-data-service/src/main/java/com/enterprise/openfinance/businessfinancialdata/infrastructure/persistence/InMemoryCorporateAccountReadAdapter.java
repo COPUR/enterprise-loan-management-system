@@ -1,14 +1,17 @@
 package com.enterprise.openfinance.businessfinancialdata.infrastructure.persistence;
 
+
 import com.enterprise.openfinance.businessfinancialdata.domain.model.CorporateAccountSnapshot;
 import com.enterprise.openfinance.businessfinancialdata.domain.port.out.CorporateAccountReadPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Profile({"test", "local"})
 @Repository
 @ConditionalOnProperty(prefix = "openfinance.businessfinancialdata.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryCorporateAccountReadAdapter implements CorporateAccountReadPort {

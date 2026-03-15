@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.bankingmetadata.infrastructure.persistence;
 
+
 import com.enterprise.openfinance.bankingmetadata.domain.model.StandingOrderMetadata;
 import com.enterprise.openfinance.bankingmetadata.domain.port.out.StandingOrderMetadataReadPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -10,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+@Profile({"test", "local"})
 @Repository
 @ConditionalOnProperty(prefix = "openfinance.bankingmetadata.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryStandingOrderMetadataReadAdapter implements StandingOrderMetadataReadPort {

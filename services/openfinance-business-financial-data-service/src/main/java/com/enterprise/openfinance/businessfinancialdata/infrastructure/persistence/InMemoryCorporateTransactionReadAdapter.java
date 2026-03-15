@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.businessfinancialdata.infrastructure.persistence;
 
+
 import com.enterprise.openfinance.businessfinancialdata.domain.model.CorporateTransactionSnapshot;
 import com.enterprise.openfinance.businessfinancialdata.domain.port.out.CorporateTransactionReadPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -12,6 +14,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 
+@Profile({"test", "local"})
 @Repository
 @ConditionalOnProperty(prefix = "openfinance.businessfinancialdata.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryCorporateTransactionReadAdapter implements CorporateTransactionReadPort {

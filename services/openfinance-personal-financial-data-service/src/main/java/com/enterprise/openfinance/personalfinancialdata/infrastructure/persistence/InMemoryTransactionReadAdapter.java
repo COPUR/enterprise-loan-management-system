@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.personalfinancialdata.infrastructure.persistence;
 
+
 import com.enterprise.openfinance.personalfinancialdata.domain.model.TransactionSnapshot;
 import com.enterprise.openfinance.personalfinancialdata.domain.port.out.TransactionReadPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -13,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Profile({"test", "local"})
 @Repository
 @ConditionalOnProperty(prefix = "openfinance.personalfinancialdata.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryTransactionReadAdapter implements TransactionReadPort {
