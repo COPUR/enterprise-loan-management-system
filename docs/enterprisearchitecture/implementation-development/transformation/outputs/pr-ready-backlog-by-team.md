@@ -130,3 +130,8 @@ This first batch targets Wave 0 gate hardening and Wave 1 core-context stabiliza
 - Release tags after this batch:
   - initiation/lending: `v0.3.1`
   - recurring/bulk/request-to-pay: `v0.4.1`
+- Security leak guardrail uplift delivered in root runtime:
+  - hardcoded JWT secrets removed from Open Finance runtime properties (now runtime-provided only),
+  - startup validation added for missing security secrets,
+  - Grafana setup script now requires runtime credentials (`GRAFANA_USER`/`GRAFANA_PASSWORD`),
+  - repository-level gitleaks baseline and runner script added (`.gitleaks.toml`, `scripts/security/run-gitleaks.sh`).
