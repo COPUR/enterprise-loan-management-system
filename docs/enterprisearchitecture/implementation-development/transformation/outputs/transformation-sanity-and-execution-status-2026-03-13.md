@@ -49,3 +49,17 @@ Existing command-pack logs:
 
 1. GitLab equivalent execution is pending because `glab` is not available in the current environment (`GLAB_MISSING`).
 2. Optional: stop force-refreshing the bootstrap branch and switch to incremental commits once squads start repository-specific implementation.
+
+## Follow-up Update (2026-03-15)
+
+- Seed automation guardrail implemented:
+  - GitHub/GitLab seed scripts now skip safely unless `PUSH_CHANGES=true`.
+  - Prevents local throwaway seed commits during non-push validation runs.
+- Granular sync strict allowlist mode implemented:
+  - New rule type `allowlist` in `sync-granular-sources-to-target-repos.mjs`.
+  - Enterprise architecture mapping switched to allowlist-based extraction.
+- Validation run complete:
+  - Sync script syntax check: pass.
+  - Mapping JSON validation: pass.
+  - Terraform formatting gate (`fmt -check -recursive`): pass.
+  - Wave dry-run validation (create/harden): pass.

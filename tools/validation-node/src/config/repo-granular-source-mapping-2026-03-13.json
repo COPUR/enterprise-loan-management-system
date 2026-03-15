@@ -1,0 +1,263 @@
+{
+  "metadata": {
+    "description": "Granular source extraction map from enterprise monorepo to FinTechBankX split repositories",
+    "generatedOn": "2026-03-13",
+    "owner": "Architecture Enablement"
+  },
+  "repos": [
+    {
+      "repo": "fintechbankx-openfinance-consent-authorization-service",
+      "rules": [
+        { "type": "dir", "src": "services/openfinance-consent-authorization-service", "dest": "." },
+        { "type": "file", "src": "api/openapi/consent-authorization-service.yaml", "dest": "api/openapi/consent-authorization-service.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/consent-and-authorization-service", "dest": "infra/terraform/consent-and-authorization-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/consent-management-system-hld.md", "dest": "docs/hld/consent-management-system-hld.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/caap-authentication-redirection-test-suite.md", "dest": "docs/test-suites/caap-authentication-redirection-test-suite.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/trust-framework-onboarding-test-suite.md", "dest": "docs/test-suites/trust-framework-onboarding-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-openfinance-personal-financial-data-service",
+      "rules": [
+        { "type": "dir", "src": "services/openfinance-personal-financial-data-service", "dest": "." },
+        { "type": "file", "src": "api/openapi/personal-financial-data-service.yaml", "dest": "api/openapi/personal-financial-data-service.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/personal-financial-data-service", "dest": "infra/terraform/personal-financial-data-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/personal-financial-management-hld.md", "dest": "docs/hld/personal-financial-management-hld.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/account-information-test-suite.md", "dest": "docs/test-suites/account-information-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-openfinance-business-financial-data-service",
+      "rules": [
+        { "type": "dir", "src": "services/openfinance-business-financial-data-service", "dest": "." },
+        { "type": "file", "src": "api/openapi/business-financial-data-service.yaml", "dest": "api/openapi/business-financial-data-service.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/business-financial-data-service", "dest": "infra/terraform/business-financial-data-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/account-information-service-hld.md", "dest": "docs/hld/account-information-service-hld.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/open-finance-capability-overview.md", "dest": "docs/hld/open-finance-capability-overview.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/account-information-test-suite.md", "dest": "docs/test-suites/account-information-test-suite.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/corporate-treasury-data-test-suite.md", "dest": "docs/test-suites/corporate-treasury-data-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-openfinance-payee-verification-service",
+      "rules": [
+        { "type": "dir", "src": "services/openfinance-confirmation-of-payee-service", "dest": "." },
+        { "type": "file", "src": "api/openapi/confirmation-of-payee-service.yaml", "dest": "api/openapi/confirmation-of-payee-service.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/confirmation-of-payee-service", "dest": "infra/terraform/confirmation-of-payee-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/confirmation-of-payee-hld.md", "dest": "docs/hld/confirmation-of-payee-hld.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/confirmation-of-payee-test-suite.md", "dest": "docs/test-suites/confirmation-of-payee-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-openfinance-banking-metadata-service",
+      "rules": [
+        { "type": "dir", "src": "services/openfinance-banking-metadata-service", "dest": "." },
+        { "type": "file", "src": "api/openapi/banking-metadata-service.yaml", "dest": "api/openapi/banking-metadata-service.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/banking-metadata-service", "dest": "infra/terraform/banking-metadata-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/open-finance-capability-overview.md", "dest": "docs/hld/open-finance-capability-overview.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/banking-metadata-test-suite.md", "dest": "docs/test-suites/banking-metadata-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-openfinance-open-products-catalog-service",
+      "rules": [
+        { "type": "dir", "src": "services/openfinance-open-products-service", "dest": "." },
+        { "type": "file", "src": "api/openapi/open-products-service.yaml", "dest": "api/openapi/open-products-service.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/open-products-service", "dest": "infra/terraform/open-products-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/open-finance-capability-overview.md", "dest": "docs/hld/open-finance-capability-overview.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/open-data-test-suite.md", "dest": "docs/test-suites/open-data-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-openfinance-atm-directory-service",
+      "rules": [
+        { "type": "dir", "src": "services/openfinance-atm-directory-service", "dest": "." },
+        { "type": "file", "src": "api/openapi/atm-directory-service.yaml", "dest": "api/openapi/atm-directory-service.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/atm-directory-service", "dest": "infra/terraform/atm-directory-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/open-finance-capability-overview.md", "dest": "docs/hld/open-finance-capability-overview.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/open-data-test-suite.md", "dest": "docs/test-suites/open-data-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-lending-loan-lifecycle-service",
+      "rules": [
+        { "type": "dir", "src": "loan-context", "dest": "." },
+        { "type": "dir", "src": "loan-service", "dest": "legacy/loan-service" },
+        { "type": "file", "src": "api/openapi/loan-context.yaml", "dest": "api/openapi/loan-context.yaml" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-payments-initiation-settlement-service",
+      "rules": [
+        { "type": "dir", "src": "payment-context", "dest": "." },
+        { "type": "dir", "src": "payment-service", "dest": "legacy/payment-service" },
+        { "type": "file", "src": "api/openapi/payment-context.yaml", "dest": "api/openapi/payment-context.yaml" },
+        { "type": "dir", "src": "infra/terraform/services/payment-initiation-service", "dest": "infra/terraform/payment-initiation-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/payment-initiation-service-hld.md", "dest": "docs/hld/payment-initiation-service-hld.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/payments-test-suite.md", "dest": "docs/test-suites/payments-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-payments-recurring-mandates-service",
+      "rules": [
+        { "type": "open_finance_capability", "capability": "recurringpayments" },
+        { "type": "dir", "src": "infra/terraform/services/recurring-payments-service", "dest": "infra/terraform/recurring-payments-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/open-finance-capability-overview.md", "dest": "docs/hld/open-finance-capability-overview.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/recurring-payments-test-suite.md", "dest": "docs/test-suites/recurring-payments-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-payments-bulk-orchestration-service",
+      "rules": [
+        { "type": "open_finance_capability", "capability": "bulkpayments" },
+        { "type": "dir", "src": "infra/terraform/services/bulk-payments-service", "dest": "infra/terraform/bulk-payments-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/corporate-treasury-and-bulk-payments-hld.md", "dest": "docs/hld/corporate-treasury-and-bulk-payments-hld.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/corporate-bulk-payments-test-suite.md", "dest": "docs/test-suites/corporate-bulk-payments-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-payments-request-to-pay-service",
+      "rules": [
+        { "type": "open_finance_capability", "capability": "requesttopay" },
+        { "type": "dir", "src": "infra/terraform/services/request-to-pay-service", "dest": "infra/terraform/request-to-pay-service" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/open-finance-capability-overview.md", "dest": "docs/hld/open-finance-capability-overview.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/request-to-pay-test-suite.md", "dest": "docs/test-suites/request-to-pay-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-customer-profile-kyc-service",
+      "rules": [
+        { "type": "dir", "src": "customer-context", "dest": "." },
+        { "type": "file", "src": "api/openapi/customer-context.yaml", "dest": "api/openapi/customer-context.yaml" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-risk-decisioning-service",
+      "rules": [
+        { "type": "dir", "src": "risk-context", "dest": "." },
+        { "type": "file", "src": "api/openapi/risk-context.yaml", "dest": "api/openapi/risk-context.yaml" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-compliance-evidence-service",
+      "rules": [
+        { "type": "dir", "src": "compliance-context", "dest": "." },
+        { "type": "file", "src": "api/openapi/compliance-context.yaml", "dest": "api/openapi/compliance-context.yaml" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/audit-liability-compliance-test-suite.md", "dest": "docs/test-suites/audit-liability-compliance-test-suite.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-platform-identity-keycloak-ldap",
+      "rules": [
+        { "type": "dir", "src": "security/vault", "dest": "security/vault" },
+        { "type": "dir", "src": "security/secrets", "dest": "security/secrets" },
+        { "type": "file", "src": "security/service-architecture/service-mesh-config.yaml", "dest": "security/service-architecture/service-mesh-config.yaml" },
+        { "type": "dir", "src": "k8s/envoy", "dest": "k8s/envoy" },
+        { "type": "file", "src": "docs/enterprisearchitecture/compliance-security/ENTERPRISE_ANONYMITY_SECURITY_STANDARD.md", "dest": "docs/ENTERPRISE_ANONYMITY_SECURITY_STANDARD.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-platform-service-mesh-security",
+      "rules": [
+        { "type": "dir", "src": "k8s/istio", "dest": "k8s/istio" },
+        { "type": "dir", "src": "scripts/istio", "dest": "scripts/istio" },
+        { "type": "file", "src": "security/network/network-policies.yaml", "dest": "security/network/network-policies.yaml" },
+        { "type": "file", "src": "security/service-architecture/service-mesh-config.yaml", "dest": "security/service-architecture/service-mesh-config.yaml" },
+        { "type": "file", "src": "docs/technical/LOCAL_K8S_ISTIO_RUNBOOK.md", "dest": "docs/LOCAL_K8S_ISTIO_RUNBOOK.md" },
+        { "type": "file", "src": "docs/technical/istio-service-mesh-guide.md", "dest": "docs/istio-service-mesh-guide.md" },
+        { "type": "dir", "src": "docs/puml/service-mesh", "dest": "docs/puml/service-mesh" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-platform-event-streaming",
+      "rules": [
+        { "type": "dir", "src": "amanahfi-platform/event-streaming", "dest": "." },
+        { "type": "dir", "src": "scripts/kafka", "dest": "scripts/kafka" },
+        { "type": "file", "src": "docs/DOCKER_ARCHITECTURE.md", "dest": "docs/DOCKER_ARCHITECTURE.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-platform-observability-sre",
+      "rules": [
+        { "type": "dir", "src": "k8s/observability", "dest": "k8s/observability" },
+        { "type": "dir", "src": "scripts/monitoring", "dest": "scripts/monitoring" },
+        { "type": "dir", "src": "scripts/prometheus", "dest": "scripts/prometheus" },
+        { "type": "dir", "src": "scripts/grafana", "dest": "scripts/grafana" },
+        { "type": "dir", "src": "docs/monitoring", "dest": "docs/monitoring" },
+        { "type": "dir", "src": "docs/observability", "dest": "docs/observability" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-platform-delivery-templates",
+      "rules": [
+        { "type": "dir", "src": "templates/microservice", "dest": "templates/microservice" },
+        { "type": "dir", "src": "ci/templates", "dest": "ci/templates" },
+        { "type": "file", "src": ".github/workflows/ci.yml", "dest": "templates/github/workflows/ci.yml" },
+        { "type": "file", "src": "CONTRIBUTING.md", "dest": "CONTRIBUTING.md" },
+        { "type": "file", "src": "CODE_OF_CONDUCT.md", "dest": "CODE_OF_CONDUCT.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-platform-terraform-modules",
+      "rules": [
+        { "type": "dir", "src": "infra/terraform/modules", "dest": "modules" },
+        { "type": "dir", "src": "infra/terraform/services", "dest": "services" },
+        { "type": "file", "src": "infra/terraform/README.md", "dest": "README.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-contracts-openapi-catalog",
+      "rules": [
+        { "type": "dir", "src": "api/openapi", "dest": "openapi" },
+        { "type": "file", "src": "docs/API_CATALOGUE.md", "dest": "docs/API_CATALOGUE.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-contracts-asyncapi-catalog",
+      "rules": [
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/hld/open-finance-guardrails-standards-catalog.md", "dest": "docs/open-finance-guardrails-standards-catalog.md" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/requirement-traceability-matrix.md", "dest": "docs/requirement-traceability-matrix.md" },
+        { "type": "file", "src": "docs/enterprisearchitecture/implementation-development/transformation/workspace-ddd-eda-2026-03-13/NAMING_CONVENTION_DDD_EDA_BUSINESS_CONTEXT.md", "dest": "docs/NAMING_CONVENTION_DDD_EDA_BUSINESS_CONTEXT.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-contracts-schema-registry",
+      "rules": [
+        { "type": "dir", "src": "security/database", "dest": "database" },
+        { "type": "file", "src": "docs/architecture/open-finance/capabilities/test-suites/requirement-traceability-matrix.md", "dest": "docs/requirement-traceability-matrix.md" },
+        { "type": "file", "src": "docs/enterprisearchitecture/implementation-development/transformation/workspace-ddd-eda-2026-03-13/NAMING_CONVENTION_DDD_EDA_BUSINESS_CONTEXT.md", "dest": "docs/NAMING_CONVENTION_DDD_EDA_BUSINESS_CONTEXT.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-governance-architecture-adr-runbooks",
+      "rules": [
+        { "type": "dir", "src": "docs/adr", "dest": "docs/adr" },
+        { "type": "dir", "src": "docs/architecture/adr", "dest": "docs/architecture/adr" },
+        { "type": "dir", "src": "docs/architecture/decisions", "dest": "docs/architecture/decisions" },
+        { "type": "dir", "src": "docs/enterprisearchitecture/compliance-security", "dest": "docs/compliance-security" },
+        { "type": "dir", "src": "docs/enterprisearchitecture/implementation-development/transformation/outputs", "dest": "docs/transformation-outputs" },
+        { "type": "file", "src": "docs/GENERAL_BACKLOG.md", "dest": "docs/GENERAL_BACKLOG.md" }
+      ]
+    },
+    {
+      "repo": "fintechbankx-enterprise-architecture",
+      "rules": [
+        {
+          "type": "allowlist",
+          "entries": [
+            { "src": "docs/enterprisearchitecture/implementation-development", "dest": "docs/enterprisearchitecture/implementation-development" },
+            { "src": "docs/enterprisearchitecture/project-management", "dest": "docs/enterprisearchitecture/project-management" },
+            { "src": "docs/enterprisearchitecture/technology-radar", "dest": "docs/enterprisearchitecture/technology-radar" },
+            { "src": "docs/architecture/overview", "dest": "docs/architecture/overview" },
+            { "src": "docs/puml/service-mesh", "dest": "docs/puml/service-mesh" },
+            { "src": "docs/puml/system-overview", "dest": "docs/puml/system-overview" },
+            { "src": "docs/puml/security", "dest": "docs/puml/security" },
+            { "src": "docs/diagrams", "dest": "docs/diagrams" },
+            { "src": "docs/security-architecture", "dest": "docs/security-architecture" },
+            { "src": "readme.md", "dest": "README_SOURCE_MONOREPO.md" }
+          ]
+        }
+      ]
+    }
+  ]
+}

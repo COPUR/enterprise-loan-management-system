@@ -82,6 +82,11 @@ seed_repo() {
     return 0
   fi
 
+  if [[ "${PUSH_CHANGES}" != "true" ]]; then
+    echo "[skip] seed disabled for ${repo}: set PUSH_CHANGES=true to apply bootstrap commits."
+    return 0
+  fi
+
   mkdir -p "${WORK_DIR}"
   if [[ -d "${target_dir}/.git" ]]; then
     git -C "${target_dir}" fetch origin
@@ -175,15 +180,11 @@ EOF
   fi
 
   git -C "${target_dir}" commit -m "chore(bootstrap): initialize DDD/EDA skeleton and ownership metadata"
-  if [[ "${PUSH_CHANGES}" == "true" ]]; then
-    git -C "${target_dir}" push -u origin "${SEED_BRANCH}" --force-with-lease
-    echo "[ok] pushed seed branch: ${repo}@${SEED_BRANCH}"
-    if [[ "${CREATE_PR}" == "true" ]]; then
-      gh pr create         --repo "${GITHUB_ORG}/${repo}"         --base "${BASE_BRANCH}"         --head "${SEED_BRANCH}"         --title "chore(bootstrap): initialize DDD/EDA skeleton"         --body "Automated bootstrap for DDD/EDA repository skeleton and ownership metadata." >/dev/null || true
-      echo "[ok] pull request ensured: ${GITHUB_ORG}/${repo} (${SEED_BRANCH} -> ${BASE_BRANCH})"
-    fi
-  else
-    echo "[info] seed commit created locally (not pushed): ${repo}"
+  git -C "${target_dir}" push -u origin "${SEED_BRANCH}" --force-with-lease
+  echo "[ok] pushed seed branch: ${repo}@${SEED_BRANCH}"
+  if [[ "${CREATE_PR}" == "true" ]]; then
+    gh pr create         --repo "${GITHUB_ORG}/${repo}"         --base "${BASE_BRANCH}"         --head "${SEED_BRANCH}"         --title "chore(bootstrap): initialize DDD/EDA skeleton"         --body "Automated bootstrap for DDD/EDA repository skeleton and ownership metadata." >/dev/null || true
+    echo "[ok] pull request ensured: ${GITHUB_ORG}/${repo} (${SEED_BRANCH} -> ${BASE_BRANCH})"
   fi
 }
 
