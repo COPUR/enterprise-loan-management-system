@@ -20,6 +20,7 @@ This document is the single source of truth for backlog status. Historical narra
 | Root runtime security leak guardrail uplift | Completed | `enterprise-loan-management-system` commits `2755600`, `cd4f4e9` | Security + Architecture Enablement |
 | Banking metadata legacy test-suite stabilization | Completed | `openfinance-banking-metadata-service` test scope narrowed to active bounded-context infrastructure suites; `gradle test` green in service module | Metadata Squad |
 | In-memory adapter profile hardening across Wave 2 AIS/metadata services | Completed | `@Profile({\"test\", \"local\"})` added to all in-memory adapters in personal/business financial data + banking metadata; integration/UAT tests aligned with `@ActiveProfiles(\"test\")`; compile/test + gitleaks green | Retail + Corporate + Metadata Squads |
+| In-memory test profile alignment across AIS + Corporate + Metadata integration suites | Completed | `@ActiveProfiles(\"test\")` and deterministic test properties added to application/integration/UAT suites; full tests green for personal/business/metadata services | Retail + Corporate + Metadata Squads |
 
 ## In Progress
 | Workstream | Status | Current State | Owner Team |

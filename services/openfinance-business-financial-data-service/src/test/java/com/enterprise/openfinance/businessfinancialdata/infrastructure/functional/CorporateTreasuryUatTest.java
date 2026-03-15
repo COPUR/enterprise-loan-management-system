@@ -20,6 +20,7 @@ import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfigurat
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.test.context.ActiveProfiles;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
@@ -40,6 +41,7 @@ import static org.hamcrest.Matchers.hasItems;
                 "openfinance.businessfinancialdata.cache.mode=inmemory"
         }
 )
+@ActiveProfiles("test")
 class CorporateTreasuryUatTest {
 
     @LocalServerPort
