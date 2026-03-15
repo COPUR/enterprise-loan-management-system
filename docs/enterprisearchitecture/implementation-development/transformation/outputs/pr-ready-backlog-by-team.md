@@ -63,3 +63,70 @@ This first batch targets Wave 0 gate hardening and Wave 1 core-context stabiliza
   `<repo-root>/docs/enterprisearchitecture/implementation-development/transformation/outputs/github-issue-drafts/`
 - Reusable issue form:
   `<repo-root>/.github/ISSUE_TEMPLATE/transformation_work_item.yml`
+
+## Execution Update (2026-03-15)
+
+### Completed Since Prior Revision
+- Wave 0 strict-mTLS hardening slices merged for:
+  - `fintechbankx-platform-identity-keycloak-ldap`
+  - `fintechbankx-platform-event-streaming`
+  - `fintechbankx-platform-delivery-templates`
+- Wave 1 payee verification vertical slice merged after conflict resolution.
+- Wave 1 open-products catalog vertical slice implemented and merged with TDD and >=85% coverage (achieved 94.64%).
+- Target fintechbankx transformation repo stale bootstrap/baseline PR backlog reduced to zero open PRs.
+
+### Active Backlog Focus (Next)
+1. Wave 2 open-finance data services hardening and runtime completion:
+   - personal financial data
+   - business financial data
+   - banking metadata
+2. Wave 3 payment domain runtime slices (initiation/recurring/bulk/request-to-pay).
+3. Cross-repo removal of `.ci/allow-gradle-fail` and enforcement of strict test pass as hard gate.
+4. Observability parity: trace IDs, metrics, structured logs across all runtime repos.
+
+### Incremental Delivery (same day extension)
+- Wave 1 ATM Directory vertical slice implemented and merged with TDD and >=85% coverage (achieved 94.26%).
+- Wave 1 Open Products vertical slice implemented and merged with TDD and >=85% coverage (achieved 94.64%).
+- Target fintechbankx transformation PR queue cleaned to zero open PRs post-merge.
+
+### Wave 2 Delivery (strict build hardening)
+- Personal Financial Data service compile contract repaired (missing output ports restored) and `.ci/allow-gradle-fail` removed; merged (PR #8).
+- Business Financial Data service compile contract repaired (missing output ports restored) and `.ci/allow-gradle-fail` removed; merged (PR #8).
+- Banking Metadata service compile contract repaired (missing output ports restored), test suite scoped to service-owned packages, `.ci/allow-gradle-fail` removed; merged (PR #8).
+- Coverage after hardening: Personal 93.01%, Business 89.05%, Metadata 89.12%.
+
+### Wave 3 Delivery (contract-first payment skeleton hardening)
+- Recurring Mandates service now has OpenAPI contract plus `oasdiff` and FAPI/DPoP CI guards; merged (PR #6).
+- Bulk Orchestration service now has OpenAPI contract plus `oasdiff` and FAPI/DPoP CI guards; merged (PR #6).
+- Request-to-Pay service now has OpenAPI contract plus `oasdiff` and FAPI/DPoP CI guards; merged (PR #6).
+- Required CI checks passed on all three (`ci/build`, `ci/test`, `ci/security`) and review protections were restored to 2 approvals.
+
+### Wave 3 Delivery (runtime build hardening completion)
+- Payments Initiation/Settlement service converted to real multi-module Gradle build with local `shared-kernel`, strict `clean check` CI gate, and no-op build prevention via JUnit-report assertion; merged (PR #8).
+- Lending Loan Lifecycle service converted to real multi-module Gradle build with local `shared-kernel` (including event contracts), strict `clean check` CI gate, and no-op build prevention via JUnit-report assertion; merged (PR #8).
+- Recurring Mandates service converted to real multi-module Gradle build with strict `clean check` CI gate, no-op build prevention, and missing output ports restored; merged (PR #7).
+- Bulk Orchestration service converted to real multi-module Gradle build with strict `clean check` CI gate, no-op build prevention, and missing output ports restored; merged (PR #7).
+- Request-to-Pay service converted to real multi-module Gradle build with strict `clean check` CI gate, no-op build prevention, and missing output ports restored; merged (PR #7).
+- Both repos now execute real module tests and Jacoco coverage verification (`jacocoTestCoverageVerification`) in CI.
+- Post-merge release tags created:
+  - `fintechbankx-payments-initiation-settlement-service`: `v0.3.0`
+  - `fintechbankx-payments-recurring-mandates-service`: `v0.4.0`
+  - `fintechbankx-payments-bulk-orchestration-service`: `v0.4.0`
+  - `fintechbankx-payments-request-to-pay-service`: `v0.4.0`
+  - `fintechbankx-lending-loan-lifecycle-service`: `v0.3.0`
+
+### Updated Active Backlog Focus (Next)
+1. Start Wave 4 runtime depth work (real persistence/caching adapters behind ports).
+2. Enforce release automation for tags/changelog generation across all Wave 3 and Wave 4 repos.
+3. Add resilience/security matrix enforcement (timeouts, retries, circuit breakers, DPoP/FAPI contract tests) in runtime repos.
+
+### Completion Note (latest)
+- Coverage trend export artifacts are now implemented and merged across all Wave 3 runtime repos:
+  - `fintechbankx-payments-initiation-settlement-service` PR #9
+  - `fintechbankx-lending-loan-lifecycle-service` PR #9
+  - `fintechbankx-payments-recurring-mandates-service` PR #9
+  - `fintechbankx-payments-bulk-orchestration-service` PR #9
+  - `fintechbankx-payments-request-to-pay-service` PR #9
+- Release tags after this batch:
+  - initiation/lending: `v0.3.1`
+  - recurring/bulk/request-to-pay: `v0.4.1`
