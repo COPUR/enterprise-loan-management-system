@@ -22,7 +22,7 @@ This document is the single source of truth for backlog status. Historical narra
 | In-memory adapter profile hardening across Wave 2 AIS/metadata services | Completed | `@Profile({\"test\", \"local\"})` added to all in-memory adapters in personal/business financial data + banking metadata; integration/UAT tests aligned with `@ActiveProfiles(\"test\")`; compile/test + gitleaks green | Retail + Corporate + Metadata Squads |
 | In-memory test profile alignment across AIS + Corporate + Metadata integration suites | Completed | `@ActiveProfiles(\"test\")` and deterministic test properties added to application/integration/UAT suites; full tests green for personal/business/metadata services | Retail + Corporate + Metadata Squads |
 | CI guardrail tests for in-memory adapter profile isolation | Completed | New `InMemoryAdapterProfileGuardrailTest` added in personal/business/metadata services to enforce `@Profile(\"test\",\"local\")` contracts in CI | Retail + Corporate + Metadata Squads |
-| Wave 4 real-adapter verification slice (Corporate AIS) | Completed | Testcontainers-backed `RealAdapterContainerIntegrationTest` validates Mongo + Redis adapter wiring and runtime roundtrip paths for business financial data service | Corporate Financial Data Squad |
+| Wave 4 real-adapter verification slice (Corporate + Personal AIS) | Completed | Testcontainers-backed `RealAdapterContainerIntegrationTest` validates Mongo + Redis adapter wiring and runtime roundtrip paths for business and personal financial data services | Corporate Financial Data Squad + Retail Financial Data Squad |
 
 ## In Progress
 | Workstream | Status | Current State | Owner Team |
