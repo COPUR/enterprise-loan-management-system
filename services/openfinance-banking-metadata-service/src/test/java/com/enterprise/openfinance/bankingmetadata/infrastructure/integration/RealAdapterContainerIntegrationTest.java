@@ -1,0 +1,118 @@
+package com.enterprise.openfinance.bankingmetadata.infrastructure.integration;
+
+import com.enterprise.openfinance.bankingmetadata.Application;
+import com.enterprise.openfinance.bankingmetadata.domain.model.AccountSchemeMetadata;
+import com.enterprise.openfinance.bankingmetadata.domain.model.MetadataItemResult;
+import com.enterprise.openfinance.bankingmetadata.domain.port.out.MetadataCachePort;
+import com.enterprise.openfinance.bankingmetadata.domain.port.out.MetadataConsentPort;
+import com.enterprise.openfinance.bankingmetadata.infrastructure.cache.RedisMetadataCacheAdapter;
+import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.MongoMetadataConsentAdapter;
+import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.mongo.document.MetadataConsentDocument;
+import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.mongo.repository.MetadataConsentMongoRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.MongoDBContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest(
+        classes = Application.class,
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = {
+                "openfinance.bankingmetadata.persistence.mode=mongodb",
+                "openfinance.bankingmetadata.cache.mode=redis",
+                "openfinance.bankingmetadata.security.jwt-secret=0123456789abcdef0123456789abcdef"
+        }
+)
+@ActiveProfiles("test")
+class RealAdapterContainerIntegrationTest {
+
+    @Container
+    static final MongoDBContainer MONGO = new MongoDBContainer("mongo:7.0");
+
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.2-alpine")
+            .withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void registerContainerProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.data.mongodb.uri", MONGO::getReplicaSetUrl);
+        registry.add("spring.data.redis.url",
+                () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
+    }
+
+    @Autowired
+    private MetadataConsentPort consentPort;
+
+    @Autowired
+    private MetadataCachePort cachePort;
+
+    @Autowired
+    private MetadataConsentMongoRepository consentRepository;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @AfterEach
+    void clean() {
+        consentRepository.deleteAll();
+        redisTemplate.getConnectionFactory().getConnection().serverCommands().flushAll();
+    }
+
+    @Test
+    void shouldWireMongoAndRedisAdaptersInRuntimeModes() {
+        assertThat(AopUtils.getTargetClass(consentPort)).isEqualTo(MongoMetadataConsentAdapter.class);
+        assertThat(AopUtils.getTargetClass(cachePort)).isEqualTo(RedisMetadataCacheAdapter.class);
+    }
+
+    @Test
+    void shouldReadConsentFromMongoAndRoundTripAccountCacheInRedis() {
+        consentRepository.save(new MetadataConsentDocument(
+                "CONS-TC-001",
+                "TPP-TC-001",
+                Set.of("READTRANSACTIONS", "READPARTIES", "READMETADATA", "READSTANDINGORDERS"),
+                Set.of("ACC-TC-001"),
+                Instant.parse("2099-01-01T00:00:00Z")
+        ));
+
+        assertThat(consentPort.findById("CONS-TC-001"))
+                .isPresent()
+                .get()
+                .extracting("tppId")
+                .isEqualTo("TPP-TC-001");
+
+        MetadataItemResult<AccountSchemeMetadata> payload = new MetadataItemResult<>(
+                new AccountSchemeMetadata("ACC-TC-001", "IBAN", "SEC-TC-001"),
+                false
+        );
+
+        cachePort.putAccount("TC-CACHE-KEY", payload, Instant.now().plusSeconds(60));
+
+        assertThat(cachePort.getAccount("TC-CACHE-KEY", Instant.now()))
+                .isPresent()
+                .get()
+                .extracting(result -> result.item().schemeName())
+                .isEqualTo("IBAN");
+
+        Set<String> keys = redisTemplate.keys("openfinance:bankingmetadata:account:*");
+        assertThat(keys).isNotNull();
+        assertThat(keys).isNotEmpty();
+    }
+}
+
