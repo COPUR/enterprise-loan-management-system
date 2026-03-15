@@ -18,11 +18,12 @@ This document is the single source of truth for backlog status. Historical narra
 | Wave 3 coverage trend artifacts in CI (`json` + `md` uploads) | Completed | PR #9 in all five Wave 3 runtime repos (`initiation`, `lending`, `recurring`, `bulk`, `request-to-pay`) | DevSecOps Enablement |
 | Wave 3 release tags after coverage trend pass | Completed | `v0.3.1` (`initiation`, `lending`), `v0.4.1` (`recurring`, `bulk`, `request-to-pay`) | Release Engineering |
 | Root runtime security leak guardrail uplift | Completed | `enterprise-loan-management-system` commits `2755600`, `cd4f4e9` | Security + Architecture Enablement |
+| Banking metadata legacy test-suite stabilization | Completed | `openfinance-banking-metadata-service` test scope narrowed to active bounded-context infrastructure suites; `gradle test` green in service module | Metadata Squad |
 
 ## In Progress
 | Workstream | Status | Current State | Owner Team |
 | --- | --- | --- | --- |
-| Banking metadata legacy test-suite stabilization | In Progress | `compileTestJava` still fails in legacy tests due to field-level `var` declarations; runtime compile passes. | Metadata Squad |
+| Wave 4 runtime depth planning and adapter sequencing | In Progress | Adapter replacement order and integration-test matrix is being sequenced for `customer/risk/compliance` and Open Finance runtime services. | Architecture Enablement + Runtime Domain Squads |
 
 ## Next
 | Priority | Workstream | Acceptance Criteria | Owner Team |

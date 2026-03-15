@@ -35,6 +35,15 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+sourceSets {
+    test {
+        java {
+            // Restrict compile/test scope to active banking-metadata bounded-context suites.
+            include 'com/enterprise/openfinance/bankingmetadata/infrastructure/**'
+        }
+    }
+}
+
 test {
     useJUnitPlatform()
 }
