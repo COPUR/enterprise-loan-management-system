@@ -67,7 +67,7 @@ assertj = "3.27.7"
 testcontainers = "1.19.3"
 archunit = "1.4.1"
 rest-assured = "5.4.0"
-wiremock = "2.35.1"
+wiremock = "3.0.1"
 awaitility = "4.3.0"
 jqwik = "1.9.3"
 
