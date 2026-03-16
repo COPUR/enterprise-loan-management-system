@@ -24,6 +24,7 @@ This document is the single source of truth for backlog status. Historical narra
 | CI guardrail tests for in-memory adapter profile isolation | Completed | New `InMemoryAdapterProfileGuardrailTest` added in personal/business/metadata services to enforce `@Profile(\"test\",\"local\")` contracts in CI | Retail + Corporate + Metadata Squads |
 | Wave 4 real-adapter verification slice (Corporate + Personal AIS + Banking Metadata) | Completed | Testcontainers-backed `RealAdapterContainerIntegrationTest` validates Mongo + Redis adapter wiring and runtime roundtrip paths for business financial data, personal financial data, and banking metadata services | Corporate Financial Data Squad + Retail Financial Data Squad + Payee and Metadata Squad |
 | Cross-repo FinTechBankX hygiene normalization and health audit | Completed | Added `.gitignore` normalization for dirty Wave 3/Wave 4/repo-work repos, pushed commits on active codex branches, verified all discovered `fintechbankx-*` repos at `dirty=0`; report: `fintechbankx-repo-health-2026-03-16.md` | Architecture Enablement + Domain Squads |
+| Consolidated FinTechBankX PR matrix generation | Completed | Generated branch-to-PR action matrix for all active non-main `fintechbankx-*` branches with quick create links and clone traceability; report: `fintechbankx-consolidated-pr-matrix-2026-03-16.md` | Architecture Enablement |
 
 ## In Progress
 | Workstream | Status | Current State | Owner Team |
