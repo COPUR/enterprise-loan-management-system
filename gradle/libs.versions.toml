@@ -10,7 +10,7 @@ spring-dependency-management = "1.1.7"
 
 # Core Spring Framework
 spring-framework = "6.1.0"
-spring-security = "6.2.0"
+spring-security = "7.0.3"
 spring-data = "3.3.6"
 spring-integration = "6.2.0"
 spring-cloud-gateway = "4.3.3"
