@@ -50,6 +50,24 @@ public final class ComplianceResult {
         );
     }
 
+    public static ComplianceResult reconstitute(
+            String resultId,
+            String transactionId,
+            String customerId,
+            ComplianceDecision decision,
+            List<String> reasons,
+            Instant checkedAt
+    ) {
+        return new ComplianceResult(
+                ComplianceResultId.of(resultId),
+                transactionId,
+                customerId,
+                decision,
+                reasons,
+                checkedAt
+        );
+    }
+
     public ComplianceResultId getId() {
         return id;
     }

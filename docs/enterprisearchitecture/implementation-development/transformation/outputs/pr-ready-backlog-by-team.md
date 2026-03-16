@@ -23,18 +23,18 @@ This document is the single source of truth for backlog status. Historical narra
 | In-memory test profile alignment across AIS + Corporate + Metadata integration suites | Completed | `@ActiveProfiles(\"test\")` and deterministic test properties added to application/integration/UAT suites; full tests green for personal/business/metadata services | Retail + Corporate + Metadata Squads |
 | CI guardrail tests for in-memory adapter profile isolation | Completed | New `InMemoryAdapterProfileGuardrailTest` added in personal/business/metadata services to enforce `@Profile(\"test\",\"local\")` contracts in CI | Retail + Corporate + Metadata Squads |
 | Wave 4 real-adapter verification slice (Corporate + Personal AIS + Banking Metadata) | Completed | Testcontainers-backed `RealAdapterContainerIntegrationTest` validates Mongo + Redis adapter wiring and runtime roundtrip paths for business financial data, personal financial data, and banking metadata services | Corporate Financial Data Squad + Retail Financial Data Squad + Payee and Metadata Squad |
+| Wave 4 runtime depth execution and adapter sequencing (Customer + Risk + Compliance) | Completed | `enterprise-loan-management-system` risk/compliance contexts migrated to JPA adapters behind ports, in-memory repositories profile-scoped to `test/local`, and full context suite green (`customer`, `risk`, `compliance`) on 2026-03-16 | Architecture Enablement + Runtime Domain Squads |
 | Cross-repo FinTechBankX hygiene normalization and health audit | Completed | Added `.gitignore` normalization for dirty Wave 3/Wave 4/repo-work repos, pushed commits on active codex branches, verified all discovered `fintechbankx-*` repos at `dirty=0`; report: `fintechbankx-repo-health-2026-03-16.md` | Architecture Enablement + Domain Squads |
 | Consolidated FinTechBankX PR matrix generation | Completed | Generated branch-to-PR action matrix for all active non-main `fintechbankx-*` branches with quick create links and clone traceability; report: `fintechbankx-consolidated-pr-matrix-2026-03-16.md` | Architecture Enablement |
 
 ## In Progress
 | Workstream | Status | Current State | Owner Team |
 | --- | --- | --- | --- |
-| Wave 4 runtime depth execution and adapter sequencing | In Progress | Real-adapter container verification is completed for `personal/business/metadata`; remaining execution is `customer/risk/compliance` runtime services with persistence/cache replacement and integration evidence. | Architecture Enablement + Runtime Domain Squads |
+| Branch protection and status-check convergence across all transformed repos | In Progress | `strict-mtls` is wired in Wave 0 repos; remaining work is enforcing required checks uniformly on all active branch matrices (`main`, `dev`, `staging`) with auditable policy evidence. | DevSecOps Platform + Architecture Enablement |
 
 ## Next
 | Priority | Workstream | Acceptance Criteria | Owner Team |
 | --- | --- | --- | --- |
-| P1 | Wave 4 runtime depth: complete remaining real persistence/cache adapters behind ports | Remove in-memory adapters in remaining runtime services (`customer/risk/compliance`); integration tests against DB + Redis adapters; CI green. | Runtime Domain Squads |
 | P1 | Release automation standardization | Per-repo release workflow enforces version bump + changelog + tag publish with branch protection compatibility. | Release Engineering + DevSecOps |
 | P1 | Resilience/security matrix enforcement | Timeouts, retries, outlier detection/circuit breaking, DPoP/FAPI negative tests enforced in CI and mesh policy. | Mesh Security + Runtime Squads |
 | P2 | Contract drift enforcement expansion | `oasdiff` + runtime contract verification mandatory for remaining governance/contract repos. | API Governance Guild |

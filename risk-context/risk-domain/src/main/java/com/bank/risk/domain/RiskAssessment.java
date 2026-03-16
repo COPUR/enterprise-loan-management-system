@@ -67,6 +67,28 @@ public final class RiskAssessment {
         );
     }
 
+    public static RiskAssessment reconstitute(
+            String assessmentId,
+            String transactionId,
+            BigDecimal amount,
+            String currency,
+            int score,
+            RiskDecision decision,
+            List<String> reasons,
+            Instant assessedAt
+    ) {
+        return new RiskAssessment(
+                RiskAssessmentId.of(assessmentId),
+                transactionId,
+                amount,
+                currency,
+                score,
+                decision,
+                reasons,
+                assessedAt
+        );
+    }
+
     public RiskAssessmentId getId() {
         return id;
     }

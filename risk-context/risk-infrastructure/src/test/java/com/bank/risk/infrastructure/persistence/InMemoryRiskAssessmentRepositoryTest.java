@@ -3,6 +3,7 @@ package com.bank.risk.infrastructure.persistence;
 import com.bank.risk.domain.RiskAssessment;
 import com.bank.risk.domain.RiskDecision;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Profile;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -24,5 +25,13 @@ class InMemoryRiskAssessmentRepositoryTest {
                 .get()
                 .isEqualTo(assessment);
         assertThat(repository.findByTransactionId("UNKNOWN")).isEmpty();
+    }
+
+    @Test
+    void shouldBeScopedToLocalAndTestProfiles() {
+        Profile profile = InMemoryRiskAssessmentRepository.class.getAnnotation(Profile.class);
+
+        assertThat(profile).isNotNull();
+        assertThat(profile.value()).containsExactlyInAnyOrder("test", "local");
     }
 }
