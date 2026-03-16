@@ -1,6 +1,6 @@
 # Transformation Backlog Board (Canonical)
 
-Date: 2026-03-15  
+Date: 2026-03-16  
 Scope: FinTechBankX DDD/EDA transformation execution (Wave 0 to Wave 5)
 
 This document is the single source of truth for backlog status. Historical narrative details remain in progress reports, but planning status is maintained only here.
@@ -29,12 +29,12 @@ This document is the single source of truth for backlog status. Historical narra
 ## In Progress
 | Workstream | Status | Current State | Owner Team |
 | --- | --- | --- | --- |
-| Wave 4 runtime depth planning and adapter sequencing | In Progress | Adapter replacement order and integration-test matrix is being sequenced for `customer/risk/compliance` and Open Finance runtime services. | Architecture Enablement + Runtime Domain Squads |
+| Wave 4 runtime depth execution and adapter sequencing | In Progress | Real-adapter container verification is completed for `personal/business/metadata`; remaining execution is `customer/risk/compliance` runtime services with persistence/cache replacement and integration evidence. | Architecture Enablement + Runtime Domain Squads |
 
 ## Next
 | Priority | Workstream | Acceptance Criteria | Owner Team |
 | --- | --- | --- | --- |
-| P1 | Wave 4 runtime depth: real persistence/cache adapters behind ports | Remove in-memory adapters in runtime services; integration tests against DB + Redis adapters; CI green. | Runtime Domain Squads |
+| P1 | Wave 4 runtime depth: complete remaining real persistence/cache adapters behind ports | Remove in-memory adapters in remaining runtime services (`customer/risk/compliance`); integration tests against DB + Redis adapters; CI green. | Runtime Domain Squads |
 | P1 | Release automation standardization | Per-repo release workflow enforces version bump + changelog + tag publish with branch protection compatibility. | Release Engineering + DevSecOps |
 | P1 | Resilience/security matrix enforcement | Timeouts, retries, outlier detection/circuit breaking, DPoP/FAPI negative tests enforced in CI and mesh policy. | Mesh Security + Runtime Squads |
 | P2 | Contract drift enforcement expansion | `oasdiff` + runtime contract verification mandatory for remaining governance/contract repos. | API Governance Guild |
