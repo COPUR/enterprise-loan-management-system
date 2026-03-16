@@ -60,7 +60,7 @@ opentelemetry = "1.33.0"
 actuator = "3.3.6"
 
 # Testing Framework
-junit = "5.10.1"
+junit = "6.0.3"
 junit-platform = "1.10.1"
 mockito = "5.22.0"
 assertj = "3.27.7"

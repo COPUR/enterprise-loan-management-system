@@ -8,7 +8,7 @@ dependencies {
     api project(':common:common-domain')
     api project(':common:common-infrastructure')
     
-    api 'org.junit.jupiter:junit-jupiter:5.10.1'
+    api 'org.junit.jupiter:junit-jupiter:6.0.3'
     api 'org.testcontainers:testcontainers:1.21.4'
     api 'org.testcontainers:junit-jupiter:1.21.4'
     api 'org.testcontainers:postgresql:1.21.4'
