@@ -19,7 +19,7 @@ spring-cloud-circuit-breaker = "3.1.5"
 spring-cloud-config = "4.1.7"
 spring-cloud-sleuth = "3.1.11"
 spring-cloud-stream = "4.1.6"
-spring-cloud-contract = "4.1.6"
+spring-cloud-contract = "5.0.2"
 
 # Database & Persistence
 postgresql = "42.7.10"
