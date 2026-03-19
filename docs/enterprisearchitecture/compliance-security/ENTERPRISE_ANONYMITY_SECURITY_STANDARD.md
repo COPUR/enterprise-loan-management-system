@@ -22,6 +22,8 @@ Define an enforceable, enterprise-grade baseline for anonymity protection, secre
 4. Personal workstation paths and personal identity markers must not appear in committed artifacts.
 5. PII in sample data must be synthetic only and not traceable to real individuals.
 6. CI must fail on anonymity/security baseline violations.
+7. SWE engineering context (architecture docs, source comments, scripts, configs) must be in English.
+   - Exception: runtime localization bundles under `src/main/resources/messages_*.properties`.
 
 ## Repository Implementation
 - Secret resolver library:
@@ -33,6 +35,7 @@ Define an enforceable, enterprise-grade baseline for anonymity protection, secre
   - `testing/security/security-test-suite.sh`
 - CI gate for anonymity and hardcoded secret hygiene:
   - `tools/validation/validate-anonymity-security.sh`
+  - `tools/validation/validate-english-swe-context.sh`
   - `.github/workflows/ci.yml` (`anonymity-security-baseline` job)
 
 ## Verification Checklist

@@ -34,6 +34,10 @@ This backlog consolidates enterprise-level work required to move from current-st
   `<repo-root>/docs/architecture/API_TECH_DEBT_REMEDIATION_BACKLOG_2026-03-10.md`
 - Proven execution log (2026-03-10):
   `<repo-root>/docs/operations/PROVEN_ACTION_LOG_2026-03-10.md`
+- Service criticality and blast-radius standard:
+  `<repo-root>/docs/enterprisearchitecture/architecture-design/SERVICE_CRITICALITY_BLAST_RADIUS_STANDARD.md`
+- Critical services blast-radius register:
+  `<repo-root>/docs/enterprisearchitecture/project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md`
 
 ## Prioritization Model
 
@@ -59,6 +63,7 @@ This backlog consolidates enterprise-level work required to move from current-st
 | EP-011 | P1 | IaC and GitOps Standardization | Terraform module governance, drift automation, and GitOps reconciliation | 21 | Platform Engineering + DevOps |
 | EP-012 | P1 | API Runtime Governance | API catalog integrity, contract compatibility, and standards conformance enforcement | 21 | API Governance + DevEx |
 | EP-013 | P0 | Compliance and Data Contract Hardening | Tiered compliance execution and contract-aligned schema enforcement | 21 | Compliance Platform + Data Platform |
+| EP-014 | P0 | Blast Radius and Cell Architecture | Critical-service blast radius governance, cell-based architecture pilot, and multi-AZ fault isolation rollout | 21 | Enterprise Architecture + SRE + Platform |
 
 ## Story-Level Backlog (Initial Cut)
 
@@ -100,6 +105,12 @@ This backlog consolidates enterprise-level work required to move from current-st
 | ST-034 | EP-005 | P1 | Stream secret rotation events to SIEM with structured JSON and correlation IDs | 5 | ST-012 |
 | ST-035 | EP-013 | P0 | Implement tiered event-driven compliance strategy with async offload for non-critical checks | 8 | ST-010 |
 | ST-036 | EP-013 | P0 | Add Flyway+Testcontainers sample-data schema gate and complete typed-contract enforcement | 8 | ST-001 |
+| ST-037 | EP-014 | P0 | Adopt and enforce service criticality + blast-radius documentation standard as architecture governance gate | 5 | ST-033 |
+| ST-038 | EP-014 | P0 | Complete Tier-0/Tier-1 blast-radius register with RTO/RPO/SLO ownership and monthly review cadence | 5 | ST-037 |
+| ST-039 | EP-014 | P0 | Design and implement first cell-based pilot (Open Finance consent + payment path) across multi-AZ runtime | 8 | ST-038 |
+| ST-040 | EP-014 | P1 | Implement cell-aware traffic routing and enforce no synchronous cross-cell business calls | 8 | ST-039 |
+| ST-041 | EP-014 | P1 | Run controlled failure drills (IdP degradation, Kafka lag, AZ loss) with containment evidence | 5 | ST-040 |
+| ST-042 | EP-014 | P1 | Publish target-state control-plane/data-plane ADR and incremental migration plan for additional cells | 5 | ST-041 |
 
 ## Sprint Proposal (First 3 Sprints)
 
@@ -130,6 +141,14 @@ This backlog consolidates enterprise-level work required to move from current-st
 ## Sprint 7
 
 - ST-031, ST-032, ST-035, ST-036
+
+## Sprint 8
+
+- ST-037, ST-038, ST-039
+
+## Sprint 9
+
+- ST-040, ST-041, ST-042
 
 ## Definition of Ready
 

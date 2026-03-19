@@ -19,6 +19,7 @@ This folder contains architecture views for service-mesh migration planning.
 - `enterprise-capability-map.puml`
 - `enterprise-capability-map.png`
 - `enterprise-capability-map.svg`
+- `cell-based-multi-az-reference-architecture.puml`
 - `plan.md`
 - `refactor.md`
 - `keycloak-aaa-blueprint.md`

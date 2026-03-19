@@ -66,6 +66,9 @@ jobs:
       - name: Validate anonymity and secret hygiene baseline
         run: bash tools/validation/validate-anonymity-security.sh
 
+      - name: Validate English SWE language baseline
+        run: bash tools/validation/validate-english-swe-context.sh
+
   validation-node-tests:
     name: Validation Node Tests
     runs-on: ubuntu-latest

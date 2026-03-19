@@ -76,6 +76,10 @@ This documentation follows TOGAF Enterprise Architecture principles with BDAT (B
   - [Gitpod Validation Report](enterprise-governance/quality-assurance/GITPOD_VALIDATION_REPORT.md)
   - [TDD Coverage Visualization](enterprise-governance/quality-assurance/tdd-coverage-visualization.puml)
 
+### Resilience and Fault Isolation
+- [Service Criticality and Blast Radius Standard](enterprisearchitecture/architecture-design/SERVICE_CRITICALITY_BLAST_RADIUS_STANDARD.md)
+- [Critical Services Blast Radius Register](enterprisearchitecture/project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md)
+
 ## Generated Diagrams
 
 All PlantUML diagrams are automatically compiled to SVG and PNG formats for technical documentation and presentation purposes.

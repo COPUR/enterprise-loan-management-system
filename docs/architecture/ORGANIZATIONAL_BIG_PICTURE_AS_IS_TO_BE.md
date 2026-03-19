@@ -77,3 +77,9 @@ Provide an executive and engineering-aligned organizational architecture view fo
 3. Evidence for liability/dispute scenarios is queryable by design.
 4. Platform and domain teams share explicit operating contracts.
 
+## Related Resilience Standards
+
+- Service criticality and blast radius documentation standard:
+  - `docs/enterprisearchitecture/architecture-design/SERVICE_CRITICALITY_BLAST_RADIUS_STANDARD.md`
+- Critical services register:
+  - `docs/enterprisearchitecture/project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md`

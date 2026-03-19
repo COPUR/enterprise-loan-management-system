@@ -49,6 +49,10 @@ This directory contains the complete Enterprise Architecture documentation for t
 - [Implementation Roadmap](opportunities-solutions/implementation-roadmap.md)
 - [Risk Assessment](opportunities-solutions/risk-assessment.md)
 
+### Operational Resilience and Blast Radius
+- [Service Criticality and Blast Radius Standard](architecture-design/SERVICE_CRITICALITY_BLAST_RADIUS_STANDARD.md)
+- [Critical Services Blast Radius Register](project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md)
+
 ### Phase G: Migration Planning
 - [Migration Strategy](migration-planning/strategy.md)
 - [Transition Architecture](migration-planning/transition-architecture.md)

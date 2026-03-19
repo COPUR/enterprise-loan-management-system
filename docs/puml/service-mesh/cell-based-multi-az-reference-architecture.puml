@@ -1,0 +1,83 @@
+@startuml
+!theme plain
+
+title Cell-Based Multi-AZ Reference Architecture
+
+rectangle "Global Edge" as Edge {
+  [Global Traffic Manager]
+  [API Gateway]
+}
+
+rectangle "Shared Control Plane" as Control {
+  [Keycloak/LDAP]
+  [Policy Distribution]
+  [CI/CD Control]
+  [Observability Control]
+}
+
+rectangle "Cell A (Region-1)" as CellA {
+  rectangle "AZ-a" as A1 {
+    [Open Finance Services A]
+    [Payments Services A]
+  }
+  rectangle "AZ-b" as A2 {
+    [Open Finance Services A]
+    [Payments Services A]
+  }
+  rectangle "AZ-c" as A3 {
+    [Open Finance Services A]
+    [Payments Services A]
+  }
+  [Cell A Redis]
+  [Cell A DB]
+  [Cell A Kafka Namespace]
+}
+
+rectangle "Cell B (Region-1)" as CellB {
+  rectangle "AZ-a" as B1 {
+    [Open Finance Services B]
+    [Payments Services B]
+  }
+  rectangle "AZ-b" as B2 {
+    [Open Finance Services B]
+    [Payments Services B]
+  }
+  rectangle "AZ-c" as B3 {
+    [Open Finance Services B]
+    [Payments Services B]
+  }
+  [Cell B Redis]
+  [Cell B DB]
+  [Cell B Kafka Namespace]
+}
+
+Edge --> Control : policy and identity metadata
+Edge --> CellA : cell-aware routing
+Edge --> CellB : cell-aware routing
+
+Control --> CellA : identity and policy sync
+Control --> CellB : identity and policy sync
+
+A1 --> "Cell A DB"
+A2 --> "Cell A DB"
+A3 --> "Cell A DB"
+A1 --> "Cell A Redis"
+A2 --> "Cell A Redis"
+A3 --> "Cell A Redis"
+
+B1 --> "Cell B DB"
+B2 --> "Cell B DB"
+B3 --> "Cell B DB"
+B1 --> "Cell B Redis"
+B2 --> "Cell B Redis"
+B3 --> "Cell B Redis"
+
+"Cell A Kafka Namespace" .. "Cell B Kafka Namespace" : async event replication only
+
+note right of CellA
+Failure in Cell A is contained.
+Cell B continues serving traffic.
+No synchronous cross-cell business calls.
+end note
+
+@enduml
