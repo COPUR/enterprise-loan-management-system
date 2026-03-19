@@ -14,11 +14,15 @@ Track implementation execution for the first cell-based multi-AZ pilot (`cell-a`
   Evidence: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/puml/service-mesh/cell-based-multi-az-reference-architecture.puml`
 - [x] Critical service blast-radius baseline documented  
   Evidence: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md`
+- [x] Cell A zero-trust policy pack scaffold published  
+  Evidence: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/security/service-architecture/cell-a-zero-trust-policy-pack.yaml`
+- [x] Cell A policy baseline validator script published  
+  Evidence: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/tools/validation/validate-cell-a-policy-pack.sh`
 
 ### In Progress
 
 - [ ] Finalize cell boundary controls and dependency matrix for `cell-a`
-- [ ] Prepare pilot namespace and policy manifest set (strict mTLS + deny-by-default + sidecar bypass deny)
+- [ ] Wire Cell A policy baseline validator into CI required checks
 - [ ] Attach CI contract evidence for consent/payment pilot path
 
 ### Next

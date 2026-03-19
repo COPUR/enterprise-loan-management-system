@@ -1,0 +1,253 @@
+# ST-039 Cell A Zero-Trust Policy Pack
+# Purpose: baseline runtime controls for the first cell-based pilot.
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: of-consent-cell-a
+  labels:
+    istio-injection: enabled
+    cell: cell-a
+    domain: open-finance
+    criticality: tier0
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: payments-initiation-cell-a
+  labels:
+    istio-injection: enabled
+    cell: cell-a
+    domain: payments
+    criticality: tier0
+---
+# Strict mTLS baseline for consent namespace
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: consent-cell-a-strict-mtls
+  namespace: of-consent-cell-a
+spec:
+  mtls:
+    mode: STRICT
+---
+# Strict mTLS baseline for payments namespace
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: payments-cell-a-strict-mtls
+  namespace: payments-initiation-cell-a
+spec:
+  mtls:
+    mode: STRICT
+---
+# Deny-by-default authorization baseline in consent namespace.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: consent-cell-a-default-deny
+  namespace: of-consent-cell-a
+spec: {}
+---
+# Deny-by-default authorization baseline in payments namespace.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: payments-cell-a-default-deny
+  namespace: payments-initiation-cell-a
+spec: {}
+---
+# Explicit allow policy for ingress traffic to consent service from ingress gateway.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: consent-cell-a-allow-ingress-gateway
+  namespace: of-consent-cell-a
+spec:
+  selector:
+    matchLabels:
+      app: consent-authorization-service
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account
+    to:
+    - operation:
+        methods: ["GET", "POST", "PATCH", "DELETE"]
+---
+# Explicit allow policy for consent->payment invocation inside cell.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: payments-cell-a-allow-consent-calls
+  namespace: payments-initiation-cell-a
+spec:
+  selector:
+    matchLabels:
+      app: payment-initiation-service
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/of-consent-cell-a/sa/consent-authorization-service
+    to:
+    - operation:
+        methods: ["POST", "GET"]
+---
+# Namespace-level default deny for pod network traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: consent-cell-a-deny-all
+  namespace: of-consent-cell-a
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payments-cell-a-deny-all
+  namespace: payments-initiation-cell-a
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+---
+# Consent service allowed egress dependencies (cell-local and platform controls).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: consent-cell-a-egress-allowlist
+  namespace: of-consent-cell-a
+spec:
+  podSelector:
+    matchLabels:
+      app: consent-authorization-service
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: payments-initiation-cell-a
+      podSelector:
+        matchLabels:
+          app: payment-initiation-service
+    ports:
+    - protocol: TCP
+      port: 8080
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: platform-identity
+      podSelector:
+        matchLabels:
+          app: keycloak
+    ports:
+    - protocol: TCP
+      port: 8443
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+---
+# Payments service allowed egress dependencies (identity/event/cache backends).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payments-cell-a-egress-allowlist
+  namespace: payments-initiation-cell-a
+spec:
+  podSelector:
+    matchLabels:
+      app: payment-initiation-service
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: platform-eventing
+      podSelector:
+        matchLabels:
+          app: kafka
+    ports:
+    - protocol: TCP
+      port: 9092
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: platform-cache
+      podSelector:
+        matchLabels:
+          app: redis
+    ports:
+    - protocol: TCP
+      port: 6379
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: platform-identity
+      podSelector:
+        matchLabels:
+          app: keycloak
+    ports:
+    - protocol: TCP
+      port: 8443
+---
+# Dependency-specific resilience policy for in-cluster services.
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: payment-initiation-internal-dr
+  namespace: payments-initiation-cell-a
+spec:
+  host: payment-initiation-service.payments-initiation-cell-a.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    connectionPool:
+      tcp:
+        maxConnections: 40
+      http:
+        http1MaxPendingRequests: 20
+        http2MaxRequests: 100
+        connectTimeout: 1.5s
+    outlierDetection:
+      consecutive5xxErrors: 3
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: keycloak-cell-a-dr
+  namespace: of-consent-cell-a
+spec:
+  host: keycloak.platform-identity.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    connectionPool:
+      tcp:
+        maxConnections: 20
+      http:
+        http1MaxPendingRequests: 10
+        http2MaxRequests: 50
+        connectTimeout: 1.5s
+    outlierDetection:
+      consecutive5xxErrors: 2
+      interval: 20s
+      baseEjectionTime: 45s
+      maxEjectionPercent: 100
