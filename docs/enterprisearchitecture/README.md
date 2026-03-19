@@ -55,6 +55,10 @@ This directory contains the complete Enterprise Architecture documentation for t
 - [ST-039 Cell Pilot Execution Plan](project-management/ST-039_CELL_PILOT_EXECUTION_PLAN.md)
 - [ST-039 Cell Boundary Map](architecture-design/ST-039_CELL_BOUNDARY_MAP.md)
 - [ST-039 Pilot Execution Tracker](project-management/ST-039_PILOT_EXECUTION_TRACKER.md)
+- [ST-039 Drill A Runbook (Identity Degradation)](../operations/ST-039_DRILL_A_IDENTITY_DEGRADATION_RUNBOOK.md)
+- [ST-039 Drill B Runbook (Event Lag)](../operations/ST-039_DRILL_B_EVENT_LAG_RUNBOOK.md)
+- [ST-039 Drill C Runbook (Single-AZ Disruption)](../operations/ST-039_DRILL_C_AZ_DISRUPTION_RUNBOOK.md)
+- [ST-039 Drill Evidence Template](../operations/ST-039_DRILL_EVIDENCE_TEMPLATE.md)
 
 ### Phase G: Migration Planning
 - [Migration Strategy](migration-planning/strategy.md)

@@ -71,6 +71,11 @@ This document provides a category-based planning view of the enterprise backlog 
 - ST-040: Cell-aware traffic routing and no synchronous cross-cell business calls
 - ST-041: Controlled failure drills (IdP degradation, Kafka lag, AZ loss)
 - ST-042: Target-state control-plane/data-plane ADR and incremental cell rollout plan
+- ST-039 execution drill artifact pack:
+  - `docs/operations/ST-039_DRILL_A_IDENTITY_DEGRADATION_RUNBOOK.md`
+  - `docs/operations/ST-039_DRILL_B_EVENT_LAG_RUNBOOK.md`
+  - `docs/operations/ST-039_DRILL_C_AZ_DISRUPTION_RUNBOOK.md`
+  - `docs/operations/ST-039_DRILL_EVIDENCE_TEMPLATE.md`
 
 ## Linked Standards and Registers
 

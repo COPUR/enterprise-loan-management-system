@@ -81,6 +81,11 @@ Deliverables:
 - Drill reports with timeline and MTTR
 - Containment evidence with impacted capability map
 - Corrective actions and hardening backlog
+- Standardized drill procedures and evidence format:
+  - `docs/operations/ST-039_DRILL_A_IDENTITY_DEGRADATION_RUNBOOK.md`
+  - `docs/operations/ST-039_DRILL_B_EVENT_LAG_RUNBOOK.md`
+  - `docs/operations/ST-039_DRILL_C_AZ_DISRUPTION_RUNBOOK.md`
+  - `docs/operations/ST-039_DRILL_EVIDENCE_TEMPLATE.md`
 
 ## Acceptance Criteria
 

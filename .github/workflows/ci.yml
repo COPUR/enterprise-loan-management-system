@@ -81,6 +81,18 @@ jobs:
       - name: Validate Cell A policy baseline
         run: bash tools/validation/validate-cell-a-policy-pack.sh
 
+  st039-drill-pack:
+    name: ST-039 Drill Artifact Pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: repository-governance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate ST-039 drill artifacts
+        run: bash tools/validation/validate-st039-drill-pack.sh
+
   validation-node-tests:
     name: Validation Node Tests
     runs-on: ubuntu-latest

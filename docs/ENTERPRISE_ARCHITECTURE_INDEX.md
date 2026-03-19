@@ -79,6 +79,10 @@ This documentation follows TOGAF Enterprise Architecture principles with BDAT (B
 ### Resilience and Fault Isolation
 - [Service Criticality and Blast Radius Standard](enterprisearchitecture/architecture-design/SERVICE_CRITICALITY_BLAST_RADIUS_STANDARD.md)
 - [Critical Services Blast Radius Register](enterprisearchitecture/project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md)
+- [ST-039 Drill A Runbook](operations/ST-039_DRILL_A_IDENTITY_DEGRADATION_RUNBOOK.md)
+- [ST-039 Drill B Runbook](operations/ST-039_DRILL_B_EVENT_LAG_RUNBOOK.md)
+- [ST-039 Drill C Runbook](operations/ST-039_DRILL_C_AZ_DISRUPTION_RUNBOOK.md)
+- [ST-039 Drill Evidence Template](operations/ST-039_DRILL_EVIDENCE_TEMPLATE.md)
 
 ## Generated Diagrams
 

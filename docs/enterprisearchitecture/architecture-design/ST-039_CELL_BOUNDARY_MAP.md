@@ -5,7 +5,7 @@
 Define enforceable runtime boundaries for the first cell-based pilot that covers the Open Finance consent and payment initiation path.
 
 Related story:
-- ST-039 in `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/GENERAL_BACKLOG.md`
+- ST-039 in `docs/GENERAL_BACKLOG.md`
 
 ## Pilot Scope
 
