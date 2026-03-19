@@ -1,0 +1,61 @@
+# ST-039 Pilot Execution Tracker
+
+## Objective
+
+Track implementation execution for the first cell-based multi-AZ pilot (`cell-a`) for the consent + payment path.
+
+## Status Board
+
+### Completed
+
+- [x] ST-039 execution plan published  
+  Evidence: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/project-management/ST-039_CELL_PILOT_EXECUTION_PLAN.md`
+- [x] Cell-based multi-AZ reference architecture diagram published  
+  Evidence: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/puml/service-mesh/cell-based-multi-az-reference-architecture.puml`
+- [x] Critical service blast-radius baseline documented  
+  Evidence: `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md`
+
+### In Progress
+
+- [ ] Finalize cell boundary controls and dependency matrix for `cell-a`
+- [ ] Prepare pilot namespace and policy manifest set (strict mTLS + deny-by-default + sidecar bypass deny)
+- [ ] Attach CI contract evidence for consent/payment pilot path
+
+### Next
+
+- [ ] Execute Drill A: identity degradation and timeout containment
+- [ ] Execute Drill B: event lag and recovery containment
+- [ ] Execute Drill C: single-AZ disruption containment
+- [ ] Publish closure memo and readiness recommendation for Cell B planning
+
+## Workstream Breakdown
+
+| Workstream | Owner Team | Current State | Target Date | Evidence Location |
+|---|---|---|---|---|
+| Cell boundary and dependency rules | Enterprise Architecture | In progress | 2026-03-26 | `docs/enterprisearchitecture/architecture-design/` |
+| Runtime policy deployment | Platform Mesh + SRE | Planned | 2026-03-31 | `security/service-architecture/` |
+| Contract and conformance checks | API Governance + Domain Squads | In progress | 2026-03-31 | `api/openapi/`, CI artifacts |
+| Failure drill execution | SRE + Domain Squads | Planned | 2026-04-04 | `docs/operations/` |
+| Governance sign-off | Architecture Board | Planned | 2026-04-07 | `docs/enterprisearchitecture/project-management/` |
+
+## Acceptance Gate Checklist
+
+- [ ] Pilot traffic isolation is verified for `cell-a` under normal load.
+- [ ] No synchronous cross-cell business calls are detected.
+- [ ] Strict mTLS and NetworkPolicy bypass protection are verified in pilot namespaces.
+- [ ] API and event contracts pass in CI for pilot services.
+- [ ] Failure drill evidence includes timeline, blast radius scope, and MTTR.
+- [ ] EA + SRE + domain owner approval recorded.
+
+## Risks to Watch
+
+1. Hidden synchronous dependencies between consent and non-pilot services.
+2. Cache degradation fallback causing retry storms.
+3. Policy drift between environment layers.
+4. Incomplete observability tags reducing drill evidence quality.
+
+## Reporting Cadence
+
+- Weekly checkpoint: Architecture Governance Board
+- Mid-week execution sync: SRE + platform + domain squads
+- Monthly consolidation: enterprise architecture report pack

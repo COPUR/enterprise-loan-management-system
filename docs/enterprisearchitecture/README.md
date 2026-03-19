@@ -52,6 +52,9 @@ This directory contains the complete Enterprise Architecture documentation for t
 ### Operational Resilience and Blast Radius
 - [Service Criticality and Blast Radius Standard](architecture-design/SERVICE_CRITICALITY_BLAST_RADIUS_STANDARD.md)
 - [Critical Services Blast Radius Register](project-management/CRITICAL_SERVICES_BLAST_RADIUS_REGISTER.md)
+- [ST-039 Cell Pilot Execution Plan](project-management/ST-039_CELL_PILOT_EXECUTION_PLAN.md)
+- [ST-039 Cell Boundary Map](architecture-design/ST-039_CELL_BOUNDARY_MAP.md)
+- [ST-039 Pilot Execution Tracker](project-management/ST-039_PILOT_EXECUTION_TRACKER.md)
 
 ### Phase G: Migration Planning
 - [Migration Strategy](migration-planning/strategy.md)
