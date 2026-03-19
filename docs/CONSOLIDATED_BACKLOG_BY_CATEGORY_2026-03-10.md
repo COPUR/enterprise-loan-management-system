@@ -76,6 +76,11 @@ This document provides a category-based planning view of the enterprise backlog 
   - `docs/operations/ST-039_DRILL_B_EVENT_LAG_RUNBOOK.md`
   - `docs/operations/ST-039_DRILL_C_AZ_DISRUPTION_RUNBOOK.md`
   - `docs/operations/ST-039_DRILL_EVIDENCE_TEMPLATE.md`
+  - Local execution evidence:
+    - `docs/operations/evidence/st039/ST039-DRILL-A-20260319T094837Z.md`
+    - `docs/operations/evidence/st039/ST039-DRILL-B-20260319T094917Z.md`
+    - `docs/operations/evidence/st039/ST039-DRILL-C-20260319T094923Z.md`
+    - `docs/operations/ST-039_LOCAL_EXECUTION_LOG_2026-03-19.md`
 
 ## Linked Standards and Registers
 

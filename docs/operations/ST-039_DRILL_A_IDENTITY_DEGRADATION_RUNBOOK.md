@@ -25,6 +25,12 @@ Validate that identity dependency degradation (Keycloak/JWKS/token introspection
 Recommended method:
 - Inject latency and/or aborts for calls from consent/payment services to identity dependency using Istio VirtualService fault settings.
 
+Automation command:
+
+```bash
+scripts/operations/st039/run-drill-a-identity-degradation.sh
+```
+
 Example command pattern:
 
 ```bash

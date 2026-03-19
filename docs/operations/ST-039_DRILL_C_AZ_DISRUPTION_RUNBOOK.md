@@ -23,6 +23,12 @@ Recommended methods:
 1. Cordoning and draining pilot-node pool segment mapped to one AZ.
 2. Controlled network partition simulation for one AZ segment.
 
+Automation command (local disruption surrogate mode):
+
+```bash
+scripts/operations/st039/run-drill-c-az-disruption.sh
+```
+
 ## Execution Steps
 
 1. Capture pre-drill baseline:

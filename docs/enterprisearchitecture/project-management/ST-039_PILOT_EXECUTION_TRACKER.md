@@ -24,6 +24,14 @@ Track implementation execution for the first cell-based multi-AZ pilot (`cell-a`
   Evidence: `docs/operations/ST-039_DRILL_EVIDENCE_TEMPLATE.md`
 - [x] ST-039 drill artifact validation script published  
   Evidence: `tools/validation/validate-st039-drill-pack.sh`
+- [x] Local Drill A executed with evidence artifact  
+  Evidence: `docs/operations/evidence/st039/ST039-DRILL-A-20260319T094837Z.md`
+- [x] Local Drill B executed with evidence artifact  
+  Evidence: `docs/operations/evidence/st039/ST039-DRILL-B-20260319T094917Z.md`
+- [x] Local Drill C executed with evidence artifact  
+  Evidence: `docs/operations/evidence/st039/ST039-DRILL-C-20260319T094923Z.md`
+- [x] Local execution proof log published  
+  Evidence: `docs/operations/ST-039_LOCAL_EXECUTION_LOG_2026-03-19.md`
 
 ### In Progress
 
@@ -31,9 +39,9 @@ Track implementation execution for the first cell-based multi-AZ pilot (`cell-a`
 - [ ] Wire Cell A policy baseline validator into CI required checks
 - [ ] Wire ST-039 drill artifact validator into CI required checks
 - [ ] Attach CI contract evidence for consent/payment pilot path
-- [ ] Execute Drill A with evidence log artifact
-- [ ] Execute Drill B with evidence log artifact
-- [ ] Execute Drill C with evidence log artifact
+- [ ] Execute Drill A in staging/prod-dr with real identity dependency injection
+- [ ] Execute Drill B in staging/prod-dr with real event-stream lag injection
+- [ ] Execute Drill C in staging/prod-dr with true AZ-scope disruption
 
 ### Next
 

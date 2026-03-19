@@ -24,6 +24,12 @@ Recommended methods (choose one per run):
 2. Consumer pause/restart window.
 3. Broker-side controlled network latency for selected topic traffic.
 
+Automation command (local surrogate mode):
+
+```bash
+scripts/operations/st039/run-drill-b-event-lag.sh
+```
+
 ## Execution Steps
 
 1. Capture baseline for:
