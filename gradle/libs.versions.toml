@@ -49,8 +49,8 @@ keycloak = "23.0.3"
 okta-spring-boot = "3.0.5"
 
 # Monitoring & Observability
-micrometer = "1.16.3"
-micrometer-tracing = "1.6.3"
+micrometer = "1.16.4"
+micrometer-tracing = "1.6.4"
 zipkin = "2.24.0"
 sleuth = "3.1.5"
 prometheus = "1.12.0"
@@ -62,7 +62,7 @@ actuator = "3.3.6"
 # Testing Framework
 junit = "5.10.1"
 junit-platform = "1.10.1"
-mockito = "5.22.0"
+mockito = "5.23.0"
 assertj = "3.27.7"
 testcontainers = "1.19.3"
 archunit = "1.4.1"
@@ -108,7 +108,7 @@ mapstruct = "1.6.3"
 # Financial & Banking Libraries
 java-money = "1.4.2"
 java-money-ri = "1.4.5"
-iban4j = "3.2.12-RELEASE"
+iban4j = "3.2.13-RELEASE"
 currency-converter = "3.0.0"
 
 # Performance & Benchmarking
@@ -118,18 +118,18 @@ ehcache = "3.11.1"
 hazelcast = "5.6.0"
 
 # Development & Documentation
-lombok = "1.18.42"
+lombok = "1.18.44"
 mapstruct-processor = "1.6.3"
-swagger-annotations = "2.2.44"
+swagger-annotations = "2.2.45"
 springdoc-openapi = "2.3.0"
 openapi-generator = "7.20.0"
 springdoc-openapi-starter-webmvc-ui = "2.3.0"
 
 # Cloud & Infrastructure
-aws-java-sdk = "2.42.8"
+aws-java-sdk = "2.42.18"
 gcp-libraries = "26.28.0"
 azure-sdk = "1.2.18"
-docker-java = "3.7.0"
+docker-java = "3.7.1"
 
 # Template & View
 thymeleaf = "3.1.2.RELEASE"
