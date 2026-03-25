@@ -15,6 +15,7 @@ This repository now contains standards files and workflows, but some controls mu
   - `.github/workflows/ci.yml`
   - `.github/workflows/codeql.yml`
   - `.github/workflows/release.yml`
+  - `.github/workflows/ci-docs-steady-state.yml`
 
 ## Required repository settings (manual in GitHub UI)
 
@@ -45,9 +46,32 @@ This repository now contains standards files and workflows, but some controls mu
 
 ## Required status checks to add in branch protection/rulesets
 
+### Minimum required checks (all protected branches)
+
 1. `Build and Test`
 2. `Dependency Review`
 3. `Analyze` (CodeQL)
+
+### Regulated-mode recommended required checks
+
+1. `Repository Governance`
+2. `Anonymity and Secret Hygiene Baseline`
+3. `OpenAPI SemVer Compatibility`
+4. `Provider Consumer Contract Compatibility`
+5. `API Catalog and Route Governance`
+6. `Security Event Contract Compatibility`
+7. `Strict mTLS Baseline`
+8. `Dependency Resilience Baseline`
+9. `Cache Degraded-Mode Baseline`
+10. `Supply Chain Baseline (SBOM + Signing + Provenance)`
+11. `OpenAPI Runtime Contract Drift`
+12. `Schema Contract Data Model`
+13. `OpenAPI Runtime Contract Drift (Service Modules)`
+14. `Architecture Scorecard`
+
+### Scheduled governance audits (not PR blockers)
+
+1. `CI Docs Steady-State Audit` (scheduled weekly via cron)
 
 ## Branch and PR standards
 
@@ -73,11 +97,11 @@ This repository now contains standards files and workflows, but some controls mu
 
 ## GitHub docs references
 
-- Managing branch protection rules: https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches
-- About rulesets: https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets
-- Security policy file: https://docs.github.com/code-security/getting-started/adding-a-security-policy-to-your-repository
-- Code owners: https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
-- Dependabot configuration: https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
-- Code scanning with CodeQL: https://docs.github.com/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql
-- Dependency review action: https://github.com/actions/dependency-review-action
-- About issue and PR templates: https://docs.github.com/communities/using-templates-to-encourage-useful-issues-and-pull-requests
+- Managing branch protection rules: <https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches>
+- About rulesets: <https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets>
+- Security policy file: <https://docs.github.com/code-security/getting-started/adding-a-security-policy-to-your-repository>
+- Code owners: <https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners>
+- Dependabot configuration: <https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference>
+- Code scanning with CodeQL: <https://docs.github.com/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql>
+- Dependency review action: <https://github.com/actions/dependency-review-action>
+- About issue and PR templates: <https://docs.github.com/communities/using-templates-to-encourage-useful-issues-and-pull-requests>
