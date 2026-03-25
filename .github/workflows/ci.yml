@@ -3,11 +3,13 @@ name: CI
 on:
   pull_request:
     branches:
+      - main
       - master
       - dev
       - staging
   push:
     branches:
+      - main
       - master
       - dev
       - staging

@@ -20,7 +20,7 @@ This repository now contains standards files and workflows, but some controls mu
 
 ## Required repository settings (manual in GitHub UI)
 
-1. Protect `master`:
+1. Protect the primary branch (`main`, or `master` during migration):
    - Require pull request before merging
    - Require approvals
    - Dismiss stale approvals on new commits
@@ -31,7 +31,7 @@ This repository now contains standards files and workflows, but some controls mu
    - Require deployments to succeed before merge (if environments are configured)
 2. Protect `dev` with the same policy (integration branch).
 3. Protect `staging` with deployment-gate focused policy.
-4. Configure a repository ruleset for `master`/`dev`/`staging` to enforce:
+4. Configure repository rulesets for `main|master`, `dev`, and `staging` to enforce:
    - PR-only merges
    - Required status checks
    - Code scanning enabled
@@ -42,7 +42,7 @@ This repository now contains standards files and workflows, but some controls mu
    - Secret scanning
    - Push protection for secrets
    - Private vulnerability reporting
-6. Ensure default branch is `master`.
+6. Recommended default branch is `main` (allow `master` only as an explicit transition alias).
 7. Enforce signed commits (optional but recommended for regulated environments).
 
 ## Required status checks to add in branch protection/rulesets
@@ -52,6 +52,11 @@ This repository now contains standards files and workflows, but some controls mu
 1. `Build and Test`
 2. `Dependency Review`
 3. `Analyze` (CodeQL)
+
+These checks must be required on all protected matrix branches:
+- `main` (or `master` while transition is active)
+- `dev`
+- `staging`
 
 ### Regulated-mode recommended required checks
 
