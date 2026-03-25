@@ -16,6 +16,7 @@ This repository now contains standards files and workflows, but some controls mu
   - `.github/workflows/codeql.yml`
   - `.github/workflows/release.yml`
   - `.github/workflows/ci-docs-steady-state.yml`
+  - `.github/workflows/branch-protection-matrix.yml`
 
 ## Required repository settings (manual in GitHub UI)
 
@@ -72,6 +73,7 @@ This repository now contains standards files and workflows, but some controls mu
 ### Scheduled governance audits (not PR blockers)
 
 1. `CI Docs Steady-State Audit` (scheduled weekly via cron)
+2. `Branch Protection Matrix Audit` (scheduled weekly via cron)
 
 ## Branch and PR standards
 

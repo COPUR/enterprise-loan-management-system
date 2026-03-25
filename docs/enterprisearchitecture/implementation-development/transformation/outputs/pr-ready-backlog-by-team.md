@@ -30,7 +30,7 @@ This document is the single source of truth for backlog status. Historical narra
 ## In Progress
 | Workstream | Status | Current State | Owner Team |
 | --- | --- | --- | --- |
-| Branch protection and status-check convergence across all transformed repos | In Progress | `strict-mtls` is wired in Wave 0 repos; remaining work is enforcing required checks uniformly on all active branch matrices (`main`, `dev`, `staging`) with auditable policy evidence. | DevSecOps Platform + Architecture Enablement |
+| Branch protection and status-check convergence across all transformed repos | In Progress | Automated cross-repo branch-protection audit implemented (`.github/workflows/branch-protection-matrix.yml`, `tools/validation/validate-branch-protection-matrix.sh`, `tools/validation-node/src/bin/branch-protection-matrix-audit.mjs`). Latest evidence: `BRANCH_PROTECTION_MATRIX_AUDIT_2026-03-25.md` shows `52 PASS / 26 FAIL` (all failures are `main` branch approval policy drift: `0/2`). | DevSecOps Platform + Architecture Enablement |
 
 ## Next
 | Priority | Workstream | Acceptance Criteria | Owner Team |

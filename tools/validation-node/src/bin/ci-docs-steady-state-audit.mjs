@@ -98,6 +98,9 @@ export function yesNo(flag) {
 }
 
 export function buildMarkdown(rows, summary, outputCsvPath) {
+  const outputPathDisplay = path.isAbsolute(outputCsvPath)
+    ? path.relative(process.cwd(), outputCsvPath)
+    : outputCsvPath;
   const lines = [];
   lines.push("# CI Docs Steady-State Audit");
   lines.push("");
@@ -124,7 +127,7 @@ export function buildMarkdown(rows, summary, outputCsvPath) {
   }
   lines.push("");
   lines.push("## Source Artifact");
-  lines.push(`- \`${outputCsvPath}\``);
+  lines.push(`- \`${outputPathDisplay}\``);
   lines.push("");
   return `${lines.join("\n")}\n`;
 }
