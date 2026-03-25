@@ -29,13 +29,13 @@ This document is the single source of truth for backlog status. Historical narra
 | Branch protection and status-check convergence across all transformed repos | Completed | Automated audit + remediation executed across `main/dev/staging` for 26 repos using `tools/validation/validate-branch-protection-matrix.sh` and `tools/validation/enforce-branch-protection-approvals.sh`; latest evidence `BRANCH_PROTECTION_MATRIX_AUDIT_2026-03-25.md` (`78 PASS / 0 FAIL`). | DevSecOps Platform + Architecture Enablement |
 
 ## In Progress
-No active in-progress workstreams at this checkpoint.  
-Next execution starts with `P1` release automation standardization.
+| Workstream | Status | Current State | Owner Team |
+| --- | --- | --- | --- |
+| Release automation standardization | In Progress | Baseline release governance gate implemented in root workflow (`release.yml`) with policy validator (`tag semver + build.gradle version + changelog entry`) and unit tests. Next step is propagating the same gate to transformed target repos wave-by-wave. | Release Engineering + DevSecOps |
 
 ## Next
 | Priority | Workstream | Acceptance Criteria | Owner Team |
 | --- | --- | --- | --- |
-| P1 | Release automation standardization | Per-repo release workflow enforces version bump + changelog + tag publish with branch protection compatibility. | Release Engineering + DevSecOps |
 | P1 | Resilience/security matrix enforcement | Timeouts, retries, outlier detection/circuit breaking, DPoP/FAPI negative tests enforced in CI and mesh policy. | Mesh Security + Runtime Squads |
 | P2 | Contract drift enforcement expansion | `oasdiff` + runtime contract verification mandatory for remaining governance/contract repos. | API Governance Guild |
 | P2 | Wave 5 feature slices on hardened foundations | New feature delivery starts only on repos with strict gates + standardized observability baseline. | Product Squads |

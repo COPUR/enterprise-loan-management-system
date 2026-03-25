@@ -11,6 +11,7 @@ permissions:
 
 env:
   JAVA_VERSION: "23"
+  NODE_VERSION: "22"
 
 jobs:
   publish:
@@ -26,6 +27,19 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: tools/validation-node/package-lock.json
+
+      - name: Install Node validator dependencies
+        run: npm ci --prefix tools/validation-node
+
+      - name: Enforce release governance (tag/version/changelog)
+        run: bash tools/validation/validate-release-governance.sh
 
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v3
@@ -63,4 +77,3 @@ jobs:
             exit 1
           fi
           gh release upload "${GITHUB_REF_NAME}" release-assets/*.jar --clobber
-

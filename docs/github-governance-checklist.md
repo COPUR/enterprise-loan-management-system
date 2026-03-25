@@ -85,6 +85,10 @@ These checks must be required on all protected matrix branches:
 1. Require conventional commits for merge readiness.
 2. Require linked issue in PR template completion.
 3. Require CODEOWNERS review for protected paths.
+4. Enforce release tag governance in release workflow:
+   - Tag format `v<major>.<minor>.<patch>`
+   - `build.gradle` version must equal tag version (without `v`)
+   - `CHANGELOG.md` must contain the corresponding release heading.
 
 ## Recommended labels to create
 
