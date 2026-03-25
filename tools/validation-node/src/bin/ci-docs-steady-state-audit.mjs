@@ -4,8 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
@@ -28,7 +29,7 @@ function ensureDirFor(filePath) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
 }
 
-function parseCsv(content) {
+export function parseCsv(content) {
   const lines = content.trim().split(/\r?\n/);
   if (lines.length < 2) {
     return [];
@@ -44,7 +45,7 @@ function parseCsv(content) {
   });
 }
 
-function toCsv(rows, headers) {
+export function toCsv(rows, headers) {
   const lines = [headers.join(",")];
   for (const row of rows) {
     lines.push(headers.map((h) => row[h] ?? "").join(","));
@@ -85,18 +86,18 @@ function fetchFile(owner, repo, filePath, ref) {
   return Buffer.from(b64, "base64").toString("utf8");
 }
 
-function hasText(content, pattern) {
+export function hasText(content, pattern) {
   if (!content) {
     return false;
   }
   return pattern.test(content);
 }
 
-function yesNo(flag) {
+export function yesNo(flag) {
   return flag ? "1" : "0";
 }
 
-function buildMarkdown(rows, summary, outputCsvPath) {
+export function buildMarkdown(rows, summary, outputCsvPath) {
   const lines = [];
   lines.push("# CI Docs Steady-State Audit");
   lines.push("");
@@ -128,7 +129,7 @@ function buildMarkdown(rows, summary, outputCsvPath) {
   return `${lines.join("\n")}\n`;
 }
 
-function main() {
+export function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log("Usage: node ci-docs-steady-state-audit.mjs [--inventory <csv>] [--output-csv <path>] [--output-md <path>] [--ref <branch>]");
@@ -276,4 +277,10 @@ function main() {
   }
 }
 
-main();
+const isDirectExecution =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectExecution) {
+  main();
+}

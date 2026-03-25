@@ -601,6 +601,14 @@ jspm_packages/
 !**/src/main/groovy/**
 !**/src/test/groovy/**
 
+# Keep Node validation sources tracked (bin/ is ignored globally above).
+!tools/validation-node/package.json
+!tools/validation-node/package-lock.json
+!tools/validation-node/src/**
+!tools/validation-node/src/bin/**
+!tools/validation-node/src/config/**
+!tools/validation-node/test/**
+
 # =================================================================
 # END OF ENTERPRISE BANKING SYSTEM GITIGNORE CONFIGURATION
 # =================================================================
