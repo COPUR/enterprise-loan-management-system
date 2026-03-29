@@ -209,6 +209,7 @@ jobs:
           name: api-catalog
           path: build/reports/api-catalog/**
           if-no-files-found: error
+          retention-days: 1
 
   security-event-contract:
     name: Security Event Contract Compatibility
@@ -284,6 +285,7 @@ jobs:
           name: coverage-gates-${{ matrix.group }}
           path: build/reports/coverage-gates/**
           if-no-files-found: ignore
+          retention-days: 1
 
   strict-mtls-baseline:
     name: Strict mTLS Baseline
@@ -398,6 +400,7 @@ jobs:
           name: supply-chain-baseline
           path: build/reports/supply-chain/**
           if-no-files-found: ignore
+          retention-days: 1
 
   openapi-runtime-contract:
     name: OpenAPI Runtime Contract Drift
@@ -549,6 +552,7 @@ jobs:
             **/build/reports/**
             **/build/test-results/**
           if-no-files-found: ignore
+          retention-days: 1
 
   architecture-scorecard:
     name: Architecture Scorecard
@@ -580,6 +584,7 @@ jobs:
             docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.md
             docs/enterprisearchitecture/implementation-development/transformation/outputs/architecture-scorecard-latest.csv
           if-no-files-found: error
+          retention-days: 1
 
   dependency-review:
     name: Dependency Review

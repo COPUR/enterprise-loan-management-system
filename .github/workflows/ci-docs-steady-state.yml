@@ -32,3 +32,4 @@ jobs:
         with:
           name: ci-docs-steady-state-audit
           path: build/reports/ci-docs-steady-state/
+          retention-days: 1

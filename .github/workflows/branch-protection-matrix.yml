@@ -37,3 +37,4 @@ jobs:
         with:
           name: branch-protection-matrix-audit
           path: build/reports/branch-protection/
+          retention-days: 1
