@@ -1,0 +1,27 @@
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-customer-profile-kyc-core/CONTRIBUTING.md	Contributing	1	59
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-customer-profile-kyc-core/MIGRATION_GRANULARITY.md	Migration Granularity Notes	2	69
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-customer-profile-kyc-core/README.md	fintechbankx-customer-profile-kyc-core	9	490
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-customer-profile-kyc-core/docs/README.md	Documentation	0	15
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-customer-profile-kyc-core/docs/architecture/CELL_BASED_ARCHITECTURE_IMPLEMENTATION_PLAN.md	Cell-Based Architecture Implementation Plan	5	219
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-customer-profile-kyc-core/docs/project-management/CELL_ARCHITECTURE_BACKLOG_BOARD.md	Cell Architecture Backlog Board	6	129
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-customer-profile-kyc-core/docs/publication/PUBLICATION_GUARDRAILS.md	Publication Guardrails	2	78
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-governance-api-contracts-openapi-catalog/CONTRIBUTING.md	Contributing	1	59
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-governance-api-contracts-openapi-catalog/MIGRATION_GRANULARITY.md	Migration Granularity Notes	2	69
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-governance-api-contracts-openapi-catalog/README.md	contracts-openapi-catalog	1	32
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-governance-api-contracts-openapi-catalog/docs/API_CATALOGUE.md	API Catalogue	16	1322
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-governance-api-contracts-openapi-catalog/docs/README.md	Documentation	0	15
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-governance-api-contracts-openapi-catalog/docs/publication/PUBLICATION_GUARDRAILS.md	Publication Guardrails	2	78
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-loan-lifecycle-core/CONTRIBUTING.md	Contributing	1	59
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-loan-lifecycle-core/MIGRATION_GRANULARITY.md	Migration Granularity Notes	2	75
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-loan-lifecycle-core/README.md	Loan Context - Hexagonal Architecture	11	1222
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-loan-lifecycle-core/docs/README.md	Documentation	0	15
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-loan-lifecycle-core/docs/publication/PUBLICATION_GUARDRAILS.md	Publication Guardrails	2	78
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-loan-lifecycle-core/legacy/loan-service/README.md	Deprecated Root: loan-service	0	47
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/CONTRIBUTING.md	Contributing	1	59
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/MIGRATION_GRANULARITY.md	Migration Granularity Notes	2	113
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/README.md	Payment Context - Real-time Payment Processing	12	1807
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/docs/README.md	Documentation	0	15
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/docs/hld/payment-initiation-service-hld.md	Use Case 03: Payment Initiation Service (PIS)	6	442
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/docs/publication/PUBLICATION_GUARDRAILS.md	Publication Guardrails	2	78
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/docs/test-suites/payments-test-suite.md	Test Suite: Payment Initiation Services (PIS)	3	347
+/Users/alicopur/Documents/GitHub/fintechbankx-phase5/fintechbankx-lendingpayments-payment-orchestration-initiation-settlement/legacy/payment-service/README.md	Deprecated Root: payment-service	0	47
