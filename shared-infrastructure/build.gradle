@@ -33,10 +33,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-websocket:3.3.6'
     
     // Resilience4J - specific to infrastructure
-    api 'io.github.resilience4j:resilience4j-spring-boot3:2.3.0'
-    api 'io.github.resilience4j:resilience4j-circuitbreaker:2.3.0'
-    api 'io.github.resilience4j:resilience4j-retry:2.3.0'
-    api 'io.github.resilience4j:resilience4j-bulkhead:2.3.0'
-    api 'io.github.resilience4j:resilience4j-ratelimiter:2.3.0'
-    api 'io.github.resilience4j:resilience4j-timelimiter:2.3.0'
+    api 'io.github.resilience4j:resilience4j-spring-boot3:2.4.0'
+    api 'io.github.resilience4j:resilience4j-circuitbreaker:2.4.0'
+    api 'io.github.resilience4j:resilience4j-retry:2.4.0'
+    api 'io.github.resilience4j:resilience4j-bulkhead:2.4.0'
+    api 'io.github.resilience4j:resilience4j-ratelimiter:2.4.0'
+    api 'io.github.resilience4j:resilience4j-timelimiter:2.4.0'
 }
