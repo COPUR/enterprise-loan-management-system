@@ -8,6 +8,7 @@
 [![Java](https://img.shields.io/badge/Java-23.0.2-orange)](https://openjdk.org/projects/jdk/23/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.6-green)](https://spring.io/projects/spring-boot)
 [![Compliance](https://img.shields.io/badge/compliance-FAPI%20|%20PCI%20DSS%20|%20GDPR-yellow)](docs/compliance)
+[![Slack](https://img.shields.io/badge/Slack-Collaboration-4A154B?logo=slack&logoColor=white)](https://app.slack.com/client/T0AP2SQ0UAK)
 ## Disclaimer and Maturity Scope
 This repository includes **proof-of-concept and reference modules** plus an active enterprise productionization track.
 Production usage is gated by CI governance controls, contract maturity progression, and platform hardening policies documented under `docs/enterprisearchitecture`.
@@ -28,6 +29,23 @@ This platform transcends traditional banking systems by implementing a **secure-
 ## Architecture Overview
 
 ![Enhanced Enterprise Banking Security Architecture](docs/images/security/system-architecture-overview.svg)
+
+### Enterprise Architecture Registry
+
+- **Figma/FigJam Registry (Enterprise Architecture)**: [docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md](docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md)
+- **fintechbankx Enterprise Architecture GitHub Repository**: [COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture](https://github.com/COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture)
+- **Slack Collaboration Workspace**: [Copur Slack](https://app.slack.com/client/T0AP2SQ0UAK)
+- **Migrated Transformation Task List**: [MICROSERVICES_TRANSFORMATION_TASK_LIST.md](docs/enterprisearchitecture/implementation-development/MICROSERVICES_TRANSFORMATION_TASK_LIST.md)
+
+### Showcase Diagram Pack
+
+| Showcase | Diagram |
+|---|---|
+| Holistic System View | [Comprehensive System Architecture](docs/diagrams/Comprehensive%20System%20Architecture%20-%20Enterprise%20Loan%20Management%20System.svg) |
+| Security (FAPI 2.0 + DPoP) | [FAPI 2.0 + DPoP Security Architecture](docs/diagrams/FAPI%202.0%20%2B%20DPoP%20Security%20Architecture.svg) |
+| To-Be Runtime Topology | [Open Finance Service Mesh To-Be](docs/puml/service-mesh/to-be-open-finance-service-mesh.svg) |
+| Organizational To-Be | [Organizational To-Be Big Picture](docs/puml/service-mesh/organizational-to-be-big-picture.svg) |
+| Sequence Walkthrough | [Loan Creation Sequence (Java 21 + FAPI 2.0)](docs/application-architecture/sequence-diagrams/docs/application-architecture/sequence-diagrams/generated-diagrams/Loan%20Creation%20Sequence%20(Java%2021%20%2B%20FAPI%202.0).svg) |
 
 ### System Architecture Diagrams
 

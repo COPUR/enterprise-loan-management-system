@@ -65,6 +65,11 @@ This documentation follows TOGAF Enterprise Architecture principles with BDAT (B
 - **Standards**: Development and documentation standards
   - [Competitive Technology Analysis](enterprise-governance/standards/COMPETITIVE_TECHNOLOGY_ANALYSIS.md)
   - [Documentation Standards Complete](enterprise-governance/standards/DOCUMENTATION_STANDARDS_COMPLETE.md)
+- **Figma and Diagram Registry**
+  - [Figma/FigJam Architecture Registry](enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md)
+  - [fintechbankx Enterprise Architecture GitHub Repository](https://github.com/COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture)
+  - [Slack Collaboration Workspace](https://app.slack.com/client/T0AP2SQ0UAK)
+  - [Microservices Transformation Task List (Migrated)](enterprisearchitecture/implementation-development/MICROSERVICES_TRANSFORMATION_TASK_LIST.md)
 - **Documentation**: Project documentation and artifact summaries
   - [Repository Summary](enterprise-governance/documentation/REPOSITORY_SUMMARY.md)
   - [Documentation Update Summary](enterprise-governance/documentation/DOCUMENTATION_UPDATE_SUMMARY.md)

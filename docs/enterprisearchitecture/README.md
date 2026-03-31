@@ -60,6 +60,12 @@ This directory contains the complete Enterprise Architecture documentation for t
 - [ST-039 Drill C Runbook (Single-AZ Disruption)](../operations/ST-039_DRILL_C_AZ_DISRUPTION_RUNBOOK.md)
 - [ST-039 Drill Evidence Template](../operations/ST-039_DRILL_EVIDENCE_TEMPLATE.md)
 
+### Figma and Diagram Governance
+- [Figma/FigJam Architecture Registry](architecture-design/FIGMA_FIGJAM_REGISTRY.md)
+- [fintechbankx Enterprise Architecture GitHub Repository](https://github.com/COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture)
+- [Slack Collaboration Workspace](https://app.slack.com/client/T0AP2SQ0UAK)
+- [Microservices Transformation Task List (Migrated)](implementation-development/MICROSERVICES_TRANSFORMATION_TASK_LIST.md)
+
 ### Phase G: Migration Planning
 - [Migration Strategy](migration-planning/strategy.md)
 - [Transition Architecture](migration-planning/transition-architecture.md)
