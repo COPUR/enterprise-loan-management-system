@@ -1,0 +1,38 @@
+apiVersion: governance.fintechbankx.io/v1alpha1
+kind: CacheDegradedModePolicy
+metadata:
+  name: api-gateway-cache-degraded-mode
+spec:
+  gateway:
+    enabled: true
+    mode: THROTTLED_FAIL_CLOSED
+    auth:
+      failClosed: true
+    fallbackResponse:
+      httpStatus: 503
+      errorCode: CACHE_DEGRADED_MODE
+      retryAfterSeconds: 3
+    cacheHealth:
+      provider: redis
+      openWhenUnavailable: false
+      maxLatencyMs: 200
+    retryPolicy:
+      maxAttempts: 1
+      perTryTimeoutMs: 500
+      retryOn:
+        - connect-failure
+        - gateway-error
+        - reset
+        - refused-stream
+        - 5xx
+    circuitBreaker:
+      consecutiveFailures: 3
+      ejectionSeconds: 60
+    rateLimit:
+      globalRpsCap: 500
+      burstCap: 250
+  dependencies:
+    redisHosts:
+      - redis-master.default.svc.cluster.local
+    keycloakDependencyProtected: true
+

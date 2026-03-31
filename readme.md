@@ -8,8 +8,9 @@
 [![Java](https://img.shields.io/badge/Java-23.0.2-orange)](https://openjdk.org/projects/jdk/23/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.6-green)](https://spring.io/projects/spring-boot)
 [![Compliance](https://img.shields.io/badge/compliance-FAPI%20|%20PCI%20DSS%20|%20GDPR-yellow)](docs/compliance)
-## Disclaimer: This project is a **proof of concept** and not intended for production use. It is designed to demonstrate advanced architectural patterns and security practices in modern banking systems.
-This project may not build or compile out of the box due to its complexity and dependencies on specific configurations. It is recommended to use it as a reference for architectural patterns rather than a ready-to-deploy solution.
+## Disclaimer and Maturity Scope
+This repository includes **proof-of-concept and reference modules** plus an active enterprise productionization track.
+Production usage is gated by CI governance controls, contract maturity progression, and platform hardening policies documented under `docs/enterprisearchitecture`.
 
 
 ## Enterprise Banking System

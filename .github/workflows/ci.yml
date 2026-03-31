@@ -46,6 +46,9 @@ jobs:
       - name: Install Node validator dependencies
         run: npm ci --prefix tools/validation-node
 
+      - name: Governance preflight (required files)
+        run: bash tools/validation/validate-governance-preflight.sh
+
       - name: Run governance validator TDD suite (90%+ coverage)
         run: npm run test:governance:coverage --prefix tools/validation-node
 
@@ -145,28 +148,13 @@ jobs:
         run: node tools/validation-node/src/bin/openapi-semver-compat-validator.mjs --root .
 
   provider-consumer-contract:
-    name: Provider Consumer Contract Compatibility
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     needs: repository-governance
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: tools/validation-node/package-lock.json
-
-      - name: Install Node validator dependencies
-        run: npm ci --prefix tools/validation-node
-
-      - name: Validate provider/consumer contracts
-        run: node tools/validation-node/src/bin/provider-consumer-contract-validator.mjs --root .
+    uses: ./.github/workflows/reusable-node-validation.yml
+    with:
+      job_name: Provider Consumer Contract Compatibility
+      timeout_minutes: 15
+      validation_command: bash tools/validation/validate-provider-consumer-contracts.sh
+    secrets: inherit
 
   api-catalog-governance:
     name: API Catalog and Route Governance
@@ -212,26 +200,13 @@ jobs:
           retention-days: 1
 
   security-event-contract:
-    name: Security Event Contract Compatibility
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     needs: repository-governance
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: tools/validation-node/package-lock.json
-
-      - name: Install Node validator dependencies
-        run: npm ci --prefix tools/validation-node
-
-      - name: Validate security event contracts
-        run: bash tools/validation/validate-security-event-contracts.sh
+    uses: ./.github/workflows/reusable-node-validation.yml
+    with:
+      job_name: Security Event Contract Compatibility
+      timeout_minutes: 10
+      validation_command: bash tools/validation/validate-security-event-contracts.sh
+    secrets: inherit
 
   coverage-gates:
     name: Coverage Gates (${{ matrix.group }})
@@ -288,65 +263,31 @@ jobs:
           retention-days: 1
 
   strict-mtls-baseline:
-    name: Strict mTLS Baseline
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     needs: repository-governance
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Validate strict mTLS baseline
-        run: bash tools/validation/validate-strict-mtls-baseline.sh
+    uses: ./.github/workflows/reusable-node-validation.yml
+    with:
+      job_name: Strict mTLS Baseline
+      timeout_minutes: 10
+      validation_command: bash tools/validation/validate-strict-mtls-baseline.sh
+    secrets: inherit
 
   dependency-resilience-baseline:
-    name: Dependency Resilience Baseline
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     needs: repository-governance
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: tools/validation-node/package-lock.json
-
-      - name: Install Node validator dependencies
-        run: npm ci --prefix tools/validation-node
-
-      - name: Validate dependency resilience baseline
-        run: bash tools/validation/validate-dependency-resilience-baseline.sh
+    uses: ./.github/workflows/reusable-node-validation.yml
+    with:
+      job_name: Dependency Resilience Baseline
+      timeout_minutes: 10
+      validation_command: bash tools/validation/validate-dependency-resilience-baseline.sh
+    secrets: inherit
 
   cache-degraded-mode-baseline:
-    name: Cache Degraded-Mode Baseline
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     needs: repository-governance
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: tools/validation-node/package-lock.json
-
-      - name: Install Node validator dependencies
-        run: npm ci --prefix tools/validation-node
-
-      - name: Validate cache degraded-mode baseline
-        run: bash tools/validation/validate-cache-degraded-mode-baseline.sh
+    uses: ./.github/workflows/reusable-node-validation.yml
+    with:
+      job_name: Cache Degraded-Mode Baseline
+      timeout_minutes: 10
+      validation_command: bash tools/validation/validate-cache-degraded-mode-baseline.sh
+    secrets: inherit
 
   supply-chain-baseline:
     name: Supply Chain Baseline (SBOM + Signing + Provenance)

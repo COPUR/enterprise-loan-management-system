@@ -1,0 +1,15 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: enterprise-loan-management-system
+  description: Enterprise banking transformation workspace with multi-repo governance controls.
+  tags:
+    - banking
+    - microservices
+    - governance
+spec:
+  type: service
+  lifecycle: experimental
+  owner: architecture-governance-tribe
+  system: fintechbankx
+

@@ -2,6 +2,13 @@
 
 Each bounded context service must publish an OpenAPI contract. These initial contracts are **stubs** to remove implicit coupling and enforce API‑first design.
 
+## Contract Maturity Scale
+
+- `Stub`: endpoint and schema skeleton exists; runtime parity is not yet complete.
+- `Draft`: endpoint set is materially defined; compatibility and provider-consumer checks are being hardened.
+- `Beta`: runtime-route and contract validators are green in CI.
+- `Stable`: compatibility/versioning policy and backward-compatibility gates are continuously enforced.
+
 | Bounded Context Service | OpenAPI File | Status |
 | --- | --- | --- |
 | Open Finance Context Service | `api/openapi/open-finance-context.yaml` | Stub |

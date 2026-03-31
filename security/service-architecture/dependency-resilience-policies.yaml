@@ -1,0 +1,96 @@
+apiVersion: networking.istio.io/v1beta1
+kind: ServiceEntry
+metadata:
+  name: ext-keycloak
+spec:
+  hosts:
+    - keycloak.banking.enterprise.com
+  ports:
+    - number: 443
+      name: https
+      protocol: TLS
+  resolution: DNS
+  location: MESH_EXTERNAL
+---
+apiVersion: networking.istio.io/v1beta1
+kind: ServiceEntry
+metadata:
+  name: ext-fapi
+spec:
+  hosts:
+    - fapi.banking.enterprise.com
+  ports:
+    - number: 443
+      name: https
+      protocol: TLS
+  resolution: DNS
+  location: MESH_EXTERNAL
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: keycloak-egress-resilience
+spec:
+  hosts:
+    - keycloak.banking.enterprise.com
+  gateways:
+    - mesh
+  http:
+    - timeout: 1.5s
+      retries:
+        attempts: 1
+        perTryTimeout: 1s
+      route:
+        - destination:
+            host: keycloak.banking.enterprise.com
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: fapi-egress-resilience
+spec:
+  hosts:
+    - fapi.banking.enterprise.com
+  gateways:
+    - mesh
+  http:
+    - timeout: 1.5s
+      retries:
+        attempts: 1
+        perTryTimeout: 1s
+      route:
+        - destination:
+            host: fapi.banking.enterprise.com
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: keycloak-egress-dr
+spec:
+  host: keycloak.banking.enterprise.com
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        connectTimeout: 1s
+    outlierDetection:
+      consecutive5xxErrors: 3
+      interval: 5s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: fapi-egress-dr
+spec:
+  host: fapi.banking.enterprise.com
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        connectTimeout: 1s
+    outlierDetection:
+      consecutive5xxErrors: 3
+      interval: 5s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+

@@ -1,0 +1,19 @@
+version: 1
+contracts:
+  - contractId: loan-context-create-loan
+    providerSpec: api/openapi/loan-context.yaml
+    operation:
+      method: post
+      path: /api/v1/loans
+    expected:
+      successStatus: "201"
+      responseSchemaRef: "#/components/schemas/LoanResponse"
+      requiredParameters:
+        - Authorization
+        - DPoP
+        - X-FAPI-Interaction-ID
+      requiredResponseFields:
+        - loanId
+        - status
+        - createdAt
+

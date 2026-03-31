@@ -7,7 +7,7 @@ The Enterprise Loan Management System implements a sophisticated microservices a
 ## 🎯 Integration Overview
 
 ### Key Metrics
-- **27 REST Controllers** with modern API patterns (FAPI 2.0, HATEOAS, OpenAPI 3.1)
+- **27 REST Controllers** with modern API patterns (FAPI 2.0, HATEOAS, OpenAPI 3.0.3 baseline with 3.1/3.2 migration track)
 - **45+ Application Services** with cross-platform integration
 - **12 External System Integrations** with proper circuit breakers and fallback mechanisms
 - **8 Event Handling & Saga Orchestrators** for distributed transactions

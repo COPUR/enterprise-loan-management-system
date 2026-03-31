@@ -52,6 +52,10 @@ public class FAPISecurityValidator {
     
     private static final Pattern IPV6_PATTERN = Pattern.compile(
         "^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$");
+
+    // W3C Trace Context header patterns
+    private static final Pattern TRACEPARENT_PATTERN = Pattern.compile(
+        "^[0-9a-fA-F]{2}-[0-9a-fA-F]{32}-[0-9a-fA-F]{16}-[0-9a-fA-F]{2}$");
     
     private static final DateTimeFormatter FAPI_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");
     
@@ -82,6 +86,43 @@ public class FAPISecurityValidator {
         validateInteractionId(interactionId);
         
         logger.debug("FAPI headers validation successful for interaction ID: {}", interactionId);
+    }
+
+    /**
+     * Validate FAPI headers together with W3C trace context propagation headers.
+     *
+     * @param authDate X-FAPI-Auth-Date header value
+     * @param customerIP X-FAPI-Customer-IP-Address header value
+     * @param interactionId X-FAPI-Interaction-ID header value
+     * @param traceParent traceparent header value
+     * @param traceState tracestate header value (optional)
+     */
+    public void validateFAPIAndTraceHeaders(
+            String authDate,
+            String customerIP,
+            String interactionId,
+            String traceParent,
+            String traceState) {
+        validateFAPIHeaders(authDate, customerIP, interactionId);
+        validateTraceContextHeaders(traceParent, traceState);
+    }
+
+    /**
+     * Validate W3C trace context propagation headers.
+     *
+     * @param traceParent traceparent header value
+     * @param traceState tracestate header value (optional)
+     */
+    public void validateTraceContextHeaders(String traceParent, String traceState) {
+        if (traceParent == null || traceParent.trim().isEmpty()) {
+            throw new FAPISecurityException("traceparent header is required", "missing_header");
+        }
+        if (!TRACEPARENT_PATTERN.matcher(traceParent.trim()).matches()) {
+            throw new FAPISecurityException("Invalid traceparent header format", "invalid_header", traceParent);
+        }
+        if (traceState != null && traceState.length() > 512) {
+            throw new FAPISecurityException("tracestate header exceeds 512 characters", "invalid_header");
+        }
     }
     
     /**

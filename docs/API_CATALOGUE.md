@@ -3,7 +3,6 @@
 This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 
 - Source of truth: `api/openapi/*.yaml`
-- Generated at: 2026-02-26T15:18:15Z
 - Scope: Open Finance capability services + bounded-context services
 
 ## Service Inventory
@@ -35,7 +34,7 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 
 | Method | Path | Operation ID | Summary | Effective Security |
 |---|---|---|---|---|
-| `GET` | `/atms` | `listAtms` | List ATMs | public |
+| `GET` | `/open-finance/v1/atms` | `listAtms` | List ATMs | public |
 
 ## Banking Metadata Enrichment Service API (`banking-metadata-service`)
 
@@ -46,10 +45,10 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 
 | Method | Path | Operation ID | Summary | Effective Security |
 |---|---|---|---|---|
-| `GET` | `/metadata/accounts/{AccountId}` | `getAccountMetadata` | Retrieve account scheme metadata | bearerAuth, dpopAuth |
-| `GET` | `/metadata/accounts/{AccountId}/parties` | `getPartyMetadata` | Retrieve party metadata | bearerAuth, dpopAuth |
-| `GET` | `/metadata/accounts/{AccountId}/transactions` | `getTransactionMetadata` | Retrieve transaction metadata | bearerAuth, dpopAuth |
-| `GET` | `/metadata/standing-orders` | `getStandingOrderMetadata` | Retrieve standing order metadata | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/metadata/accounts/{AccountId}` | `getAccountMetadata` | Retrieve account scheme metadata | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/metadata/accounts/{AccountId}/parties` | `getPartyMetadata` | Retrieve party metadata | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/metadata/accounts/{AccountId}/transactions` | `getTransactionMetadata` | Retrieve transaction metadata | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/metadata/standing-orders` | `getStandingOrderMetadata` | Retrieve standing order metadata | bearerAuth, dpopAuth |
 
 ## Business Financial Data Service API (`business-financial-data-service`)
 
@@ -60,9 +59,9 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 
 | Method | Path | Operation ID | Summary | Effective Security |
 |---|---|---|---|---|
-| `GET` | `/accounts` | `listCorporateAccounts` | List corporate accounts | bearerAuth, dpopAuth |
-| `GET` | `/accounts/{masterAccountId}/balances` | `getCorporateBalances` | Retrieve balances | bearerAuth, dpopAuth |
-| `GET` | `/transactions` | `getCorporateTransactions` | Retrieve transactions | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/corporate/accounts` | `listCorporateAccounts` | List corporate accounts | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/corporate/accounts/{masterAccountId}/balances` | `getCorporateBalances` | Retrieve balances | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/corporate/transactions` | `getCorporateTransactions` | Retrieve transactions | bearerAuth, dpopAuth |
 
 ## Compliance Context Service API (`compliance-context`)
 
@@ -85,7 +84,7 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 
 | Method | Path | Operation ID | Summary | Effective Security |
 |---|---|---|---|---|
-| `POST` | `/confirmation-of-payee/confirmation` | `confirmPayee` | Verify payee details | dpopAuth, bearerAuth |
+| `POST` | `/open-finance/v1/confirmation-of-payee/confirmation` | `confirmPayee` | Verify payee details | bearerAuth, dpopAuth |
 
 ## Consent and Authorization Service API (`consent-authorization-service`)
 
@@ -96,11 +95,11 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 
 | Method | Path | Operation ID | Summary | Effective Security |
 |---|---|---|---|---|
-| `POST` | `/consents` | `createConsent` | Create consent | dpopAuth |
-| `GET` | `/consents` | `listConsents` | List consents by customer | dpopAuth |
-| `GET` | `/consents/{ConsentId}` | `getConsent` | Retrieve consent | dpopAuth |
-| `POST` | `/consents/{ConsentId}/authorize` | `authorizeConsent` | Authorize consent | dpopAuth |
-| `PATCH` | `/consents/{ConsentId}/revoke` | `revokeConsent` | Revoke consent | dpopAuth |
+| `GET` | `/open-finance/v1/consents` | `listConsents` | List consents by customer | dpopAuth |
+| `POST` | `/open-finance/v1/consents` | `createConsent` | Create consent | dpopAuth |
+| `GET` | `/open-finance/v1/consents/{ConsentId}` | `getConsent` | Retrieve consent | dpopAuth |
+| `POST` | `/open-finance/v1/consents/{ConsentId}/authorize` | `authorizeConsent` | Authorize consent | dpopAuth |
+| `PATCH` | `/open-finance/v1/consents/{ConsentId}/revoke` | `revokeConsent` | Revoke consent | dpopAuth |
 
 ## Customer Context Service API (`customer-context`)
 
@@ -152,7 +151,7 @@ No endpoints are currently declared in this contract.
 
 | Method | Path | Operation ID | Summary | Effective Security |
 |---|---|---|---|---|
-| `GET` | `/products` | `listProducts` | List products | public |
+| `GET` | `/open-finance/v1/products` | `listProducts` | List products | public |
 
 ## Payment Context Service API (`payment-context`)
 
@@ -179,13 +178,13 @@ No endpoints are currently declared in this contract.
 
 | Method | Path | Operation ID | Summary | Effective Security |
 |---|---|---|---|---|
-| `GET` | `/accounts` | `listAccounts` | List accounts | bearerAuth, dpopAuth |
-| `GET` | `/accounts/{AccountId}` | `getAccount` | Retrieve account | bearerAuth, dpopAuth |
-| `GET` | `/accounts/{AccountId}/balances` | `getBalances` | Retrieve balances | bearerAuth, dpopAuth |
-| `GET` | `/accounts/{AccountId}/beneficiaries` | `getBeneficiaries` | Retrieve beneficiaries | bearerAuth, dpopAuth |
-| `GET` | `/accounts/{AccountId}/direct-debits` | `getDirectDebits` | Retrieve direct debits | bearerAuth, dpopAuth |
-| `GET` | `/accounts/{AccountId}/standing-orders` | `getStandingOrders` | Retrieve standing orders | bearerAuth, dpopAuth |
-| `GET` | `/accounts/{AccountId}/transactions` | `getTransactions` | Retrieve transactions | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/accounts` | `listAccounts` | List accounts | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/accounts/{AccountId}` | `getAccount` | Retrieve account | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/accounts/{AccountId}/balances` | `getBalances` | Retrieve balances | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/accounts/{AccountId}/beneficiaries` | `getBeneficiaries` | Retrieve beneficiaries | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/accounts/{AccountId}/direct-debits` | `getDirectDebits` | Retrieve direct debits | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/accounts/{AccountId}/standing-orders` | `getStandingOrders` | Retrieve standing orders | bearerAuth, dpopAuth |
+| `GET` | `/open-finance/v1/accounts/{AccountId}/transactions` | `getTransactions` | Retrieve transactions | bearerAuth, dpopAuth |
 
 ## Risk Context Service API (`risk-context`)
 
@@ -201,8 +200,8 @@ No endpoints are currently declared in this contract.
 
 ## Security Coverage Summary
 
-- Protected contracts (Bearer + DPoP): `banking-metadata-service`, `business-financial-data-service`, `confirmation-of-payee-service`, `personal-financial-data-service`, `consent-authorization-service`, and bounded-context APIs.
-- Public contracts: `atm-directory-service`, `open-products-service` (intended open-data exposure).
-- Mandatory controls for protected APIs: mTLS at gateway, OAuth2/OIDC access token validation, DPoP proof validation, scope checks, rate limiting, structured audit logs.
+- Protected contracts: contracts with bearer/DPoP schemes and explicit operation security definitions.
+- Public contracts: contracts with no security schemes and/or public operations.
+- Mandatory controls for protected APIs: mTLS at gateway, OAuth2/OIDC token validation, DPoP proof validation, scope checks, rate limiting, structured audit logs.
 
 > If runtime routes differ from this catalogue, update the relevant OpenAPI file first and regenerate this document as part of the same change set.
