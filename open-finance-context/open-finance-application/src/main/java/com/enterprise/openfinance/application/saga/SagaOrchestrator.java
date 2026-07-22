@@ -5,6 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.enterprise.openfinance.application.saga.model.*;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -68,7 +70,7 @@ public class SagaOrchestrator {
             .exceptionally(throwable -> {
                 log.error("❌ Failed to start saga: {}", sagaId, throwable);
                 activeSagas.remove(sagaId);
-                throw new SagaStartException("Failed to start saga: " + sagaId, throwable);
+                throw new SagaStartException(sagaId, "Failed to start saga: " + sagaId.getValue(), throwable);
             });
     }
 
@@ -152,14 +154,13 @@ public class SagaOrchestrator {
             var future = stepExecution.get();
             
             // Add timeout handling
-            var timeoutFuture = CompletableFuture.delayedExecutor(timeout.toMillis(), 
-                java.util.concurrent.TimeUnit.MILLISECONDS)
-                .execute(() -> {
+            var timeoutFuture = CompletableFuture.runAsync(() -> {
                     if (!future.isDone()) {
                         future.completeExceptionally(
                             new TimeoutException("Step timeout after: " + timeout));
                     }
-                });
+                }, CompletableFuture.delayedExecutor(timeout.toMillis(), 
+                java.util.concurrent.TimeUnit.MILLISECONDS));
 
             return future.whenComplete((result, throwable) -> {
                 // Cancel timeout if step completes before timeout
@@ -271,7 +272,7 @@ public class SagaOrchestrator {
         var saga = activeSagas.get(sagaId);
         if (saga == null) {
             return CompletableFuture.failedFuture(
-                new SagaNotFoundException("Saga not found: " + sagaId));
+                new SagaNotFoundException(sagaId));
         }
 
         log.info("🎉 Completing saga: {}", sagaId);
@@ -302,7 +303,7 @@ public class SagaOrchestrator {
         var saga = activeSagas.get(sagaId);
         if (saga == null) {
             return CompletableFuture.failedFuture(
-                new SagaNotFoundException("Saga not found: " + sagaId));
+                new SagaNotFoundException(sagaId));
         }
 
         log.warn("⚠️ Aborting saga: {} - Reason: {}", sagaId, reason);

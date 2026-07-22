@@ -17,7 +17,6 @@ public class ParticipantValidatedEvent implements DomainEvent {
     private final Instant occurredAt;
     private final String correlationId;
     private final String causationId;
-    private final Long version;
 
     @Override
     public String getAggregateId() {
@@ -39,10 +38,5 @@ public class ParticipantValidatedEvent implements DomainEvent {
         );
     }
 
-    public static ParticipantValidatedEventBuilder builder() {
-        return new ParticipantValidatedEventBuilder()
-            .correlationId(UUID.randomUUID().toString())
-            .causationId(UUID.randomUUID().toString())
-            .version(1L);
-    }
+    
 }

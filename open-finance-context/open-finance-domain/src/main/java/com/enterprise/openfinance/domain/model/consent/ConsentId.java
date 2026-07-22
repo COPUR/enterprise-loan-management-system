@@ -1,6 +1,6 @@
 package com.enterprise.openfinance.domain.model.consent;
 
-import com.enterprise.shared.domain.ValueObject;
+import com.bank.shared.kernel.domain.ValueObject;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 
@@ -12,8 +12,7 @@ import java.util.UUID;
  */
 @Getter
 @EqualsAndHashCode
-@ValueObject
-public final class ConsentId {
+public final class ConsentId implements ValueObject {
     
     private final String value;
     
@@ -22,6 +21,10 @@ public final class ConsentId {
             throw new IllegalArgumentException("Consent ID cannot be null or empty");
         }
         this.value = value.trim();
+    }
+    
+    public String getValue() {
+        return value;
     }
     
     /**

@@ -28,10 +28,10 @@ dependencies {
     implementation 'org.threeten:threeten-extra:1.7.2'
     
     // Domain testing
-    testImplementation 'org.mockito:mockito-core:5.8.0'
-    testImplementation 'org.mockito:mockito-junit-jupiter:5.8.0'
+    testImplementation 'org.mockito:mockito-core:5.22.0'
+    testImplementation 'org.mockito:mockito-junit-jupiter:5.22.0'
     testImplementation 'net.jqwik:jqwik:1.8.2'
-    testImplementation 'com.tngtech.archunit:archunit-junit5:1.2.1'
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.1'
 }
 
 // Domain-specific test configuration

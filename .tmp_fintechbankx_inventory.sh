@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-base='/Users/alicopur/Documents/GitHub'
-out_base='/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/.tmp_fbx'
+base='<workspace-root>'
+out_base='<workspace-root>/enterprise-loan-management-system/.tmp_fbx'
 mkdir -p "$out_base"
 repos_file="$out_base/repos_canonical.txt"
 inv_file="$out_base/arch_doc_inventory.tsv"
@@ -50,7 +50,7 @@ while IFS= read -r repo; do
 done < "$repos_file"
 python3 - <<'PY' > "$summary_file"
 from pathlib import Path
-base=Path('/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/.tmp_fbx')
+base=Path('<workspace-root>/enterprise-loan-management-system/.tmp_fbx')
 rows=(base/'arch_doc_inventory.tsv').read_text().splitlines()
 repo_counts=[]
 for line in rows:

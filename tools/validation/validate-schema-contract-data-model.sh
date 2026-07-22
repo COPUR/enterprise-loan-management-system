@@ -20,4 +20,4 @@ fi
   :payment-context:payment-infrastructure:test \
   :risk-context:risk-infrastructure:test \
   :compliance-context:compliance-infrastructure:test \
-  --tests '*SchemaContractIntegrationTest'
+  --tests '*OpenApiContractTest'

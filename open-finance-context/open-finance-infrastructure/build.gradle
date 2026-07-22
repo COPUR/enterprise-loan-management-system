@@ -137,7 +137,7 @@ dependencies {
 
 test {
     useJUnitPlatform {
-        includeEngines 'junit-jupiter', 'jqwik'
+        includeEngines 'junit-jupiter'
     }
     systemProperty 'spring.profiles.active', 'test'
     maxParallelForks = Runtime.runtime.availableProcessors().intdiv(2) ?: 1

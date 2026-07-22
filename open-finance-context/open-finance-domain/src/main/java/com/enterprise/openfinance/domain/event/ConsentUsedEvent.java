@@ -24,7 +24,6 @@ public class ConsentUsedEvent implements DomainEvent {
     private final Instant occurredAt;
     private final String correlationId;
     private final String causationId;
-    private final Long version;
 
     public enum AccessType {
         ACCOUNT_INFORMATION,
@@ -55,10 +54,5 @@ public class ConsentUsedEvent implements DomainEvent {
         );
     }
 
-    public static ConsentUsedEventBuilder builder() {
-        return new ConsentUsedEventBuilder()
-            .correlationId(UUID.randomUUID().toString())
-            .causationId(UUID.randomUUID().toString())
-            .version(1L);
-    }
+    
 }

@@ -1,6 +1,6 @@
 # Wave 3 and Wave 4 Guardrail Progress (2026-03-15)
 
-Planning status is tracked in `/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/pr-ready-backlog-by-team.md` (canonical board). This file is execution evidence only.
+Planning status is tracked in `<workspace-root>/enterprise-loan-management-system/docs/enterprisearchitecture/implementation-development/transformation/outputs/pr-ready-backlog-by-team.md` (canonical board). This file is execution evidence only.
 
 ## Scope completed
 - Enforced CI required checks (`ci/build`, `ci/test`, `ci/security`) on Wave 3 and full Wave 4 target repos.

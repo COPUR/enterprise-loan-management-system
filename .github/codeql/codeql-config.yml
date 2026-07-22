@@ -1,0 +1,17 @@
+name: "Enterprise Loan Management CodeQL"
+
+disable-default-queries: false
+
+queries:
+  - uses: security-extended
+  - uses: security-and-quality
+
+paths-ignore:
+  - "**/build/**"
+  - "**/.gradle/**"
+  - "**/node_modules/**"
+  - "**/.DS_Store"
+  - ".guardrail-npm-metadata-cache.json"
+  - ".tmp_*/**"
+  - "archive/**"
+  - "docs/**"

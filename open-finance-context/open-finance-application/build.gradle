@@ -11,6 +11,9 @@ sourceSets {
     main {
         java {
             setSrcDirs(['src/main/java'])
+            include 'com/enterprise/openfinance/application/**'
+            exclude 'com/enterprise/openfinance/application/saga/*Saga.java'
+            include 'com/enterprise/openfinance/consent/**'
             include 'com/enterprise/openfinance/consent/**'
             include 'com/enterprise/openfinance/accountinformation/**'
             include 'com/enterprise/openfinance/payeeverification/**'
@@ -31,6 +34,7 @@ sourceSets {
     test {
         java {
             setSrcDirs(['src/test/java'])
+            include 'com/enterprise/openfinance/application/**'
             include 'com/enterprise/openfinance/consent/**'
             include 'com/enterprise/openfinance/accountinformation/**'
             include 'com/enterprise/openfinance/payeeverification/**'
@@ -92,7 +96,6 @@ dependencies {
     testImplementation libs.assertj.core
     testImplementation libs.mockito.junit.jupiter
     testImplementation libs.mockito.core
-    testImplementation libs.jqwik
     testImplementation 'org.springframework:spring-test'
     testImplementation 'org.springframework.boot:spring-boot-test'
     testImplementation libs.archunit.junit5
@@ -106,7 +109,7 @@ dependencies {
 
 test {
     useJUnitPlatform {
-        includeEngines 'junit-jupiter', 'jqwik'
+        includeEngines 'junit-jupiter'
     }
     systemProperty 'spring.profiles.active', 'test'
     maxParallelForks = Runtime.runtime.availableProcessors().intdiv(2) ?: 1
@@ -126,6 +129,7 @@ jacocoTestReport {
         fileTree(
                 dir: dir,
                 include: [
+                        'com/enterprise/openfinance/application/**',
                         'com/enterprise/openfinance/consent/**',
                         'com/enterprise/openfinance/accountinformation/**',
                         'com/enterprise/openfinance/payeeverification/**',

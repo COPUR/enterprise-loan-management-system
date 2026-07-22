@@ -1,4 +1,4 @@
-package com.masrufi.framework.infrastructure.security;
+    package com.masrufi.framework.infrastructure.security;
 
 // Local stubs — replace com.bank.infrastructure.security.{FAPISecurityValidator,FAPISecurityException}
 import org.slf4j.Logger;

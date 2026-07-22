@@ -6,6 +6,7 @@ import lombok.Singular;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +32,8 @@ public class SagaExecution {
     private Instant compensationCompletedAt;
     
     // Steps and compensations
-    @Singular
-    private List<SagaStep> steps;
+    @Builder.Default
+    private List<SagaStep> steps = new ArrayList<>();
     
     // Compensations in execution order (LinkedHashMap preserves insertion order)
     @Builder.Default

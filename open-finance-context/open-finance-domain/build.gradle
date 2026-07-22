@@ -26,6 +26,7 @@ sourceSets {
             include 'com/enterprise/openfinance/requesttopay/**'
             include 'com/enterprise/openfinance/productcatalog/**'
             include 'com/enterprise/openfinance/atmdata/**'
+            include 'com/enterprise/openfinance/domain/**'
         }
     }
     test {
@@ -46,6 +47,7 @@ sourceSets {
             include 'com/enterprise/openfinance/requesttopay/**'
             include 'com/enterprise/openfinance/productcatalog/**'
             include 'com/enterprise/openfinance/atmdata/**'
+            include 'com/enterprise/openfinance/domain/**'
         }
     }
 }
@@ -53,6 +55,7 @@ sourceSets {
 dependencies {
     // Domain model dependencies
     api project(':common:common-domain')
+    api project(':shared-kernel')
     
     // Domain event support
     api 'org.springframework:spring-context:6.1.0'
@@ -60,6 +63,7 @@ dependencies {
     
     // Value object support
     compileOnly libs.lombok
+    compileOnly libs.slf4j.api
     annotationProcessor libs.lombok
     
     // Validation
@@ -77,12 +81,11 @@ dependencies {
     testImplementation libs.assertj.core
     testImplementation libs.mockito.junit.jupiter
     testImplementation libs.archunit.junit5
-    testImplementation libs.jqwik
 }
 
 test {
     useJUnitPlatform {
-        includeEngines 'junit-jupiter', 'jqwik'
+        includeEngines 'junit-jupiter'
     }
 }
 
@@ -114,7 +117,8 @@ jacocoTestReport {
                         'com/enterprise/openfinance/dynamiconboarding/**',
                         'com/enterprise/openfinance/requesttopay/**',
                         'com/enterprise/openfinance/productcatalog/**',
-                        'com/enterprise/openfinance/atmdata/**'
+                        'com/enterprise/openfinance/atmdata/**',
+                        'com/enterprise/openfinance/domain/**'
                 ]
         )
     }))

@@ -262,4 +262,4 @@ When activated, this agent will:
 7. Follow enterprise banking development workflows and conventions
 
 This agent is specialized for enterprise banking software development, maintaining architectural purity while delivering production-ready, regulatory-compliant banking systems.</content>
-<parameter name="filePath">/Users/alicopur/Documents/GitHub/enterprise-loan-management-system/banking-agent-factory-prompt.md
+<parameter name="filePath"><workspace-root>/enterprise-loan-management-system/banking-agent-factory-prompt.md

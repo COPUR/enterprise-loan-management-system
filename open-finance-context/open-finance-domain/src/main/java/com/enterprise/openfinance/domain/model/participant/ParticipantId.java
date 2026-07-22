@@ -10,14 +10,17 @@ import lombok.Getter;
  */
 @Getter
 @EqualsAndHashCode
-@ValueObject
-public final class ParticipantId {
+public final class ParticipantId implements ValueObject {
     
     private final String value;
     
     private ParticipantId(String value) {
         validateParticipantId(value);
         this.value = value.trim();
+    }
+    
+    public String getValue() {
+        return value;
     }
     
     /**

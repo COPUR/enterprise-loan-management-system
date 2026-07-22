@@ -3,10 +3,12 @@ package com.enterprise.openfinance.domain.model.participant;
 import com.enterprise.openfinance.domain.event.ParticipantDeactivatedEvent;
 import com.enterprise.openfinance.domain.event.ParticipantOnboardedEvent;
 import com.bank.shared.kernel.domain.Entity;
+import com.bank.shared.kernel.domain.AggregateRoot;
 import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -15,8 +17,7 @@ import java.util.Set;
  * Can be a bank, fintech, or other financial institution authorized to participate in data sharing.
  */
 @Getter
-@Entity
-public class Participant extends Entity<ParticipantId> {
+public class Participant extends AggregateRoot<ParticipantId> {
 
     private final ParticipantId id;
     private final String legalName;
@@ -42,12 +43,12 @@ public class Participant extends Entity<ParticipantId> {
         this.createdAt = LocalDateTime.now();
         this.certificates = new HashSet<>();
         
-        addDomainEvent(new ParticipantOnboardedEvent(
-                this.id,
-                this.legalName,
-                this.role,
-                this.createdAt
-        ));
+        addDomainEvent(ParticipantOnboardedEvent.builder()
+                .participantId(this.id)
+                .legalName(this.legalName)
+                .role(this.role)
+                .occurredAt(this.createdAt.toInstant(java.time.ZoneOffset.UTC))
+                .build());
     }
 
     /**
@@ -104,12 +105,12 @@ public class Participant extends Entity<ParticipantId> {
         
         this.registration = this.registration.suspend(reason);
         
-        addDomainEvent(new ParticipantDeactivatedEvent(
-                this.id,
-                this.legalName,
-                reason,
-                LocalDateTime.now()
-        ));
+        addDomainEvent(ParticipantDeactivatedEvent.builder()
+                .participantId(this.id)
+                .legalName(this.legalName)
+                .reason(reason)
+                .occurredAt(Instant.now())
+                .build());
     }
 
     /**

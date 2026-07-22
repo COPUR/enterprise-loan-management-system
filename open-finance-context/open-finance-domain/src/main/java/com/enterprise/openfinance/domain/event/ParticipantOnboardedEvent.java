@@ -13,18 +13,13 @@ import java.util.UUID;
 public class ParticipantOnboardedEvent implements DomainEvent {
     private final ParticipantId participantId;
     private final String legalName;
-    private final ParticipantRole role;
-    private final Instant occurredAt;
-    private final String correlationId;
-    private final String causationId;
-    private final Long version;
-
-    public enum ParticipantRole {
-        ASPSP, // Account Servicing Payment Service Provider
-        PISP,  // Payment Initiation Service Provider
-        AISP,  // Account Information Service Provider
-        CBPII  // Card Based Payment Instrument Issuer
-    }
+    private final com.enterprise.openfinance.domain.model.participant.ParticipantRole role;
+    @Builder.Default
+    private final Instant occurredAt = Instant.now();
+    @Builder.Default
+    private final String correlationId = UUID.randomUUID().toString();
+    @Builder.Default
+    private final String causationId = UUID.randomUUID().toString();
 
     @Override
     public String getAggregateId() {
@@ -46,10 +41,5 @@ public class ParticipantOnboardedEvent implements DomainEvent {
         );
     }
 
-    public static ParticipantOnboardedEventBuilder builder() {
-        return new ParticipantOnboardedEventBuilder()
-            .correlationId(UUID.randomUUID().toString())
-            .causationId(UUID.randomUUID().toString())
-            .version(1L);
-    }
+    
 }

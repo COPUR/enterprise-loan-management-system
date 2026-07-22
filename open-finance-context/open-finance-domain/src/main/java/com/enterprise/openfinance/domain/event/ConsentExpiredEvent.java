@@ -19,7 +19,6 @@ public class ConsentExpiredEvent implements DomainEvent {
     private final Instant occurredAt;
     private final String correlationId;
     private final String causationId;
-    private final Long version;
 
     @Override
     public String getAggregateId() {
@@ -41,10 +40,5 @@ public class ConsentExpiredEvent implements DomainEvent {
         );
     }
 
-    public static ConsentExpiredEventBuilder builder() {
-        return new ConsentExpiredEventBuilder()
-            .correlationId(UUID.randomUUID().toString())
-            .causationId(UUID.randomUUID().toString())
-            .version(1L);
-    }
+    
 }

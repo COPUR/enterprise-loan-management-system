@@ -49,7 +49,7 @@ Execution update (2026-03-17):
 ## 3. Validation Results
 
 Validation gates executed:
-- Local path leakage scan (`/Users/`, `alicopur`, `/home/`) across target repos: **PASS**
+- Local path leakage scan (local user-home and identity markers) across target repos: **PASS**
 - README local-link resolution check across target repos: **PASS**
 - Git cleanliness post-push for all 13 phase5 repos: **PASS**
 

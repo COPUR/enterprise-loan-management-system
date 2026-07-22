@@ -8,6 +8,7 @@ This repository now contains standards files and workflows, but some controls mu
 - `.github/SECURITY.md`
 - `.github/SUPPORT.md`
 - `.github/dependabot.yml`
+- `.github/codeql/codeql-config.yml`
 - `.github/release.yml`
 - `.github/pull_request_template.md`
 - `.github/ISSUE_TEMPLATE/*`
@@ -51,7 +52,7 @@ This repository now contains standards files and workflows, but some controls mu
 
 1. `Build and Test`
 2. `Dependency Review`
-3. `Analyze` (CodeQL)
+3. `Analyze` (CodeQL v4 Java no-build analysis with security-extended and security-and-quality queries)
 
 These checks must be required on all protected matrix branches:
 - `main` (or `master` while transition is active)

@@ -1,6 +1,6 @@
 package com.enterprise.openfinance.domain.port.output;
 
-import com.enterprise.openfinance.infrastructure.analytics.*;
+
 
 import java.time.LocalDate;
 import java.util.List;
@@ -32,4 +32,11 @@ public interface ConsentAnalyticsPort {
                                                                    String severity);
     
     CompletableFuture<Map<String, Object>> getRealTimeMetrics();
+    
+    // Domain DTOs for analytics
+    record ConsentMetricsSummary(int totalActive, int totalExpired, int totalRevoked) {}
+    record UsageAnalytics(String scope, long accessCount, LocalDate date) {}
+    record CustomerConsentPattern(String customerId, List<String> frequentScopes, String riskLevel) {}
+    record ComplianceReport(LocalDate date, int totalViolations, boolean passed) {}
+    record SecurityIncident(LocalDate date, String severity, String description) {}
 }
