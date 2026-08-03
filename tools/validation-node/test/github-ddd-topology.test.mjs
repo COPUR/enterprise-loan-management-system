@@ -4,11 +4,16 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_ADM_BACKLOG_PATH,
+  DEFAULT_PROGRAM_PROJECTS_PATH,
   DEFAULT_TOPOLOGY_PATH,
+  PROGRAM_PROJECT_FIELDS,
   admBacklogProjectValues,
+  buildProgramProjectBacklogs,
   buildProvisioningPlan,
   gitBlobSha,
   loadAdmBacklog,
+  loadCanonicalBacklog,
+  loadProgramProjects,
   loadTopology,
   parseArgs,
   planSatisfiesMinimum,
@@ -17,6 +22,7 @@ import {
   repositoryProjectValues,
   selectRepositories,
   validateAdmBacklog,
+  validateProgramProjects,
   validateTopology,
 } from "../src/bin/github-ddd-topology.mjs";
 
@@ -87,6 +93,44 @@ test("canonical ADM backlog covers ST-043 through ST-054 with governed project v
   assert.ok(errors.some((error) => error.includes("duplicate ADM backlog id: ST-043")));
   assert.ok(errors.some((error) => error.includes("missing ADM backlog item: ST-044")));
   assert.ok(errors.some((error) => error.includes("invalid Status: Unknown")));
+});
+
+test("program portfolio assigns all canonical epics and stories exactly once", () => {
+  const program = loadProgramProjects();
+  const backlog = loadCanonicalBacklog(program);
+  assert.equal(DEFAULT_PROGRAM_PROJECTS_PATH.endsWith("governance/github/program-projects.json"), true);
+  assert.deepEqual(validateProgramProjects(program, backlog), []);
+  assert.equal(backlog.epics.length, 15);
+  assert.equal(backlog.stories.length, 54);
+  assert.equal(PROGRAM_PROJECT_FIELDS.length, 8);
+
+  const projectBacklogs = buildProgramProjectBacklogs(program, backlog);
+  assert.deepEqual(projectBacklogs.map((project) => project.items.length), [14, 16, 12, 12]);
+  assert.deepEqual(
+    projectBacklogs.flatMap((project) => project.items.map((item) => item.id)).sort(),
+    Array.from({ length: 54 }, (_, index) => `ST-${String(index + 1).padStart(3, "0")}`),
+  );
+  const stories = new Map(projectBacklogs.flatMap((project) => project.items.map((item) => [item.id, item])));
+  assert.equal(stories.get("ST-001").status, "Backlog");
+  assert.equal(stories.get("ST-039").status, "In Progress");
+  assert.equal(stories.get("ST-043").status, "Ready");
+  assert.equal(stories.get("ST-039").fields["Delivery Gate"], "Not Started");
+});
+
+test("program portfolio validation rejects duplicate epic ownership and unknown status evidence", () => {
+  const program = structuredClone(loadProgramProjects());
+  const backlog = loadCanonicalBacklog(program);
+  program.projects[1].epics.push("EP-001");
+  program.statusOverrides["ST-999"] = { status: "Done", evidence: "missing.md" };
+  program.statusOverrides["ST-039"].evidence = "";
+  const errors = validateProgramProjects(program, backlog);
+  assert.ok(errors.some((error) => error.includes("epic assigned to multiple projects: EP-001")));
+  assert.ok(errors.some((error) => error.includes("status override references unknown story: ST-999")));
+  assert.ok(errors.some((error) => error.includes("ST-039: status override evidence is required")));
+  assert.throws(
+    () => loadCanonicalBacklog({ sourceBacklog: "../outside.md" }),
+    /must remain inside the repository/,
+  );
 });
 
 test("validation rejects permissive organization and repository governance", () => {
@@ -212,6 +256,11 @@ test("argument parser requires explicit apply inputs without changing defaults",
   assert.equal(args.org, "regulated-finance");
   assert.deepEqual(args.waves, [0, 2]);
   assert.equal(args.confirmOrg, "regulated-finance");
+  const programArgs = parseArgs([
+    "program-projects", "--program-file", "governance/github/program-projects.json",
+  ]);
+  assert.equal(programArgs.command, "program-projects");
+  assert.equal(programArgs.programFile.endsWith("governance/github/program-projects.json"), true);
   assert.equal(parseArgs([]).command, "validate");
   assert.equal(parseArgs(["govern", "--waves", "0", "--confirm-org", "fintechbankx"]).command, "govern");
   assert.equal(parseArgs(["portfolio", "--confirm-org", "fintechbankx"]).command, "portfolio");

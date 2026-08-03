@@ -88,6 +88,7 @@ This directory contains the complete Enterprise Architecture documentation for t
 - [ADM Cycle Closure - 2026-08-03](project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md)
 - [ADM Transition Backlog - 2026-08-03](project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md)
 - [ADM Retrospective - 2026-08-03](project-management/OPEN_FINANCE_ADM_RETROSPECTIVE_2026-08-03.md)
+- [GitHub Organization Project Portfolio - 2026-08-03](project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md)
 
 ### Requirements Management
 - [Requirements Repository](requirements-management/repository.md)

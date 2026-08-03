@@ -70,6 +70,7 @@ This documentation follows TOGAF Enterprise Architecture principles with BDAT (B
   - [Open Finance ADM Cycle Closure](enterprisearchitecture/project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md)
   - [Open Finance ADM Transition Backlog](enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md)
   - [Open Finance ADM Retrospective](enterprisearchitecture/project-management/OPEN_FINANCE_ADM_RETROSPECTIVE_2026-08-03.md)
+  - [GitHub Organization Project Portfolio](enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md)
 - **Standards**: Development and documentation standards
   - [Competitive Technology Analysis](enterprise-governance/standards/COMPETITIVE_TECHNOLOGY_ANALYSIS.md)
   - [Documentation Standards Complete](enterprise-governance/standards/DOCUMENTATION_STANDARDS_COMPLETE.md)

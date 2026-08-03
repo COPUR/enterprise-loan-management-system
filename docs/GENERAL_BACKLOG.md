@@ -47,6 +47,8 @@ This backlog consolidates enterprise-level work required to move from current-st
 - Open Finance ADM transition backlog and closure pack:
   `<repo-root>/docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md`
   `<repo-root>/docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md`
+- GitHub organization project portfolio and execution assignment:
+  `<repo-root>/docs/enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md`
 - ST-039 drill runbooks and evidence template:
   `<repo-root>/docs/operations/`
 

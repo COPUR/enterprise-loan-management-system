@@ -18,6 +18,21 @@ export const DEFAULT_ADM_BACKLOG_PATH = path.join(
   REPOSITORY_ROOT,
   "governance/github/open-finance-adm-backlog.json",
 );
+export const DEFAULT_PROGRAM_PROJECTS_PATH = path.join(
+  REPOSITORY_ROOT,
+  "governance/github/program-projects.json",
+);
+
+export const PROGRAM_PROJECT_FIELDS = [
+  { name: "Epic", type: "TEXT" },
+  { name: "Priority", type: "SINGLE_SELECT", options: ["P0", "P1", "P2", "P3"] },
+  { name: "Owning Team", type: "TEXT" },
+  { name: "Estimate", type: "TEXT" },
+  { name: "Dependencies", type: "TEXT" },
+  { name: "Delivery Gate", type: "SINGLE_SELECT", options: ["Not Started", "Evidence Pending", "Approved"] },
+  { name: "Risk", type: "SINGLE_SELECT", options: ["Regulatory", "High", "Medium", "Low"] },
+  { name: "Target", type: "SINGLE_SELECT", options: ["Production", "Architecture"] },
+];
 
 const KINDS = new Set(["service", "platform", "plugin", "contracts", "library", "governance"]);
 const MIGRATION_MODES = new Set(["extract", "slice", "bootstrap"]);
@@ -34,6 +49,7 @@ export function parseArgs(argv) {
     command: "validate",
     file: DEFAULT_TOPOLOGY_PATH,
     backlogFile: DEFAULT_ADM_BACKLOG_PATH,
+    programFile: DEFAULT_PROGRAM_PROJECTS_PATH,
     org: "",
     confirmOrg: "",
     waves: [],
@@ -54,6 +70,7 @@ export function parseArgs(argv) {
     }
     if (token === "--file") args.file = path.resolve(value);
     else if (token === "--backlog-file") args.backlogFile = path.resolve(value);
+    else if (token === "--program-file") args.programFile = path.resolve(value);
     else if (token === "--org") args.org = value;
     else if (token === "--confirm-org") args.confirmOrg = value;
     else if (token === "--waves") args.waves = value.split(",").map(Number);
@@ -68,6 +85,46 @@ export function loadTopology(filePath = DEFAULT_TOPOLOGY_PATH) {
 
 export function loadAdmBacklog(filePath = DEFAULT_ADM_BACKLOG_PATH) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
+}
+
+export function loadProgramProjects(filePath = DEFAULT_PROGRAM_PROJECTS_PATH) {
+  return JSON.parse(fs.readFileSync(filePath, "utf8"));
+}
+
+function resolveRepositoryFile(filePath, label) {
+  if (!String(filePath ?? "").trim()) throw new Error(`${label} is required`);
+  const resolved = path.resolve(REPOSITORY_ROOT, filePath);
+  const relative = path.relative(REPOSITORY_ROOT, resolved);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`${label} must remain inside the repository: ${filePath}`);
+  }
+  return resolved;
+}
+
+export function parseCanonicalBacklog(markdown) {
+  const epics = [];
+  const stories = [];
+  for (const line of markdown.split(/\r?\n/)) {
+    const cells = line.split("|").slice(1, -1).map((cell) => cell.trim());
+    if (/^EP-[0-9]{3}$/.test(cells[0] ?? "") && cells.length >= 6) {
+      epics.push({
+        id: cells[0], priority: cells[1], title: cells[2], description: cells[3],
+        estimate: Number.parseInt(cells[4], 10), owner: cells[5],
+      });
+    }
+    if (/^ST-[0-9]{3}$/.test(cells[0] ?? "") && cells.length >= 6) {
+      stories.push({
+        id: cells[0], epic: cells[1], priority: cells[2], title: cells[3],
+        estimate: Number.parseInt(cells[4], 10), dependencies: cells[5],
+      });
+    }
+  }
+  return { epics, stories };
+}
+
+export function loadCanonicalBacklog(program) {
+  const sourcePath = resolveRepositoryFile(program.sourceBacklog, "program projects sourceBacklog");
+  return parseCanonicalBacklog(fs.readFileSync(sourcePath, "utf8"));
 }
 
 function duplicates(values) {
@@ -118,6 +175,92 @@ export function validateAdmBacklog(backlog) {
     }
   }
   return errors;
+}
+
+export function validateProgramProjects(program, backlog) {
+  const errors = [];
+  if (program.schemaVersion !== 1) errors.push("program projects schemaVersion must be 1");
+  if (!String(program.organization ?? "").trim()) errors.push("program projects organization is required");
+  if (!Number.isInteger(program.portfolioProjectNumber) || program.portfolioProjectNumber < 1) {
+    errors.push("portfolioProjectNumber must be a positive integer");
+  }
+  if (!String(program.sourceBacklog ?? "").trim()) errors.push("program projects sourceBacklog is required");
+  const projects = Array.isArray(program.projects) ? program.projects : [];
+  const keys = projects.map((project) => project.key);
+  const titles = projects.map((project) => project.title);
+  for (const key of duplicates(keys)) errors.push(`duplicate program project key: ${key}`);
+  for (const title of duplicates(titles)) errors.push(`duplicate program project title: ${title}`);
+  const expectedEpicIds = backlog.epics.map((epic) => epic.id);
+  const storyIdsInBacklog = backlog.stories.map((story) => story.id);
+  for (const epic of duplicates(expectedEpicIds)) errors.push(`duplicate canonical epic: ${epic}`);
+  for (const story of duplicates(storyIdsInBacklog)) errors.push(`duplicate canonical story: ${story}`);
+  const assignedEpicIds = projects.flatMap((project) => project.epics ?? []);
+  for (const epic of duplicates(assignedEpicIds)) errors.push(`epic assigned to multiple projects: ${epic}`);
+  for (const epic of expectedEpicIds) {
+    if (!assignedEpicIds.includes(epic)) errors.push(`epic missing from program projects: ${epic}`);
+  }
+  for (const epic of assignedEpicIds) {
+    if (!expectedEpicIds.includes(epic)) errors.push(`unknown epic in program projects: ${epic}`);
+  }
+  for (const project of projects) {
+    const label = project.key ?? "<missing>";
+    if (!String(project.title ?? "").trim()) errors.push(`${label}: title is required`);
+    if (!String(project.description ?? "").trim()) errors.push(`${label}: description is required`);
+    if (!String(project.readme ?? "").trim()) errors.push(`${label}: readme is required`);
+    if (!Array.isArray(project.epics) || project.epics.length === 0) errors.push(`${label}: epics are required`);
+  }
+  const storyIds = new Set(storyIdsInBacklog);
+  const allowedStatuses = new Set(["Backlog", "Ready", "In Progress", "Review", "Gate", "Done"]);
+  for (const [storyId, override] of Object.entries(program.statusOverrides ?? {})) {
+    if (!storyIds.has(storyId)) errors.push(`status override references unknown story: ${storyId}`);
+    if (!allowedStatuses.has(override.status)) errors.push(`${storyId}: invalid status override: ${override.status}`);
+    if (!String(override.evidence ?? "").trim()) errors.push(`${storyId}: status override evidence is required`);
+    else if (!fs.existsSync(resolveRepositoryFile(override.evidence, `${storyId} status override evidence`))) {
+      errors.push(`${storyId}: status override evidence does not exist: ${override.evidence}`);
+    }
+  }
+  const epicIds = new Set(expectedEpicIds);
+  for (const story of backlog.stories) {
+    if (!epicIds.has(story.epic)) errors.push(`${story.id}: unknown epic: ${story.epic}`);
+    if (!new Set(["P0", "P1", "P2", "P3"]).has(story.priority)) {
+      errors.push(`${story.id}: invalid priority: ${story.priority}`);
+    }
+    if (!Number.isInteger(story.estimate) || story.estimate < 1) errors.push(`${story.id}: invalid estimate`);
+  }
+  return errors;
+}
+
+export function buildProgramProjectBacklogs(program, backlog) {
+  const epicById = new Map(backlog.epics.map((epic) => [epic.id, epic]));
+  const projectByEpic = new Map(
+    program.projects.flatMap((project) => project.epics.map((epic) => [epic, project])),
+  );
+  const projects = new Map(program.projects.map((project) => [project.key, { ...project, items: [] }]));
+  const risks = { P0: "Regulatory", P1: "High", P2: "Medium", P3: "Low" };
+  for (const story of backlog.stories) {
+    const project = projectByEpic.get(story.epic);
+    const epic = epicById.get(story.epic);
+    const override = program.statusOverrides?.[story.id];
+    projects.get(project.key).items.push({
+      ...story,
+      epicTitle: epic.title,
+      owner: epic.owner,
+      status: override?.status ?? "Backlog",
+      evidence: override?.evidence ?? program.sourceBacklog,
+      fields: {
+        Status: override?.status ?? "Backlog",
+        Epic: `${story.epic} ${epic.title}`,
+        Priority: story.priority,
+        "Owning Team": epic.owner,
+        Estimate: `${story.estimate} SP`,
+        Dependencies: story.dependencies,
+        "Delivery Gate": "Not Started",
+        Risk: risks[story.priority],
+        Target: "Production",
+      },
+    });
+  }
+  return [...projects.values()];
 }
 
 export function validateTopology(topology) {
@@ -375,7 +518,7 @@ function ensureRepository(org, repository) {
 }
 
 function ensureProject(org, project) {
-  const listed = runGh(["project", "list", "--owner", org, "--format", "json"]);
+  const listed = runGh(["project", "list", "--owner", org, "--limit", "100", "--format", "json"]);
   const payload = JSON.parse(listed.stdout || "[]");
   const projects = Array.isArray(payload) ? payload : (payload.projects ?? []);
   let current = projects.find((candidate) => candidate.title === project.title);
@@ -386,6 +529,16 @@ function ensureProject(org, project) {
   const number = current.number ?? current.project?.number;
   if (!number) throw new Error(`could not determine project number for ${project.title}`);
   return number;
+}
+
+function ensureProjectMetadata(org, projectNumber, project) {
+  runGh([
+    "project", "edit", String(projectNumber), "--owner", org,
+    "--title", project.title,
+    "--description", project.description,
+    "--readme", project.readme,
+    "--visibility", "PRIVATE",
+  ]);
 }
 
 function ensureProjectFields(org, projectNumber, fields) {
@@ -670,6 +823,28 @@ function ensureAdmBacklogItems(org, projectNumber, backlog) {
   return { created, total: backlog.items.length };
 }
 
+function ensureProgramBacklogItems(org, projectNumber, projectBacklog, sourceBacklog) {
+  const project = projectConfiguration(org, projectNumber);
+  const itemsByTitle = new Map(
+    project.items.nodes.filter((item) => item.content?.title).map((item) => [item.content.title, item]),
+  );
+  let created = 0;
+  for (const backlogItem of projectBacklog.items) {
+    const title = `[Backlog] ${backlogItem.id} ${backlogItem.title}`;
+    let item = itemsByTitle.get(title);
+    if (!item) {
+      const body = `Epic: ${backlogItem.epic} ${backlogItem.epicTitle}\nPriority: ${backlogItem.priority}\nEstimate: ${backlogItem.estimate} SP\nOwning team: ${backlogItem.owner}\nDependencies: ${backlogItem.dependencies}\n\nStatus evidence: ${backlogItem.evidence}\nCanonical backlog: ${sourceBacklog}\n\nStatus is derived conservatively from current repository evidence. Historical claims do not authorize closure or production use. Delivery Gate remains Not Started.`;
+      const mutation = `mutation { addProjectV2DraftIssue(input:{projectId:${JSON.stringify(project.id)},title:${JSON.stringify(title)},body:${JSON.stringify(body)}}) { projectItem { id } } }`;
+      const result = runGhJson(["api", "graphql", "-f", `query=${mutation}`]);
+      item = result.data.addProjectV2DraftIssue.projectItem;
+      itemsByTitle.set(title, item);
+      created += 1;
+    }
+    runGh(["api", "graphql", "-f", `query=${projectFieldMutation(project, item.id, backlogItem.fields)}`]);
+  }
+  return { created, total: projectBacklog.items.length };
+}
+
 function ensureProjectStatus(org, projectNumber, expectedOptions) {
   const project = projectConfiguration(org, projectNumber);
   const status = project.fields.nodes.find((field) => field.name === "Status");
@@ -792,6 +967,37 @@ export function applyAdmBacklog(topology, backlog, { org = "", confirmOrg = "" }
   return { ...result, projectNumber };
 }
 
+export function applyProgramProjects(topology, program, backlog, { org = "", confirmOrg = "" } = {}) {
+  const organization = org || topology.organization.login;
+  if (program.organization !== organization) {
+    throw new Error(`program projects target ${program.organization}, requested ${organization}`);
+  }
+  if (confirmOrg !== organization) {
+    throw new Error(`refusing GitHub writes: pass --confirm-org ${organization}`);
+  }
+  runGh(["auth", "status"]);
+  runGh(["api", `orgs/${organization}`]);
+  const projectBacklogs = buildProgramProjectBacklogs(program, backlog);
+  const results = [];
+  for (const projectBacklog of projectBacklogs) {
+    const projectNumber = ensureProject(organization, projectBacklog);
+    if (projectNumber === program.portfolioProjectNumber) {
+      throw new Error(`${projectBacklog.title}: execution project resolved to portfolio project ${projectNumber}`);
+    }
+    ensureProjectMetadata(organization, projectNumber, projectBacklog);
+    ensureProjectFields(organization, projectNumber, PROGRAM_PROJECT_FIELDS);
+    ensureProjectStatus(organization, projectNumber, topology.organization.project.statusOptions);
+    const result = ensureProgramBacklogItems(
+      organization,
+      projectNumber,
+      projectBacklog,
+      program.sourceBacklog,
+    );
+    results.push({ key: projectBacklog.key, title: projectBacklog.title, projectNumber, ...result });
+  }
+  return results;
+}
+
 export function planSatisfiesMinimum(actual, minimum) {
   const ranks = new Map([
     ["free", 0],
@@ -828,10 +1034,11 @@ export function applyPlan(plan, { confirmOrg = "" } = {}) {
 }
 
 export function usage() {
-  return `Usage: node github-ddd-topology.mjs [validate|plan|apply|govern|portfolio|adm-backlog] [options]\n\n`
+  return `Usage: node github-ddd-topology.mjs [validate|plan|apply|govern|portfolio|adm-backlog|program-projects] [options]\n\n`
     + `Options:\n`
     + `  --file PATH          Topology YAML (default: governance/github/organization-topology.yaml)\n`
     + `  --backlog-file PATH  ADM backlog JSON (default: governance/github/open-finance-adm-backlog.json)\n`
+    + `  --program-file PATH  Program projects JSON (default: governance/github/program-projects.json)\n`
     + `  --org LOGIN          Override the manifest organization login\n`
     + `  --waves 0,1,2        Limit repository provisioning to migration waves\n`
     + `  --confirm-org LOGIN  Required exact confirmation for apply\n`;
@@ -855,6 +1062,17 @@ export function main(argv = process.argv.slice(2)) {
     const backlogErrors = validateAdmBacklog(admBacklog);
     if (backlogErrors.length > 0) {
       for (const error of backlogErrors) process.stderr.write(`ERROR: ${error}\n`);
+      return 1;
+    }
+  }
+  let program;
+  let canonicalBacklog;
+  if (args.command === "program-projects") {
+    program = loadProgramProjects(args.programFile);
+    canonicalBacklog = loadCanonicalBacklog(program);
+    const programErrors = validateProgramProjects(program, canonicalBacklog);
+    if (programErrors.length > 0) {
+      for (const error of programErrors) process.stderr.write(`ERROR: ${error}\n`);
       return 1;
     }
   }
@@ -888,6 +1106,18 @@ export function main(argv = process.argv.slice(2)) {
   if (args.command === "adm-backlog") {
     const result = applyAdmBacklog(topology, admBacklog, { org: args.org, confirmOrg: args.confirmOrg });
     process.stdout.write(`Assigned ${result.total} ADM backlog items to project ${result.projectNumber}; created ${result.created}\n`);
+    return 0;
+  }
+  if (args.command === "program-projects") {
+    const results = applyProgramProjects(
+      topology,
+      program,
+      canonicalBacklog,
+      { org: args.org, confirmOrg: args.confirmOrg },
+    );
+    for (const result of results) {
+      process.stdout.write(`Assigned ${result.total} stories to project ${result.projectNumber} (${result.title}); created ${result.created}\n`);
+    }
     return 0;
   }
   throw new Error(`unknown command: ${args.command}`);
