@@ -32,6 +32,7 @@ All 34 repository shells in the approved DDD topology are administratively provi
 | Project views | PASS | Portfolio Roadmap, Service Extraction Board, Regulatory Readiness, Team Workload, Cutover Dashboard |
 | Project linkage | PASS | All 34 repositories and all 11 teams are linked to Project `#1` |
 | Portfolio assignment | PASS | All 34 topology repositories have Project items with Status, Wave, Bounded Context, Repository Type, Owning Team, Cutover Gate, Risk, and Target; repeat execution created 0 duplicate items |
+| ADM transition backlog | PASS | Project `#1` contains the 12 governed `ST-043` through `ST-054` implementation items in addition to the 34 repository portfolio items; all 12 carry ownership, wave, risk and target metadata, remain at `Cutover Gate: Not Started`, and repeat synchronization created 0 duplicate items |
 | Vulnerability alerts and automated fixes | PASS | Enablement API completed for all 34 repositories |
 | Production authority | BLOCKED | Repository shells contain governance scaffolding only; no service source, history, credentials, data, event authority, or traffic has moved from the monorepo |
 | Private repository rulesets | BLOCKED | GitHub API returns `403 Upgrade to GitHub Team to enable this feature` |
@@ -58,6 +59,10 @@ node tools/validation-node/src/bin/github-ddd-topology.mjs govern \
   --waves 0,1,2,3,4,5 \
   --org fintechbankx \
   --confirm-org fintechbankx
+
+node tools/validation-node/src/bin/github-ddd-topology.mjs adm-backlog \
+  --org fintechbankx \
+  --confirm-org fintechbankx
 ```
 
-The `govern` command is idempotent for organization settings, teams, Project fields/views, repository settings, and managed baseline files. It returns exit code `2` while mandatory external gates remain blocked.
+The `govern` command is idempotent for organization settings, teams, Project fields/views, repository settings, and managed baseline files. The `adm-backlog` command is idempotent for the 12 governed transition items and their Project metadata. `govern` returns exit code `2` while mandatory external gates remain blocked.

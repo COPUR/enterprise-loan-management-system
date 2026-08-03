@@ -39,6 +39,9 @@ This index maps the current, active documentation set and reflects the latest re
 - `enterprisearchitecture/data-architecture/overview.md`
 - `enterprisearchitecture/application-architecture/integration-catalog.md`
 - `enterprisearchitecture/technology-radar/current-stack.md`
+- `enterprisearchitecture/project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md`
+- `enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md`
+- `enterprisearchitecture/project-management/OPEN_FINANCE_ADM_RETROSPECTIVE_2026-08-03.md`
 - `enterprisearchitecture/implementation-development/README-TESTING.md`
 - `enterprisearchitecture/implementation-development/MASTER_IMPLEMENTATION_CHECKLIST.md`
 - `enterprisearchitecture/implementation-development/MICROSERVICES_TRANSFORMATION_TASK_LIST.md`

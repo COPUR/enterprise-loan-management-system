@@ -14,6 +14,10 @@ export const DEFAULT_TOPOLOGY_PATH = path.join(
   REPOSITORY_ROOT,
   "governance/github/organization-topology.yaml",
 );
+export const DEFAULT_ADM_BACKLOG_PATH = path.join(
+  REPOSITORY_ROOT,
+  "governance/github/open-finance-adm-backlog.json",
+);
 
 const KINDS = new Set(["service", "platform", "plugin", "contracts", "library", "governance"]);
 const MIGRATION_MODES = new Set(["extract", "slice", "bootstrap"]);
@@ -29,6 +33,7 @@ export function parseArgs(argv) {
   const args = {
     command: "validate",
     file: DEFAULT_TOPOLOGY_PATH,
+    backlogFile: DEFAULT_ADM_BACKLOG_PATH,
     org: "",
     confirmOrg: "",
     waves: [],
@@ -48,6 +53,7 @@ export function parseArgs(argv) {
       throw new Error(`missing value for ${token}`);
     }
     if (token === "--file") args.file = path.resolve(value);
+    else if (token === "--backlog-file") args.backlogFile = path.resolve(value);
     else if (token === "--org") args.org = value;
     else if (token === "--confirm-org") args.confirmOrg = value;
     else if (token === "--waves") args.waves = value.split(",").map(Number);
@@ -60,6 +66,10 @@ export function loadTopology(filePath = DEFAULT_TOPOLOGY_PATH) {
   return parseYamlObject(fs.readFileSync(filePath, "utf8"));
 }
 
+export function loadAdmBacklog(filePath = DEFAULT_ADM_BACKLOG_PATH) {
+  return JSON.parse(fs.readFileSync(filePath, "utf8"));
+}
+
 function duplicates(values) {
   const seen = new Set();
   return values.filter((value) => {
@@ -67,6 +77,47 @@ function duplicates(values) {
     seen.add(value);
     return false;
   });
+}
+
+export function validateAdmBacklog(backlog) {
+  const errors = [];
+  if (backlog.schemaVersion !== 1) errors.push("ADM backlog schemaVersion must be 1");
+  if (!String(backlog.cycle ?? "").trim()) errors.push("ADM backlog cycle is required");
+  if (!Number.isInteger(backlog.projectNumber) || backlog.projectNumber < 1) {
+    errors.push("ADM backlog projectNumber must be a positive integer");
+  }
+  const items = Array.isArray(backlog.items) ? backlog.items : [];
+  const expectedIds = Array.from({ length: 12 }, (_, index) => `ST-${String(index + 43).padStart(3, "0")}`);
+  const actualIds = items.map((item) => item.id);
+  for (const id of duplicates(actualIds)) errors.push(`duplicate ADM backlog id: ${id}`);
+  for (const id of actualIds) {
+    if (!expectedIds.includes(id)) errors.push(`unexpected ADM backlog item: ${id}`);
+  }
+  for (const id of expectedIds) {
+    if (!actualIds.includes(id)) errors.push(`missing ADM backlog item: ${id}`);
+  }
+  const allowed = {
+    Status: new Set(["Backlog", "Ready"]),
+    "Repository Type": new Set(["Service", "Platform", "Plugin", "Governance"]),
+    "Cutover Gate": new Set(["Not Started"]),
+    Risk: new Set(["High", "Regulatory"]),
+    Target: new Set(["Production"]),
+  };
+  for (const item of items) {
+    const label = item.id ?? "<missing>";
+    if (!/^ST-[0-9]{3}$/.test(label)) errors.push(`invalid ADM backlog id: ${label}`);
+    if (!String(item.title ?? "").trim()) errors.push(`${label}: title is required`);
+    if (!String(item.outcome ?? "").trim()) errors.push(`${label}: outcome is required`);
+    const fields = item.fields ?? {};
+    for (const [name, options] of Object.entries(allowed)) {
+      if (!options.has(fields[name])) errors.push(`${label}: invalid ${name}: ${fields[name]}`);
+    }
+    if (!/^Wave [0-5]$/.test(fields.Wave ?? "")) errors.push(`${label}: invalid Wave: ${fields.Wave}`);
+    for (const name of ["Bounded Context", "Owning Team"]) {
+      if (!String(fields[name] ?? "").trim()) errors.push(`${label}: ${name} is required`);
+    }
+  }
+  return errors;
 }
 
 export function validateTopology(topology) {
@@ -549,6 +600,10 @@ export function repositoryProjectValues(repository) {
   };
 }
 
+export function admBacklogProjectValues(item) {
+  return { ...item.fields };
+}
+
 function projectFieldMutation(project, itemId, values) {
   const fields = new Map(project.fields.nodes.map((field) => [field.name, field]));
   const mutations = [];
@@ -591,6 +646,28 @@ function ensurePortfolioItems(org, projectNumber, repositories) {
     runGh(["api", "graphql", "-f", `query=${projectFieldMutation(project, item.id, repositoryProjectValues(repository))}`]);
   }
   return { created, total: repositories.length };
+}
+
+function ensureAdmBacklogItems(org, projectNumber, backlog) {
+  const project = projectConfiguration(org, projectNumber);
+  const itemsByTitle = new Map(
+    project.items.nodes.filter((item) => item.content?.title).map((item) => [item.content.title, item]),
+  );
+  let created = 0;
+  for (const backlogItem of backlog.items) {
+    const title = `[ADM Backlog] ${backlogItem.id} ${backlogItem.title}`;
+    let item = itemsByTitle.get(title);
+    if (!item) {
+      const body = `ADM cycle: ${backlog.cycle}\nAccountable team: @${org}/${backlogItem.fields["Owning Team"]}\n\n${backlogItem.outcome}\n\nDetailed acceptance evidence: docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md\n\nThis backlog item does not transfer source or production authority. Cutover remains Not Started.`;
+      const mutation = `mutation { addProjectV2DraftIssue(input:{projectId:${JSON.stringify(project.id)},title:${JSON.stringify(title)},body:${JSON.stringify(body)}}) { projectItem { id } } }`;
+      const result = runGhJson(["api", "graphql", "-f", `query=${mutation}`]);
+      item = result.data.addProjectV2DraftIssue.projectItem;
+      itemsByTitle.set(title, item);
+      created += 1;
+    }
+    runGh(["api", "graphql", "-f", `query=${projectFieldMutation(project, item.id, admBacklogProjectValues(backlogItem))}`]);
+  }
+  return { created, total: backlog.items.length };
 }
 
 function ensureProjectStatus(org, projectNumber, expectedOptions) {
@@ -698,6 +775,23 @@ export function applyPortfolio(topology, { org = "", confirmOrg = "" } = {}) {
   return { ...result, projectNumber };
 }
 
+export function applyAdmBacklog(topology, backlog, { org = "", confirmOrg = "" } = {}) {
+  const organization = org || topology.organization.login;
+  if (confirmOrg !== organization) {
+    throw new Error(`refusing GitHub writes: pass --confirm-org ${organization}`);
+  }
+  runGh(["auth", "status"]);
+  runGh(["api", `orgs/${organization}`]);
+  const projectNumber = ensureProject(organization, topology.organization.project);
+  if (projectNumber !== backlog.projectNumber) {
+    throw new Error(`ADM backlog targets project ${backlog.projectNumber}, found ${projectNumber}`);
+  }
+  ensureProjectFields(organization, projectNumber, topology.organization.project.fields);
+  ensureProjectStatus(organization, projectNumber, topology.organization.project.statusOptions);
+  const result = ensureAdmBacklogItems(organization, projectNumber, backlog);
+  return { ...result, projectNumber };
+}
+
 export function planSatisfiesMinimum(actual, minimum) {
   const ranks = new Map([
     ["free", 0],
@@ -734,9 +828,10 @@ export function applyPlan(plan, { confirmOrg = "" } = {}) {
 }
 
 export function usage() {
-  return `Usage: node github-ddd-topology.mjs [validate|plan|apply|govern|portfolio] [options]\n\n`
+  return `Usage: node github-ddd-topology.mjs [validate|plan|apply|govern|portfolio|adm-backlog] [options]\n\n`
     + `Options:\n`
     + `  --file PATH          Topology YAML (default: governance/github/organization-topology.yaml)\n`
+    + `  --backlog-file PATH  ADM backlog JSON (default: governance/github/open-finance-adm-backlog.json)\n`
     + `  --org LOGIN          Override the manifest organization login\n`
     + `  --waves 0,1,2        Limit repository provisioning to migration waves\n`
     + `  --confirm-org LOGIN  Required exact confirmation for apply\n`;
@@ -753,6 +848,15 @@ export function main(argv = process.argv.slice(2)) {
   if (errors.length > 0) {
     for (const error of errors) process.stderr.write(`ERROR: ${error}\n`);
     return 1;
+  }
+  let admBacklog;
+  if (args.command === "adm-backlog") {
+    admBacklog = loadAdmBacklog(args.backlogFile);
+    const backlogErrors = validateAdmBacklog(admBacklog);
+    if (backlogErrors.length > 0) {
+      for (const error of backlogErrors) process.stderr.write(`ERROR: ${error}\n`);
+      return 1;
+    }
   }
   const plan = buildProvisioningPlan(topology, { org: args.org, waves: args.waves });
   if (args.command === "validate") {
@@ -779,6 +883,11 @@ export function main(argv = process.argv.slice(2)) {
   if (args.command === "portfolio") {
     const result = applyPortfolio(topology, { org: args.org, confirmOrg: args.confirmOrg });
     process.stdout.write(`Assigned ${result.total} repositories to project ${result.projectNumber}; created ${result.created} portfolio items\n`);
+    return 0;
+  }
+  if (args.command === "adm-backlog") {
+    const result = applyAdmBacklog(topology, admBacklog, { org: args.org, confirmOrg: args.confirmOrg });
+    process.stdout.write(`Assigned ${result.total} ADM backlog items to project ${result.projectNumber}; created ${result.created}\n`);
     return 0;
   }
   throw new Error(`unknown command: ${args.command}`);

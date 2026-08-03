@@ -3,9 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  DEFAULT_ADM_BACKLOG_PATH,
   DEFAULT_TOPOLOGY_PATH,
+  admBacklogProjectValues,
   buildProvisioningPlan,
   gitBlobSha,
+  loadAdmBacklog,
   loadTopology,
   parseArgs,
   planSatisfiesMinimum,
@@ -13,6 +16,7 @@ import {
   renderPlan,
   repositoryProjectValues,
   selectRepositories,
+  validateAdmBacklog,
   validateTopology,
 } from "../src/bin/github-ddd-topology.mjs";
 
@@ -64,6 +68,25 @@ test("canonical topology assigns every UAE Open Finance v2 use case exactly once
   const ownershipFiles = renderRepositoryBootstrapFiles(topology.organization.login, canonicalPersonalData);
   assert.match(ownershipFiles["README.md"], /UAE Open Finance v2 use cases \| UC001/);
   assert.match(ownershipFiles["OWNERSHIP.yaml"], /standardsUseCases: \["UC001"\]/);
+});
+
+test("canonical ADM backlog covers ST-043 through ST-054 with governed project values", () => {
+  const backlog = loadAdmBacklog();
+  assert.equal(DEFAULT_ADM_BACKLOG_PATH.endsWith("governance/github/open-finance-adm-backlog.json"), true);
+  assert.deepEqual(validateAdmBacklog(backlog), []);
+  assert.deepEqual(
+    backlog.items.map((item) => item.id),
+    Array.from({ length: 12 }, (_, index) => `ST-${String(index + 43).padStart(3, "0")}`),
+  );
+  assert.deepEqual(admBacklogProjectValues(backlog.items[0]), backlog.items[0].fields);
+
+  const invalid = structuredClone(backlog);
+  invalid.items[1].id = "ST-043";
+  invalid.items[2].fields.Status = "Unknown";
+  const errors = validateAdmBacklog(invalid);
+  assert.ok(errors.some((error) => error.includes("duplicate ADM backlog id: ST-043")));
+  assert.ok(errors.some((error) => error.includes("missing ADM backlog item: ST-044")));
+  assert.ok(errors.some((error) => error.includes("invalid Status: Unknown")));
 });
 
 test("validation rejects permissive organization and repository governance", () => {

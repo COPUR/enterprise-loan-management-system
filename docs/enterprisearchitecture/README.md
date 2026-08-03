@@ -5,25 +5,25 @@ This directory contains the complete Enterprise Architecture documentation for t
 
 ## 🏗️ TOGAF ADM Structure
 
-### Phase A: Preliminary Phase
+### Preliminary Phase
 - [Enterprise Architecture Principles](preliminary/ea-principles.md)
 - [Architecture Governance Framework](preliminary/governance-framework.md)
 - [Stakeholder Map](preliminary/stakeholder-map.md)
 - [Architecture Repository Structure](preliminary/repository-structure.md)
 
-### Phase B: Architecture Vision
+### Phase A: Architecture Vision
 - [Architecture Vision Document](architecture-vision/vision-document.md)
 - [Capability Assessment](architecture-vision/capability-assessment.md)
 - [Architecture Roadmap](architecture-vision/architecture-roadmap.md)
 - [Business Scenarios](architecture-vision/business-scenarios.md)
 
-### Phase C: Business Architecture
+### Phase B: Business Architecture
 - [Business Capability Model](business-architecture/capability-model.md)
 - [Value Streams](business-architecture/value-streams.md)
 - [Business Process Models](business-architecture/process-models.md)
 - [Organization Structure](business-architecture/organization-structure.md)
 
-### Phase D: Information Systems Architecture
+### Phase C: Information Systems Architecture
 
 #### Data Architecture
 - [Data Architecture Overview](data-architecture/overview.md)
@@ -37,13 +37,13 @@ This directory contains the complete Enterprise Architecture documentation for t
 - [Integration Architecture](application-architecture/integration.md)
 - [API Catalog](application-architecture/api-catalog.md)
 
-### Phase E: Technology Architecture
+### Phase D: Technology Architecture
 - [Technology Standards](technology-architecture/standards.md)
 - [Infrastructure Blueprint](technology-architecture/infrastructure.md)
 - [Security Architecture](technology-architecture/security.md)
 - [Platform Services](technology-architecture/platform-services.md)
 
-### Phase F: Opportunities and Solutions
+### Phase E: Opportunities and Solutions
 - [Gap Analysis](opportunities-solutions/gap-analysis.md)
 - [Solution Building Blocks](opportunities-solutions/solution-blocks.md)
 - [Implementation Roadmap](opportunities-solutions/implementation-roadmap.md)
@@ -66,23 +66,28 @@ This directory contains the complete Enterprise Architecture documentation for t
 - [Slack Collaboration Workspace](https://app.slack.com/client/T0AP2SQ0UAK)
 - [Microservices Transformation Task List (Migrated)](implementation-development/MICROSERVICES_TRANSFORMATION_TASK_LIST.md)
 
-### Phase G: Migration Planning
+### Phase F: Migration Planning
 - [Migration Strategy](migration-planning/strategy.md)
 - [Transition Architecture](migration-planning/transition-architecture.md)
 - [Migration Plan](migration-planning/migration-plan.md)
 - [Dependency Analysis](migration-planning/dependencies.md)
 
-### Phase H: Implementation Governance
+### Phase G: Implementation Governance
 - [Architecture Contracts](implementation-governance/contracts.md)
 - [Compliance Framework](implementation-governance/compliance.md)
 - [Performance Metrics](implementation-governance/metrics.md)
 - [Architecture Board](implementation-governance/board.md)
 
-### Phase I: Architecture Change Management
+### Phase H: Architecture Change Management
 - [Change Process](architecture-change-management/process.md)
 - [Impact Assessment](architecture-change-management/impact.md)
 - [Architecture Updates](architecture-change-management/updates.md)
 - [Lessons Learned](architecture-change-management/lessons.md)
+
+### Open Finance ADM Cycle Governance
+- [ADM Cycle Closure - 2026-08-03](project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md)
+- [ADM Transition Backlog - 2026-08-03](project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md)
+- [ADM Retrospective - 2026-08-03](project-management/OPEN_FINANCE_ADM_RETROSPECTIVE_2026-08-03.md)
 
 ### Requirements Management
 - [Requirements Repository](requirements-management/repository.md)
