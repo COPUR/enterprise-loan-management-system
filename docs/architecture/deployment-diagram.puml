@@ -1,165 +1,112 @@
-@startuml Enterprise Loan Management System - Deployment Diagram
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Deployment.puml
+@startuml deployment-diagram
+!include <C4/C4_Deployment>
 
-LAYOUT_WITH_LEGEND()
+LAYOUT_LEFT_RIGHT()
+title Open Finance Provider Platform - C4 Level 4: Kubernetes and OpenShift Deployment
 
-title Enterprise Loan Management System - Deployment Architecture
+Deployment_Node(client_zone, "External Client Zone", "Internet / Partner Network") {
+    Container(tpp_client, "TPP and Customer Channels", "FAPI client", "Regulated API consumers")
+}
 
-' Cloud Infrastructure
-Deployment_Node(aws_cloud, "AWS Cloud", "Amazon Web Services") {
-    
-    ' Load Balancer Layer
-    Deployment_Node(alb, "Application Load Balancer", "AWS ALB") {
-        Container(load_balancer, "Load Balancer", "AWS ALB", "Routes traffic to application instances")
-    }
-    
-    ' Application Layer
-    Deployment_Node(eks_cluster, "EKS Cluster", "Kubernetes") {
-        
-        Deployment_Node(app_namespace, "Application Namespace", "Kubernetes Namespace") {
-            
-            ' Application Pods
-            Deployment_Node(app_pod_1, "App Pod 1", "Kubernetes Pod") {
-                Container(app_1, "Loan Management App", "Spring Boot", "Main application instance")
-                Container(ai_sidecar_1, "AI Sidecar", "Spring AI", "AI processing companion")
-            }
-            
-            Deployment_Node(app_pod_2, "App Pod 2", "Kubernetes Pod") {
-                Container(app_2, "Loan Management App", "Spring Boot", "Main application instance")
-                Container(ai_sidecar_2, "AI Sidecar", "Spring AI", "AI processing companion")
-            }
-            
-            Deployment_Node(app_pod_3, "App Pod 3", "Kubernetes Pod") {
-                Container(app_3, "Loan Management App", "Spring Boot", "Main application instance")
-                Container(ai_sidecar_3, "AI Sidecar", "Spring AI", "AI processing companion")
-            }
+Deployment_Node(regulated_region, "Regulated Region", "Multi-availability-zone infrastructure") {
+    Deployment_Node(cluster, "Kubernetes or OpenShift Cluster", "Kubernetes / OCP") {
+        Deployment_Node(edge_namespace, "Edge Namespace", "NetworkPolicy-isolated namespace") {
+            Container(edge_router, "Ingress or OpenShift Route", "Ingress Controller / Router", "TLS edge, controlled exposure, and service routing")
+            Container(api_gateway, "API Gateway", "Spring Cloud Gateway", "FAPI policy, DPoP, mTLS, rate limits, routing, and trace ingress")
         }
-        
-        ' Monitoring Namespace
-        Deployment_Node(monitoring_namespace, "Monitoring Namespace", "Kubernetes Namespace") {
-            
-            Deployment_Node(prometheus_pod, "Prometheus Pod", "Kubernetes Pod") {
-                Container(prometheus, "Prometheus", "Monitoring", "Metrics collection and alerting")
-            }
-            
-            Deployment_Node(grafana_pod, "Grafana Pod", "Kubernetes Pod") {
-                Container(grafana, "Grafana", "Visualization", "Metrics visualization and dashboards")
-            }
+
+        Deployment_Node(identity_namespace, "Identity Namespace", "Restricted namespace") {
+            Container(identity, "Identity and Trust", "Keycloak / PKI integration", "OAuth 2.1, FAPI 2.0, SCA, client, certificate, and workload identity")
         }
-        
-        ' Ingress Controller
-        Deployment_Node(ingress_controller, "Ingress Controller", "NGINX") {
-            Container(nginx_ingress, "NGINX Ingress", "Load Balancer", "Internal traffic routing")
+
+        Deployment_Node(service_namespaces, "Bounded-context Namespaces", "Namespace per service or controlled service family") {
+            Container(consent_workloads, "Consent Authorization Workloads", "Spring Boot 4.1 / Java 25", "Horizontally scaled consent and authorization pods")
+            Container(payment_workloads, "Payment Workloads", "Spring Boot 4.1 / Java 25", "Initiation, execution, CoP, bulk, recurring, and request-to-pay pods")
+            Container(data_workloads, "Financial Data Workloads", "Spring Boot 4.1 / Java 25", "Personal, business, metadata, ATM, and product API pods")
+            Container(insurance_fx_workloads, "Insurance and FX Workloads", "Spring Boot 4.1 / Java 25", "Insurance data, quote, underwriting, FX, and remittance pods")
+            Container(risk_core_workloads, "Risk, Compliance, and Core Domain Workloads", "Spring Boot 4.1 / Java 25", "Decisioning, screening, customer, lending, and core payment pods")
+            Container(dlt_api, "DLT Management API", "Spring Boot 4.1 / Java 25", "RBAC-controlled DLT inspection, replay, and discard workflow")
+        }
+
+        Deployment_Node(integration_namespace, "Event Integration Namespace", "Restricted namespace") {
+            Container(connect_workers, "Kafka Connect Worker Pool", "Debezium 3.6 / Kafka Connect", "At least two distributed workers; one active task per PostgreSQL replication slot")
+            Container(smt_plugin, "Open Finance Messaging ACL Plugin", "Custom Kafka Connect SMT", "Fail-closed contract validation, trace-header promotion, access policy, and PII masking or hashing")
+        }
+
+        Deployment_Node(observability_namespace, "Observability Namespace", "Restricted namespace") {
+            Container(otel_collector, "OpenTelemetry Collector", "OpenTelemetry", "Receives, filters, samples, and exports traces, metrics, and logs")
+            Container(prometheus, "Prometheus and Alertmanager", "Prometheus", "Metrics, recording rules, SLOs, and paging")
+            Container(grafana, "Grafana and Tempo", "Grafana / Tempo", "Dashboards and distributed trace investigation")
+            Container(log_pipeline, "Central Log Pipeline", "Fluent Bit / compatible backend", "Structured log transport and SIEM forwarding")
+        }
+
+        Deployment_Node(gitops_namespace, "GitOps Namespace", "Restricted namespace") {
+            Container(gitops, "GitOps Controller", "Argo CD / OpenShift GitOps", "Signed, reviewed environment promotion and drift reconciliation")
         }
     }
-    
-    ' Database Layer
-    Deployment_Node(rds, "RDS Multi-AZ", "AWS RDS") {
-        ContainerDb(postgres_primary, "PostgreSQL Primary", "PostgreSQL 15", "Main database")
-        ContainerDb(postgres_replica, "PostgreSQL Replica", "PostgreSQL 15", "Read replica")
-    }
-    
-    ' Cache Layer
-    Deployment_Node(elasticache, "ElastiCache Cluster", "AWS ElastiCache") {
-        ContainerDb(redis_primary, "Redis Primary", "Redis 7", "Primary cache node")
-        ContainerDb(redis_replica_1, "Redis Replica 1", "Redis 7", "Cache replica")
-        ContainerDb(redis_replica_2, "Redis Replica 2", "Redis 7", "Cache replica")
-    }
-    
-    ' Message Queue
-    Deployment_Node(msk, "MSK Cluster", "AWS MSK") {
-        Container(kafka_broker_1, "Kafka Broker 1", "Apache Kafka", "Message streaming")
-        Container(kafka_broker_2, "Kafka Broker 2", "Apache Kafka", "Message streaming")
-        Container(kafka_broker_3, "Kafka Broker 3", "Apache Kafka", "Message streaming")
-    }
-    
-    ' Object Storage
-    Deployment_Node(s3, "S3 Buckets", "AWS S3") {
-        Container(s3_documents, "Documents Bucket", "S3", "Loan documents and files")
-        Container(s3_backups, "Backups Bucket", "S3", "Database and application backups")
-        Container(s3_logs, "Logs Bucket", "S3", "Application logs archive")
+
+    Deployment_Node(data_zone, "Managed Data Services", "Private subnets / platform operators") {
+        ContainerDb(postgres_ha, "Service-owned PostgreSQL HA", "PostgreSQL 15+", "Separate database authority per bounded context, logical replication slots, PITR, and encrypted backups")
+        ContainerDb(redis_ha, "Redis HA", "Redis 7", "Replicated cache-aside data with TTL and eviction; no correctness dependency")
+        Container(kafka_cluster, "Kafka Cluster", "Apache Kafka", "At least three brokers across failure domains; RF=3 and min ISR=2")
+        ContainerDb(audit_archive, "Immutable Audit Archive", "Object lock / WORM storage", "Integrity-protected regulatory evidence and reconciliation exports")
+        Container(secrets, "Secrets and Key Management", "Vault / cloud KMS / External Secrets", "Certificate, credential, salt, and encryption-key lifecycle")
     }
 }
 
-' External Services
-Deployment_Node(openai_cloud, "OpenAI Infrastructure", "External Cloud") {
-    Container(openai_api, "OpenAI API", "GPT-4", "AI/ML services")
+Deployment_Node(external_zone, "External Provider Zone", "Banking / Insurance / FX / Regulatory Networks") {
+    Container(core_platforms, "Core Platforms and Payment Rails", "External systems", "Accounts, ledger, settlement, policies, claims, FX, and remittance")
+    Container(trust_services, "Directory and Decision Services", "External systems", "Participant trust, KYC, AML, sanctions, fraud, credit, and regulatory interfaces")
 }
 
-Deployment_Node(third_party, "Third Party Services", "External") {
-    Container(credit_bureau_api, "Credit Bureau API", "External Service", "Credit scoring")
-    Container(payment_gateway_api, "Payment Gateway", "External Service", "Payment processing")
-}
+Rel(tpp_client, edge_router, "Calls provider APIs", "FAPI 2.0 / HTTPS / mTLS")
+Rel(edge_router, api_gateway, "Routes approved traffic", "HTTPS / mTLS")
+Rel(api_gateway, identity, "Validates token, DPoP proof, client, and certificate", "OAuth 2.1 / mTLS")
+Rel(api_gateway, consent_workloads, "Routes consent APIs", "mTLS / HTTP")
+Rel(api_gateway, payment_workloads, "Routes payment APIs", "mTLS / HTTP")
+Rel(api_gateway, data_workloads, "Routes data APIs", "mTLS / HTTP")
+Rel(api_gateway, insurance_fx_workloads, "Routes insurance and FX APIs", "mTLS / HTTP")
 
-' Development Environment
-Deployment_Node(dev_env, "Development Environment", "Local/Cloud") {
-    Deployment_Node(dev_docker, "Docker Compose", "Local Development") {
-        Container(dev_app, "Dev Application", "Spring Boot", "Development instance")
-        ContainerDb(dev_postgres, "Dev PostgreSQL", "PostgreSQL", "Development database")
-        ContainerDb(dev_redis, "Dev Redis", "Redis", "Development cache")
-    }
-}
+Rel(consent_workloads, postgres_ha, "Commits aggregate and outbox transaction", "JDBC / TLS")
+Rel(payment_workloads, postgres_ha, "Commits aggregate, inbox, idempotency, and outbox transaction", "JDBC / TLS")
+Rel(data_workloads, postgres_ha, "Persists control state and outbox transaction", "JDBC / TLS")
+Rel(insurance_fx_workloads, postgres_ha, "Commits aggregate and outbox transaction", "JDBC / TLS")
+Rel(risk_core_workloads, postgres_ha, "Commits domain decisions and outbox transaction", "JDBC / TLS")
+Rel(data_workloads, redis_ha, "Uses cache-aside projections", "Redis / TLS")
+Rel(payment_workloads, redis_ha, "Uses bounded cache-aside acceleration", "Redis / TLS")
 
-' SIT Environment
-Deployment_Node(sit_env, "SIT Environment", "AWS ECS") {
-    Deployment_Node(sit_cluster, "ECS Cluster", "AWS ECS") {
-        Container(sit_app, "SIT Application", "Spring Boot", "Integration testing")
-        ContainerDb(sit_postgres, "SIT PostgreSQL", "RDS", "Testing database")
-        ContainerDb(sit_redis, "SIT Redis", "ElastiCache", "Testing cache")
-    }
-}
+Rel(connect_workers, postgres_ha, "Reads committed event_outbox WAL", "pgoutput / TLS")
+Rel(connect_workers, smt_plugin, "Applies ordered fail-closed transforms", "In-process plugin")
+Rel(smt_plugin, kafka_cluster, "Publishes sanitized provider records", "Kafka / mTLS / ACLs")
+Rel(kafka_cluster, consent_workloads, "Delivers facts and commands", "Kafka / mTLS")
+Rel(kafka_cluster, payment_workloads, "Delivers facts, commands, retries, and DLT", "Kafka / mTLS")
+Rel(kafka_cluster, data_workloads, "Delivers source facts for projections", "Kafka / mTLS")
+Rel(kafka_cluster, insurance_fx_workloads, "Delivers cross-vertical work", "Kafka / mTLS")
+Rel(kafka_cluster, risk_core_workloads, "Delivers decision and processing work", "Kafka / mTLS")
+Rel(dlt_api, kafka_cluster, "Reads DLT and replays through approved topic paths", "Kafka / mTLS / ACLs")
+Rel(dlt_api, audit_archive, "Records replay and discard decisions", "Append-only / TLS")
 
-' UAT Environment
-Deployment_Node(uat_env, "UAT Environment", "AWS EKS") {
-    Deployment_Node(uat_cluster, "EKS Cluster", "Kubernetes") {
-        Container(uat_app, "UAT Application", "Spring Boot", "User acceptance testing")
-        ContainerDb(uat_postgres, "UAT PostgreSQL", "RDS", "UAT database")
-        ContainerDb(uat_redis, "UAT Redis", "ElastiCache", "UAT cache")
-    }
-}
+Rel(payment_workloads, core_platforms, "Executes context-owned ACL interactions", "mTLS APIs / Events")
+Rel(data_workloads, core_platforms, "Builds consented projections", "mTLS APIs / Events")
+Rel(insurance_fx_workloads, core_platforms, "Exchanges governed domain data", "mTLS APIs / Events")
+Rel(consent_workloads, trust_services, "Validates participant trust", "mTLS API")
+Rel(risk_core_workloads, trust_services, "Obtains decision and screening evidence", "mTLS APIs / Events")
 
-' Network Relationships
-Rel(load_balancer, nginx_ingress, "Routes traffic", "HTTPS")
-Rel(nginx_ingress, app_1, "Load balances", "HTTP")
-Rel(nginx_ingress, app_2, "Load balances", "HTTP")
-Rel(nginx_ingress, app_3, "Load balances", "HTTP")
+Rel(consent_workloads, otel_collector, "Exports sanitized telemetry", "OTLP / mTLS")
+Rel(payment_workloads, otel_collector, "Exports sanitized telemetry", "OTLP / mTLS")
+Rel(data_workloads, otel_collector, "Exports sanitized telemetry", "OTLP / mTLS")
+Rel(connect_workers, prometheus, "Exports source lag, queue, and task metrics", "JMX exporter / HTTPS")
+Rel(kafka_cluster, prometheus, "Exports broker, ISR, and consumer-lag metrics", "JMX exporter / HTTPS")
+Rel(otel_collector, grafana, "Exports trace and metric data", "OTLP / Prometheus")
+Rel(otel_collector, log_pipeline, "Exports structured logs", "OTLP")
+Rel(log_pipeline, audit_archive, "Archives approved audit and security records", "TLS")
 
-' Application to Database
-Rel(app_1, postgres_primary, "Reads/Writes", "JDBC/TLS")
-Rel(app_2, postgres_primary, "Reads/Writes", "JDBC/TLS")
-Rel(app_3, postgres_primary, "Reads/Writes", "JDBC/TLS")
-Rel(app_1, postgres_replica, "Reads", "JDBC/TLS")
-Rel(app_2, postgres_replica, "Reads", "JDBC/TLS")
-Rel(app_3, postgres_replica, "Reads", "JDBC/TLS")
+Rel(gitops, api_gateway, "Reconciles signed deployment state", "Kubernetes API")
+Rel(gitops, consent_workloads, "Reconciles signed deployment state", "Kubernetes API")
+Rel(gitops, payment_workloads, "Reconciles signed deployment state", "Kubernetes API")
+Rel(gitops, connect_workers, "Reconciles worker configuration", "Kubernetes API")
+Rel(api_gateway, secrets, "Obtains mounted credentials and trust", "CSI / External Secrets")
+Rel(connect_workers, secrets, "Obtains replication, Kafka, and salt material", "CSI / External Secrets")
 
-' Application to Cache
-Rel(app_1, redis_primary, "Cache operations", "Redis Protocol")
-Rel(app_2, redis_primary, "Cache operations", "Redis Protocol")
-Rel(app_3, redis_primary, "Cache operations", "Redis Protocol")
-
-' Application to Message Queue
-Rel(app_1, kafka_broker_1, "Publishes/Consumes", "Kafka Protocol")
-Rel(app_2, kafka_broker_2, "Publishes/Consumes", "Kafka Protocol")
-Rel(app_3, kafka_broker_3, "Publishes/Consumes", "Kafka Protocol")
-
-' AI Integration
-Rel(ai_sidecar_1, openai_api, "AI requests", "HTTPS")
-Rel(ai_sidecar_2, openai_api, "AI requests", "HTTPS")
-Rel(ai_sidecar_3, openai_api, "AI requests", "HTTPS")
-
-' External Services
-Rel(app_1, credit_bureau_api, "Credit checks", "HTTPS")
-Rel(app_2, payment_gateway_api, "Payments", "HTTPS")
-
-' Monitoring
-Rel(app_1, prometheus, "Metrics", "HTTP")
-Rel(app_2, prometheus, "Metrics", "HTTP")
-Rel(app_3, prometheus, "Metrics", "HTTP")
-Rel(prometheus, grafana, "Data source", "HTTP")
-
-' Storage
-Rel(app_1, s3_documents, "File storage", "HTTPS")
-Rel(app_2, s3_documents, "File storage", "HTTPS")
-Rel(app_3, s3_documents, "File storage", "HTTPS")
-
+SHOW_LEGEND()
 @enduml

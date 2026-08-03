@@ -29,7 +29,13 @@
     "docs/OAuth2.1-Architecture-Guide.md",
     "docs/architecture/README.md",
     "docs/architecture/DIAGRAM_REFERENCE_INDEX.md",
+    "docs/architecture/system-context.puml",
+    "docs/architecture/container-diagram.puml",
+    "docs/architecture/component-diagram.puml",
+    "docs/architecture/hexagonal-architecture.puml",
+    "docs/architecture/deployment-diagram.puml",
     "docs/architecture/overview/ARCHITECTURE_CATALOGUE.md",
+    "docs/puml/cross-platform/open-finance-ecosystem.puml",
     "docs/puml/system-overview/technology-stack-diagram.puml",
     "docs/puml/service-mesh/refactor.md",
     "docs/enterprisearchitecture/README.md",
@@ -77,7 +83,13 @@
     "readme.md": ["Java-25_LTS", "Spring%20Boot-4.1.0"],
     "docs/enterprisearchitecture/technology-radar/current-stack.md": ["Java | 25", "Spring Boot | 4.1.0", "Gradle | 9.6.1"],
     "docs/enterprisearchitecture/project-management/PROJECT_STATUS.md": ["not declared production-ready", "Java | 25", "Gradle | 9.6.1"],
-    "docs/puml/system-overview/technology-stack-diagram.puml": ["Spring Boot 4.1.0", "Java 25 LTS", "Gradle 9.6.1"]
+    "docs/puml/system-overview/technology-stack-diagram.puml": ["Spring Boot 4.1.0", "Java 25 LTS", "Gradle 9.6.1"],
+    "docs/architecture/system-context.puml": ["Open Finance Provider Platform", "FAPI 2.0"],
+    "docs/architecture/container-diagram.puml": ["Debezium 3.6", "Service-owned Databases", "PII"],
+    "docs/architecture/component-diagram.puml": ["Payment Initiation Service", "One transaction", "event_outbox"],
+    "docs/architecture/hexagonal-architecture.puml": ["Pure Domain Core", "Service-owned PostgreSQL", "does not dual-write"],
+    "docs/architecture/deployment-diagram.puml": ["Kubernetes or OpenShift Cluster", "min ISR=2", "Open Finance Messaging ACL Plugin"],
+    "docs/puml/cross-platform/open-finance-ecosystem.puml": ["Banking, Insurance, FX, and Islamic Finance", "UAE Open Finance Trust Framework"]
   },
   "historicalDocumentRoots": [
     "archive/",

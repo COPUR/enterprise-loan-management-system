@@ -51,9 +51,10 @@ The initial automated inventory found 343 tracked Markdown/PlantUML files and 15
 
 ## Current Disposition
 
-- Final automated inventory: 343 tracked Markdown/PlantUML files and zero broken local references.
+- Final automated inventory after the C4 refresh: 345 tracked Markdown/PlantUML files and zero broken local references.
 - Strict current-document result: zero missing documents, stale forbidden baseline markers or broken local references.
 - Technology-stack PlantUML and its rendered SVG were regenerated together for the Java 25/Boot 4.1/Gradle 9.6.1 baseline.
+- The governed C4 model now includes explicit context, container, representative component, Kubernetes/OpenShift deployment, hexagonal DDD, and cross-platform ecosystem views with synchronized SVG renders.
 - Architecture baseline: current and indexed.
 - Build/runtime documentation: aligned to repository configuration.
 - Delivery status: explicitly not production-ready as a whole.

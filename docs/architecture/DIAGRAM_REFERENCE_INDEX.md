@@ -4,6 +4,17 @@ Current as of: 2026-08-03
 
 Only tracked sources and rendered assets are listed here.
 
+## C4 Architecture Model
+
+| Level or view | PlantUML source | Rendered asset |
+|---|---|---|
+| Level 1 - System context | [source](system-context.puml) | [SVG](../images/c4/system-context.svg) |
+| Level 2 - Containers | [source](container-diagram.puml) | [SVG](../images/c4/container-diagram.svg) |
+| Level 3 - Payment Initiation components | [source](component-diagram.puml) | [SVG](../images/c4/component-diagram.svg) |
+| Level 4 - Kubernetes/OpenShift deployment | [source](deployment-diagram.puml) | [SVG](../images/c4/deployment-diagram.svg) |
+| Supplementary hexagonal DDD view | [source](hexagonal-architecture.puml) | [SVG](../images/c4/hexagonal-architecture.svg) |
+| Cross-platform ecosystem context | [source](../puml/cross-platform/open-finance-ecosystem.puml) | [SVG](../images/cross-platform/open-finance-ecosystem.svg) |
+
 ## System Overview
 
 | View | PlantUML source | Rendered asset |
@@ -42,7 +53,6 @@ Only tracked sources and rendered assets are listed here.
 | Organization to-be | [source](../puml/service-mesh/organizational-to-be-big-picture.puml) | [SVG](../puml/service-mesh/organizational-to-be-big-picture.svg) |
 | Enterprise capabilities | [source](../puml/service-mesh/enterprise-capability-map.puml) | [SVG](../puml/service-mesh/enterprise-capability-map.svg) |
 | Cell-based multi-AZ | [source](../puml/service-mesh/cell-based-multi-az-reference-architecture.puml) | Local source is the governed artifact |
-| Open Finance ecosystem | [source](../puml/cross-platform/open-finance-ecosystem.puml) | [SVG](../images/cross-platform/open-finance-ecosystem.svg) |
 
 ## Maintenance
 

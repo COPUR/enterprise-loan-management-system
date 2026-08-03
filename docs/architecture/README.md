@@ -16,6 +16,17 @@ The repository uses Java 25, Gradle 9.6.1, Spring Boot 4.1.0 and DDD/hexagonal b
 - [DDD organization topology](GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)
 - [Diagram index](DIAGRAM_REFERENCE_INDEX.md)
 
+## C4 Model
+
+- [Level 1 - System context](system-context.puml)
+- [Level 2 - Container architecture](container-diagram.puml)
+- [Level 3 - Payment Initiation component architecture](component-diagram.puml)
+- [Level 4 - Kubernetes/OpenShift deployment](deployment-diagram.puml)
+- [Supplementary hexagonal DDD view](hexagonal-architecture.puml)
+- [Cross-platform Open Finance ecosystem context](../puml/cross-platform/open-finance-ecosystem.puml)
+
+The C4 views describe the governed target architecture. Service-family containers summarize independently deployable bounded contexts; they do not authorize shared databases or cross-context transactions.
+
 ## Open Finance
 
 - [Provider outbox/ACL HLD](OPEN_FINANCE_PROVIDER_OUTBOX_ACL_HLD.md)

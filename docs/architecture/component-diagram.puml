@@ -1,101 +1,68 @@
-@startuml Enterprise Loan Management System - Component Diagram
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+@startuml component-diagram
+!include <C4/C4_Component>
 
-LAYOUT_WITH_LEGEND()
+LAYOUT_LEFT_RIGHT()
+title Payment Initiation Service - C4 Level 3: Components
 
-title Enterprise Loan Management System - Component Diagram
+Person(tpp, "Licensed TPP", "Initiates a payment under an authorized consent")
 
-Container_Boundary(api, "Enterprise Loan Management System") {
-    
-    ' Presentation Layer Components
-    Component(web_controller, "Web Controllers", "Spring Boot", "REST API endpoints for loan management operations")
-    Component(graphql_resolver, "GraphQL Resolvers", "GraphQL Java", "GraphQL API for flexible data queries")
-    Component(websocket_handler, "WebSocket Handler", "Spring WebSocket", "Real-time notifications and updates")
-    Component(ai_controller, "AI Assistant Controller", "Spring Boot + OpenAI", "Natural language processing endpoints")
-    
-    ' Application Layer Components  
-    Component(customer_app_service, "Customer Management Service", "Application Service", "Customer business logic orchestration")
-    Component(loan_app_service, "Loan Origination Service", "Application Service", "Loan processing business logic")
-    Component(payment_app_service, "Payment Processing Service", "Application Service", "Payment processing orchestration")
-    Component(ai_app_service, "AI Assistant Service", "Application Service", "AI-powered banking assistance")
-    Component(nlp_app_service, "NLP Application Service", "Application Service", "Natural language processing")
-    
-    ' Domain Layer Components
-    Component(customer_domain, "Customer Domain", "Domain Model", "Customer aggregate and business rules")
-    Component(loan_domain, "Loan Domain", "Domain Model", "Loan aggregate and business rules")
-    Component(payment_domain, "Payment Domain", "Domain Model", "Payment aggregate and business rules")
-    Component(shared_kernel, "Shared Kernel", "Domain Model", "Common domain concepts and value objects")
-    
-    ' Infrastructure Layer Components
-    Component(jpa_adapter, "JPA Repository Adapter", "Spring Data JPA", "Database persistence implementation")
-    Component(redis_adapter, "Redis Cache Adapter", "Spring Data Redis", "Caching implementation")
-    Component(kafka_adapter, "Kafka Event Adapter", "Spring Kafka", "Event streaming implementation")
-    Component(springai_adapter, "Spring AI Adapter", "Spring AI", "AI/ML integration adapter")
-    Component(mcp_adapter, "MCP Banking Adapter", "MCP Protocol", "Model Context Protocol for banking domain")
-    Component(security_adapter, "Security Adapter", "Spring Security", "Authentication and authorization")
-    Component(fapi_adapter, "FAPI Compliance Adapter", "Custom", "Financial API security compliance")
-    
-    ' External System Interfaces
-    Component(openai_integration, "OpenAI Integration", "HTTP Client", "External AI service integration")
-    Component(db_integration, "Database Integration", "PostgreSQL Driver", "Database connectivity")
-    Component(cache_integration, "Cache Integration", "Redis Client", "Cache connectivity")
-    Component(monitoring_integration, "Monitoring Integration", "Micrometer", "Metrics and observability")
+Container_Ext(gateway, "API Gateway", "Spring Cloud Gateway", "FAPI edge policy, rate limits, routing, and trace ingress")
+Container_Ext(consent_service, "Consent Authorization Service", "Spring Boot", "Consent validity, scope, purpose, and TPP binding authority")
+Container_Ext(kafka, "Event Streaming Platform", "Apache Kafka", "Provider facts, commands, retries, and DLT topics")
+Container_Ext(connect, "CDC and Messaging ACL", "Debezium / Kafka Connect / SMTs", "Captures committed outbox rows and publishes approved external contracts")
+ContainerDb_Ext(postgresql, "Payment Initiation Database", "PostgreSQL", "Payment aggregate, idempotency, inbox, audit, and event_outbox tables")
+ContainerDb_Ext(redis, "Derived Read Cache", "Redis", "Optional cache-aside responses; never authoritative")
+Container_Ext(observability, "Observability Platform", "OpenTelemetry / Prometheus / Tempo / Logs", "Trace, metric, log, SLO, and alert correlation")
+
+Container_Boundary(payment_service, "Payment Initiation Service - Java 25 / Spring Boot 4.1") {
+    Component(api_adapter, "FAPI Payment REST Adapter", "Primary adapter", "Validates request shape and security context, then invokes an input port")
+    Component(event_adapter, "Kafka Fact Consumer", "Primary adapter / Spring Kafka", "Resumes trace context and accepts consent, screening, and execution facts")
+
+    Component(initiate_use_case, "Initiate Payment Use Case", "Application service", "Orchestrates idempotency, consent validation, aggregate behavior, and one local transaction")
+    Component(process_fact_use_case, "Process Payment Fact Use Case", "Application service", "Applies incoming facts through a durable inbox claim and aggregate transition")
+    Component(inbox_executor, "Idempotent Message Executor", "Application service", "Claims event_id plus consumer_group and treats duplicate unique-key conflicts as successful no-ops")
+
+    Component(payment_aggregate, "Payment Aggregate", "Domain model", "Protects payment lifecycle, amount, party, consent, and state-transition invariants")
+    Component(payment_policy, "Payment Domain Policies", "Domain services and value objects", "Evaluates business rules without framework or infrastructure dependencies")
+
+    Component(consent_port, "Consent Verification Port", "Output port", "Requests the minimum consent decision required by the use case")
+    Component(persistence_port, "Payment Transaction Port", "Output port", "Persists aggregate, idempotency result, inbox claim, and outbox event atomically")
+    Component(cache_port, "Payment Read Cache Port", "Output port", "Reads and refreshes disposable cache-aside responses")
+
+    Component(consent_acl, "Consent ACL Adapter", "Secondary adapter / HTTP client", "Translates the consent provider contract into payment-domain decisions")
+    Component(transaction_adapter, "Transactional PostgreSQL Adapter", "Secondary adapter / JPA and JDBC", "Maps domain state and commits aggregate plus outbox or inbox in the same transaction")
+    Component(cache_adapter, "Redis Cache Adapter", "Secondary adapter", "Applies bounded timeouts, TTLs, and database fallback")
+    Component(telemetry_adapter, "Telemetry Adapter", "Micrometer / OpenTelemetry", "Emits minimized metrics, logs, and spans with correlation metadata")
 }
 
-' External Systems
-System_Ext(openai_api, "OpenAI API", "External AI service")
-SystemDb_Ext(postgresql, "PostgreSQL Database", "Primary data store")
-SystemDb_Ext(redis, "Redis Cache", "Caching layer")
-System_Ext(kafka, "Apache Kafka", "Event streaming platform")
-System_Ext(prometheus, "Prometheus", "Metrics collection")
+Rel(tpp, gateway, "Submits an idempotent payment request", "FAPI 2.0 / HTTPS")
+Rel(gateway, api_adapter, "Routes an authenticated request", "mTLS / HTTP")
+Rel(api_adapter, initiate_use_case, "Invokes", "Command")
+Rel(kafka, event_adapter, "Delivers provider facts at least once", "Kafka / mTLS")
+Rel(event_adapter, inbox_executor, "Executes idempotently", "Event envelope")
+Rel(inbox_executor, process_fact_use_case, "Invokes after inbox claim", "Command")
 
-' Component Relationships
-Rel(web_controller, customer_app_service, "Uses", "HTTP/JSON")
-Rel(web_controller, loan_app_service, "Uses", "HTTP/JSON")
-Rel(web_controller, payment_app_service, "Uses", "HTTP/JSON")
-Rel(ai_controller, ai_app_service, "Uses", "HTTP/JSON")
-Rel(ai_controller, nlp_app_service, "Uses", "HTTP/JSON")
+Rel(initiate_use_case, consent_port, "Verifies authorization", "Output port")
+Rel(initiate_use_case, payment_aggregate, "Creates or transitions", "Domain API")
+Rel(initiate_use_case, persistence_port, "Commits aggregate, idempotency result, and outbox", "One transaction")
+Rel(initiate_use_case, cache_port, "Reads or refreshes optional response", "Cache-aside")
+Rel(process_fact_use_case, payment_aggregate, "Applies an approved fact", "Domain API")
+Rel(process_fact_use_case, persistence_port, "Commits inbox claim, mutation, and next outbox event", "One transaction")
+Rel(payment_aggregate, payment_policy, "Uses", "Domain API")
 
-Rel(graphql_resolver, customer_app_service, "Uses", "GraphQL")
-Rel(graphql_resolver, loan_app_service, "Uses", "GraphQL")
-Rel(graphql_resolver, payment_app_service, "Uses", "GraphQL")
+Rel(consent_acl, consent_port, "Implements", "Port adapter")
+Rel(consent_acl, consent_service, "Requests a minimized decision", "mTLS / HTTP")
+Rel(transaction_adapter, persistence_port, "Implements", "Port adapter")
+Rel(transaction_adapter, postgresql, "Reads and writes", "JDBC / TLS")
+Rel(cache_adapter, cache_port, "Implements", "Port adapter")
+Rel(cache_adapter, redis, "Reads and refreshes", "Redis / TLS")
 
-Rel(customer_app_service, customer_domain, "Uses", "Domain API")
-Rel(loan_app_service, loan_domain, "Uses", "Domain API")
-Rel(payment_app_service, payment_domain, "Uses", "Domain API")
-Rel(ai_app_service, springai_adapter, "Uses", "Spring AI API")
-Rel(nlp_app_service, mcp_adapter, "Uses", "MCP Protocol")
+Rel(connect, postgresql, "Captures committed event_outbox inserts", "Logical replication / TLS")
+Rel(connect, kafka, "Publishes contract-validated and PII-minimized records", "Kafka / mTLS / ACLs")
+Rel(api_adapter, telemetry_adapter, "Records request observations", "In-process")
+Rel(event_adapter, telemetry_adapter, "Resumes traceparent and records processing", "In-process")
+Rel(transaction_adapter, telemetry_adapter, "Records transaction latency and failures", "In-process")
+Rel(telemetry_adapter, observability, "Exports sanitized telemetry", "OTLP / Prometheus")
 
-Rel(customer_domain, shared_kernel, "Uses", "Domain Events")
-Rel(loan_domain, shared_kernel, "Uses", "Domain Events")
-Rel(payment_domain, shared_kernel, "Uses", "Domain Events")
-
-Rel(customer_app_service, jpa_adapter, "Uses", "Repository Interface")
-Rel(loan_app_service, jpa_adapter, "Uses", "Repository Interface")
-Rel(payment_app_service, jpa_adapter, "Uses", "Repository Interface")
-
-Rel(customer_app_service, redis_adapter, "Uses", "Cache Interface")
-Rel(loan_app_service, redis_adapter, "Uses", "Cache Interface")
-Rel(payment_app_service, redis_adapter, "Uses", "Cache Interface")
-
-Rel(customer_app_service, kafka_adapter, "Uses", "Event Publishing")
-Rel(loan_app_service, kafka_adapter, "Uses", "Event Publishing")
-Rel(payment_app_service, kafka_adapter, "Uses", "Event Publishing")
-
-Rel(web_controller, security_adapter, "Protected by", "JWT/FAPI")
-Rel(ai_controller, security_adapter, "Protected by", "JWT/FAPI")
-Rel(web_controller, fapi_adapter, "Validated by", "FAPI Compliance")
-
-' External System Connections
-Rel(openai_integration, openai_api, "Calls", "HTTPS/REST")
-Rel(db_integration, postgresql, "Connects to", "JDBC")
-Rel(cache_integration, redis, "Connects to", "Redis Protocol")
-Rel(kafka_adapter, kafka, "Publishes/Subscribes", "Kafka Protocol")
-Rel(monitoring_integration, prometheus, "Exports metrics", "HTTP")
-
-Rel(springai_adapter, openai_integration, "Uses", "HTTP Client")
-Rel(mcp_adapter, openai_integration, "Uses", "HTTP Client")
-Rel(jpa_adapter, db_integration, "Uses", "JDBC")
-Rel(redis_adapter, cache_integration, "Uses", "Redis Client")
-
+SHOW_LEGEND()
 @enduml
