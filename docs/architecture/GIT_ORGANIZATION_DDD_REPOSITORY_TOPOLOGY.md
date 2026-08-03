@@ -1,6 +1,6 @@
 # Git Organization and DDD Repository Topology
 
-Status: Approved and wave 0 organizational controls applied; Team-plan and 2FA gates remain
+Status: Approved; all repository shells governed; Team-plan and 2FA production gates remain
 
 Owner: Architecture Governance
 
@@ -152,7 +152,7 @@ Issues and pull requests are linked to this Project. Repositories themselves are
 
 All repositories are private and use `main` as the default branch.
 
-The following rules are the required target policy. GitHub Team or Enterprise is a hard prerequisite for enforcing organization rulesets and code-security controls on private repositories. On GitHub Free, the repositories remain pre-production bootstrap targets and business-service waves must not be provisioned.
+The following rules are the required target policy. GitHub Team or Enterprise is a hard prerequisite for enforcing organization rulesets and code-security controls on private repositories. On GitHub Free, repositories remain pre-production bootstrap targets. Administrative repository-shell provisioning is permitted after explicit owner approval, but source extraction, implementation pull requests, credentials, data, traffic, release authority, and production cutover must not begin until the mandatory gates pass.
 
 `main` rules:
 
@@ -207,15 +207,16 @@ Provisioning is idempotent. It creates missing private repositories and teams, g
 
 ## 11. Current Provisioning State
 
-As of 2026-08-03, GitHub authentication and organization ownership are active for `fintechbankx`. Wave 0 organizational architecture has been applied and remotely audited:
+As of 2026-08-03, GitHub authentication and organization ownership are active for `fintechbankx`. The complete repository topology has been administratively provisioned, governed, and remotely audited:
 
-- 13 foundation repositories exist and are private.
+- All 34 manifest repository shells exist, are private, and have a non-empty default branch named `main`.
+- The topology comprises 13 Wave 0 foundation repositories and 21 Waves 1-5 service repositories.
 - All 11 manifest teams exist as closed organization teams with `COPUR` as bootstrap maintainer.
 - Each repository is assigned to its manifest-defined owning team.
 - Default repository permission is `none`; member repository creation is disabled; web commit signoff is required.
-- Every wave 0 repository has a non-empty `main`, squash-only merge policy, automatic branch deletion, machine-readable ownership, CODEOWNERS, security policy, Dependabot configuration, and a passing governance workflow.
+- Every repository has a squash-only merge policy, automatic branch deletion, machine-readable ownership, CODEOWNERS, security policy, Dependabot configuration, ADR root, and governance workflow pinned to `actions/checkout@v7`.
 - Organization Project `#1`, `Open Finance DDD Microservices Transformation`, is private and contains the six-state workflow, seven custom governance fields, and five required views.
-- Every wave 0 repository is linked to Project `#1`.
-- All 34 manifest repositories are represented by governed Project portfolio items. Wave 0 assignments are in `Gate`; future waves remain in `Backlog` until their entry criteria pass.
+- All 34 repositories are linked to Project `#1` and represented by governed portfolio items. The 13 Wave 0 assignments are in `Gate`; the 21 Waves 1-5 assignments remain in `Backlog` until their entry criteria pass.
+- A repeat governance run reported `initialized 0; updated 0`, proving the managed baseline is idempotent after full-topology provisioning.
 
-Business-service waves remain intentionally unprovisioned. The organization is currently on GitHub Free, which does not support rulesets or advanced code security for private repositories. Before wave 1, owners must upgrade to GitHub Team or Enterprise, enforce the target rulesets and required checks, verify 2FA for every member and enable the organization requirement, and install the approved security integrations. Detailed evidence is recorded in `GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md`.
+Repository creation is administrative preparation only. No business-service source, history, credentials, data, event authority, or traffic has moved from the monorepo, and every Project `Cutover Gate` remains `Not Started`. The organization is currently on GitHub Free, which does not support the required private-repository rulesets or advanced code-security enforcement. Before source extraction or implementation pull requests begin, owners must upgrade to GitHub Team or Enterprise, enforce the target rulesets and required checks, verify 2FA for every member and enable the organization requirement, assign primary and backup maintainers, and install the approved security integrations. The monorepo remains the sole implementation and production authority until each service independently passes its extraction and cutover gates. Detailed evidence is recorded in `GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md`.
