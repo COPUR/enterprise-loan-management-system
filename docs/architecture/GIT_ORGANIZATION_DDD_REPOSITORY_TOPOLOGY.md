@@ -1,6 +1,6 @@
 # Git Organization and DDD Repository Topology
 
-Status: Approved target design; remote provisioning blocked on organization ownership and GitHub authentication
+Status: Approved and wave 0 organizational controls applied; Team-plan and 2FA gates remain
 
 Owner: Architecture Governance
 
@@ -12,7 +12,7 @@ The target GitHub organization is `fintechbankx`, with a configurable override i
 
 The machine-readable source of truth is `governance/github/organization-topology.yaml`. It defines 34 repositories, 11 owning teams, 18 Open Finance business services, three core-banking services, and the required platform, integration, contract, library, and governance repositories.
 
-This design supersedes the planning-only 2026-03 repository list. GitHub discovery on 2026-08-03 found no organization membership and only `COPUR/enterprise-loan-management-system`; historical reports claiming that the split repositories were already created are not current-state evidence.
+This design supersedes the planning-only 2026-03 repository list. Remote state is evaluated against the manifest and the dated organization control audit; historical transformation reports are not accepted as current-state evidence.
 
 ## 2. Boundary Rules
 
@@ -45,13 +45,13 @@ flowchart TB
 
 | Team slug | Responsibility |
 |---|---|
-| `openfinance-consent` | Consent and authorization lifecycle |
-| `openfinance-payments` | Initiation, execution, CoP, bulk, recurring, RtP, and FX |
-| `openfinance-data` | Personal, business, and banking metadata projections |
-| `openfinance-open-data` | ATM and open-product authorities |
-| `openfinance-insurance` | Insurance data and quote lifecycle |
-| `openfinance-onboarding` | Dynamic onboarding and evidence workflow |
-| `risk-compliance` | Risk decisions and compliance screening |
+| `open-finance-consent` | Consent and authorization lifecycle |
+| `open-finance-payments` | Initiation, execution, CoP, bulk, recurring, RtP, and FX |
+| `open-finance-data` | Personal, business, and banking metadata projections |
+| `open-finance-open-data` | ATM and open-product authorities |
+| `open-finance-insurance` | Insurance data and quote lifecycle |
+| `open-finance-onboarding` | Dynamic onboarding and evidence workflow |
+| `risk-and-compliance` | Risk decisions and compliance screening |
 | `core-banking` | Customer, lending, and core payment processing |
 | `platform-runtime` | Gateway, identity, Kafka, Connect, and observability |
 | `platform-devsecops` | Build conventions, GitOps, Kubernetes/OpenShift, and infrastructure |
@@ -152,6 +152,8 @@ Issues and pull requests are linked to this Project. Repositories themselves are
 
 All repositories are private and use `main` as the default branch.
 
+The following rules are the required target policy. GitHub Team or Enterprise is a hard prerequisite for enforcing organization rulesets and code-security controls on private repositories. On GitHub Free, the repositories remain pre-production bootstrap targets and business-service waves must not be provisioned.
+
 `main` rules:
 
 - Pull request required; direct push disabled.
@@ -205,12 +207,14 @@ Provisioning is idempotent. It creates missing private repositories and teams, g
 
 ## 11. Current Provisioning State
 
-As of 2026-08-03, GitHub authentication and organization ownership are active for `fintechbankx`. Wave 0 has been applied and remotely audited:
+As of 2026-08-03, GitHub authentication and organization ownership are active for `fintechbankx`. Wave 0 organizational architecture has been applied and remotely audited:
 
 - 13 foundation repositories exist and are private.
-- `platform-runtime`, `platform-devsecops`, and `architecture-governance` exist as closed teams.
+- All 11 manifest teams exist as closed organization teams with `COPUR` as bootstrap maintainer.
 - Each repository is assigned to its manifest-defined owning team.
-- Organization Project `#1`, `Open Finance DDD Microservices Transformation`, is private and contains all seven governance fields.
+- Default repository permission is `none`; member repository creation is disabled; web commit signoff is required.
+- Every wave 0 repository has a non-empty `main`, squash-only merge policy, automatic branch deletion, machine-readable ownership, CODEOWNERS, security policy, Dependabot configuration, and a passing governance workflow.
+- Organization Project `#1`, `Open Finance DDD Microservices Transformation`, is private and contains the six-state workflow, seven custom governance fields, and five required views.
 - Every wave 0 repository is linked to Project `#1`.
 
-Business-service waves remain intentionally unprovisioned. Before wave 1, organization owners must enforce 2FA, configure billing or enterprise ownership, install security integrations, establish repository rulesets, initialize reusable pipelines, and verify that the three teams have the intended members.
+Business-service waves remain intentionally unprovisioned. The organization is currently on GitHub Free, which does not support rulesets or advanced code security for private repositories. Before wave 1, owners must upgrade to GitHub Team or Enterprise, enforce the target rulesets and required checks, verify 2FA for every member and enable the organization requirement, and install the approved security integrations. Detailed evidence is recorded in `GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md`.

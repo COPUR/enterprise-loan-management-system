@@ -1,0 +1,60 @@
+# GitHub Organization Control Audit
+
+Date: 2026-08-03
+
+Organization: `fintechbankx`
+
+Authority: `governance/github/organization-topology.yaml` and ADR-017
+
+## Decision
+
+Wave 0 organizational architecture is implemented within the capabilities of the current GitHub Free plan. Wave 1 remains blocked. Empty business-service repositories must not be created until the subscription and 2FA gates below are closed.
+
+## Control Results
+
+| Control | Result | Evidence |
+|---|---|---|
+| Organization owner and API access | PASS | `COPUR` is an active organization admin and authenticated `gh` access succeeds |
+| Default repository permission | PASS | `none` |
+| Member repository creation | PASS | Public, private, and general member creation disabled |
+| Web commit signoff | PASS | Required at organization level |
+| Organization teams | PASS | 11 manifest teams exist; each contains bootstrap maintainer `COPUR` |
+| Wave 0 repositories | PASS | 13 private, non-empty repositories with default branch `main` |
+| Ownership | PASS | Owning team has write; `architecture-governance` has scoped CODEOWNERS review access |
+| Merge policy | PASS | Squash only; merge commits and rebase merge disabled; merged branches deleted |
+| Repository metadata | PASS | README, `OWNERSHIP.yaml`, CODEOWNERS, security policy, PR template, Dependabot, ADR root |
+| Governance workflow | PASS | `ci/governance` baseline uses official `actions/checkout@v7`; representative run succeeded |
+| Idempotent reconciliation | PASS | Final live run reported `initialized 0; updated 0` across 13 repositories and 11 teams |
+| Dependency response | PASS | The generated checkout v6 update PRs were superseded by the v7 reconciliation; no Dependabot PR remains open |
+| Project workflow | PASS | Backlog, Ready, In Progress, Review, Gate, Done |
+| Project governance fields | PASS | Wave, Bounded Context, Repository Type, Owning Team, Cutover Gate, Risk, Target |
+| Project views | PASS | Portfolio Roadmap, Service Extraction Board, Regulatory Readiness, Team Workload, Cutover Dashboard |
+| Project linkage | PASS | All wave 0 repositories and all 11 teams are linked to Project `#1` |
+| Vulnerability alerts and automated fixes | PASS | Enablement API completed for all wave 0 repositories |
+| Private repository rulesets | BLOCKED | GitHub API returns `403 Upgrade to GitHub Team to enable this feature` |
+| CodeQL, secret scanning, push protection | BLOCKED | Private-repository enforcement requires the appropriate GitHub Team/Enterprise security capability |
+| Organization 2FA requirement | BLOCKED | Current organization setting is disabled; enable only after every member is verified to use 2FA |
+
+## Mandatory Gates Before Wave 1
+
+1. Upgrade `fintechbankx` to GitHub Team or Enterprise.
+2. Verify 2FA for every member, retain at least two organization owners, and enable the organization-wide 2FA requirement.
+3. Apply the `main` and immutable release-tag rulesets from the approved HLD.
+4. Require CODEOWNERS review, two approvals, stale-review dismissal, conversation resolution, linear history, and the approved CI/security/contract checks.
+5. Enable CodeQL, secret scanning, push protection, dependency review, SBOM, provenance, and artifact-signing controls supported by the selected plan.
+6. Replace the single bootstrap maintainer with named primary and backup maintainers for every team.
+7. Verify Project view grouping in the UI, because the view-creation API supports layout and filters but not every grouping option.
+
+## Reproduction
+
+```bash
+npm --prefix tools/validation-node test
+npm --prefix tools/validation-node run topology:validate
+
+node tools/validation-node/src/bin/github-ddd-topology.mjs govern \
+  --waves 0 \
+  --org fintechbankx \
+  --confirm-org fintechbankx
+```
+
+The `govern` command is idempotent for organization settings, teams, Project fields/views, repository settings, and managed baseline files. It returns exit code `2` while mandatory external gates remain blocked.

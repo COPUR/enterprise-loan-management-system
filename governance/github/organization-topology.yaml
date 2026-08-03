@@ -5,9 +5,42 @@ organization:
   packageNamespace: com.fintechbankx
   repositoryVisibility: private
   defaultBranch: main
+  minimumPlan: team
+  bootstrapMaintainers: [COPUR]
+  settings:
+    defaultRepositoryPermission: none
+    membersCanCreateRepositories: false
+    membersCanCreatePublicRepositories: false
+    membersCanCreatePrivateRepositories: false
+    membersCanCreateInternalRepositories: false
+    membersCanForkPrivateRepositories: false
+    webCommitSignoffRequired: true
+  repositoryDefaults:
+    governanceReviewTeam: architecture-governance
+    allowSquashMerge: true
+    allowMergeCommit: false
+    allowRebaseMerge: false
+    deleteBranchOnMerge: true
+    hasWiki: false
+    hasProjects: false
+    vulnerabilityAlerts: true
+    automatedSecurityFixes: true
   project:
     title: Open Finance DDD Microservices Transformation
     description: Portfolio delivery, extraction, and production-readiness tracking for independently deployable bounded contexts.
+    statusOptions:
+      - {name: Backlog, color: GRAY, description: Accepted work not yet ready for execution}
+      - {name: Ready, color: BLUE, description: Dependencies and entry criteria are satisfied}
+      - {name: In Progress, color: YELLOW, description: Work is actively being implemented}
+      - {name: Review, color: PURPLE, description: Technical or regulatory review is in progress}
+      - {name: Gate, color: ORANGE, description: Waiting for an explicit cutover or control decision}
+      - {name: Done, color: GREEN, description: Exit criteria and evidence are accepted}
+    views:
+      - {name: Portfolio Roadmap, layout: roadmap, filter: ""}
+      - {name: Service Extraction Board, layout: board, filter: "repository-type:Service"}
+      - {name: Regulatory Readiness, layout: table, filter: "risk:High,Regulatory"}
+      - {name: Team Workload, layout: table, filter: ""}
+      - {name: Cutover Dashboard, layout: table, filter: "cutover-gate:Shadow,Reconciled,Approved"}
     fields:
       - name: Wave
         type: SINGLE_SELECT
@@ -30,19 +63,19 @@ organization:
         options: [Local, Kubernetes, OpenShift, Production]
 
 teams:
-  - slug: openfinance-consent
+  - slug: open-finance-consent
     name: Open Finance Consent
-  - slug: openfinance-payments
+  - slug: open-finance-payments
     name: Open Finance Payments
-  - slug: openfinance-data
+  - slug: open-finance-data
     name: Open Finance Data
-  - slug: openfinance-open-data
+  - slug: open-finance-open-data
     name: Open Finance Open Data
-  - slug: openfinance-insurance
+  - slug: open-finance-insurance
     name: Open Finance Insurance
-  - slug: openfinance-onboarding
+  - slug: open-finance-onboarding
     name: Open Finance Onboarding
-  - slug: risk-compliance
+  - slug: risk-and-compliance
     name: Risk and Compliance
   - slug: core-banking
     name: Core Banking
@@ -59,7 +92,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Consent Authorization
     packageRoot: com.fintechbankx.openfinance.consent
-    owningTeam: openfinance-consent
+    owningTeam: open-finance-consent
     wave: 1
     deployable: true
     dataAuthority: postgresql:of_consent_authorization
@@ -74,7 +107,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Payment Initiation
     packageRoot: com.fintechbankx.openfinance.paymentinitiation
-    owningTeam: openfinance-payments
+    owningTeam: open-finance-payments
     wave: 1
     deployable: true
     dataAuthority: postgresql:of_payment_initiation
@@ -89,7 +122,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Payment Execution
     packageRoot: com.fintechbankx.openfinance.paymentexecution
-    owningTeam: openfinance-payments
+    owningTeam: open-finance-payments
     wave: 1
     deployable: true
     dataAuthority: postgresql:of_payment_execution
@@ -104,7 +137,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Personal Financial Data
     packageRoot: com.fintechbankx.openfinance.personaldata
-    owningTeam: openfinance-data
+    owningTeam: open-finance-data
     wave: 2
     deployable: true
     dataAuthority: postgresql:of_personal_data_control+mongodb:of_personal_data_projection
@@ -119,7 +152,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Business Financial Data
     packageRoot: com.fintechbankx.openfinance.businessdata
-    owningTeam: openfinance-data
+    owningTeam: open-finance-data
     wave: 2
     deployable: true
     dataAuthority: postgresql:of_business_data_control+mongodb:of_business_data_projection
@@ -134,7 +167,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Confirmation of Payee
     packageRoot: com.fintechbankx.openfinance.confirmationofpayee
-    owningTeam: openfinance-payments
+    owningTeam: open-finance-payments
     wave: 1
     deployable: true
     dataAuthority: postgresql:of_confirmation_of_payee
@@ -149,7 +182,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Banking Metadata
     packageRoot: com.fintechbankx.openfinance.bankingmetadata
-    owningTeam: openfinance-data
+    owningTeam: open-finance-data
     wave: 2
     deployable: true
     dataAuthority: postgresql:of_metadata_control+mongodb:of_metadata_projection
@@ -164,7 +197,7 @@ repositories:
     portfolio: open-finance
     boundedContext: ATM Directory
     packageRoot: com.fintechbankx.openfinance.atmdirectory
-    owningTeam: openfinance-open-data
+    owningTeam: open-finance-open-data
     wave: 3
     deployable: true
     dataAuthority: postgresql:of_atm_directory
@@ -179,7 +212,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Open Products
     packageRoot: com.fintechbankx.openfinance.openproducts
-    owningTeam: openfinance-open-data
+    owningTeam: open-finance-open-data
     wave: 3
     deployable: true
     dataAuthority: postgresql:of_open_products
@@ -194,7 +227,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Bulk Payments
     packageRoot: com.fintechbankx.openfinance.bulkpayments
-    owningTeam: openfinance-payments
+    owningTeam: open-finance-payments
     wave: 3
     deployable: true
     dataAuthority: postgresql:of_bulk_payments
@@ -209,7 +242,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Recurring Payments
     packageRoot: com.fintechbankx.openfinance.recurringpayments
-    owningTeam: openfinance-payments
+    owningTeam: open-finance-payments
     wave: 3
     deployable: true
     dataAuthority: postgresql:of_recurring_payments
@@ -224,7 +257,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Request to Pay
     packageRoot: com.fintechbankx.openfinance.requesttopay
-    owningTeam: openfinance-payments
+    owningTeam: open-finance-payments
     wave: 3
     deployable: true
     dataAuthority: postgresql:of_request_to_pay
@@ -239,7 +272,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Foreign Exchange
     packageRoot: com.fintechbankx.openfinance.foreignexchange
-    owningTeam: openfinance-payments
+    owningTeam: open-finance-payments
     wave: 4
     deployable: true
     dataAuthority: postgresql:of_foreign_exchange
@@ -254,7 +287,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Insurance Data
     packageRoot: com.fintechbankx.openfinance.insurancedata
-    owningTeam: openfinance-insurance
+    owningTeam: open-finance-insurance
     wave: 4
     deployable: true
     dataAuthority: postgresql:of_insurance_data_control+mongodb:of_insurance_data_projection
@@ -269,7 +302,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Insurance Quotes
     packageRoot: com.fintechbankx.openfinance.insurancequotes
-    owningTeam: openfinance-insurance
+    owningTeam: open-finance-insurance
     wave: 4
     deployable: true
     dataAuthority: postgresql:of_insurance_quotes
@@ -284,7 +317,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Dynamic Onboarding
     packageRoot: com.fintechbankx.openfinance.onboarding
-    owningTeam: openfinance-onboarding
+    owningTeam: open-finance-onboarding
     wave: 4
     deployable: true
     dataAuthority: postgresql:of_dynamic_onboarding
@@ -299,7 +332,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Risk Decisioning
     packageRoot: com.fintechbankx.openfinance.risk
-    owningTeam: risk-compliance
+    owningTeam: risk-and-compliance
     wave: 2
     deployable: true
     dataAuthority: postgresql:of_risk_decisioning
@@ -314,7 +347,7 @@ repositories:
     portfolio: open-finance
     boundedContext: Compliance Screening
     packageRoot: com.fintechbankx.openfinance.compliance
-    owningTeam: risk-compliance
+    owningTeam: risk-and-compliance
     wave: 2
     deployable: true
     dataAuthority: postgresql:of_compliance_screening

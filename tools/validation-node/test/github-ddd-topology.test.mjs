@@ -5,8 +5,11 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_TOPOLOGY_PATH,
   buildProvisioningPlan,
+  gitBlobSha,
   loadTopology,
   parseArgs,
+  planSatisfiesMinimum,
+  renderRepositoryBootstrapFiles,
   renderPlan,
   selectRepositories,
   validateTopology,
@@ -23,6 +26,26 @@ test("canonical topology defines valid DDD repository and deployment boundaries"
   );
   assert.equal(new Set(topology.repositories.map((repository) => repository.boundedContext)).size, 34);
   assert.equal(topology.organization.project.fields.length, 7);
+  assert.equal(topology.organization.project.statusOptions.length, 6);
+  assert.equal(topology.organization.project.views.length, 5);
+  assert.equal(topology.organization.minimumPlan, "team");
+  assert.equal(topology.organization.settings.defaultRepositoryPermission, "none");
+  assert.equal(topology.organization.repositoryDefaults.governanceReviewTeam, "architecture-governance");
+});
+
+test("validation rejects permissive organization and repository governance", () => {
+  const topology = structuredClone(loadTopology());
+  topology.organization.settings.defaultRepositoryPermission = "read";
+  topology.organization.settings.membersCanCreateRepositories = true;
+  topology.organization.repositoryDefaults.allowMergeCommit = true;
+  topology.organization.repositoryDefaults.governanceReviewTeam = "missing-governance-team";
+  topology.organization.project.views = [];
+  const errors = validateTopology(topology);
+  assert.ok(errors.some((error) => error.includes("default repository permission must be none")));
+  assert.ok(errors.some((error) => error.includes("membersCanCreateRepositories must be false")));
+  assert.ok(errors.some((error) => error.includes("allowMergeCommit must be false")));
+  assert.ok(errors.some((error) => error.includes("unknown governance review team")));
+  assert.ok(errors.some((error) => error.includes("expected 5 project views")));
 });
 
 test("validation rejects layer repositories, shared databases, and namespace drift", () => {
@@ -79,6 +102,31 @@ test("dry plan uses private idempotent repository creation and a portfolio proje
   assert.doesNotMatch(output, /--public/);
 });
 
+test("repository bootstrap renders ownership and fail-closed governance metadata", () => {
+  const topology = loadTopology();
+  const repository = topology.repositories.find((candidate) => candidate.name === "platform-api-gateway");
+  const files = renderRepositoryBootstrapFiles(topology.organization.login, repository);
+  assert.match(files["README.md"], /API Edge/);
+  assert.match(files["OWNERSHIP.yaml"], /owningTeam: "platform-runtime"/);
+  assert.match(files[".github/CODEOWNERS"], /@fintechbankx\/platform-runtime/);
+  assert.match(files[".github/workflows/governance.yml"], /actions\/checkout@v7/);
+  assert.match(files[".github/workflows/governance.yml"], /cutoverGate: "Not Started"/);
+  assert.equal(Object.keys(files).length, 8);
+});
+
+test("managed-file reconciliation uses canonical Git blob identities", () => {
+  assert.equal(gitBlobSha("test\n"), "9daeafb9864cf43055ae93beb0afd6c7d144bfa4");
+  assert.equal(gitBlobSha("test\n", "sha256"), "999f24152159e51756a944d32257bf22080ff8608fff87ca9a4a823764e13dbe");
+  assert.throws(() => gitBlobSha("test\n", "md5"), /unsupported Git object hash/);
+});
+
+test("organization plan capability ordering accepts Team and Enterprise", () => {
+  assert.equal(planSatisfiesMinimum("free", "team"), false);
+  assert.equal(planSatisfiesMinimum("team", "team"), true);
+  assert.equal(planSatisfiesMinimum("business_plus", "team"), true);
+  assert.equal(planSatisfiesMinimum("unknown", "team"), false);
+});
+
 test("argument parser requires explicit apply inputs without changing defaults", () => {
   const args = parseArgs(["apply", "--org", "regulated-finance", "--waves", "0,2", "--confirm-org", "regulated-finance"]);
   assert.equal(args.command, "apply");
@@ -86,4 +134,5 @@ test("argument parser requires explicit apply inputs without changing defaults",
   assert.deepEqual(args.waves, [0, 2]);
   assert.equal(args.confirmOrg, "regulated-finance");
   assert.equal(parseArgs([]).command, "validate");
+  assert.equal(parseArgs(["govern", "--waves", "0", "--confirm-org", "fintechbankx"]).command, "govern");
 });

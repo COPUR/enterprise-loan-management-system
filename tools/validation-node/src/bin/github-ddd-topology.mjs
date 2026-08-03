@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { parseYamlObject } from "../lib/yaml-utils.mjs";
@@ -17,8 +18,11 @@ export const DEFAULT_TOPOLOGY_PATH = path.join(
 const KINDS = new Set(["service", "platform", "plugin", "contracts", "library", "governance"]);
 const MIGRATION_MODES = new Set(["extract", "slice", "bootstrap"]);
 const PROJECT_FIELD_TYPES = new Set(["TEXT", "NUMBER", "DATE", "SINGLE_SELECT"]);
+const PROJECT_LAYOUTS = new Set(["table", "board", "roadmap"]);
+const PROJECT_OPTION_COLORS = new Set(["GRAY", "BLUE", "GREEN", "YELLOW", "ORANGE", "RED", "PINK", "PURPLE"]);
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const JAVA_PACKAGE = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/;
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const LAYER_REPOSITORY = /-(?:domain|application|infrastructure)$/;
 
 export function parseArgs(argv) {
@@ -73,7 +77,47 @@ export function validateTopology(topology) {
   if (!JAVA_PACKAGE.test(organization.packageNamespace ?? "")) errors.push("organization.packageNamespace must be a Java package");
   if (organization.repositoryVisibility !== "private") errors.push("organization.repositoryVisibility must be private");
   if (organization.defaultBranch !== "main") errors.push("organization.defaultBranch must be main");
+  if (organization.minimumPlan !== "team") errors.push("organization.minimumPlan must be team for private repository rulesets");
+  const maintainers = organization.bootstrapMaintainers ?? [];
+  if (!Array.isArray(maintainers) || maintainers.length === 0) errors.push("organization.bootstrapMaintainers is required");
+  for (const login of maintainers) {
+    if (!GITHUB_LOGIN.test(login)) errors.push(`invalid bootstrap maintainer login: ${login}`);
+  }
+  const settings = organization.settings ?? {};
+  if (settings.defaultRepositoryPermission !== "none") errors.push("organization default repository permission must be none");
+  for (const key of [
+    "membersCanCreateRepositories",
+    "membersCanCreatePublicRepositories",
+    "membersCanCreatePrivateRepositories",
+    "membersCanCreateInternalRepositories",
+    "membersCanForkPrivateRepositories",
+  ]) {
+    if (settings[key] !== false) errors.push(`organization.settings.${key} must be false`);
+  }
+  if (settings.webCommitSignoffRequired !== true) errors.push("organization web commit signoff must be required");
+  const repositoryDefaults = organization.repositoryDefaults ?? {};
+  if (repositoryDefaults.allowSquashMerge !== true) errors.push("repository defaults must allow squash merge");
+  for (const key of ["allowMergeCommit", "allowRebaseMerge", "hasWiki", "hasProjects"]) {
+    if (repositoryDefaults[key] !== false) errors.push(`organization.repositoryDefaults.${key} must be false`);
+  }
+  for (const key of ["deleteBranchOnMerge", "vulnerabilityAlerts", "automatedSecurityFixes"]) {
+    if (repositoryDefaults[key] !== true) errors.push(`organization.repositoryDefaults.${key} must be true`);
+  }
   if (!organization.project?.title) errors.push("organization.project.title is required");
+  const statusOptions = organization.project?.statusOptions ?? [];
+  if (statusOptions.length < 2) errors.push("organization.project.statusOptions requires at least two options");
+  for (const option of statusOptions) {
+    if (!String(option.name ?? "").trim()) errors.push("project status option name is required");
+    if (!PROJECT_OPTION_COLORS.has(option.color)) errors.push(`invalid project status color: ${option.color}`);
+    if (!String(option.description ?? "").trim()) errors.push(`project status ${option.name} requires a description`);
+  }
+  const projectViews = organization.project?.views ?? [];
+  if (projectViews.length !== 5) errors.push(`expected 5 project views, found ${projectViews.length}`);
+  for (const view of projectViews) {
+    if (!String(view.name ?? "").trim()) errors.push("project view name is required");
+    if (!PROJECT_LAYOUTS.has(view.layout)) errors.push(`invalid project view layout: ${view.layout}`);
+    if (typeof view.filter !== "string") errors.push(`project view ${view.name} requires a filter string`);
+  }
   const projectFields = organization.project?.fields ?? [];
   for (const name of duplicates(projectFields.map((field) => field.name))) errors.push(`duplicate project field: ${name}`);
   for (const field of projectFields) {
@@ -96,6 +140,9 @@ export function validateTopology(topology) {
     if (!String(team.name ?? "").trim()) errors.push(`team ${team.slug} must have a name`);
   }
   const knownTeams = new Set(teamSlugs);
+  if (!knownTeams.has(repositoryDefaults.governanceReviewTeam)) {
+    errors.push(`unknown governance review team: ${repositoryDefaults.governanceReviewTeam}`);
+  }
 
   const names = repositories.map((repository) => repository.name);
   const contexts = repositories.map((repository) => repository.boundedContext);
@@ -199,8 +246,8 @@ export function renderPlan(plan) {
   return `${lines.join("\n")}\n`;
 }
 
-function runGh(args, { allowFailure = false } = {}) {
-  const result = spawnSync("gh", args, { encoding: "utf8" });
+function runGh(args, { allowFailure = false, input } = {}) {
+  const result = spawnSync("gh", args, { encoding: "utf8", input });
   if (result.error) throw result.error;
   if (result.status !== 0 && !allowFailure) {
     throw new Error((result.stderr || result.stdout || `gh ${args.join(" ")} failed`).trim());
@@ -208,16 +255,46 @@ function runGh(args, { allowFailure = false } = {}) {
   return result;
 }
 
+function runGhJson(args, options = {}) {
+  const result = runGh(args, options);
+  if (result.status !== 0) return null;
+  return result.stdout.trim() ? JSON.parse(result.stdout) : {};
+}
+
+function hasHttpStatus(result, ...statuses) {
+  const output = `${result.stderr ?? ""}\n${result.stdout ?? ""}`;
+  return statuses.some((status) => output.includes(`HTTP ${status}`) || output.includes(`"status":"${status}"`));
+}
+
+function throwGhFailure(result, fallback) {
+  throw new Error((result.stderr || result.stdout || fallback).trim());
+}
+
 function ensureTeam(org, team) {
   const existing = runGh(["api", `orgs/${org}/teams/${team.slug}`], { allowFailure: true });
-  if (existing.status === 0) return;
-  runGh(["api", "--method", "POST", `orgs/${org}/teams`, "-f", `name=${team.name}`, "-f", "privacy=closed"]);
+  if (existing.status !== 0) {
+    if (!hasHttpStatus(existing, 404)) throwGhFailure(existing, `could not inspect team ${team.slug}`);
+    runGh(["api", "--method", "POST", `orgs/${org}/teams`, "-f", `name=${team.name}`, "-f", "privacy=closed"]);
+    return;
+  }
+  runGh([
+    "api", "--method", "PATCH", `orgs/${org}/teams/${team.slug}`,
+    "-f", `name=${team.name}`, "-f", "privacy=closed",
+  ]);
+}
+
+function ensureTeamMaintainer(org, team, login) {
+  runGh([
+    "api", "--method", "PUT", `orgs/${org}/teams/${team.slug}/memberships/${login}`,
+    "-f", "role=maintainer",
+  ]);
 }
 
 function ensureRepository(org, repository) {
   const fullName = `${org}/${repository.name}`;
-  const existing = runGh(["repo", "view", fullName], { allowFailure: true });
+  const existing = runGh(["api", `repos/${fullName}`], { allowFailure: true });
   if (existing.status !== 0) {
+    if (!hasHttpStatus(existing, 404)) throwGhFailure(existing, `could not inspect repository ${fullName}`);
     runGh(["repo", "create", fullName, "--private", "--description", repository.description, "--disable-wiki"]);
   }
   runGh([
@@ -244,9 +321,18 @@ function ensureProjectFields(org, projectNumber, fields) {
   const listed = runGh(["project", "field-list", String(projectNumber), "--owner", org, "--format", "json"]);
   const payload = JSON.parse(listed.stdout || "[]");
   const currentFields = Array.isArray(payload) ? payload : (payload.fields ?? []);
-  const currentNames = new Set(currentFields.map((field) => field.name));
+  const currentByName = new Map(currentFields.map((field) => [field.name, field]));
   for (const field of fields ?? []) {
-    if (currentNames.has(field.name)) continue;
+    const current = currentByName.get(field.name);
+    if (current) {
+      const expectedType = field.type === "SINGLE_SELECT" ? "ProjectV2SingleSelectField" : "ProjectV2Field";
+      const currentOptions = (current.options ?? []).map((option) => option.name);
+      const expectedOptions = field.options ?? [];
+      if (current.type !== expectedType || JSON.stringify(currentOptions) !== JSON.stringify(expectedOptions)) {
+        throw new Error(`GitHub Project field drift: ${field.name}`);
+      }
+      continue;
+    }
     const args = [
       "project", "field-create", String(projectNumber), "--owner", org,
       "--name", field.name, "--data-type", field.type,
@@ -256,6 +342,263 @@ function ensureProjectFields(org, projectNumber, fields) {
     }
     runGh(args);
   }
+}
+
+function ensureOrganizationSettings(org, settings, remoteOrganization) {
+  const args = [
+    "api", "--method", "PATCH", `orgs/${org}`,
+    "-f", `default_repository_permission=${settings.defaultRepositoryPermission}`,
+    "-F", `members_can_create_repositories=${settings.membersCanCreateRepositories}`,
+    "-F", `members_can_create_public_repositories=${settings.membersCanCreatePublicRepositories}`,
+    "-F", `members_can_create_private_repositories=${settings.membersCanCreatePrivateRepositories}`,
+    "-F", `members_can_fork_private_repositories=${settings.membersCanForkPrivateRepositories}`,
+    "-F", `web_commit_signoff_required=${settings.webCommitSignoffRequired}`,
+  ];
+  if (remoteOrganization.plan?.name === "enterprise") {
+    args.push("-F", `members_can_create_internal_repositories=${settings.membersCanCreateInternalRepositories}`);
+  }
+  runGh(args);
+}
+
+function ensureRepositorySettings(org, repository, defaults) {
+  runGh([
+    "api", "--method", "PATCH", `repos/${org}/${repository.name}`,
+    "-F", `allow_squash_merge=${defaults.allowSquashMerge}`,
+    "-F", `allow_merge_commit=${defaults.allowMergeCommit}`,
+    "-F", `allow_rebase_merge=${defaults.allowRebaseMerge}`,
+    "-F", `delete_branch_on_merge=${defaults.deleteBranchOnMerge}`,
+    "-F", `has_wiki=${defaults.hasWiki}`,
+    "-F", `has_projects=${defaults.hasProjects}`,
+    "-f", "squash_merge_commit_title=PR_TITLE",
+    "-f", "squash_merge_commit_message=PR_BODY",
+  ]);
+}
+
+function yamlString(value) {
+  return JSON.stringify(value == null ? null : String(value));
+}
+
+export function renderRepositoryBootstrapFiles(org, repository) {
+  const packageRoot = repository.packageRoot ?? "not-applicable";
+  const eventNamespace = repository.eventNamespace ?? "none";
+  const files = {
+    "README.md": `# ${repository.name}\n\n${repository.description}\n\n## Ownership\n\n| Attribute | Value |\n|---|---|\n| Bounded context | ${repository.boundedContext} |\n| Owning team | [@${org}/${repository.owningTeam}](https://github.com/orgs/${org}/teams/${repository.owningTeam}) |\n| Repository type | ${repository.kind} |\n| Portfolio | ${repository.portfolio} |\n| Migration wave | ${repository.wave} |\n| Java package root | \`${packageRoot}\` |\n| Event namespace | \`${eventNamespace}\` |\n| Data authority | \`${repository.dataAuthority}\` |\n| Independently deployable | ${repository.deployable} |\n\n## Boundary\n\nThis repository owns one bounded context. Domain, application, and infrastructure are internal hexagonal layers and must not be split into separate repositories. Cross-context integration uses versioned APIs or events; cross-service database access is forbidden.\n\n## Migration State\n\nBootstrap governance is active. The monorepo remains source authority until the documented extraction, reconciliation, rollback, and cutover gates are approved.\n`,
+    "OWNERSHIP.yaml": `schemaVersion: 1\nrepository: ${yamlString(repository.name)}\nboundedContext: ${yamlString(repository.boundedContext)}\nportfolio: ${yamlString(repository.portfolio)}\nkind: ${yamlString(repository.kind)}\nowningTeam: ${yamlString(repository.owningTeam)}\nwave: ${repository.wave}\npackageRoot: ${yamlString(repository.packageRoot)}\ndataAuthority: ${yamlString(repository.dataAuthority)}\neventNamespace: ${yamlString(repository.eventNamespace)}\ndeployable: ${repository.deployable}\nmigrationMode: ${yamlString(repository.migration.mode)}\nsourceAuthority: ${yamlString("COPUR/enterprise-loan-management-system")}\ncutoverGate: ${yamlString("Not Started")}\n`,
+    ".github/CODEOWNERS": `* @${org}/${repository.owningTeam}\n\n/.github/ @${org}/${repository.owningTeam} @${org}/architecture-governance\n/OWNERSHIP.yaml @${org}/${repository.owningTeam} @${org}/architecture-governance\n/docs/adr/ @${org}/${repository.owningTeam} @${org}/architecture-governance\n`,
+    ".github/SECURITY.md": `# Security Policy\n\nDo not disclose vulnerabilities in public issues. Use the repository Security tab to create a private security advisory and include the affected revision, impact, reproduction steps, and suggested mitigation.\n\nSecurity findings are triaged by the owning team and Architecture Governance. Regulatory, credential, PII, payment, consent, or cryptographic findings require immediate escalation through the approved incident channel.\n`,
+    ".github/pull_request_template.md": `## Change\n\nDescribe the bounded-context change and linked issue.\n\n## Evidence\n\n- [ ] Tests and architecture checks pass.\n- [ ] API and event compatibility were evaluated.\n- [ ] Security, privacy, and regulatory impacts were evaluated.\n- [ ] Database, deployment, and rollback impacts are documented.\n- [ ] OWNERSHIP.yaml and ADRs are updated when boundaries change.\n`,
+    ".github/dependabot.yml": `version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      interval: weekly\n    labels: [dependencies, security]\n`,
+    ".github/workflows/governance.yml": `name: Repository Governance\n\non:\n  push:\n    branches: [main]\n  pull_request:\n    branches: [main]\n\npermissions:\n  contents: read\n\njobs:\n  governance:\n    name: ci/governance\n    runs-on: ubuntu-latest\n    steps:\n      - name: Check out repository\n        uses: actions/checkout@v7\n      - name: Validate ownership baseline\n        shell: bash\n        run: |\n          set -euo pipefail\n          test -s README.md\n          test -s OWNERSHIP.yaml\n          test -s .github/CODEOWNERS\n          test -s .github/SECURITY.md\n          grep -q '^repository:' OWNERSHIP.yaml\n          grep -q '^boundedContext:' OWNERSHIP.yaml\n          grep -q '^owningTeam:' OWNERSHIP.yaml\n          grep -q '^cutoverGate: "Not Started"$' OWNERSHIP.yaml\n`,
+    "docs/adr/README.md": `# Architecture Decisions\n\nRecord repository-specific decisions here. Organization-wide decisions remain authoritative in \`${org}/governance-architecture\`.\n`,
+  };
+  return files;
+}
+
+function createGitObject(org, repositoryName, type, body) {
+  return runGhJson(
+    ["api", "--method", "POST", `repos/${org}/${repositoryName}/git/${type}`, "--input", "-"],
+    { input: JSON.stringify(body) },
+  );
+}
+
+export function gitBlobSha(content, algorithm = "sha1") {
+  if (!new Set(["sha1", "sha256"]).has(algorithm)) throw new Error(`unsupported Git object hash: ${algorithm}`);
+  const body = Buffer.from(content, "utf8");
+  return createHash(algorithm).update(`blob ${body.length}\0`).update(body).digest("hex");
+}
+
+function updateRepositoryFiles(org, repositoryName, defaultBranch, files) {
+  const fullName = `${org}/${repositoryName}`;
+  const ref = runGhJson(["api", `repos/${fullName}/git/ref/heads/${defaultBranch}`]);
+  const headSha = ref.object.sha;
+  const headCommit = runGhJson(["api", `repos/${fullName}/git/commits/${headSha}`]);
+  const currentTree = runGhJson(["api", `repos/${fullName}/git/trees/${headCommit.tree.sha}?recursive=1`]);
+  const currentBlobs = new Map(
+    currentTree.tree.filter((entry) => entry.type === "blob").map((entry) => [entry.path, entry.sha]),
+  );
+  const objectHash = headSha.length === 64 ? "sha256" : "sha1";
+  const changedFiles = Object.entries(files).filter(
+    ([filePath, content]) => currentBlobs.get(filePath) !== gitBlobSha(content, objectHash),
+  );
+  if (changedFiles.length === 0) return false;
+  const treeEntries = [];
+  for (const [filePath, content] of changedFiles) {
+    const blob = createGitObject(org, repositoryName, "blobs", { content, encoding: "utf-8" });
+    treeEntries.push({ path: filePath, mode: "100644", type: "blob", sha: blob.sha });
+  }
+  const tree = createGitObject(org, repositoryName, "trees", {
+    base_tree: headCommit.tree.sha,
+    tree: treeEntries,
+  });
+  const commit = createGitObject(org, repositoryName, "commits", {
+    message: "chore: reconcile repository governance",
+    tree: tree.sha,
+    parents: [headSha],
+  });
+  runGhJson(
+    ["api", "--method", "PATCH", `repos/${fullName}/git/refs/heads/${defaultBranch}`, "--input", "-"],
+    { input: JSON.stringify({ sha: commit.sha, force: false }) },
+  );
+  return true;
+}
+
+function ensureRepositoryBootstrap(org, repository, defaultBranch) {
+  const fullName = `${org}/${repository.name}`;
+  const existing = runGh(["api", `repos/${fullName}/git/ref/heads/${defaultBranch}`], { allowFailure: true });
+  const files = renderRepositoryBootstrapFiles(org, repository);
+  if (existing.status === 0) {
+    return updateRepositoryFiles(org, repository.name, defaultBranch, files) ? "updated" : "existing";
+  }
+  if (!hasHttpStatus(existing, 404, 409)) throwGhFailure(existing, `could not inspect ${fullName}:${defaultBranch}`);
+  const initial = runGhJson(
+    ["api", "--method", "PUT", `repos/${fullName}/contents/README.md`, "--input", "-"],
+    {
+      input: JSON.stringify({
+        message: "chore: initialize repository",
+        content: Buffer.from(files["README.md"], "utf8").toString("base64"),
+      }),
+    },
+  );
+  const headSha = initial.commit?.sha;
+  if (!headSha) throw new Error(`${fullName}: initial commit SHA was not returned`);
+  const headCommit = runGhJson(["api", `repos/${fullName}/git/commits/${headSha}`]);
+  const treeEntries = [];
+  for (const [filePath, content] of Object.entries(files)) {
+    if (filePath === "README.md") continue;
+    const blob = createGitObject(org, repository.name, "blobs", { content, encoding: "utf-8" });
+    treeEntries.push({ path: filePath, mode: "100644", type: "blob", sha: blob.sha });
+  }
+  const tree = createGitObject(org, repository.name, "trees", {
+    base_tree: headCommit.tree.sha,
+    tree: treeEntries,
+  });
+  const commit = createGitObject(org, repository.name, "commits", {
+    message: "chore: initialize repository governance",
+    tree: tree.sha,
+    parents: [headSha],
+  });
+  runGhJson(
+    ["api", "--method", "PATCH", `repos/${fullName}/git/refs/heads/${defaultBranch}`, "--input", "-"],
+    { input: JSON.stringify({ sha: commit.sha, force: false }) },
+  );
+  runGh(["api", "--method", "PATCH", `repos/${fullName}`, "-f", `default_branch=${defaultBranch}`]);
+  return "created";
+}
+
+function ensureRepositorySecurity(org, repository, defaults) {
+  const fullName = `${org}/${repository.name}`;
+  if (defaults.vulnerabilityAlerts) {
+    runGh(["api", "--method", "PUT", `repos/${fullName}/vulnerability-alerts`]);
+  }
+  if (defaults.automatedSecurityFixes) {
+    runGh(["api", "--method", "PUT", `repos/${fullName}/automated-security-fixes`]);
+  }
+}
+
+function projectConfiguration(org, projectNumber) {
+  const query = `query { organization(login: ${JSON.stringify(org)}) { projectV2(number: ${projectNumber}) { id views(first: 50) { nodes { id name layout filter } } fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name color description } } } } } } }`;
+  return runGhJson(["api", "graphql", "-f", `query=${query}`]).data.organization.projectV2;
+}
+
+function ensureProjectStatus(org, projectNumber, expectedOptions) {
+  const project = projectConfiguration(org, projectNumber);
+  const status = project.fields.nodes.find((field) => field.name === "Status");
+  if (!status) throw new Error("GitHub Project Status field was not found");
+  const current = status.options.map(({ name, color, description }) => ({ name, color, description }));
+  const expected = expectedOptions.map(({ name, color, description }) => ({ name, color, description }));
+  if (JSON.stringify(current) === JSON.stringify(expected)) return;
+  const options = expectedOptions.map((option) => (
+    `{name:${JSON.stringify(option.name)},color:${option.color},description:${JSON.stringify(option.description)}}`
+  )).join(",");
+  const mutation = `mutation { updateProjectV2Field(input: { fieldId: ${JSON.stringify(status.id)}, singleSelectOptions: [${options}] }) { projectV2Field { ... on ProjectV2SingleSelectField { id name } } } }`;
+  runGh(["api", "graphql", "-f", `query=${mutation}`]);
+}
+
+function ensureProjectViews(org, projectNumber, expectedViews) {
+  const project = projectConfiguration(org, projectNumber);
+  const currentByName = new Map(project.views.nodes.map((view) => [view.name, view]));
+  for (const view of expectedViews) {
+    const current = currentByName.get(view.name);
+    if (current) {
+      const expectedLayout = `${view.layout.toUpperCase()}_LAYOUT`;
+      if (current.layout !== expectedLayout || (current.filter ?? "") !== view.filter) {
+        throw new Error(`GitHub Project view drift requires explicit reconciliation: ${view.name}`);
+      }
+      continue;
+    }
+    runGh([
+      "api", "--method", "POST", "-H", "X-GitHub-Api-Version: 2026-03-10",
+      `orgs/${org}/projectsV2/${projectNumber}/views`, "--input", "-",
+    ], { input: JSON.stringify(view) });
+  }
+}
+
+export function applyOrganizationGovernance(topology, plan, { confirmOrg = "" } = {}) {
+  const organization = topology.organization;
+  if (confirmOrg !== plan.organization) {
+    throw new Error(`refusing GitHub writes: pass --confirm-org ${plan.organization}`);
+  }
+  runGh(["auth", "status"]);
+  const remoteOrganization = runGhJson(["api", `orgs/${plan.organization}`]);
+  ensureOrganizationSettings(plan.organization, organization.settings, remoteOrganization);
+  for (const team of topology.teams) {
+    ensureTeam(plan.organization, team);
+    for (const login of organization.bootstrapMaintainers) {
+      ensureTeamMaintainer(plan.organization, team, login);
+    }
+  }
+  const projectNumber = ensureProject(plan.organization, organization.project);
+  runGh([
+    "project", "edit", String(projectNumber), "--owner", plan.organization,
+    "--description", organization.project.description, "--visibility", "PRIVATE",
+  ]);
+  ensureProjectFields(plan.organization, projectNumber, organization.project.fields);
+  ensureProjectStatus(plan.organization, projectNumber, organization.project.statusOptions);
+  ensureProjectViews(plan.organization, projectNumber, organization.project.views);
+  for (const team of topology.teams) {
+    runGh(["project", "link", String(projectNumber), "--owner", plan.organization, "--team", team.slug]);
+  }
+  let initialized = 0;
+  let updated = 0;
+  for (const repository of plan.repositories) {
+    ensureRepository(plan.organization, repository);
+    runGh([
+      "api", "--method", "PUT",
+      `orgs/${plan.organization}/teams/${organization.repositoryDefaults.governanceReviewTeam}/repos/${plan.organization}/${repository.name}`,
+      "-f", "permission=push",
+    ]);
+    ensureRepositorySettings(plan.organization, repository, organization.repositoryDefaults);
+    const bootstrapResult = ensureRepositoryBootstrap(plan.organization, repository, organization.defaultBranch);
+    if (bootstrapResult === "created") initialized += 1;
+    if (bootstrapResult === "updated") updated += 1;
+    ensureRepositorySecurity(plan.organization, repository, organization.repositoryDefaults);
+  }
+  const blockers = [];
+  if (!planSatisfiesMinimum(remoteOrganization.plan?.name, organization.minimumPlan)) {
+    blockers.push(`upgrade organization plan from ${remoteOrganization.plan?.name ?? "unknown"} to ${organization.minimumPlan}`);
+  }
+  if (!remoteOrganization.two_factor_requirement_enabled) {
+    blockers.push("verify every member uses 2FA, then enable the organization 2FA requirement");
+  }
+  return {
+    projectNumber,
+    repositories: plan.repositories.length,
+    teams: topology.teams.length,
+    initialized,
+    updated,
+    blockers,
+  };
+}
+
+export function planSatisfiesMinimum(actual, minimum) {
+  const ranks = new Map([
+    ["free", 0],
+    ["pro", 1],
+    ["team", 2],
+    ["business_plus", 3],
+    ["enterprise", 3],
+  ]);
+  return ranks.has(actual) && ranks.has(minimum) && ranks.get(actual) >= ranks.get(minimum);
 }
 
 export function applyPlan(plan, { confirmOrg = "" } = {}) {
@@ -283,7 +626,7 @@ export function applyPlan(plan, { confirmOrg = "" } = {}) {
 }
 
 export function usage() {
-  return `Usage: node github-ddd-topology.mjs [validate|plan|apply] [options]\n\n`
+  return `Usage: node github-ddd-topology.mjs [validate|plan|apply|govern] [options]\n\n`
     + `Options:\n`
     + `  --file PATH          Topology YAML (default: governance/github/organization-topology.yaml)\n`
     + `  --org LOGIN          Override the manifest organization login\n`
@@ -316,6 +659,14 @@ export function main(argv = process.argv.slice(2)) {
     const result = applyPlan(plan, { confirmOrg: args.confirmOrg });
     process.stdout.write(`Provisioned ${result.repositories} repositories and ${result.teams} teams; project ${result.projectNumber}\n`);
     return 0;
+  }
+  if (args.command === "govern") {
+    const result = applyOrganizationGovernance(topology, plan, { confirmOrg: args.confirmOrg });
+    process.stdout.write(
+      `Governed ${result.repositories} repositories and ${result.teams} teams; initialized ${result.initialized}; updated ${result.updated}; project ${result.projectNumber}\n`,
+    );
+    for (const blocker of result.blockers) process.stdout.write(`BLOCKED: ${blocker}\n`);
+    return result.blockers.length === 0 ? 0 : 2;
   }
   throw new Error(`unknown command: ${args.command}`);
 }

@@ -7,6 +7,7 @@ This project contains comprehensive documentation for the Enterprise Loan Manage
 - Upgraded build/runtime baseline documentation to **Gradle 9.6.1** and **OpenJDK 25 LTS**.
 - Added the executable DDD Git organization and repository topology:
   - `docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md`
+  - `docs/architecture/GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md`
   - `governance/github/organization-topology.yaml`
   - `tools/validation-node/src/bin/github-ddd-topology.mjs`
 - Added MongoDB analytics normalization guidance:

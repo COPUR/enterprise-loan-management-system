@@ -33,6 +33,7 @@ This platform transcends traditional banking systems by implementing a **secure-
 ### Enterprise Architecture Registry
 
 - **DDD Git Organization and Repository Topology**: [docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md](docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)
+- **GitHub Organization Control Audit**: [docs/architecture/GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md](docs/architecture/GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md)
 - **Figma/FigJam Registry (Enterprise Architecture)**: [docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md](docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md)
 - **fintechbankx Enterprise Architecture GitHub Repository**: [COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture](https://github.com/COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture)
 - **Slack Collaboration Workspace**: [Copur Slack](https://app.slack.com/client/T0AP2SQ0UAK)
