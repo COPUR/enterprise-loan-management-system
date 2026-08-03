@@ -24,7 +24,8 @@ All 34 repository shells in the approved DDD topology are administratively provi
 | Merge policy | PASS | Squash only; merge commits and rebase merge disabled; merged branches deleted |
 | Repository metadata | PASS | README, `OWNERSHIP.yaml`, CODEOWNERS, security policy, PR template, Dependabot, ADR root |
 | Governance workflow | PASS | `ci/governance` baseline uses official `actions/checkout@v7`; representative run succeeded |
-| Idempotent reconciliation | PASS | Final live run reported `initialized 0; updated 0` across the 21 newly provisioned repositories and all 11 teams after the initial 21-repository governance pass |
+| Idempotent reconciliation | PASS | Full-topology provisioning converged; the latest UAE standards metadata pass reported `initialized 0; updated 0` across all 18 Open Finance repositories and 11 teams |
+| Standards use-case traceability | PASS | UC001-UC015 have one primary owner across 14 standards-facing services; missing, duplicate and unknown IDs fail topology validation; README and `OWNERSHIP.yaml` metadata are reconciled across all 18 Open Finance repositories |
 | Dependency response | PASS | The generated checkout v6 update PRs were superseded by the v7 reconciliation; no Dependabot PR remains open |
 | Project workflow | PASS | Backlog, Ready, In Progress, Review, Gate, Done |
 | Project governance fields | PASS | Wave, Bounded Context, Repository Type, Owning Team, Cutover Gate, Risk, Target |

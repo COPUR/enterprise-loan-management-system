@@ -186,6 +186,26 @@ export function validateTopology(topology) {
     (repository) => repository.kind === "service" && repository.portfolio === "open-finance",
   );
   if (openFinanceServices.length !== 18) errors.push(`expected 18 Open Finance services, found ${openFinanceServices.length}`);
+  const expectedStandardsUseCases = new Set(
+    Array.from({ length: 15 }, (_, index) => `UC${String(index + 1).padStart(3, "0")}`),
+  );
+  const assignedStandardsUseCases = [];
+  for (const repository of openFinanceServices) {
+    if (!Array.isArray(repository.standardsUseCases)) {
+      errors.push(`${repository.name}: standardsUseCases must be an array`);
+      continue;
+    }
+    assignedStandardsUseCases.push(...repository.standardsUseCases);
+  }
+  for (const useCase of duplicates(assignedStandardsUseCases)) {
+    errors.push(`duplicate standards use case: ${useCase}`);
+  }
+  for (const useCase of assignedStandardsUseCases) {
+    if (!expectedStandardsUseCases.has(useCase)) errors.push(`unexpected standards use case: ${useCase}`);
+  }
+  for (const useCase of expectedStandardsUseCases) {
+    if (!assignedStandardsUseCases.includes(useCase)) errors.push(`missing standards use case: ${useCase}`);
+  }
   return errors;
 }
 
@@ -381,9 +401,16 @@ function yamlString(value) {
 export function renderRepositoryBootstrapFiles(org, repository) {
   const packageRoot = repository.packageRoot ?? "not-applicable";
   const eventNamespace = repository.eventNamespace ?? "none";
+  const standardsUseCases = Array.isArray(repository.standardsUseCases) ? repository.standardsUseCases : null;
+  const standardsReadmeRow = standardsUseCases === null
+    ? ""
+    : `| UAE Open Finance v2 use cases | ${standardsUseCases.length > 0 ? standardsUseCases.join(", ") : "Supporting authority"} |\n`;
+  const standardsOwnershipLine = standardsUseCases === null
+    ? ""
+    : `standardsUseCases: [${standardsUseCases.map(yamlString).join(", ")}]\n`;
   const files = {
-    "README.md": `# ${repository.name}\n\n${repository.description}\n\n## Ownership\n\n| Attribute | Value |\n|---|---|\n| Bounded context | ${repository.boundedContext} |\n| Owning team | [@${org}/${repository.owningTeam}](https://github.com/orgs/${org}/teams/${repository.owningTeam}) |\n| Repository type | ${repository.kind} |\n| Portfolio | ${repository.portfolio} |\n| Migration wave | ${repository.wave} |\n| Java package root | \`${packageRoot}\` |\n| Event namespace | \`${eventNamespace}\` |\n| Data authority | \`${repository.dataAuthority}\` |\n| Independently deployable | ${repository.deployable} |\n\n## Boundary\n\nThis repository owns one bounded context. Domain, application, and infrastructure are internal hexagonal layers and must not be split into separate repositories. Cross-context integration uses versioned APIs or events; cross-service database access is forbidden.\n\n## Migration State\n\nBootstrap governance is active. The monorepo remains source authority until the documented extraction, reconciliation, rollback, and cutover gates are approved.\n`,
-    "OWNERSHIP.yaml": `schemaVersion: 1\nrepository: ${yamlString(repository.name)}\nboundedContext: ${yamlString(repository.boundedContext)}\nportfolio: ${yamlString(repository.portfolio)}\nkind: ${yamlString(repository.kind)}\nowningTeam: ${yamlString(repository.owningTeam)}\nwave: ${repository.wave}\npackageRoot: ${yamlString(repository.packageRoot)}\ndataAuthority: ${yamlString(repository.dataAuthority)}\neventNamespace: ${yamlString(repository.eventNamespace)}\ndeployable: ${repository.deployable}\nmigrationMode: ${yamlString(repository.migration.mode)}\nsourceAuthority: ${yamlString("COPUR/enterprise-loan-management-system")}\ncutoverGate: ${yamlString("Not Started")}\n`,
+    "README.md": `# ${repository.name}\n\n${repository.description}\n\n## Ownership\n\n| Attribute | Value |\n|---|---|\n| Bounded context | ${repository.boundedContext} |\n| Owning team | [@${org}/${repository.owningTeam}](https://github.com/orgs/${org}/teams/${repository.owningTeam}) |\n| Repository type | ${repository.kind} |\n| Portfolio | ${repository.portfolio} |\n${standardsReadmeRow}| Migration wave | ${repository.wave} |\n| Java package root | \`${packageRoot}\` |\n| Event namespace | \`${eventNamespace}\` |\n| Data authority | \`${repository.dataAuthority}\` |\n| Independently deployable | ${repository.deployable} |\n\n## Boundary\n\nThis repository owns one bounded context. Domain, application, and infrastructure are internal hexagonal layers and must not be split into separate repositories. Cross-context integration uses versioned APIs or events; cross-service database access is forbidden.\n\n## Migration State\n\nBootstrap governance is active. The monorepo remains source authority until the documented extraction, reconciliation, rollback, and cutover gates are approved.\n`,
+    "OWNERSHIP.yaml": `schemaVersion: 1\nrepository: ${yamlString(repository.name)}\nboundedContext: ${yamlString(repository.boundedContext)}\n${standardsOwnershipLine}portfolio: ${yamlString(repository.portfolio)}\nkind: ${yamlString(repository.kind)}\nowningTeam: ${yamlString(repository.owningTeam)}\nwave: ${repository.wave}\npackageRoot: ${yamlString(repository.packageRoot)}\ndataAuthority: ${yamlString(repository.dataAuthority)}\neventNamespace: ${yamlString(repository.eventNamespace)}\ndeployable: ${repository.deployable}\nmigrationMode: ${yamlString(repository.migration.mode)}\nsourceAuthority: ${yamlString("COPUR/enterprise-loan-management-system")}\ncutoverGate: ${yamlString("Not Started")}\n`,
     ".github/CODEOWNERS": `* @${org}/${repository.owningTeam}\n\n/.github/ @${org}/${repository.owningTeam} @${org}/architecture-governance\n/OWNERSHIP.yaml @${org}/${repository.owningTeam} @${org}/architecture-governance\n/docs/adr/ @${org}/${repository.owningTeam} @${org}/architecture-governance\n`,
     ".github/SECURITY.md": `# Security Policy\n\nDo not disclose vulnerabilities in public issues. Use the repository Security tab to create a private security advisory and include the affected revision, impact, reproduction steps, and suggested mitigation.\n\nSecurity findings are triaged by the owning team and Architecture Governance. Regulatory, credential, PII, payment, consent, or cryptographic findings require immediate escalation through the approved incident channel.\n`,
     ".github/pull_request_template.md": `## Change\n\nDescribe the bounded-context change and linked issue.\n\n## Evidence\n\n- [ ] Tests and architecture checks pass.\n- [ ] API and event compatibility were evaluated.\n- [ ] Security, privacy, and regulatory impacts were evaluated.\n- [ ] Database, deployment, and rollback impacts are documented.\n- [ ] OWNERSHIP.yaml and ADRs are updated when boundaries change.\n`,

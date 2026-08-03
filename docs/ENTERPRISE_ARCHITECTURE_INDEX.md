@@ -11,6 +11,7 @@ This documentation follows TOGAF Enterprise Architecture principles with BDAT (B
   - [Domain Model](business-architecture/domain-models/domain-model.puml)
   - [Bounded Contexts](business-architecture/domain-models/bounded-contexts.puml)
 - **Use Cases**: Business scenarios and banking workflows
+  - [UAE Open Finance v2.0 Use Case and Microservice Mapping](architecture/OPEN_FINANCE_UAE_V2_USE_CASE_MICROSERVICE_MAPPING.md)
   - [Technology Use Case Mapping](business-architecture/use-cases/TECHNOLOGY_USECASE_MAPPING.md)
   - [Banking Workflow](business-architecture/use-cases/banking-workflow.puml)
 - **Scenarios**: Business case demonstrations and showcase scenarios
@@ -19,6 +20,8 @@ This documentation follows TOGAF Enterprise Architecture principles with BDAT (B
 
 ### Application Architecture
 - **Microservices**: Service architecture and component designs
+  - [Open Finance Microservice Decomposition](architecture/OPEN_FINANCE_MICROSERVICE_DECOMPOSITION_DISCOVERY.md)
+  - [DDD Git Organization and Repository Topology](architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)
   - [Component Diagram](application-architecture/microservices/component-diagram.puml)
   - [Microservices Architecture](application-architecture/microservices/microservices-architecture-diagram.puml)
   - [Hexagonal Architecture](application-architecture/microservices/hexagonal-architecture.puml)

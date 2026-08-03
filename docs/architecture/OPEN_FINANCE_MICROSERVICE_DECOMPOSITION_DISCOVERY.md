@@ -63,6 +63,8 @@ The root `risk-context` and `compliance-context` are layered Gradle modules with
 
 Payment initiation and execution are separated because API latency, availability, security boundaries, scaling, and failure behavior differ. The command boundary also keeps core-banking outages away from the initiation transaction.
 
+The 18-service baseline maps the 15 Phase 1 UAE Open Finance Standards v2.0 use cases to 14 primary standards-facing services plus Consent Authorization, Payment Execution, Risk Decisioning, and Compliance Screening. Two boundaries remain subject to ADR approval: remittance transfer/settlement is broader than the current Foreign Exchange aggregate, and product lead submission is a write lifecycle distinct from the Open Products catalogue. See `OPEN_FINANCE_UAE_V2_USE_CASE_MICROSERVICE_MAPPING.md`; the baseline count must not change until those ADRs are approved.
+
 ## 4. Runtime Topology
 
 ```mermaid
@@ -128,6 +130,7 @@ A candidate is independently deployable only when it has a Boot 4.1/Java 25 exec
 
 Related architecture:
 
+- `docs/architecture/OPEN_FINANCE_UAE_V2_USE_CASE_MICROSERVICE_MAPPING.md`
 - `docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md`
 - `docs/architecture/OPEN_FINANCE_DDD_EVENTING_PRINCIPLES.md`
 - `docs/architecture/OPEN_FINANCE_PROVIDER_OUTBOX_ACL_HLD.md`

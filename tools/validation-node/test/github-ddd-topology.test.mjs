@@ -34,6 +34,38 @@ test("canonical topology defines valid DDD repository and deployment boundaries"
   assert.equal(topology.organization.repositoryDefaults.governanceReviewTeam, "architecture-governance");
 });
 
+test("canonical topology assigns every UAE Open Finance v2 use case exactly once", () => {
+  const topology = loadTopology();
+  const openFinanceServices = topology.repositories.filter(
+    (repository) => repository.kind === "service" && repository.portfolio === "open-finance",
+  );
+  const actualUseCases = openFinanceServices.flatMap((repository) => repository.standardsUseCases).sort();
+  const expectedUseCases = Array.from(
+    { length: 15 },
+    (_, index) => `UC${String(index + 1).padStart(3, "0")}`,
+  );
+
+  assert.deepEqual(actualUseCases, expectedUseCases);
+
+  const invalidTopology = structuredClone(topology);
+  const personalData = invalidTopology.repositories.find(
+    (repository) => repository.name === "openfinance-personal-financial-data-service",
+  );
+  personalData.standardsUseCases = ["UC002", "UC999"];
+  const errors = validateTopology(invalidTopology);
+
+  assert.ok(errors.some((error) => error.includes("duplicate standards use case: UC002")));
+  assert.ok(errors.some((error) => error.includes("unexpected standards use case: UC999")));
+  assert.ok(errors.some((error) => error.includes("missing standards use case: UC001")));
+
+  const canonicalPersonalData = topology.repositories.find(
+    (repository) => repository.name === "openfinance-personal-financial-data-service",
+  );
+  const ownershipFiles = renderRepositoryBootstrapFiles(topology.organization.login, canonicalPersonalData);
+  assert.match(ownershipFiles["README.md"], /UAE Open Finance v2 use cases \| UC001/);
+  assert.match(ownershipFiles["OWNERSHIP.yaml"], /standardsUseCases: \["UC001"\]/);
+});
+
 test("validation rejects permissive organization and repository governance", () => {
   const topology = structuredClone(loadTopology());
   topology.organization.settings.defaultRepositoryPermission = "read";

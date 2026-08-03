@@ -91,6 +91,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Consent Authorization
+    standardsUseCases: []
     packageRoot: com.fintechbankx.openfinance.consent
     owningTeam: open-finance-consent
     wave: 1
@@ -106,6 +107,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Payment Initiation
+    standardsUseCases: [UC006]
     packageRoot: com.fintechbankx.openfinance.paymentinitiation
     owningTeam: open-finance-payments
     wave: 1
@@ -121,6 +123,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Payment Execution
+    standardsUseCases: []
     packageRoot: com.fintechbankx.openfinance.paymentexecution
     owningTeam: open-finance-payments
     wave: 1
@@ -136,6 +139,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Personal Financial Data
+    standardsUseCases: [UC001]
     packageRoot: com.fintechbankx.openfinance.personaldata
     owningTeam: open-finance-data
     wave: 2
@@ -151,6 +155,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Business Financial Data
+    standardsUseCases: [UC002, UC005]
     packageRoot: com.fintechbankx.openfinance.businessdata
     owningTeam: open-finance-data
     wave: 2
@@ -166,6 +171,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Confirmation of Payee
+    standardsUseCases: [UC003]
     packageRoot: com.fintechbankx.openfinance.confirmationofpayee
     owningTeam: open-finance-payments
     wave: 1
@@ -181,6 +187,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Banking Metadata
+    standardsUseCases: [UC004]
     packageRoot: com.fintechbankx.openfinance.bankingmetadata
     owningTeam: open-finance-data
     wave: 2
@@ -196,6 +203,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: ATM Directory
+    standardsUseCases: [UC015]
     packageRoot: com.fintechbankx.openfinance.atmdirectory
     owningTeam: open-finance-open-data
     wave: 3
@@ -211,6 +219,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Open Products
+    standardsUseCases: [UC014]
     packageRoot: com.fintechbankx.openfinance.openproducts
     owningTeam: open-finance-open-data
     wave: 3
@@ -226,6 +235,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Bulk Payments
+    standardsUseCases: [UC008]
     packageRoot: com.fintechbankx.openfinance.bulkpayments
     owningTeam: open-finance-payments
     wave: 3
@@ -241,6 +251,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Recurring Payments
+    standardsUseCases: [UC007]
     packageRoot: com.fintechbankx.openfinance.recurringpayments
     owningTeam: open-finance-payments
     wave: 3
@@ -256,6 +267,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Request to Pay
+    standardsUseCases: [UC013]
     packageRoot: com.fintechbankx.openfinance.requesttopay
     owningTeam: open-finance-payments
     wave: 3
@@ -271,6 +283,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Foreign Exchange
+    standardsUseCases: [UC011]
     packageRoot: com.fintechbankx.openfinance.foreignexchange
     owningTeam: open-finance-payments
     wave: 4
@@ -286,6 +299,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Insurance Data
+    standardsUseCases: [UC009]
     packageRoot: com.fintechbankx.openfinance.insurancedata
     owningTeam: open-finance-insurance
     wave: 4
@@ -301,6 +315,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Insurance Quotes
+    standardsUseCases: [UC010]
     packageRoot: com.fintechbankx.openfinance.insurancequotes
     owningTeam: open-finance-insurance
     wave: 4
@@ -316,6 +331,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Dynamic Onboarding
+    standardsUseCases: [UC012]
     packageRoot: com.fintechbankx.openfinance.onboarding
     owningTeam: open-finance-onboarding
     wave: 4
@@ -331,6 +347,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Risk Decisioning
+    standardsUseCases: []
     packageRoot: com.fintechbankx.openfinance.risk
     owningTeam: risk-and-compliance
     wave: 2
@@ -346,6 +363,7 @@ repositories:
     kind: service
     portfolio: open-finance
     boundedContext: Compliance Screening
+    standardsUseCases: []
     packageRoot: com.fintechbankx.openfinance.compliance
     owningTeam: risk-and-compliance
     wave: 2
