@@ -12,6 +12,7 @@ import com.enterprise.openfinance.consentauthorization.infrastructure.config.OAu
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.OAuthException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.security.SecureRandom;
@@ -23,6 +24,7 @@ import java.util.Locale;
 import java.util.Set;
 
 @Service
+@Transactional
 public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
 
     private final ConsentManagementUseCase consentManagementUseCase;
@@ -94,7 +96,7 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
             throw new OAuthException("unsupported_grant_type", "grant_type must be authorization_code", HttpStatus.BAD_REQUEST);
         }
 
-        AuthorizationCodeGrant grant = authorizationCodeStore.findByCode(command.code())
+        AuthorizationCodeGrant grant = authorizationCodeStore.findByCodeForUpdate(command.code())
                 .orElseThrow(() -> new OAuthException("invalid_grant", "authorization code is invalid", HttpStatus.BAD_REQUEST));
 
         Instant now = Instant.now(clock);
@@ -140,4 +142,3 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
         return normalized;
     }
 }
-

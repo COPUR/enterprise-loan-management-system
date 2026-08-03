@@ -1,0 +1,29 @@
+hostPort: "kafka-connect:9998"
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+rules:
+  - pattern: 'debezium.postgresql<type=connector-metrics, context=streaming, server=([^,>]+).*><>MilliSecondsBehindSource: (.*)'
+    name: debezium_milliseconds_behind_source
+    value: '$2'
+    labels:
+      server: '$1'
+    type: GAUGE
+  - pattern: 'debezium.postgresql<type=connector-metrics, context=streaming, server=([^,>]+).*><>NumberOfErroneousEvents: (.*)'
+    name: debezium_erroneous_events_total
+    value: '$2'
+    labels:
+      server: '$1'
+    type: COUNTER
+  - pattern: 'debezium.postgresql<type=connector-metrics, context=streaming, server=([^,>]+).*><>QueueRemainingCapacity: (.*)'
+    name: debezium_queue_remaining_capacity
+    value: '$2'
+    labels:
+      server: '$1'
+    type: GAUGE
+  - pattern: 'kafka.connect<type=connector-task-metrics, connector=([^,]+), task=([^,]+)><>(running-ratio|batch-size-avg|poll-batch-avg-time-ms): (.*)'
+    name: kafka_connect_task_$3
+    value: '$4'
+    labels:
+      connector: '$1'
+      task: '$2'
+    type: GAUGE

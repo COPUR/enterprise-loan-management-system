@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!build/
+build/*
+!build/libs/
+build/libs/*
+!build/libs/openfinance-banking-metadata-service-0.1.0.jar

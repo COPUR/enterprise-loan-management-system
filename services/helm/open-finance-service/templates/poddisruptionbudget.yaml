@@ -1,0 +1,13 @@
+{{- if and .Values.deployment.enabled .Values.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "open-finance-service.fullname" . }}
+  labels:
+    {{- include "open-finance-service.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "open-finance-service.selectorLabels" . | nindent 6 }}
+{{- end }}

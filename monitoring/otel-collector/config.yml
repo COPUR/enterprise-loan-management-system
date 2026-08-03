@@ -1,0 +1,61 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 384
+    spike_limit_mib: 96
+  attributes/privacy:
+    actions:
+      - key: customer.id
+        action: delete
+      - key: customer_id
+        action: delete
+      - key: account.id
+        action: delete
+      - key: account_id
+        action: delete
+      - key: iban
+        action: delete
+      - key: national_identity_number
+        action: delete
+      - key: payment.id
+        action: delete
+      - key: payment_id
+        action: delete
+  batch:
+    send_batch_size: 1024
+    timeout: 2s
+
+exporters:
+  otlphttp/tempo:
+    endpoint: http://tempo:4318
+    tls:
+      insecure: true
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+                without_units: true
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/privacy, batch]
+      exporters: [otlphttp/tempo]

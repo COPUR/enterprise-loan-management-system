@@ -1,0 +1,27 @@
+{{- if .Values.kafkaConnect.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "open-finance-provider.fullname" . }}-connect-jmx
+  labels:
+    {{- include "open-finance-provider.labels" . | nindent 4 }}
+data:
+  config.yml: |
+    lowercaseOutputName: true
+    lowercaseOutputLabelNames: true
+    rules:
+      - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+), task=([^,>]+)><>MilliSecondsBehindSource'
+        name: debezium_milliseconds_behind_source
+        labels:
+          server: "$1"
+          task: "$2"
+        type: GAUGE
+      - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+), task=([^,>]+)><>NumberOfErroneousEvents'
+        name: debezium_number_of_erroneous_events_total
+        labels:
+          server: "$1"
+          task: "$2"
+        type: COUNTER
+      - pattern: 'kafka\.connect<type=connect-worker-metrics><>([^:]+)'
+        name: kafka_connect_worker_$1
+{{- end }}

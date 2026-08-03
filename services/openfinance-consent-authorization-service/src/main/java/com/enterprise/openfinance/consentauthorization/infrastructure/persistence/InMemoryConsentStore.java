@@ -2,6 +2,8 @@ package com.enterprise.openfinance.consentauthorization.infrastructure.persisten
 
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
@@ -10,6 +12,8 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Repository
+@Profile({"local", "test"})
+@ConditionalOnProperty(prefix = "openfinance.consent.persistence", name = "mode", havingValue = "inmemory")
 public class InMemoryConsentStore implements ConsentStore {
 
     private final ConcurrentHashMap<String, Consent> store = new ConcurrentHashMap<>();

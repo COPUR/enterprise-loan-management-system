@@ -1,5 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.domain.model;
 
+import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -84,6 +86,40 @@ public record PaymentTransaction(
                 now,
                 now
         );
+    }
+
+    public PaymentTransaction markExecutionCompleted(Instant completedAt) {
+        if (completedAt == null) {
+            throw new IllegalArgumentException("completedAt is required");
+        }
+        if (status == PaymentStatus.ACCEPTED_SETTLEMENT_COMPLETED) {
+            return this;
+        }
+        if (status != PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS) {
+            throw new IllegalStateException("Payment is not ready for execution");
+        }
+        if (completedAt.isBefore(createdAt)) {
+            throw new IllegalArgumentException("completedAt cannot precede payment creation");
+        }
+
+        return new PaymentTransaction(
+                paymentId,
+                consentId,
+                tppId,
+                idempotencyKey,
+                PaymentStatus.ACCEPTED_SETTLEMENT_COMPLETED,
+                debtorAccountId,
+                creditorAccountIdentification,
+                amount,
+                currency,
+                requestedExecutionDate,
+                createdAt,
+                completedAt
+        );
+    }
+
+    public PaymentSubmittedEvent submittedEvent() {
+        return PaymentSubmittedEvent.from(this);
     }
 
     private static boolean isBlank(String value) {

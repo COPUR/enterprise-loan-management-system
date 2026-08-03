@@ -1,0 +1,20 @@
+{{- if .Values.kafkaConnect.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "open-finance-provider.fullname" . }}-connect
+  labels:
+    {{- include "open-finance-provider.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka-connect
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "open-finance-provider.connectSelectorLabels" . | nindent 4 }}
+  ports:
+    - name: connect
+      port: 8083
+      targetPort: connect
+    - name: metrics
+      port: 9404
+      targetPort: metrics
+{{- end }}

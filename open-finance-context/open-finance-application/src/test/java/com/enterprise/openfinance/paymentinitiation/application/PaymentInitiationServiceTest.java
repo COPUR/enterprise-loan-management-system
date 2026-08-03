@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.application;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
+import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsent;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsentStatus;
@@ -418,7 +419,7 @@ class PaymentInitiationServiceTest {
         private final AtomicInteger publishCount = new AtomicInteger();
 
         @Override
-        public void publishSubmitted(PaymentTransaction transaction) {
+        public void publishSubmitted(PaymentSubmittedEvent event) {
             publishCount.incrementAndGet();
         }
     }

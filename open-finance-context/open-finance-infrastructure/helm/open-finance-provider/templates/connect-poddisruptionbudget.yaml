@@ -1,0 +1,13 @@
+{{- if and .Values.kafkaConnect.enabled .Values.kafkaConnect.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "open-finance-provider.fullname" . }}-connect
+  labels:
+    {{- include "open-finance-provider.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.kafkaConnect.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "open-finance-provider.connectSelectorLabels" . | nindent 6 }}
+{{- end }}

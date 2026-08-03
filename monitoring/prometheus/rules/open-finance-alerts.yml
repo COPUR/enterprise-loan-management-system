@@ -1,0 +1,100 @@
+groups:
+  - name: open-finance-availability
+    rules:
+      - alert: OpenFinanceProviderDown
+        expr: up{job="open-finance-provider"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: open-finance-provider
+        annotations:
+          summary: Open Finance provider is unavailable
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#provider-down
+
+      - alert: OpenFinanceApiErrorBudgetBurn
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="open-finance-provider",status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(http_server_requests_seconds_count{job="open-finance-provider"}[5m])), 0.001)
+          > 0.02
+        for: 5m
+        labels:
+          severity: critical
+          service: open-finance-provider
+        annotations:
+          summary: API 5xx ratio exceeds 2 percent
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#api-errors
+
+      - alert: PaymentCommandLatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(open_finance_payment_execution_queue_delay_seconds_bucket[5m]))) > 5
+        for: 10m
+        labels:
+          severity: warning
+          service: payment-execution
+        annotations:
+          summary: Payment command p95 queue delay exceeds 5 seconds
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#payment-latency
+
+      - alert: PaymentCommandsDeadLettered
+        expr: increase(open_finance_payment_execution_commands_total{outcome="dlt"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: A payment command reached the DLT
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-triage
+
+  - name: open-finance-eventing
+    rules:
+      - alert: KafkaConsumerLagHigh
+        expr: sum(kafka_consumergroup_lag{consumergroup="open-finance-payment-execution-v1"}) > 1000
+        for: 5m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: Payment execution consumer lag exceeds 1000 records
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
+
+      - alert: KafkaUnderReplicatedPartitions
+        expr: sum(kafka_server_replicamanager_underreplicatedpartitions) > 0
+        for: 2m
+        labels:
+          severity: critical
+          service: kafka
+        annotations:
+          summary: Kafka has under-replicated partitions
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#kafka-replication
+
+      - alert: DebeziumSourceLagHigh
+        expr: max(debezium_milliseconds_behind_source) > 30000
+        for: 5m
+        labels:
+          severity: critical
+          service: debezium
+        annotations:
+          summary: Debezium CDC source lag exceeds 30 seconds
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#debezium-lag
+
+      - alert: PostgreSQLLogicalSlotWalRetentionHigh
+        expr: max(pg_replication_slots_retained_wal_bytes{slot_name="open_finance_outbox_v1"}) > 1073741824
+        for: 10m
+        labels:
+          severity: critical
+          service: postgres
+        annotations:
+          summary: Open Finance logical slot retains more than 1 GiB WAL
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+      - alert: HikariPoolPendingConnections
+        expr: max(hikaricp_connections_pending{job="open-finance-provider"}) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: open-finance-provider
+        annotations:
+          summary: Database connection pool has pending callers
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#database-pool

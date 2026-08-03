@@ -1,0 +1,201 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "open-finance-provider.fullname" . }}
+  labels:
+    {{- include "open-finance-provider.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "open-finance-provider.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ toJson .Values | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "open-finance-provider.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "open-finance-provider.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.topologySpreadConstraints.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "open-finance-provider.selectorLabels" . | nindent 14 }}
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              {{- include "open-finance-provider.selectorLabels" . | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: provider
+          image: {{ include "open-finance-provider.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: open-finance-provider
+            - name: DEPLOYMENT_ENVIRONMENT
+              value: {{ .Values.global.environment | quote }}
+            - name: APP_VERSION
+              value: {{ .Values.image.tag | quote }}
+            - name: DATABASE_URL
+              value: {{ .Values.database.url | quote }}
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.databaseUsernameKey }}
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.databasePasswordKey }}
+            - name: OPF_DATABASE_POOL_SIZE
+              value: {{ .Values.database.poolSize | quote }}
+            - name: OPF_DATABASE_MIN_IDLE
+              value: {{ .Values.database.minimumIdle | quote }}
+            - name: REDIS_HOST
+              value: {{ .Values.redis.host | quote }}
+            - name: REDIS_PORT
+              value: {{ .Values.redis.port | quote }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.redisPasswordKey }}
+                  optional: true
+            - name: OPF_IDEMPOTENCY_CACHE_ENABLED
+              value: {{ .Values.redis.cacheEnabled | quote }}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrapServers | quote }}
+            - name: OPF_KAFKA_SECURITY_PROTOCOL
+              value: {{ .Values.kafka.security.protocol | quote }}
+            - name: OPF_KAFKA_SASL_MECHANISM
+              value: {{ .Values.kafka.security.saslMechanism | quote }}
+            - name: OPF_KAFKA_SASL_JAAS_CONFIG
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.kafkaSaslJaasConfigKey }}
+            - name: OPF_KAFKA_SSL_TRUSTSTORE_LOCATION
+              value: /etc/open-finance/kafka-tls/truststore.p12
+            - name: OPF_KAFKA_SSL_TRUSTSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.kafkaTruststorePasswordKey }}
+            - name: OPF_KAFKA_SSL_TRUSTSTORE_TYPE
+              value: {{ .Values.kafka.security.truststoreType | quote }}
+            - name: OPF_PAYMENT_EXECUTION_CONSUMER_ENABLED
+              value: {{ .Values.kafka.paymentExecution.enabled | quote }}
+            - name: OPF_PAYMENT_EXECUTION_TOPIC
+              value: {{ .Values.kafka.paymentExecution.topic | quote }}
+            - name: OPF_PAYMENT_EXECUTION_GROUP_ID
+              value: {{ .Values.kafka.paymentExecution.groupId | quote }}
+            - name: OPF_PAYMENT_EXECUTION_CONCURRENCY
+              value: {{ .Values.kafka.paymentExecution.concurrency | quote }}
+            - name: OPF_TOPIC_PARTITIONS
+              value: {{ .Values.kafka.topicPartitions | quote }}
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              value: {{ .Values.identity.issuerUri | quote }}
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ .Values.observability.otlpEndpoint | quote }}
+            - name: OTEL_TRACES_SAMPLER_PROBABILITY
+              value: {{ .Values.observability.samplingProbability | quote }}
+            - name: OPF_LOG_FILE
+              value: /tmp/open-finance/logs/provider.json
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 10"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: database-tls
+              mountPath: /etc/open-finance/database-tls
+              readOnly: true
+            - name: kafka-tls
+              mountPath: /etc/open-finance/kafka-tls
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: database-tls
+          secret:
+            secretName: {{ .Values.database.tls.secretName }}
+            items:
+              - key: {{ .Values.database.tls.caKey }}
+                path: ca.crt
+        - name: kafka-tls
+          secret:
+            secretName: {{ .Values.kafka.security.truststoreSecretName }}
+            items:
+              - key: {{ .Values.kafka.security.truststoreKey }}
+                path: truststore.p12

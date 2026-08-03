@@ -11,6 +11,41 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PaymentTransactionTest {
 
     @Test
+    void shouldCompleteAnExecutablePaymentIdempotently() {
+        Instant createdAt = Instant.parse("2026-08-02T10:00:00Z");
+        PaymentTransaction payment = payment(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS, createdAt);
+
+        PaymentTransaction completed = payment.markExecutionCompleted(createdAt.plusSeconds(10));
+
+        assertThat(completed.status()).isEqualTo(PaymentStatus.ACCEPTED_SETTLEMENT_COMPLETED);
+        assertThat(completed.updatedAt()).isEqualTo(createdAt.plusSeconds(10));
+        assertThat(completed.markExecutionCompleted(createdAt.plusSeconds(20))).isSameAs(completed);
+    }
+
+    @Test
+    void shouldRejectExecutionFromAnInvalidStateOrTimestamp() {
+        Instant createdAt = Instant.parse("2026-08-02T10:00:00Z");
+
+        assertThatThrownBy(() -> payment(PaymentStatus.REJECTED, createdAt)
+                .markExecutionCompleted(createdAt.plusSeconds(1)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> payment(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS, createdAt)
+                .markExecutionCompleted(createdAt.minusSeconds(1)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> payment(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS, createdAt)
+                .markExecutionCompleted(null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static PaymentTransaction payment(PaymentStatus status, Instant createdAt) {
+        return new PaymentTransaction(
+                "PAY-1", "CONSENT-1", "TPP-1", "IDEMPOTENCY-1", status,
+                "DEBTOR-1", "AE120001000000123456789", new BigDecimal("100.00"),
+                "AED", null, createdAt, createdAt
+        );
+    }
+
+    @Test
     void shouldCreateTransactionFromFactory() {
         PaymentInitiation initiation = new PaymentInitiation(
                 "INSTR-001",
@@ -36,6 +71,10 @@ class PaymentTransactionTest {
         assertThat(transaction.paymentId()).startsWith("PAY-");
         assertThat(transaction.status()).isEqualTo(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS);
         assertThat(transaction.amount()).isEqualByComparingTo("100.00");
+        var submitted = transaction.submittedEvent();
+        assertThat(submitted.paymentId()).isEqualTo(transaction.paymentId());
+        assertThat(submitted.occurredAt()).isEqualTo(transaction.createdAt());
+        assertThat(transaction.submittedEvent().eventId()).isEqualTo(submitted.eventId());
     }
 
     @Test
@@ -70,5 +109,28 @@ class PaymentTransactionTest {
                 now,
                 now
         )).isInstanceOf(IllegalArgumentException.class).hasMessage("amount must be greater than zero");
+
+        for (int invalidField = 1; invalidField <= 8; invalidField++) {
+            int field = invalidField;
+            assertThatThrownBy(() -> invalidPayment(field, now))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    private static PaymentTransaction invalidPayment(int invalidField, Instant now) {
+        return new PaymentTransaction(
+                "PAY-001",
+                invalidField == 1 ? null : "CONS-001",
+                invalidField == 2 ? null : "TPP-001",
+                invalidField == 3 ? null : "IDEMP-001",
+                invalidField == 4 ? null : PaymentStatus.PENDING,
+                invalidField == 5 ? null : "ACC-DEBTOR-001",
+                invalidField == 6 ? null : "AE120001000000123456789",
+                new BigDecimal("100.00"),
+                invalidField == 7 ? null : "AED",
+                null,
+                invalidField == 8 ? null : now,
+                now
+        );
     }
 }

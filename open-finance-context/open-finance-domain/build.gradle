@@ -57,10 +57,6 @@ dependencies {
     api project(':common:common-domain')
     api project(':shared-kernel')
     
-    // Domain event support
-    api 'org.springframework:spring-context:6.1.0'
-    api 'org.springframework:spring-tx:6.1.0'
-    
     // Value object support
     compileOnly libs.lombok
     compileOnly libs.slf4j.api
@@ -139,6 +135,8 @@ jacocoTestCoverageVerification {
 
 // Enforce architectural rules
 tasks.register('archTest', Test) {
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform {
         includeTags 'architecture'
     }

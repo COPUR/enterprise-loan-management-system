@@ -3,7 +3,7 @@ package com.enterprise.openfinance.personalfinancialdata.infrastructure.cache;
 import com.enterprise.openfinance.personalfinancialdata.domain.model.AccountSnapshot;
 import com.enterprise.openfinance.personalfinancialdata.domain.model.BalanceSnapshot;
 import com.enterprise.openfinance.personalfinancialdata.infrastructure.config.AisCacheProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -34,7 +34,7 @@ class RedisAisCacheAdapterTest {
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+        ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build();
         AisCacheProperties properties = new AisCacheProperties();
         properties.setKeyPrefix("test:personal");
 
@@ -76,7 +76,7 @@ class RedisAisCacheAdapterTest {
         Clock fixedClock = Clock.fixed(Instant.parse("2026-02-10T12:00:00Z"), ZoneOffset.UTC);
         RedisAisCacheAdapter adapter = new RedisAisCacheAdapter(
                 redisTemplate,
-                new ObjectMapper().findAndRegisterModules(),
+                tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build(),
                 properties,
                 fixedClock
         );

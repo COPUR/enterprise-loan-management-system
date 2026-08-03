@@ -184,6 +184,10 @@ class AuthorizationCodePkceServiceTest {
         public Optional<AuthorizationCodeGrant> findByCode(String code) {
             return Optional.ofNullable(store.get(code));
         }
+
+        @Override
+        public Optional<AuthorizationCodeGrant> findByCodeForUpdate(String code) {
+            return findByCode(code);
+        }
     }
 }
-

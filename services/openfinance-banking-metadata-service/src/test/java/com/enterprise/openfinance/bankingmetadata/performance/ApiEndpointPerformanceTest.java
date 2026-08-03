@@ -1,6 +1,6 @@
 package com.loanmanagement.performance;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.loanmanagement.customer.infrastructure.adapter.in.web.dto.CreateCustomerRequest;
 import com.loanmanagement.loan.infrastructure.adapter.in.web.dto.CreateLoanRequest;
 import com.loanmanagement.payment.infrastructure.adapter.in.web.dto.ProcessPaymentRequest;
@@ -8,7 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureTestMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -32,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Tests REST API endpoints under load to measure response times and throughput
  */
 @SpringBootTest
-@AutoConfigureTestMvc
+@AutoConfigureMockMvc
 @ActiveProfiles("performance")
 @TestPropertySource(properties = {
         "spring.datasource.hikari.maximum-pool-size=50",

@@ -11,7 +11,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "internal_system_secrets")
+@Table(name = "internal_system_secrets", schema = "consent_authorization")
 public class InternalSystemSecretJpaEntity {
 
     @Id

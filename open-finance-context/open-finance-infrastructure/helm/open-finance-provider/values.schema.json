@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["image", "database", "kafka", "existingSecret"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string", "minLength": 1}
+      }
+    },
+    "database": {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": {"type": "string", "pattern": "^jdbc:postgresql://"}
+      }
+    },
+    "kafka": {
+      "type": "object",
+      "required": ["bootstrapServers"],
+      "properties": {
+        "bootstrapServers": {"type": "string", "minLength": 3}
+      }
+    },
+    "existingSecret": {
+      "type": "object",
+      "required": ["name", "databaseUsernameKey", "databasePasswordKey", "piiHashSaltKey", "kafkaSaslJaasConfigKey", "kafkaTruststorePasswordKey"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

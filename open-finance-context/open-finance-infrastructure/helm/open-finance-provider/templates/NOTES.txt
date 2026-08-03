@@ -1,0 +1,13 @@
+Open Finance provider resources have been rendered for {{ .Release.Namespace }}.
+
+Required before rollout:
+  1. Create Secret {{ .Values.existingSecret.name }} with database credentials, optional Redis password, and PII hash salt.
+  2. Provision PostgreSQL with logical replication and the open_finance.event_outbox migrations.
+  3. Provision Kafka topics with replication.factor >= 3 and min.insync.replicas >= 2.
+  4. Build and push both the provider and Kafka Connect SMT images referenced by this release.
+  5. Set networkPolicy.additionalEgressCidrs when managed dependencies are outside this namespace.
+
+Validate after installation:
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+  kubectl rollout status deployment/{{ include "open-finance-provider.fullname" . }} -n {{ .Release.Namespace }}
+  kubectl rollout status deployment/{{ include "open-finance-provider.fullname" . }}-connect -n {{ .Release.Namespace }}

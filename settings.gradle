@@ -45,6 +45,9 @@ include 'open-finance-context:open-finance-domain'
 include 'open-finance-context:open-finance-application'
 include 'open-finance-context:open-finance-infrastructure'
 
+// Kafka Connect plugin for Open Finance contract and privacy enforcement
+include 'integration-context:kafka-connect-open-finance-smt'
+
 // ============================================
 // SHARED FOUNDATION LAYER
 // ============================================

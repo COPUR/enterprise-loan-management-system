@@ -1,4 +1,4 @@
-package com.enterprise.openfinance.domain.service;
+package com.enterprise.openfinance.application.consent;
 
 import com.enterprise.openfinance.domain.event.*;
 import com.enterprise.openfinance.domain.model.consent.*;
@@ -490,10 +490,7 @@ public class DistributedConsentService {
     }
 
     private List<Consent> findExpiredConsents() {
-        // Need to add this to ConsentRepository or we can just fetch all and filter for now
-        // Assuming consentRepository has it, but if not we will fix it next
-        // Actually, let's just return an empty list or we can assume it will be in ConsentRepository
-        throw new UnsupportedOperationException("findExpiredConsents not fully implemented yet");
+        return consentRepository.findExpiredConsents();
     }
 
     private void validateAuthorizationRequest(ConsentAuthorizationRequest request, Consent consent) {

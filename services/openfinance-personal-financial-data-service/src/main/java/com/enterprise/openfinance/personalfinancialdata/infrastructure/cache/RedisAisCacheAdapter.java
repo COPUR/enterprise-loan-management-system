@@ -4,9 +4,9 @@ import com.enterprise.openfinance.personalfinancialdata.domain.model.AccountSnap
 import com.enterprise.openfinance.personalfinancialdata.domain.model.BalanceSnapshot;
 import com.enterprise.openfinance.personalfinancialdata.domain.port.out.AisCachePort;
 import com.enterprise.openfinance.personalfinancialdata.infrastructure.config.AisCacheProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -68,7 +68,7 @@ public class RedisAisCacheAdapter implements AisCachePort {
         }
         try {
             return Optional.of(objectMapper.readValue(payload, targetType));
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("Unable to deserialize cache payload", exception);
         }
     }
@@ -89,7 +89,7 @@ public class RedisAisCacheAdapter implements AisCachePort {
     private String serialize(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("Unable to serialize cache payload", exception);
         }
     }

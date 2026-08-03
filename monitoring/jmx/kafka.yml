@@ -1,0 +1,24 @@
+hostPort: "kafka:9999"
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+rules:
+  - pattern: 'kafka.server<type=ReplicaManager, name=UnderReplicatedPartitions><>Value: (.*)'
+    name: kafka_server_replicamanager_underreplicatedpartitions
+    value: '$1'
+    type: GAUGE
+  - pattern: 'kafka.server<type=ReplicaManager, name=UnderMinIsrPartitionCount><>Value: (.*)'
+    name: kafka_server_replicamanager_underminisrpartitioncount
+    value: '$1'
+    type: GAUGE
+  - pattern: 'kafka.controller<type=KafkaController, name=OfflinePartitionsCount><>Value: (.*)'
+    name: kafka_controller_offlinepartitionscount
+    value: '$1'
+    type: GAUGE
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=(BytesInPerSec|BytesOutPerSec)><>Count: (.*)'
+    name: kafka_server_brokertopicmetrics_$1_total
+    value: '$2'
+    type: COUNTER
+  - pattern: 'java.lang<type=Memory><HeapMemoryUsage>used: (.*)'
+    name: kafka_jvm_heap_memory_used_bytes
+    value: '$1'
+    type: GAUGE

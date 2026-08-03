@@ -86,6 +86,39 @@ public final class Consent {
                 command.expiresAt());
     }
 
+    public static Consent restore(
+            String consentId,
+            String customerId,
+            String participantId,
+            Set<String> scopes,
+            String purpose,
+            Instant createdAt,
+            Instant expiresAt,
+            ConsentStatus status,
+            Instant authorizedAt,
+            Instant revokedAt,
+            String revocationReason) {
+        if (consentId == null || consentId.isBlank()) {
+            throw new IllegalArgumentException("consentId is required");
+        }
+        if (status == null) {
+            throw new IllegalArgumentException("status is required");
+        }
+        Consent consent = new Consent(
+                consentId.trim(),
+                customerId.trim(),
+                participantId.trim(),
+                scopes,
+                purpose.trim(),
+                createdAt,
+                expiresAt);
+        consent.status = status;
+        consent.authorizedAt = authorizedAt;
+        consent.revokedAt = revokedAt;
+        consent.revocationReason = revocationReason;
+        return consent;
+    }
+
     public void authorize(Instant at) {
         if (status == ConsentStatus.REVOKED) {
             throw new IllegalStateException("cannot authorize a revoked consent");

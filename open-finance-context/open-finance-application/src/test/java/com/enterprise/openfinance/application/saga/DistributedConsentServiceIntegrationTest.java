@@ -4,7 +4,7 @@ import com.enterprise.openfinance.domain.model.consent.*;
 import com.enterprise.openfinance.domain.model.participant.ParticipantId;
 import com.enterprise.shared.domain.CustomerId;
 import com.enterprise.openfinance.domain.port.output.*;
-import com.enterprise.openfinance.domain.service.DistributedConsentService;
+import com.enterprise.openfinance.application.consent.DistributedConsentService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

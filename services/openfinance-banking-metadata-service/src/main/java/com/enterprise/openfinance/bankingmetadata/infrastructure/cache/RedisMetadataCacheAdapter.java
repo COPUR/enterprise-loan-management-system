@@ -9,9 +9,9 @@ import com.enterprise.openfinance.bankingmetadata.domain.model.StandingOrderMeta
 import com.enterprise.openfinance.bankingmetadata.domain.model.TransactionMetadata;
 import com.enterprise.openfinance.bankingmetadata.domain.port.out.MetadataCachePort;
 import com.enterprise.openfinance.bankingmetadata.infrastructure.config.MetadataCacheProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -100,7 +100,7 @@ public class RedisMetadataCacheAdapter implements MetadataCachePort {
         }
         try {
             return Optional.of(objectMapper.readValue(payload, valueType));
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("Unable to deserialize cache payload", exception);
         }
     }
@@ -120,7 +120,7 @@ public class RedisMetadataCacheAdapter implements MetadataCachePort {
     private String serialize(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("Unable to serialize cache payload", exception);
         }
     }

@@ -43,6 +43,16 @@ public final class InternalTokenSession {
         return new InternalTokenSession(jti, subject, issuedAt, expiresAt, true, null);
     }
 
+    public static InternalTokenSession restore(
+            String jti,
+            String subject,
+            Instant issuedAt,
+            Instant expiresAt,
+            boolean active,
+            Instant revokedAt) {
+        return new InternalTokenSession(jti, subject, issuedAt, expiresAt, active, revokedAt);
+    }
+
     public void deactivate(Instant at) {
         this.active = false;
         this.revokedAt = at;
@@ -80,4 +90,3 @@ public final class InternalTokenSession {
         return value == null || value.trim().isEmpty();
     }
 }
-

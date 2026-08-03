@@ -12,7 +12,7 @@ import com.enterprise.openfinance.businessfinancialdata.infrastructure.cache.Cor
 import com.enterprise.openfinance.businessfinancialdata.infrastructure.rest.dto.CorporateAccountsResponse;
 import com.enterprise.openfinance.businessfinancialdata.infrastructure.rest.dto.CorporateBalancesResponse;
 import com.enterprise.openfinance.businessfinancialdata.infrastructure.rest.dto.CorporateTransactionsResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

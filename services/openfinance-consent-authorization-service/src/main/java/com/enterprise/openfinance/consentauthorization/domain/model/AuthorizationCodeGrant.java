@@ -64,6 +64,36 @@ public final class AuthorizationCodeGrant {
         this.expiresAt = expiresAt;
     }
 
+    public static AuthorizationCodeGrant restore(
+            String code,
+            String clientId,
+            String redirectUri,
+            String scope,
+            String consentId,
+            String codeChallenge,
+            String codeChallengeMethod,
+            Instant issuedAt,
+            Instant expiresAt,
+            boolean consumed,
+            Instant consumedAt) {
+        AuthorizationCodeGrant grant = new AuthorizationCodeGrant(
+                code,
+                clientId,
+                redirectUri,
+                scope,
+                consentId,
+                codeChallenge,
+                codeChallengeMethod,
+                issuedAt,
+                expiresAt);
+        if (consumed && consumedAt == null) {
+            throw new IllegalArgumentException("consumedAt is required for a consumed code");
+        }
+        grant.consumed = consumed;
+        grant.consumedAt = consumedAt;
+        return grant;
+    }
+
     public boolean isExpired(Instant now) {
         return !expiresAt.isAfter(now);
     }
@@ -131,4 +161,3 @@ public final class AuthorizationCodeGrant {
         return value == null || value.isBlank();
     }
 }
-

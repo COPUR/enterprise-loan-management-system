@@ -1,0 +1,41 @@
+spring:
+  datasource:
+    url: ${OPENFINANCE_CA_DATASOURCE_URL}
+    driver-class-name: org.postgresql.Driver
+    username: ${OPENFINANCE_CA_DATASOURCE_USERNAME}
+    password: ${OPENFINANCE_CA_DATASOURCE_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    default-schema: consent_authorization
+    schemas: consent_authorization
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  shutdown: graceful
+
+openfinance:
+  consent:
+    persistence:
+      mode: database
+  outbox:
+    enabled: true
+  security:
+    softhsm:
+      enabled: false
+      fallback-to-jdk: false
+  internal:
+    tokens:
+      storage: database
+    secrets:
+      storage: database
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.internal/open-finance/payment-submitted-v1.schema.json",
+  "title": "Open Finance Payment Submitted v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "paymentId",
+    "consentId",
+    "status",
+    "amount",
+    "currency",
+    "debtorAccountReference",
+    "creditorAccountReference",
+    "occurredAt"
+  ],
+  "properties": {
+    "paymentId": {"type": "string", "minLength": 1, "maxLength": 80},
+    "consentId": {"type": "string", "minLength": 1, "maxLength": 120},
+    "status": {"type": "string", "minLength": 1, "maxLength": 64},
+    "amount": {"type": "number", "exclusiveMinimum": 0},
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "requestedExecutionDate": {"type": ["string", "null"], "format": "date"},
+    "debtorAccountReference": {"type": "string", "const": "[REDACTED]"},
+    "creditorAccountReference": {"type": "string", "const": "[REDACTED]"},
+    "occurredAt": {"type": "string", "format": "date-time"}
+  }
+}

@@ -1,0 +1,147 @@
+open-finance:
+  persistence:
+    mode: jpa
+  outbox:
+    retry:
+      max-retries: ${OPF_OUTBOX_RETRY_MAX_RETRIES:2}
+      delay: ${OPF_OUTBOX_RETRY_DELAY:25ms}
+      jitter: ${OPF_OUTBOX_RETRY_JITTER:10ms}
+      multiplier: ${OPF_OUTBOX_RETRY_MULTIPLIER:2.0}
+      max-delay: ${OPF_OUTBOX_RETRY_MAX_DELAY:250ms}
+      timeout: ${OPF_OUTBOX_RETRY_TIMEOUT:1s}
+  cache:
+    idempotency-enabled: ${OPF_IDEMPOTENCY_CACHE_ENABLED:true}
+  kafka:
+    security:
+      protocol: ${OPF_KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+      sasl-mechanism: ${OPF_KAFKA_SASL_MECHANISM:}
+      sasl-jaas-config: ${OPF_KAFKA_SASL_JAAS_CONFIG:}
+      ssl-truststore-location: ${OPF_KAFKA_SSL_TRUSTSTORE_LOCATION:}
+      ssl-truststore-password: ${OPF_KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+      ssl-truststore-type: ${OPF_KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
+      ssl-endpoint-identification-algorithm: ${OPF_KAFKA_SSL_ENDPOINT_IDENTIFICATION_ALGORITHM:https}
+    payment-execution:
+      enabled: ${OPF_PAYMENT_EXECUTION_CONSUMER_ENABLED:true}
+      topic: ${OPF_PAYMENT_EXECUTION_TOPIC:openfinance.command.payment-execution.v1}
+      group-id: ${OPF_PAYMENT_EXECUTION_GROUP_ID:open-finance-payment-execution-v1}
+      concurrency: ${OPF_PAYMENT_EXECUTION_CONCURRENCY:8}
+      partitions: ${OPF_TOPIC_PARTITIONS:12}
+
+spring:
+  application:
+    name: open-finance-provider
+    version: ${APP_VERSION:1.0.0}
+  lifecycle:
+    timeout-per-shutdown-phase: ${OPF_SHUTDOWN_TIMEOUT:30s}
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/openfinance}
+    username: ${DATABASE_USER:openfinance}
+    password: ${DATABASE_PASSWORD:openfinance-local-only}
+    hikari:
+      maximum-pool-size: ${OPF_DATABASE_POOL_SIZE:32}
+      minimum-idle: ${OPF_DATABASE_MIN_IDLE:8}
+      connection-timeout: ${OPF_DATABASE_CONNECTION_TIMEOUT_MS:3000}
+      validation-timeout: ${OPF_DATABASE_VALIDATION_TIMEOUT_MS:1000}
+      max-lifetime: ${OPF_DATABASE_MAX_LIFETIME_MS:1500000}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration/openfinance
+  jpa:
+    open-in-view: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: ${OPF_REDIS_CONNECT_TIMEOUT:500ms}
+      timeout: ${OPF_REDIS_COMMAND_TIMEOUT:750ms}
+      lettuce:
+        pool:
+          max-active: ${OPF_REDIS_POOL_MAX_ACTIVE:32}
+          max-idle: ${OPF_REDIS_POOL_MAX_IDLE:16}
+          min-idle: ${OPF_REDIS_POOL_MIN_IDLE:4}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      enable-auto-commit: false
+      isolation-level: read_committed
+      properties:
+        spring.json.trusted.packages: com.enterprise.openfinance.*
+    listener:
+      ack-mode: record
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,db
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACES_SAMPLER_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+  opentelemetry:
+    resource-attributes:
+      service.namespace: open-finance
+      deployment.environment: ${DEPLOYMENT_ENVIRONMENT:local}
+    tracing:
+      limits:
+        max-attributes: 64
+        max-attribute-value-length: 256
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+          transport: http
+  metrics:
+    tags:
+      application: ${spring.application.name}
+      environment: ${DEPLOYMENT_ENVIRONMENT:local}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        spring.kafka.listener: true
+        open.finance.payment.execution.duration: true
+        open.finance.payment.execution.queue.delay: true
+
+logging:
+  file:
+    name: ${OPF_LOG_FILE:logs/open-finance-provider.json}
+  structured:
+    format:
+      console: ecs
+      file: ecs
+    ecs:
+      service:
+        name: ${spring.application.name}
+        version: ${spring.application.version}
+        environment: ${DEPLOYMENT_ENVIRONMENT:local}
+    json:
+      add:
+        data_classification: OPERATIONAL
+      stacktrace:
+        root: first
+        max-length: 8192
+        max-throwable-depth: 40
+        include-common-frames: false
+        include-hashes: true
+  logback:
+    rollingpolicy:
+      max-file-size: 100MB
+      max-history: 14
+      total-size-cap: 5GB
+
+server:
+  shutdown: graceful

@@ -171,6 +171,10 @@ test-data.*
 *-data.sql
 *-sample-data.*
 *-financial-data.*
+!open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V1__create_outbox.sql
+!open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V2__create_payment_eventing_support.sql
+!services/openfinance-consent-authorization-service/src/main/resources/application-production.yml
+!services/openfinance-consent-authorization-service/src/main/resources/db/migration/V1__create_consent_authorization_schema.sql
 
 # Banking File Formats
 *.ach
@@ -583,6 +587,7 @@ jspm_packages/
 
 # Optional npm cache directory
 .npm
+.guardrail-npm-metadata-cache.json
 
 # Optional REPL history
 .node_repl_history
@@ -600,6 +605,9 @@ jspm_packages/
 !**/src/test/kotlin/**
 !**/src/main/groovy/**
 !**/src/test/groovy/**
+
+# Docker build contexts are source-controlled deployment inputs.
+!**/.dockerignore
 
 # Keep Node validation sources tracked (bin/ is ignored globally above).
 !tools/validation-node/package.json

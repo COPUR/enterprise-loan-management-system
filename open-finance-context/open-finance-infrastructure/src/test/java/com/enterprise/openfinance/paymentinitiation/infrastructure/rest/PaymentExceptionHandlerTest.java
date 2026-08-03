@@ -46,7 +46,7 @@ class PaymentExceptionHandlerTest {
                 request("ix-003")
         );
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("BUSINESS_RULE_VIOLATION");
     }

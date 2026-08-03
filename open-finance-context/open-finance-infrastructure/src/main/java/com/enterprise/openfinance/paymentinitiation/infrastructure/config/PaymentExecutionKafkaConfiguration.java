@@ -1,0 +1,180 @@
+package com.enterprise.openfinance.paymentinitiation.infrastructure.config;
+
+import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.PaymentExecutionCommandMessage;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
+import org.springframework.kafka.annotation.EnableKafka;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.retrytopic.DestinationTopic;
+import org.springframework.kafka.retrytopic.RetryTopicComponentFactory;
+import org.springframework.kafka.retrytopic.RetryTopicConfigurationSupport;
+import org.springframework.kafka.retrytopic.RetryTopicNamesProviderFactory;
+import org.springframework.kafka.retrytopic.SuffixingRetryTopicNamesProviderFactory;
+import org.springframework.kafka.support.serializer.DelegatingByTypeSerializer;
+import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+@Configuration(proxyBeanMethods = false)
+@EnableKafka
+@EnableConfigurationProperties(KafkaClientSecurityProperties.class)
+@ConditionalOnProperty(
+        prefix = "open-finance.kafka.payment-execution",
+        name = "enabled",
+        havingValue = "true"
+)
+public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationSupport {
+
+    static final long ONE_MINUTE_MILLIS = 60_000L;
+    static final long FIFTEEN_MINUTES_MILLIS = 900_000L;
+
+    @Bean(destroyMethod = "close")
+    SimpleAsyncTaskExecutor paymentExecutionVirtualThreadExecutor(OpenFinanceEventingMetrics metrics) {
+        SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("payment-execution-vt-");
+        executor.setVirtualThreads(true);
+        executor.setTaskTerminationTimeout(30_000);
+        executor.setTaskDecorator(metrics::instrumentVirtualThread);
+        return executor;
+    }
+
+    @Bean
+    ConsumerFactory<String, PaymentExecutionCommandMessage> paymentExecutionConsumerFactory(
+            @Value("${spring.kafka.bootstrap-servers:localhost:9092}") String bootstrapServers,
+            @Value("${open-finance.kafka.payment-execution.group-id:open-finance-payment-execution-v1}")
+            String consumerGroup,
+            KafkaClientSecurityProperties security
+    ) {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, consumerGroup);
+        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        properties.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
+        properties.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, false);
+        properties.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 100);
+        security.applyTo(properties);
+
+        JacksonJsonDeserializer<PaymentExecutionCommandMessage> commandDeserializer =
+                new JacksonJsonDeserializer<>(PaymentExecutionCommandMessage.class, false);
+        commandDeserializer.addTrustedPackages("com.enterprise.openfinance.paymentinitiation.infrastructure.messaging");
+
+        return new DefaultKafkaConsumerFactory<>(
+                properties,
+                new ErrorHandlingDeserializer<>(new StringDeserializer()),
+                new ErrorHandlingDeserializer<>(commandDeserializer)
+        );
+    }
+
+    @Bean
+    ProducerFactory<String, Object> paymentExecutionRetryProducerFactory(
+            @Value("${spring.kafka.bootstrap-servers:localhost:9092}") String bootstrapServers,
+            KafkaClientSecurityProperties security
+    ) {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        properties.put(ProducerConfig.ACKS_CONFIG, "all");
+        properties.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        properties.put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5);
+        properties.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 120_000);
+        security.applyTo(properties);
+
+        DelegatingByTypeSerializer valueSerializer = new DelegatingByTypeSerializer(Map.of(
+                byte[].class, new ByteArraySerializer(),
+                Object.class, new JacksonJsonSerializer<>()
+        ), true);
+        return new DefaultKafkaProducerFactory<>(
+                properties,
+                new StringSerializer(),
+                valueSerializer
+        );
+    }
+
+    @Bean
+    KafkaTemplate<String, Object> paymentExecutionRetryKafkaTemplate(
+            ProducerFactory<String, Object> paymentExecutionRetryProducerFactory
+    ) {
+        KafkaTemplate<String, Object> template = new KafkaTemplate<>(paymentExecutionRetryProducerFactory);
+        template.setObservationEnabled(true);
+        return template;
+    }
+
+    @Bean
+    ConcurrentKafkaListenerContainerFactory<String, PaymentExecutionCommandMessage>
+    paymentExecutionKafkaListenerContainerFactory(
+            ConsumerFactory<String, PaymentExecutionCommandMessage> paymentExecutionConsumerFactory,
+            SimpleAsyncTaskExecutor paymentExecutionVirtualThreadExecutor,
+            @Value("${open-finance.kafka.payment-execution.concurrency:8}") int configuredConcurrency,
+            @Value("${open-finance.kafka.payment-execution.partitions:12}") int partitionCount
+    ) {
+        ConcurrentKafkaListenerContainerFactory<String, PaymentExecutionCommandMessage> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(paymentExecutionConsumerFactory);
+        factory.setConcurrency(effectiveConcurrency(configuredConcurrency, partitionCount));
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
+        factory.getContainerProperties().setListenerTaskExecutor(paymentExecutionVirtualThreadExecutor);
+        factory.getContainerProperties().setObservationEnabled(true);
+        return factory;
+    }
+
+    static int effectiveConcurrency(int configuredConcurrency, int partitionCount) {
+        if (configuredConcurrency < 1) {
+            throw new IllegalArgumentException("Kafka consumer concurrency must be positive");
+        }
+        if (partitionCount < 1) {
+            throw new IllegalArgumentException("Kafka topic partition count must be positive");
+        }
+        return Math.min(configuredConcurrency, partitionCount);
+    }
+
+    static String topicName(String mainTopic, DestinationTopic.Properties properties) {
+        if (properties.isMainEndpoint()) {
+            return mainTopic;
+        }
+        if (properties.isDltTopic()) {
+            return mainTopic + ".dlt";
+        }
+        if (properties.isRetryTopic() && properties.delay() == ONE_MINUTE_MILLIS) {
+            return mainTopic + ".retry.1m";
+        }
+        if (properties.isRetryTopic() && properties.delay() == FIFTEEN_MINUTES_MILLIS) {
+            return mainTopic + ".retry.15m";
+        }
+        throw new IllegalStateException("Unsupported payment execution retry delay: " + properties.delay());
+    }
+
+    @Override
+    protected RetryTopicComponentFactory createComponentFactory() {
+        return new RetryTopicComponentFactory() {
+            @Override
+            public RetryTopicNamesProviderFactory retryTopicNamesProviderFactory() {
+                return properties -> new SuffixingRetryTopicNamesProviderFactory.SuffixingRetryTopicNamesProvider(
+                        properties
+                ) {
+                    @Override
+                    public String getTopicName(String topic) {
+                        return PaymentExecutionKafkaConfiguration.topicName(topic, properties);
+                    }
+                };
+            }
+        };
+    }
+}

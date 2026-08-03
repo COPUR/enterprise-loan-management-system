@@ -12,4 +12,5 @@ public interface ConsentRepository {
     void save(Consent consent);
     Consent findById(ConsentId id);
     List<Consent> findActiveConsentsByCustomer(CustomerId customerId, Optional<ParticipantId> participantId);
+    List<Consent> findExpiredConsents();
 }

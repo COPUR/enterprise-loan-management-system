@@ -1,11 +1,66 @@
 plugins {
     id 'banking-domain-conventions'
     id 'banking-testing-conventions'
-    id 'org.springframework.boot' apply false
+    id 'org.springframework.boot'
     id 'io.spring.dependency-management'
 }
 
 description = 'Open Finance Infrastructure - External adapters and infrastructure concerns'
+
+springBoot {
+    mainClass = 'com.enterprise.openfinance.paymentinitiation.OpenFinanceProviderApplication'
+}
+
+bootJar {
+    archiveFileName = 'open-finance-provider.jar'
+}
+
+jar {
+    enabled = true
+}
+
+ext['testcontainers.version'] = '1.21.4'
+
+configurations.configureEach {
+    resolutionStrategy.force(
+            'org.junit.jupiter:junit-jupiter:6.0.3',
+            'org.junit.jupiter:junit-jupiter-api:6.0.3',
+            'org.junit.jupiter:junit-jupiter-engine:6.0.3',
+            'org.junit.jupiter:junit-jupiter-params:6.0.3',
+            'org.junit.vintage:junit-vintage-engine:6.0.3',
+            'org.junit.platform:junit-platform-commons:6.0.3',
+            'org.junit.platform:junit-platform-engine:6.0.3',
+            'org.junit.platform:junit-platform-launcher:6.0.3'
+    )
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.springframework') {
+            details.useVersion '7.0.8'
+            details.because 'This module targets Spring Boot 4 and Spring Framework 7 resilience APIs'
+        }
+        if (details.requested.group == 'org.springframework.security' &&
+                details.requested.name != 'spring-security-rsa') {
+            details.useVersion '7.0.6'
+            details.because 'Keep Spring Security aligned with the Spring Boot 4.0.7 dependency set'
+        }
+    }
+}
+
+configurations.named('testImplementation') {
+    withDependencies { dependencies ->
+        dependencies.removeAll { dependency ->
+            dependency.group in ['org.junit.jupiter', 'org.junit.vintage'] &&
+                    dependency.version?.startsWith('5.')
+        }
+    }
+}
+
+configurations.named('testRuntimeOnly') {
+    withDependencies { dependencies ->
+        dependencies.removeAll { dependency ->
+            dependency.group == 'org.junit.platform' && dependency.version?.startsWith('1.')
+        }
+    }
+}
 
 sourceSets {
     main {
@@ -52,22 +107,24 @@ sourceSets {
 
 dependencyManagement {
     imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:3.3.6'
+        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.0.7'
     }
 }
 
 dependencies {
+    implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:4.0.7')
+
     // Internal dependencies
     api project(':open-finance-context:open-finance-application')
     api project(':open-finance-context:open-finance-domain')
     api project(':shared-kernel')
-    api project(':shared-infrastructure')
     
     // Spring Boot starters
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-cache'
@@ -98,6 +155,7 @@ dependencies {
     implementation 'io.netty:netty-resolver-dns-native-macos:4.1.104.Final:osx-aarch_64'
     
     // JSON processing
+    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.21'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
     
@@ -117,11 +175,14 @@ dependencies {
     compileOnly libs.lombok
     annotationProcessor libs.lombok
     
-    // Micrometer for metrics
+    // Metrics and OpenTelemetry tracing
     implementation 'io.micrometer:micrometer-registry-prometheus'
-    implementation 'io.micrometer:micrometer-tracing-bridge-brave'
+    implementation 'org.springframework.boot:spring-boot-starter-opentelemetry'
     
     // Testing - Additional dependencies not covered by convention plugins
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params:6.0.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.springframework.kafka:spring-kafka-test'
@@ -129,7 +190,26 @@ dependencies {
     testImplementation 'org.testcontainers:vault:1.21.4'
     testImplementation 'org.testcontainers:nginx:1.21.4'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-web'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-jpa:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-mongodb:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test:4.0.7'
     integrationTestImplementation 'org.springframework:spring-web'
+    integrationTestImplementation 'org.springframework:spring-jdbc'
+    integrationTestImplementation 'com.zaxxer:HikariCP'
+    integrationTestImplementation 'org.flywaydb:flyway-core'
+    integrationTestImplementation 'org.flywaydb:flyway-database-postgresql'
+    integrationTestImplementation 'org.postgresql:postgresql'
+    integrationTestImplementation('org.testcontainers:junit-jupiter') {
+        version { strictly '1.21.4' }
+    }
+    integrationTestImplementation('org.testcontainers:postgresql') {
+        version { strictly '1.21.4' }
+    }
     functionalTestImplementation 'org.springframework.boot:spring-boot-starter-test'
     functionalTestImplementation 'org.springframework.boot:spring-boot-starter-web'
     functionalTestImplementation 'org.springframework:spring-web'
@@ -176,6 +256,8 @@ propertyTest {
 integrationTest {
     systemProperty 'spring.profiles.active', 'integration-test'
     systemProperty 'testcontainers.reuse.enable', 'true'
+    systemProperty 'management.otlp.metrics.export.enabled', 'false'
+    systemProperty 'management.opentelemetry.tracing.export.otlp.enabled', 'false'
     
     // Longer timeout for integration tests
     timeout = Duration.ofMinutes(15)

@@ -217,8 +217,11 @@ allprojects {
     }
 }
 
-subprojects {
+subprojects { subproject ->
     apply plugin: 'java-library'
+
+    def usesSpringBoot4TestStack =
+            subproject.path == ':open-finance-context:open-finance-infrastructure'
     
     java {
         sourceCompatibility = JavaVersion.VERSION_23
@@ -233,36 +236,42 @@ subprojects {
             extendsFrom annotationProcessor
         }
         configureEach {
-            resolutionStrategy.force(
-                    'org.junit.jupiter:junit-jupiter:5.10.5',
-                    'org.junit.jupiter:junit-jupiter-api:5.10.5',
-                    'org.junit.jupiter:junit-jupiter-engine:5.10.5',
-                    'org.junit.jupiter:junit-jupiter-params:5.10.5',
-                    'org.junit.vintage:junit-vintage-engine:5.10.5',
-                    'org.junit.platform:junit-platform-commons:1.10.5',
-                    'org.junit.platform:junit-platform-engine:1.10.5',
-                    'org.junit.platform:junit-platform-launcher:1.10.5',
-                    'org.junit.platform:junit-platform-suite:1.10.5',
-                    'org.junit.platform:junit-platform-suite-api:1.10.5',
-                    'org.junit.platform:junit-platform-suite-commons:1.10.5',
-                    'org.junit.platform:junit-platform-suite-engine:1.10.5'
-            )
-            resolutionStrategy.eachDependency { details ->
-                if (details.requested.group == 'org.junit.jupiter' ||
-                        details.requested.group == 'org.junit.vintage') {
-                    details.useVersion '5.10.5'
-                    details.because 'Keep JUnit Jupiter/Vintage aligned with the shared launcher and engines'
-                }
-                if (details.requested.group == 'org.junit.platform') {
-                    details.useVersion '1.10.5'
-                    details.because 'Keep JUnit Platform artifacts aligned across Spring Boot and non-Boot modules'
+            if (!usesSpringBoot4TestStack) {
+                resolutionStrategy.force(
+                        'org.junit.jupiter:junit-jupiter:5.10.5',
+                        'org.junit.jupiter:junit-jupiter-api:5.10.5',
+                        'org.junit.jupiter:junit-jupiter-engine:5.10.5',
+                        'org.junit.jupiter:junit-jupiter-params:5.10.5',
+                        'org.junit.vintage:junit-vintage-engine:5.10.5',
+                        'org.junit.platform:junit-platform-commons:1.10.5',
+                        'org.junit.platform:junit-platform-engine:1.10.5',
+                        'org.junit.platform:junit-platform-launcher:1.10.5',
+                        'org.junit.platform:junit-platform-suite:1.10.5',
+                        'org.junit.platform:junit-platform-suite-api:1.10.5',
+                        'org.junit.platform:junit-platform-suite-commons:1.10.5',
+                        'org.junit.platform:junit-platform-suite-engine:1.10.5'
+                )
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == 'org.junit.jupiter' ||
+                            details.requested.group == 'org.junit.vintage') {
+                        details.useVersion '5.10.5'
+                        details.because 'Keep JUnit Jupiter/Vintage aligned with the shared launcher and engines'
+                    }
+                    if (details.requested.group == 'org.junit.platform') {
+                        details.useVersion '1.10.5'
+                        details.because 'Keep JUnit Platform artifacts aligned across Spring Boot and non-Boot modules'
+                    }
                 }
             }
         }
     }
 
     dependencies {
-        testRuntimeOnly libs.junit.platform.launcher
+        if (usesSpringBoot4TestStack) {
+            testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
+        } else {
+            testRuntimeOnly libs.junit.platform.launcher
+        }
     }
 
     plugins.withId('io.spring.dependency-management') {
@@ -303,11 +312,13 @@ subprojects {
     // Configure JAR packaging for library modules
     afterEvaluate {
         // Disable bootJar for library modules (not applications)
-        if (project.name.endsWith('-domain') || 
+        def executableInfrastructureModule =
+                project.path == ':open-finance-context:open-finance-infrastructure'
+        if (!executableInfrastructureModule && (project.name.endsWith('-domain') ||
             project.name.endsWith('-infrastructure') ||
             project.name.endsWith('-context') ||
             project.name == 'shared-kernel' ||
-            project.name == 'shared-infrastructure') {
+            project.name == 'shared-infrastructure')) {
             
             if (tasks.findByName('bootJar')) {
                 bootJar {

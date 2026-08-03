@@ -3,6 +3,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.cache;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PaymentInitiationIdempotencyProperties;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -11,6 +12,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
+@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "memory", matchIfMissing = true)
 public class InMemoryPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
 
     private final Map<String, IdempotencyRecord> data = new ConcurrentHashMap<>();

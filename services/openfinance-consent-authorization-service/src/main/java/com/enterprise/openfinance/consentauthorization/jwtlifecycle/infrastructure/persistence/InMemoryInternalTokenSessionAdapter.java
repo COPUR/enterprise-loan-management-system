@@ -2,6 +2,8 @@ package com.enterprise.openfinance.consentauthorization.jwtlifecycle.infrastruct
 
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.model.InternalTokenSession;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.port.out.InternalTokenSessionPort;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -9,6 +11,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Repository
+@Profile({"local", "test"})
+@ConditionalOnProperty(name = "openfinance.internal.tokens.storage", havingValue = "memory")
 public class InMemoryInternalTokenSessionAdapter implements InternalTokenSessionPort {
 
     private final Map<String, InternalTokenSession> sessions = new ConcurrentHashMap<>();
@@ -39,4 +43,3 @@ public class InMemoryInternalTokenSessionAdapter implements InternalTokenSession
         }
     }
 }
-

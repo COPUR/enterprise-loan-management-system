@@ -1,0 +1,24 @@
+fullnameOverride: openfinance-banking-metadata
+
+image:
+  repository: registry.example.com/open-finance/banking-metadata
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+config:
+  SPRING_PROFILES_ACTIVE: production
+  OPENFINANCE_BM_SERVICE_NAME: openfinance-banking-metadata-service
+  OPENFINANCE_BM_PERSISTENCE_MODE: mongodb
+  OPENFINANCE_BM_CACHE_MODE: redis
+
+existingSecret:
+  name: openfinance-banking-metadata-secrets
+
+networkPolicy:
+  egressPorts: [443, 4318, 6379, 27017]
+
+ingress:
+  host: banking-metadata.open-finance.example.com
+
+route:
+  host: banking-metadata.open-finance.example.com

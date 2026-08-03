@@ -1,0 +1,220 @@
+{{- if .Values.kafkaConnect.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "open-finance-provider.fullname" . }}-connect
+  labels:
+    {{- include "open-finance-provider.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.kafkaConnect.replicas }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "open-finance-provider.connectSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/connector: {{ include (print $.Template.BasePath "/connector-config.yaml") . | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9404"
+      labels:
+        {{- include "open-finance-provider.connectSelectorLabels" . | nindent 8 }}
+        app.kubernetes.io/part-of: open-finance
+        banking.example.com/data-classification: restricted
+    spec:
+      serviceAccountName: {{ include "open-finance-provider.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "open-finance-provider.connectSelectorLabels" . | nindent 14 }}
+      containers:
+        - name: kafka-connect
+          image: {{ include "open-finance-provider.connectImage" . | quote }}
+          imagePullPolicy: {{ .Values.kafkaConnect.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: connect
+              containerPort: 8083
+            - name: jmx
+              containerPort: 9998
+          env:
+            - name: BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrapServers | quote }}
+            - name: CONNECT_SECURITY_PROTOCOL
+              value: {{ .Values.kafka.security.protocol | quote }}
+            - name: CONNECT_SASL_MECHANISM
+              value: {{ .Values.kafka.security.saslMechanism | quote }}
+            - name: CONNECT_SASL_JAAS_CONFIG
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.kafkaSaslJaasConfigKey }}
+            - name: CONNECT_SSL_TRUSTSTORE_LOCATION
+              value: /etc/open-finance/kafka-tls/truststore.p12
+            - name: CONNECT_SSL_TRUSTSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.kafkaTruststorePasswordKey }}
+            - name: CONNECT_SSL_TRUSTSTORE_TYPE
+              value: {{ .Values.kafka.security.truststoreType | quote }}
+            - name: CONNECT_SSL_ENDPOINT_IDENTIFICATION_ALGORITHM
+              value: https
+            - name: GROUP_ID
+              value: {{ .Values.kafkaConnect.groupId | quote }}
+            - name: CONFIG_STORAGE_TOPIC
+              value: open-finance-connect-configs
+            - name: OFFSET_STORAGE_TOPIC
+              value: open-finance-connect-offsets
+            - name: STATUS_STORAGE_TOPIC
+              value: open-finance-connect-status
+            - name: CONFIG_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: OFFSET_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: STATUS_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY
+              value: All
+            - name: CONNECT_CONFIG_PROVIDERS
+              value: env
+            - name: CONNECT_CONFIG_PROVIDERS_ENV_CLASS
+              value: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+            - name: KAFKA_CONNECT_PLUGINS_DIR
+              value: /kafka/connect,/kafka/connect/openfinance
+            - name: OPF_DB_HOST
+              value: {{ .Values.kafkaConnect.database.host | quote }}
+            - name: OPF_DB_PORT
+              value: {{ .Values.kafkaConnect.database.port | quote }}
+            - name: OPF_DB_NAME
+              value: {{ .Values.kafkaConnect.database.name | quote }}
+            - name: OPF_DB_SSL_MODE
+              value: {{ .Values.kafkaConnect.database.sslMode | quote }}
+            - name: OPF_DB_SSL_ROOT_CERT
+              value: /etc/open-finance/database-tls/ca.crt
+            - name: OPF_DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.databaseUsernameKey }}
+            - name: OPF_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.databasePasswordKey }}
+            - name: OPF_PII_HASH_SALT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret.name }}
+                  key: {{ .Values.existingSecret.piiHashSaltKey }}
+            - name: JMXHOST
+              value: 127.0.0.1
+            - name: JMXPORT
+              value: "9998"
+          startupProbe:
+            httpGet:
+              path: /connectors
+              port: connect
+            failureThreshold: 60
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: connect
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /connectors
+              port: connect
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.kafkaConnect.resources | nindent 12 }}
+          volumeMounts:
+            - name: connect-config
+              mountPath: /kafka/config
+            - name: connect-logs
+              mountPath: /kafka/logs
+            - name: connect-data
+              mountPath: /kafka/data
+            - name: tmp
+              mountPath: /tmp
+            - name: database-tls
+              mountPath: /etc/open-finance/database-tls
+              readOnly: true
+            - name: kafka-tls
+              mountPath: /etc/open-finance/kafka-tls
+              readOnly: true
+        - name: jmx-exporter
+          image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+          args: ["9404", "/etc/jmx/config.yml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: metrics
+              containerPort: 9404
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: jmx-config
+              mountPath: /etc/jmx
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: connect-config
+          emptyDir: {}
+        - name: connect-logs
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: connect-data
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: jmx-config
+          configMap:
+            name: {{ include "open-finance-provider.fullname" . }}-connect-jmx
+        - name: database-tls
+          secret:
+            secretName: {{ .Values.database.tls.secretName }}
+            items:
+              - key: {{ .Values.database.tls.caKey }}
+                path: ca.crt
+        - name: kafka-tls
+          secret:
+            secretName: {{ .Values.kafka.security.truststoreSecretName }}
+            items:
+              - key: {{ .Values.kafka.security.truststoreKey }}
+                path: truststore.p12
+{{- end }}

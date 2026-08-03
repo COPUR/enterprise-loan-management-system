@@ -1,6 +1,6 @@
 package com.enterprise.openfinance.consentauthorization.jwtlifecycle.infrastructure.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -13,7 +13,7 @@ class InternalTokenAuthenticationEntryPointTest {
     @Test
     void commenceShouldReturnUnauthorizedJsonPayload() throws Exception {
         InternalTokenAuthenticationEntryPoint entryPoint =
-                new InternalTokenAuthenticationEntryPoint(new ObjectMapper().findAndRegisterModules());
+                new InternalTokenAuthenticationEntryPoint(tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("X-FAPI-Interaction-ID", "interaction-id");
         MockHttpServletResponse response = new MockHttpServletResponse();

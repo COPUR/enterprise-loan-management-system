@@ -64,7 +64,6 @@ dependencies {
     // Domain dependency
     api project(':open-finance-context:open-finance-domain')
     api project(':shared-kernel')
-    api project(':shared-infrastructure')
     
     // Application layer dependencies
     api 'org.springframework:spring-context'
@@ -165,6 +164,8 @@ jacocoTestCoverageVerification {
 
 // TDD-focused architecture testing
 tasks.register('archTest', Test) {
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform {
         includeTags 'architecture'
     }

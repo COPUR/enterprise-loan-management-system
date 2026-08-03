@@ -1,0 +1,30 @@
+deployment:
+  enabled: true
+
+fullnameOverride: openfinance-consent-authorization
+
+image:
+  repository: registry.example.com/open-finance/consent-authorization
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+config:
+  SPRING_PROFILES_ACTIVE: production
+  OPENFINANCE_CA_SERVICE_NAME: openfinance-consent-authorization-service
+  OPENFINANCE_CA_PERSISTENCE_MODE: database
+  OPENFINANCE_CA_OUTBOX_ENABLED: "true"
+  OPENFINANCE_CA_SOFTHSM_ENABLED: "false"
+  OPENFINANCE_INTERNAL_TOKENS_STORAGE: database
+  OPENFINANCE_INTERNAL_SECRETS_STORAGE: database
+
+existingSecret:
+  name: openfinance-consent-authorization-secrets
+
+networkPolicy:
+  egressPorts: [443, 4318, 5432]
+
+ingress:
+  host: consent.open-finance.example.com
+
+route:
+  host: consent.open-finance.example.com

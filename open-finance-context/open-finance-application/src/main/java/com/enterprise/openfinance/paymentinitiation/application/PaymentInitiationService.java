@@ -75,6 +75,7 @@ public class PaymentInitiationService implements PaymentInitiationUseCase {
         Instant now = Instant.now(clock);
         String requestHash = payloadHashPort.hash(command.rawPayload());
 
+        paymentIdempotencyPort.acquireProcessingLock(command.idempotencyKey(), command.tppId());
         Optional<IdempotencyRecord> existingRecord = paymentIdempotencyPort.find(command.idempotencyKey(), command.tppId(), now);
         if (existingRecord.isPresent()) {
             IdempotencyRecord record = existingRecord.orElseThrow();
@@ -115,7 +116,7 @@ public class PaymentInitiationService implements PaymentInitiationUseCase {
                 now
         );
         PaymentTransaction saved = paymentTransactionPort.save(transaction);
-        paymentEventPort.publishSubmitted(saved);
+        paymentEventPort.publishSubmitted(saved.submittedEvent());
 
         PaymentResult result = PaymentResult.from(saved, command.interactionId());
         paymentIdempotencyPort.save(new IdempotencyRecord(

@@ -2,6 +2,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
 import java.util.Map;
@@ -9,6 +10,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Repository
+@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "memory", matchIfMissing = true)
 public class InMemoryPaymentTransactionAdapter implements PaymentTransactionPort {
 
     private final Map<String, PaymentTransaction> data = new ConcurrentHashMap<>();

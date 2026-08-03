@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Open Finance
+    orgId: 1
+    folder: Open Finance
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards

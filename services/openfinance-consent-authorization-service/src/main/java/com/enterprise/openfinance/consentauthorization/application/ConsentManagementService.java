@@ -1,11 +1,15 @@
 package com.enterprise.openfinance.consentauthorization.application;
 
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
+import com.enterprise.openfinance.consentauthorization.domain.event.ConsentEventType;
+import com.enterprise.openfinance.consentauthorization.domain.event.ConsentLifecycleEvent;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentManagementUseCase;
+import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -14,20 +18,25 @@ import java.util.Optional;
 import java.util.Set;
 
 @Service
+@Transactional
 public class ConsentManagementService implements ConsentManagementUseCase {
 
     private final ConsentStore consentStore;
+    private final ConsentEventPort consentEventPort;
     private final Clock clock;
 
-    public ConsentManagementService(ConsentStore consentStore, Clock clock) {
+    public ConsentManagementService(ConsentStore consentStore, ConsentEventPort consentEventPort, Clock clock) {
         this.consentStore = consentStore;
+        this.consentEventPort = consentEventPort;
         this.clock = clock;
     }
 
     @Override
     public Consent createConsent(CreateConsentCommand command) {
         Consent consent = Consent.create(command, clock);
-        return consentStore.save(consent);
+        Consent saved = consentStore.save(consent);
+        publish(saved, ConsentEventType.CREATED, saved.getCreatedAt());
+        return saved;
     }
 
     @Override
@@ -43,15 +52,24 @@ public class ConsentManagementService implements ConsentManagementUseCase {
     }
 
     @Override
+    @Transactional(noRollbackFor = IllegalStateException.class)
     public Optional<Consent> authorizeConsent(String consentId) {
         return consentStore.findById(consentId)
                 .map(consent -> {
+                    ConsentStatus previousStatus = consent.getStatus();
                     try {
                         consent.authorize(Instant.now(clock));
-                        return consentStore.save(consent);
+                        Consent saved = consentStore.save(consent);
+                        if (previousStatus != saved.getStatus()) {
+                            publish(saved, ConsentEventType.AUTHORIZED, saved.getAuthorizedAt());
+                        }
+                        return saved;
                     } catch (RuntimeException exception) {
                         // Persist state transitions (for example AUTHORIZED -> EXPIRED) even when authorization fails.
-                        consentStore.save(consent);
+                        Consent saved = consentStore.save(consent);
+                        if (previousStatus != saved.getStatus() && saved.getStatus() == ConsentStatus.EXPIRED) {
+                            publish(saved, ConsentEventType.EXPIRED, Instant.now(clock));
+                        }
                         throw exception;
                     }
                 });
@@ -61,9 +79,13 @@ public class ConsentManagementService implements ConsentManagementUseCase {
     public Optional<Consent> revokeConsent(String consentId, String reason) {
         return consentStore.findById(consentId)
                 .map(consent -> {
+                    ConsentStatus previousStatus = consent.getStatus();
                     consent.revoke(reason, Instant.now(clock));
-                    consentStore.save(consent);
-                    return consent;
+                    Consent saved = consentStore.save(consent);
+                    if (previousStatus != saved.getStatus()) {
+                        publish(saved, ConsentEventType.REVOKED, saved.getRevokedAt());
+                    }
+                    return saved;
                 });
     }
 
@@ -83,8 +105,14 @@ public class ConsentManagementService implements ConsentManagementUseCase {
         ConsentStatus previousStatus = consent.getStatus();
         consent.isActive(Instant.now(clock));
         if (previousStatus != consent.getStatus()) {
-            consentStore.save(consent);
+            Consent saved = consentStore.save(consent);
+            publish(saved, ConsentEventType.EXPIRED, Instant.now(clock));
+            return saved;
         }
         return consent;
+    }
+
+    private void publish(Consent consent, ConsentEventType eventType, Instant occurredAt) {
+        consentEventPort.publish(ConsentLifecycleEvent.from(consent, eventType, occurredAt));
     }
 }

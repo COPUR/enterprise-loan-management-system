@@ -1,0 +1,221 @@
+global:
+  environment: production
+  imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: registry.example.com/open-finance/open-finance-provider
+  tag: "1.0.0"
+  digest: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 3
+revisionHistoryLimit: 5
+terminationGracePeriodSeconds: 45
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/path: /actuator/prometheus
+  prometheus.io/port: "8080"
+
+podLabels:
+  app.kubernetes.io/part-of: open-finance
+  banking.example.com/data-classification: restricted
+
+service:
+  type: ClusterIP
+  port: 8080
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 768Mi
+    ephemeral-storage: 256Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+    ephemeral-storage: 1Gi
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 12
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      percent: 100
+      periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      percent: 25
+      periodSeconds: 60
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+probes:
+  startup:
+    failureThreshold: 30
+    periodSeconds: 5
+  liveness:
+    failureThreshold: 3
+    periodSeconds: 10
+  readiness:
+    failureThreshold: 3
+    periodSeconds: 5
+
+database:
+  url: jdbc:postgresql://open-finance-postgresql:5432/openfinance?sslmode=verify-full&sslrootcert=/etc/open-finance/database-tls/ca.crt
+  poolSize: 32
+  minimumIdle: 8
+  tls:
+    secretName: open-finance-postgresql-ca
+    caKey: ca.crt
+
+redis:
+  host: open-finance-redis
+  port: 6379
+  cacheEnabled: true
+
+kafka:
+  bootstrapServers: open-finance-kafka-bootstrap:9093
+  topicPartitions: 12
+  security:
+    protocol: SASL_SSL
+    saslMechanism: SCRAM-SHA-512
+    truststoreSecretName: open-finance-kafka-client-tls
+    truststoreKey: truststore.p12
+    truststoreType: PKCS12
+  paymentExecution:
+    enabled: true
+    topic: openfinance.command.payment-execution.v1
+    groupId: open-finance-payment-execution-v1
+    concurrency: 8
+
+identity:
+  issuerUri: https://identity.example.com/realms/open-finance
+
+observability:
+  otlpEndpoint: http://otel-collector.observability.svc:4318/v1/traces
+  samplingProbability: "1.0"
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+existingSecret:
+  name: open-finance-provider-secrets
+  databaseUsernameKey: database-username
+  databasePasswordKey: database-password
+  redisPasswordKey: redis-password
+  piiHashSaltKey: pii-hash-salt
+  kafkaSaslJaasConfigKey: kafka-sasl-jaas-config
+  kafkaTruststorePasswordKey: kafka-truststore-password
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  host: open-finance.example.com
+  path: /
+  tlsSecretName: open-finance-provider-tls
+
+route:
+  enabled: false
+  host: open-finance.example.com
+  annotations: {}
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+
+networkPolicy:
+  enabled: true
+  additionalEgressCidrs: []
+
+topologySpreadConstraints:
+  enabled: true
+
+kafkaConnect:
+  enabled: true
+  replicas: 2
+  image:
+    repository: registry.example.com/open-finance/kafka-connect-open-finance
+    tag: "3.6.0-1.0.0"
+    digest: ""
+    pullPolicy: IfNotPresent
+  groupId: open-finance-connect-cluster
+  database:
+    host: open-finance-postgresql
+    port: 5432
+    name: openfinance
+    sslMode: verify-full
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+      ephemeral-storage: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+      ephemeral-storage: 2Gi
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  connector:
+    register: true
+    name: open-finance-outbox-postgres
+    registrationImage: curlimages/curl:8.17.0
+
+strimziTopics:
+  enabled: false
+  clusterName: open-finance
+  replicationFactor: 3
+  minInSyncReplicas: 2
+  topics:
+    - name: openfinance-provider-payment-v1
+      topicName: openfinance.provider.payment.v1
+      partitions: 12
+      cleanupPolicy: delete
+      retentionMs: 604800000
+    - name: openfinance-command-payment-execution-v1
+      topicName: openfinance.command.payment-execution.v1
+      partitions: 12
+      cleanupPolicy: delete
+      retentionMs: 604800000
+    - name: openfinance-command-payment-execution-v1-retry-1m
+      topicName: openfinance.command.payment-execution.v1.retry.1m
+      partitions: 12
+      cleanupPolicy: delete
+      retentionMs: 86400000
+    - name: openfinance-command-payment-execution-v1-retry-15m
+      topicName: openfinance.command.payment-execution.v1.retry.15m
+      partitions: 12
+      cleanupPolicy: delete
+      retentionMs: 86400000
+    - name: openfinance-command-payment-execution-v1-dlt
+      topicName: openfinance.command.payment-execution.v1.dlt
+      partitions: 12
+      cleanupPolicy: delete
+      retentionMs: 2592000000
+    - name: open-finance-connect-configs
+      topicName: open-finance-connect-configs
+      partitions: 1
+      cleanupPolicy: compact
+    - name: open-finance-connect-offsets
+      topicName: open-finance-connect-offsets
+      partitions: 25
+      cleanupPolicy: compact
+    - name: open-finance-connect-status
+      topicName: open-finance-connect-status
+      partitions: 5
+      cleanupPolicy: compact

@@ -31,6 +31,6 @@ class NoOpPaymentEventAdapterTest {
                 Instant.parse("2026-02-09T10:00:00Z")
         );
 
-        assertThatCode(() -> adapter.publishSubmitted(transaction)).doesNotThrowAnyException();
+        assertThatCode(() -> adapter.publishSubmitted(transaction.submittedEvent())).doesNotThrowAnyException();
     }
 }

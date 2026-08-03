@@ -6,7 +6,7 @@ import com.enterprise.openfinance.bankingmetadata.domain.model.MetadataItemResul
 import com.enterprise.openfinance.bankingmetadata.domain.model.MetadataQueryResult;
 import com.enterprise.openfinance.bankingmetadata.domain.model.TransactionMetadata;
 import com.enterprise.openfinance.bankingmetadata.infrastructure.config.MetadataCacheProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -37,7 +37,7 @@ class RedisMetadataCacheAdapterTest {
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+        ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build();
         MetadataCacheProperties properties = new MetadataCacheProperties();
         properties.setKeyPrefix("test:metadata");
 
@@ -90,7 +90,7 @@ class RedisMetadataCacheAdapterTest {
 
         RedisMetadataCacheAdapter adapter = new RedisMetadataCacheAdapter(
                 redisTemplate,
-                new ObjectMapper().findAndRegisterModules(),
+                tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build(),
                 new MetadataCacheProperties(),
                 Clock.fixed(Instant.parse("2026-02-10T12:00:00Z"), ZoneOffset.UTC)
         );

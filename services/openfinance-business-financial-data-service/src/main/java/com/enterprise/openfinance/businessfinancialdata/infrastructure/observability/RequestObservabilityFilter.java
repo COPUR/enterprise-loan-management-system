@@ -1,7 +1,7 @@
 package com.enterprise.openfinance.businessfinancialdata.infrastructure.observability;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import jakarta.servlet.FilterChain;
@@ -107,7 +107,7 @@ public class RequestObservabilityFilter extends OncePerRequestFilter {
 
         try {
             LOGGER.info("{}", objectMapper.writeValueAsString(payload));
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             LOGGER.info("event=http_request_completed service={} traceId={} interactionId={} method={} route={} status={} durationMs={}",
                     serviceName, traceId, interactionId, request.getMethod(), route, status, duration.toMillis());
         }

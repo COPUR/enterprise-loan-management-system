@@ -26,7 +26,7 @@ public class PaymentExceptionHandler {
         }
         if ("Insufficient funds".equals(exception.getMessage())
                 || "Consent binding validation failed".equals(exception.getMessage())) {
-            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
                     .body(PaymentErrorResponse.of("BUSINESS_RULE_VIOLATION", exception.getMessage(), interactionId(request)));
         }
         return ResponseEntity.status(HttpStatus.CONFLICT)

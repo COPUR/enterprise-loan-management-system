@@ -9,5 +9,6 @@ public interface AuthorizationCodeStore {
     AuthorizationCodeGrant save(AuthorizationCodeGrant grant);
 
     Optional<AuthorizationCodeGrant> findByCode(String code);
-}
 
+    Optional<AuthorizationCodeGrant> findByCodeForUpdate(String code);
+}

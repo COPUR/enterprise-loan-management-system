@@ -1,0 +1,16 @@
+ingress:
+  enabled: false
+
+route:
+  enabled: true
+
+observability:
+  serviceMonitor:
+    enabled: true
+    labels:
+      monitoring: open-finance
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/path: /actuator/prometheus
+  prometheus.io/port: "8080"

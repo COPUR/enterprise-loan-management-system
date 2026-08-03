@@ -1,0 +1,81 @@
+package com.enterprise.openfinance.paymentinitiation;
+
+import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentInitiationUseCase;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentIdempotencyAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest(
+        classes = OpenFinanceProviderApplication.class,
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = {
+                "spring.profiles.active=open-finance-provider",
+                "open-finance.cache.idempotency-enabled=false",
+                "open-finance.kafka.payment-execution.enabled=false",
+                "management.opentelemetry.tracing.export.otlp.enabled=false",
+                "management.otlp.metrics.export.enabled=false"
+        }
+)
+class OpenFinanceProviderApplicationIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
+            .withDatabaseName("openfinance")
+            .withUsername("openfinance")
+            .withPassword("openfinance-test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Autowired
+    private PaymentInitiationUseCase paymentInitiationUseCase;
+
+    @Autowired
+    private PaymentTransactionPort paymentTransactionPort;
+
+    @Autowired
+    private PaymentIdempotencyPort paymentIdempotencyPort;
+
+    @Autowired
+    private PaymentEventPort paymentEventPort;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Test
+    void shouldBootTheDeployableProviderWithAuthoritativeAdaptersAndMigrations() {
+        assertThat(paymentInitiationUseCase).isNotNull();
+        assertThat(paymentTransactionPort).isInstanceOf(JpaPaymentTransactionAdapter.class);
+        assertThat(paymentIdempotencyPort).isInstanceOf(JdbcPaymentIdempotencyAdapter.class);
+        assertThat(paymentEventPort).isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);
+
+        Integer migratedTables = jdbc.queryForObject("""
+                SELECT count(*)
+                FROM information_schema.tables
+                WHERE table_schema = 'open_finance'
+                  AND table_name IN ('payment_transaction', 'event_outbox', 'event_inbox')
+                """, Integer.class);
+        assertThat(migratedTables).isEqualTo(3);
+    }
+}

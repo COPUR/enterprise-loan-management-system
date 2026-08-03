@@ -1,4 +1,6 @@
 spring:
+  application:
+    name: ${OPENFINANCE_CA_SERVICE_NAME:openfinance-consent-authorization-service}
   datasource:
     url: ${OPENFINANCE_CA_DATASOURCE_URL:jdbc:h2:mem:consentauth;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
     driver-class-name: ${OPENFINANCE_CA_DATASOURCE_DRIVER:org.h2.Driver}
@@ -11,8 +13,17 @@ spring:
     properties:
       hibernate:
         format_sql: false
+        hbm2ddl:
+          create_namespaces: true
+  flyway:
+    enabled: false
 
 openfinance:
+  consent:
+    persistence:
+      mode: ${OPENFINANCE_CA_PERSISTENCE_MODE:database}
+  outbox:
+    enabled: ${OPENFINANCE_CA_OUTBOX_ENABLED:true}
   security:
     oauth2:
       authorization-code-ttl: ${OPENFINANCE_CA_AUTH_CODE_TTL:PT5M}
@@ -25,6 +36,8 @@ openfinance:
       token-label: ${OPENFINANCE_CA_SOFTHSM_TOKEN_LABEL:first token}
       slot-list-index: ${OPENFINANCE_CA_SOFTHSM_SLOT_LIST_INDEX:0}
   internal:
+    tokens:
+      storage: ${OPENFINANCE_INTERNAL_TOKENS_STORAGE:database}
     secrets:
       storage: ${OPENFINANCE_INTERNAL_SECRETS_STORAGE:database}
     security:
@@ -38,3 +51,16 @@ openfinance:
       max-failed-attempts: ${OPENFINANCE_INTERNAL_MAX_FAILED_ATTEMPTS:5}
       failed-attempt-window: ${OPENFINANCE_INTERNAL_FAILED_ATTEMPT_WINDOW:PT15M}
       lock-duration: ${OPENFINANCE_INTERNAL_LOCK_DURATION:PT15M}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      service: ${spring.application.name}

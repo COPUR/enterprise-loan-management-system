@@ -7,6 +7,16 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: banking-postgres
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_slot_wal_keep_size=4096MB
     environment:
       POSTGRES_DB: ${DATABASE_NAME:-banking_system}
       POSTGRES_USER: ${DATABASE_USER:-banking_user}
@@ -17,6 +27,9 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./src/main/resources/db/migration:/docker-entrypoint-initdb.d
+      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V1__create_outbox.sql:/docker-entrypoint-initdb.d/900-open-finance-outbox.sql:ro
+      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V2__create_payment_eventing_support.sql:/docker-entrypoint-initdb.d/901-open-finance-payment-support.sql:ro
+      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V3__create_event_dlt_audit.sql:/docker-entrypoint-initdb.d/902-open-finance-dlt-audit.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-banking_user} -d ${DATABASE_NAME:-banking_system}"]
       interval: 30s
@@ -41,7 +54,6 @@ services:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
-      - ./config/redis-uat.conf:/usr/local/etc/redis/redis.conf
     healthcheck:
       test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "${REDIS_PASSWORD:-banking_redis_pass}", "ping"]
       interval: 30s
@@ -59,7 +71,7 @@ services:
   # === MESSAGE STREAMING (12-Factor: Backing Services) ===
   
   zookeeper:
-    image: confluentinc/cp-zookeeper:7.4.0
+    image: confluentinc/cp-zookeeper:7.9.8
     container_name: banking-zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
@@ -71,7 +83,7 @@ services:
       - zookeeper_data:/var/lib/zookeeper/data
       - zookeeper_logs:/var/lib/zookeeper/log
     healthcheck:
-      test: ["CMD", "echo", "ruok", "|", "nc", "localhost", "2181"]
+      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 | grep imok"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -83,7 +95,7 @@ services:
       - "com.banking.tier=infrastructure"
 
   kafka:
-    image: confluentinc/cp-kafka:7.4.0
+    image: confluentinc/cp-kafka:7.9.8
     container_name: banking-kafka
     depends_on:
       zookeeper:
@@ -91,15 +103,20 @@ services:
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:9094
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9094
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_NUM_PARTITIONS: 3
       KAFKA_DEFAULT_REPLICATION_FACTOR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_LOG4J_LOGGERS: "kafka.controller=INFO,kafka.producer.async.DefaultEventHandler=INFO,state.change.logger=INFO"
+      KAFKA_JMX_PORT: 9999
+      KAFKA_JMX_HOSTNAME: kafka
     ports:
       - "9092:9092"
       - "9094:9094"
@@ -116,6 +133,107 @@ services:
       - banking-backend
     labels:
       - "com.banking.service=kafka"
+      - "com.banking.tier=infrastructure"
+
+  kafka-topic-init:
+    image: confluentinc/cp-kafka:7.9.8
+    container_name: banking-kafka-topic-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      BOOTSTRAP_SERVER: kafka:9092
+      OPF_TOPIC_PARTITIONS: ${OPF_TOPIC_PARTITIONS:-12}
+      OPF_TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - ./infrastructure/kafka-connect/create-open-finance-topics.sh:/opt/open-finance/create-topics.sh:ro
+    command: ["/bin/sh", "/opt/open-finance/create-topics.sh"]
+    restart: "no"
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=kafka-topic-init"
+      - "com.banking.tier=infrastructure"
+
+  kafka-connect:
+    image: quay.io/debezium/connect:3.6.0.Final
+    container_name: banking-kafka-connect
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-topic-init:
+        condition: service_completed_successfully
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: open-finance-connect-cluster
+      CONFIG_STORAGE_TOPIC: open-finance-connect-configs
+      OFFSET_STORAGE_TOPIC: open-finance-connect-offsets
+      STATUS_STORAGE_TOPIC: open-finance-connect-status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: All
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      KAFKA_CONNECT_PLUGINS_DIR: /kafka/connect,/kafka/connect/openfinance
+      ADVERTISED_HOST_NAME: kafka-connect
+      OPF_DB_HOST: postgres
+      OPF_DB_PORT: 5432
+      OPF_DB_NAME: ${DATABASE_NAME:-banking_system}
+      OPF_DB_USER: ${DATABASE_USER:-banking_user}
+      OPF_DB_PASSWORD: ${DATABASE_PASSWORD:-banking_secure_pass}
+      OPF_DB_SSL_MODE: disable
+      OPF_PII_HASH_SALT: ${OPF_PII_HASH_SALT:-open-finance-local-pii-salt-change-me}
+      JMXHOST: kafka-connect
+      JMXPORT: 9998
+      KAFKA_JMX_OPTS: >-
+        -Dcom.sun.management.jmxremote=true
+        -Dcom.sun.management.jmxremote.authenticate=false
+        -Dcom.sun.management.jmxremote.ssl=false
+        -Djava.rmi.server.hostname=kafka-connect
+        -Dcom.sun.management.jmxremote.rmi.port=9998
+    ports:
+      - "${KAFKA_CONNECT_PORT:-8083}:8083"
+    volumes:
+      - ./integration-context/kafka-connect-open-finance-smt/build/libs:/kafka/connect/openfinance:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:8083/connectors >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=kafka-connect"
+      - "com.banking.tier=infrastructure"
+      - "com.banking.pattern=transactional-outbox"
+
+  kafka-connect-init:
+    image: quay.io/debezium/connect:3.6.0.Final
+    container_name: banking-kafka-connect-init
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+    environment:
+      CONNECT_URL: http://kafka-connect:8083
+      CONNECTOR_NAME: open-finance-outbox
+    volumes:
+      - ./infrastructure/kafka-connect/register-open-finance-connector.sh:/opt/open-finance/register-connector.sh:ro
+      - ./infrastructure/kafka-connect/connectors/open-finance-outbox-postgres.json:/opt/open-finance/open-finance-outbox-postgres.json:ro
+    entrypoint: ["/bin/sh", "/opt/open-finance/register-connector.sh", "/opt/open-finance/open-finance-outbox-postgres.json"]
+    restart: "no"
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=kafka-connect-init"
       - "com.banking.tier=infrastructure"
 
   # === IDENTITY & ACCESS MANAGEMENT (OAuth2.1) ===
@@ -277,21 +395,28 @@ services:
         condition: service_healthy
     environment:
       # 12-Factor App: Configuration via Environment Variables
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-production,docker}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-production,docker,open-finance-provider}
       SERVER_PORT: 8080
       
       # Database Configuration (12-Factor: Backing Services)
       DATABASE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-banking_system}
       DATABASE_USERNAME: ${DATABASE_USER:-banking_user}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:-banking_secure_pass}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-banking_system}
+      SPRING_DATASOURCE_USERNAME: ${DATABASE_USER:-banking_user}
+      SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD:-banking_secure_pass}
       
       # Cache Configuration (12-Factor: Backing Services)
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-banking_redis_pass}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-banking_redis_pass}
       
       # Message Streaming Configuration
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       
       # OAuth2.1 Integration with Keycloak
       KEYCLOAK_URL: "http://keycloak:8080"
@@ -321,6 +446,12 @@ services:
       # Monitoring Configuration
       ACTUATOR_ENDPOINTS: health,info,metrics,prometheus
       PROMETHEUS_ENABLED: "true"
+      OTEL_SERVICE_NAME: open-finance-provider
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      OTEL_TRACES_SAMPLER_PROBABILITY: ${OTEL_TRACES_SAMPLER_PROBABILITY:-1.0}
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-local}
+      OPF_LOG_FILE: /app/logs/open-finance-provider.json
       
       # Application Metadata
       APP_NAME: "Enterprise Loan Management System"
@@ -339,7 +470,7 @@ services:
         -XX:+HeapDumpOnOutOfMemoryError
         -XX:HeapDumpPath=/app/logs/heapdump.hprof
         -Djava.security.egd=file:/dev/./urandom
-        -Dspring.profiles.active=production,docker
+        -Dspring.profiles.active=production,docker,open-finance-provider
         -Dfile.encoding=UTF-8
         -Duser.timezone=UTC
     ports:
@@ -364,9 +495,160 @@ services:
       - "com.banking.version=1.0.0"
 
   # === MONITORING STACK (12-Factor: Admin Processes) ===
-  
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    container_name: banking-postgres-exporter
+    environment:
+      DATA_SOURCE_NAME: postgresql://${DATABASE_USER:-banking_user}:${DATABASE_PASSWORD:-banking_secure_pass}@postgres:5432/${DATABASE_NAME:-banking_system}?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=postgres-exporter"
+      - "com.banking.tier=monitoring"
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    container_name: banking-kafka-exporter
+    command:
+      - --kafka.server=kafka:9092
+      - --group.filter=open-finance.*
+      - --topic.filter=openfinance.*
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=kafka-exporter"
+      - "com.banking.tier=monitoring"
+
+  kafka-jmx-exporter:
+    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+    container_name: banking-kafka-jmx-exporter
+    command: ["9404", "/etc/jmx-exporter/config.yml"]
+    volumes:
+      - ./monitoring/jmx/kafka.yml:/etc/jmx-exporter/config.yml:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=kafka-jmx-exporter"
+      - "com.banking.tier=monitoring"
+
+  connect-jmx-exporter:
+    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+    container_name: banking-connect-jmx-exporter
+    command: ["9405", "/etc/jmx-exporter/config.yml"]
+    volumes:
+      - ./monitoring/jmx/debezium.yml:/etc/jmx-exporter/config.yml:ro
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=debezium-jmx-exporter"
+      - "com.banking.tier=monitoring"
+
+  tempo:
+    image: grafana/tempo:2.10.5
+    container_name: banking-tempo
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    ports:
+      - "3200:3200"
+    volumes:
+      - ./monitoring/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo_data:/var/tempo
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=tempo"
+      - "com.banking.tier=monitoring"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.130.0
+    container_name: banking-otel-collector
+    command: ["--config=/etc/otelcol-contrib/config.yml"]
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    volumes:
+      - ./monitoring/otel-collector/config.yml:/etc/otelcol-contrib/config.yml:ro
+    depends_on:
+      - tempo
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=otel-collector"
+      - "com.banking.tier=monitoring"
+
+  loki:
+    image: grafana/loki:3.7.0
+    container_name: banking-loki
+    command: ["-config.file=/etc/loki/loki.yml"]
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/var/loki
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=loki"
+      - "com.banking.tier=monitoring"
+
+  alloy:
+    image: grafana/alloy:v1.18.0
+    container_name: banking-alloy
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "/etc/alloy/config.alloy"]
+    ports:
+      - "12345:12345"
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=alloy"
+      - "com.banking.tier=monitoring"
+
+  alertmanager:
+    image: prom/alertmanager:v0.30.1
+    container_name: banking-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    restart: unless-stopped
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=alertmanager"
+      - "com.banking.tier=monitoring"
+
   prometheus:
-    image: prom/prometheus:v2.45.0
+    image: prom/prometheus:v3.12.0
     container_name: banking-prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -382,7 +664,12 @@ services:
       - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus_data:/prometheus
     depends_on:
+      - alertmanager
       - banking-app
+      - postgres-exporter
+      - kafka-exporter
+      - kafka-jmx-exporter
+      - connect-jmx-exporter
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
       interval: 30s
@@ -397,12 +684,11 @@ services:
       - "com.banking.tier=monitoring"
 
   grafana:
-    image: grafana/grafana:10.0.0
+    image: grafana/grafana:13.1.0
     container_name: banking-grafana
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-banking_admin_pass}
-      GF_INSTALL_PLUGINS: grafana-piechart-panel
       GF_SECURITY_ALLOW_EMBEDDING: "true"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -410,10 +696,12 @@ services:
       - "3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
+      - tempo
+      - loki
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1"]
       interval: 30s
@@ -422,6 +710,7 @@ services:
     restart: unless-stopped
     networks:
       - banking-frontend
+      - banking-backend
     labels:
       - "com.banking.service=grafana"
       - "com.banking.tier=monitoring"
@@ -477,6 +766,14 @@ volumes:
     driver: local
     labels:
       - "com.banking.persistence=monitoring"
+  alertmanager_data:
+    driver: local
+  tempo_data:
+    driver: local
+  loki_data:
+    driver: local
+  alloy_data:
+    driver: local
   banking_logs:
     driver: local
     labels:
