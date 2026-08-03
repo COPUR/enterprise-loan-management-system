@@ -21,7 +21,7 @@ The repository uses Java 25, Gradle 9.6.1, Spring Boot 4.1.0 and DDD/hexagonal b
 - [Level 1 - System context](system-context.puml)
 - [Level 2 - Container architecture](container-diagram.puml)
 - [Level 3 - Payment Initiation component architecture](component-diagram.puml)
-- [Level 4 - Kubernetes/OpenShift deployment](deployment-diagram.puml)
+- [Deployment view - Kubernetes/OpenShift](deployment-diagram.puml)
 - [Supplementary hexagonal DDD view](hexagonal-architecture.puml)
 - [Cross-platform Open Finance ecosystem context](../puml/cross-platform/open-finance-ecosystem.puml)
 

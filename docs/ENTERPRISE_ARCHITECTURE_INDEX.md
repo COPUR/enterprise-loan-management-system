@@ -75,7 +75,7 @@ This index contains only artifacts present in the repository. The canonical ADM 
 - [C4 Level 1 - System context](architecture/system-context.puml)
 - [C4 Level 2 - Container architecture](architecture/container-diagram.puml)
 - [C4 Level 3 - Payment Initiation components](architecture/component-diagram.puml)
-- [C4 Level 4 - Kubernetes/OpenShift deployment](architecture/deployment-diagram.puml)
+- [C4 deployment view - Kubernetes/OpenShift](architecture/deployment-diagram.puml)
 - [Supplementary hexagonal DDD view](architecture/hexagonal-architecture.puml)
 - [Cross-platform Open Finance ecosystem](puml/cross-platform/open-finance-ecosystem.puml)
 - [Service-mesh PlantUML sources](puml/service-mesh/)

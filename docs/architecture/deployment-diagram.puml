@@ -2,7 +2,7 @@
 !include <C4/C4_Deployment>
 
 LAYOUT_LEFT_RIGHT()
-title Open Finance Provider Platform - C4 Level 4: Kubernetes and OpenShift Deployment
+title Open Finance Provider Platform - C4 Deployment View: Kubernetes and OpenShift
 
 Deployment_Node(client_zone, "External Client Zone", "Internet / Partner Network") {
     Container(tpp_client, "TPP and Customer Channels", "FAPI client", "Regulated API consumers")

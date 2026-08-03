@@ -60,7 +60,7 @@ The active baseline is Java 25, Gradle 9.6.1, Spring Boot 4.1.0 and Spring Cloud
 - [C4 Level 1 - System context](architecture/system-context.puml)
 - [C4 Level 2 - Container architecture](architecture/container-diagram.puml)
 - [C4 Level 3 - Payment Initiation components](architecture/component-diagram.puml)
-- [C4 Level 4 - Kubernetes/OpenShift deployment](architecture/deployment-diagram.puml)
+- [C4 deployment view - Kubernetes/OpenShift](architecture/deployment-diagram.puml)
 - [Supplementary hexagonal DDD view](architecture/hexagonal-architecture.puml)
 - [Rendered diagram index](architecture/DIAGRAM_REFERENCE_INDEX.md)
 - [PlantUML source tree](puml/)
