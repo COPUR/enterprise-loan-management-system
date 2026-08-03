@@ -3,8 +3,12 @@
 ## 📋 Overview
 This project contains comprehensive documentation for the Enterprise Loan Management System, organized according to industry best practices and TOGAF Enterprise Architecture standards.
 
-## 🔄 Recent Updates (February 2026)
-- Upgraded build/runtime baseline documentation to **Gradle 9.3.1** and **OpenJDK 23.0.2**.
+## 🔄 Recent Updates (August 2026)
+- Upgraded build/runtime baseline documentation to **Gradle 9.6.1** and **OpenJDK 25 LTS**.
+- Added the executable DDD Git organization and repository topology:
+  - `docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md`
+  - `governance/github/organization-topology.yaml`
+  - `tools/validation-node/src/bin/github-ddd-topology.mjs`
 - Added MongoDB analytics normalization guidance:
   - `docs/architecture/MONGODB_BCNF_DKNF_BASELINE.md`
 - Added MongoDB migration and validation tooling documentation:
@@ -112,7 +116,7 @@ Documents organized under **docs/enterprisearchitecture/migration-upgrade/**:
 - `GRADLE_8.14.13_UPGRADE_ANALYSIS.md` - Gradle upgrade analysis
 - `JAVA_MIGRATION_ANALYSIS.md` - Consolidated Java migration analysis (17→21→24)
 - `MIGRATION_BACKUP_CHECKLIST.md` - Migration checklist
-- **Current baseline**: Gradle 9.3.1 + OpenJDK 23.0.2
+- **Current baseline**: Gradle 9.6.1 + OpenJDK 25 LTS
 
 ### Project Management
 Documents organized under **docs/enterprisearchitecture/project-management/**:

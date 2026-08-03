@@ -128,6 +128,7 @@ A candidate is independently deployable only when it has a Boot 4.1/Java 25 exec
 
 Related architecture:
 
+- `docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md`
 - `docs/architecture/OPEN_FINANCE_DDD_EVENTING_PRINCIPLES.md`
 - `docs/architecture/OPEN_FINANCE_PROVIDER_OUTBOX_ACL_HLD.md`
 - `docs/architecture/decisions/ADR-015-open-finance-bounded-context-eventing-deployment.md`

@@ -32,6 +32,7 @@ This platform transcends traditional banking systems by implementing a **secure-
 
 ### Enterprise Architecture Registry
 
+- **DDD Git Organization and Repository Topology**: [docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md](docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)
 - **Figma/FigJam Registry (Enterprise Architecture)**: [docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md](docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md)
 - **fintechbankx Enterprise Architecture GitHub Repository**: [COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture](https://github.com/COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture)
 - **Slack Collaboration Workspace**: [Copur Slack](https://app.slack.com/client/T0AP2SQ0UAK)
@@ -218,6 +219,7 @@ Infrastructure, deployment, and CI/CD assets have been removed or redacted to ke
 | **[Enterprise Capability Map](docs/architecture/ENTERPRISE_CAPABILITY_MAP.md)** | **Capability model, maturity targets, and ownership mapping** | **Primary** |
 | **[Repository Clean Coding Review](docs/architecture/REPOSITORY_CLEAN_CODING_REVIEW.md)** | **Repository structure audit and reorganization roadmap** | **Primary** |
 | **[Repository Structure Policy](docs/architecture/REPOSITORY_STRUCTURE_POLICY.md)** | **Mandatory repository structure and change-control policy** | **Primary** |
+| **[DDD Git Organization Topology](docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)** | **Organization, Project, repository, namespace, ownership, and extraction contract** | **Primary** |
 | **[Module Ownership Map](docs/architecture/MODULE_OWNERSHIP_MAP.md)** | **Ownership matrix for contexts, platforms, and governance paths** | **Primary** |
 | **[Wave B Legacy Root Rationalization](docs/architecture/WAVE_B_LEGACY_ROOT_RATIONALIZATION_PLAN.md)** | **Deprecation and migration plan for duplicate/legacy roots** | **Primary** |
 | **[General Backlog](docs/GENERAL_BACKLOG.md)** | **Cross-stream backlog aligned to architecture transformation** | **Primary** |

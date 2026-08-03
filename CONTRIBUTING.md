@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Java 23
+- Java 25 LTS
 - Gradle Wrapper (`./gradlew`)
 - GitHub account with repository access
 
@@ -49,6 +49,9 @@
    - `tools/validation/validate-repo-governance.sh`
 6. Local pre-commit enforces staged governance checks via:
    - `.githooks/pre-commit` (installed by `tools/validation/install-git-hooks.sh`)
+7. Git organization and repository boundaries are validated from:
+   - `governance/github/organization-topology.yaml`
+   - `tools/validation/validate-github-ddd-topology.sh`
 
 ## Commit Message Style
 

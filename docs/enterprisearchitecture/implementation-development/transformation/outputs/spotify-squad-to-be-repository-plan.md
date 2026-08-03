@@ -1,5 +1,7 @@
 # Spotify Squad Plan and To-Be Repository Design
 
+> Superseded for implementation by `docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md` and `governance/github/organization-topology.yaml`. This file remains a historical planning artifact.
+
 ## Purpose
 
 Define a **planning-only** transformation model for splitting the current monorepo into separate repositories aligned to:
@@ -55,7 +57,7 @@ Define a **planning-only** transformation model for splitting the current monore
 
 ## Chapters
 
-- Java 23 Chapter
+- Java 25 Chapter
 - Security Engineering Chapter
 - Test Engineering Chapter
 - Data Engineering Chapter
