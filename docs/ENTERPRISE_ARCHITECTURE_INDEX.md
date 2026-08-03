@@ -30,6 +30,7 @@ This documentation follows TOGAF Enterprise Architecture principles with BDAT (B
 - **API Specifications**: RESTful and GraphQL API documentation
   - [OpenFinance API Documentation](application-architecture/api-specifications/OPENFINANCE_API_DOCUMENTATION.md)
 - **Integration Patterns**: SAGA patterns and workflow orchestration
+  - [Open Finance Kafka and Debezium Integration Analysis](architecture/OPEN_FINANCE_KAFKA_DEBEZIUM_INTEGRATION_ANALYSIS.md)
   - [SAGA Workflow Diagram](application-architecture/integration-patterns/saga-workflow-diagram.puml)
 - **Sequence Diagrams**: Process flow visualizations
   - [Loan Creation Sequence](application-architecture/sequence-diagrams/loan-creation-sequence.puml)

@@ -130,6 +130,7 @@ A candidate is independently deployable only when it has a Boot 4.1/Java 25 exec
 
 Related architecture:
 
+- `docs/architecture/OPEN_FINANCE_KAFKA_DEBEZIUM_INTEGRATION_ANALYSIS.md`
 - `docs/architecture/OPEN_FINANCE_UAE_V2_USE_CASE_MICROSERVICE_MAPPING.md`
 - `docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md`
 - `docs/architecture/OPEN_FINANCE_DDD_EVENTING_PRINCIPLES.md`

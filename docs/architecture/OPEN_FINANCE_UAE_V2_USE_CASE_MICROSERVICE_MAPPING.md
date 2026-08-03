@@ -12,6 +12,8 @@ This document maps the 15 Phase 1 use cases published under the [CBUAE Open Fina
 
 The source page is current at version 4, published on 2025-05-07. Its child pages define the use-case descriptions, customer segments, categories, and representative API functionality. This mapping is a provider architecture interpretation. It does not replace the normative CBUAE API, security profile, consent, conformance, or certification artifacts.
 
+The synchronous/API, Kafka fact/command and Debezium outbox decisions for each use case are defined in `OPEN_FINANCE_KAFKA_DEBEZIUM_INTEGRATION_ANALYSIS.md`.
+
 ## 2. Boundary Interpretation
 
 A regulatory use case is an external customer journey, not automatically a microservice. A single use case may compose several bounded contexts, while one cohesive read-model service may support more than one use case.
