@@ -5,8 +5,8 @@ Welcome to the development environment for the Enterprise Loan Management System
 ## Quick Start
 
 ### Prerequisites
-- Java 23.0.2+
-- Gradle 9.3.1+
+- Java 25
+- Repository Gradle wrapper 9.6.1
 - Docker & Docker Compose
 - Git
 

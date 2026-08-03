@@ -28,7 +28,7 @@ This document provides comprehensive instructions for setting up, building, and 
 - **OS**: Linux, macOS, or Windows (with WSL2)
 
 ### Required Software
-- **Java**: OpenJDK 23.0.2 or later
+- **Java**: JDK 25-compatible GraalVM distribution
 - **GraalVM**: Version 21.0.2 or later
 - **Gradle**: 9.3.1 or later
 - **Git**: For version control
@@ -367,7 +367,7 @@ time ./build/native/enterprise-loan-management-native --version
 ### Documentation
 - [GraalVM Documentation](https://www.graalvm.org/docs/)
 - [Spring Native Guide](https://docs.spring.io/spring-native/docs/current/reference/htmlsingle/)
-- [Project Wiki](./docs/enterprise-governance/documentation/)
+- [Documentation Index](../DOCUMENTATION_INDEX.md)
 
 ### Getting Help
 1. Check the troubleshooting section above
@@ -392,7 +392,7 @@ time ./build/native/enterprise-loan-management-native --version
 
 ---
 
-**Status**: Production Ready  
+**Status**: Build definition available; service-specific native-image verification and production approval required
 **Last Updated**: December 2024  
 **Version**: 1.0.0  
-**Compatibility**: GraalVM 21.0.2+, Spring Boot 3.3.6+
+**Repository target**: Java 25 and Spring Boot 4.1.0; verify the selected GraalVM distribution supports the Java 25 toolchain

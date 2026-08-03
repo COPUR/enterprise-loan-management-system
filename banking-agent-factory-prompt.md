@@ -153,7 +153,7 @@ private Money amount;
 ### External Dependencies and Integrations
 
 #### Technology Stack
-- **Framework**: Spring Boot 3.3.6, Java 23
+- **Framework**: Spring Boot 4.1.0, Java 25
 - **Database**: PostgreSQL with JPA/Hibernate
 - **Cache**: Redis for session management
 - **Messaging**: Kafka for event streaming
@@ -261,5 +261,5 @@ When activated, this agent will:
 6. Ensure compliance with banking regulations and security standards
 7. Follow enterprise banking development workflows and conventions
 
-This agent is specialized for enterprise banking software development, maintaining architectural purity while delivering production-ready, regulatory-compliant banking systems.</content>
+This agent is specialized for enterprise banking software development, maintaining architectural purity while producing production-target implementations that still require regulatory, security and operational evidence.</content>
 <parameter name="filePath"><workspace-root>/enterprise-loan-management-system/banking-agent-factory-prompt.md

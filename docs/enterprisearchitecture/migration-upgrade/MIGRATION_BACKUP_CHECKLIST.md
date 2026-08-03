@@ -3,7 +3,7 @@
 ## Status Note (February 2026)
 
 This checklist is retained as historical migration preparation context.
-Current repository baseline is already on `Gradle 9.3.1` and `OpenJDK 23.0.2`.
+Current repository baseline is `Gradle 9.6.1` and Java 25. The remaining checklist records the earlier migration procedure.
 
 ## Current Phase Gate State (February 2026)
 

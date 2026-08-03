@@ -167,7 +167,7 @@ These remediations are non-optional and must be completed before broad service r
 - `DPoP` is mandatory for protected service endpoints.
 - This roadmap does not include non-critical feature expansion.
 - Existing service contracts may require minor version bump if path/header requirements change.
-- Runtime target remains Java 23 across extracted services.
+- Runtime target is Java 25 across extracted services; the Debezium Connect SMT retains the ADR-016 Java 21 compatibility exception.
 
 ## Definition of Done (Microservices Roadmap)
 - Service ownership documented (DB/schema, contracts, dependencies).

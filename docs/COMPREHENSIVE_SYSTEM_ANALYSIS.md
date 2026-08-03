@@ -1,5 +1,7 @@
 # Enterprise Loan Management System - Comprehensive Analysis Report
 
+> Historical system snapshot. The current baseline is Java 25, Gradle 9.6.1 and Spring Boot 4.1.0; see the current architecture catalogue and project status.
+
 ## 📋 Executive Summary
 
 This document provides a comprehensive analysis of the Enterprise Loan Management System after reviewing all Java sources, configuration files, and properties/yml files throughout the entire project structure. The system represents a sophisticated enterprise banking platform with complete FAPI 2.0 + DPoP implementation, achieving banking-grade security compliance.

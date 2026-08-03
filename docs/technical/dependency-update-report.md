@@ -1,5 +1,7 @@
 # Comprehensive Dependency Update Report
 
+> Historical dependency snapshot. Current versions are governed by `gradle/libs.versions.toml`; do not use the versions below as upgrade instructions.
+
 **Date**: January 2025  
 **Version**: 1.0  
 **System**: Enterprise Banking Loan Management System

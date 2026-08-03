@@ -3,6 +3,8 @@
 ## Status
 **Accepted** - December 2024
 
+Technology baseline note: the multi-stage decision remains accepted, but its JDK/Gradle image examples are historical and are superseded by [ADR-016](ADR-016-spring-boot-4-platform-contract.md) and the current Java 25/Gradle 9.6.1 build configuration.
+
 ## Context
 
 The Enterprise Loan Management System requires a containerization strategy that meets banking industry security requirements, optimizes build performance, and supports multiple deployment environments (development, testing, UAT, production). The system must handle sensitive financial data while maintaining high performance and security standards.

@@ -1,87 +1,48 @@
-# Enterprise Loan Management System Documentation
+# Documentation Hub
 
-## Overview
-This is the top-level documentation hub for architecture, operations, security, testing, and implementation guidance.
+Current as of: 2026-08-03
 
-## Recent Changes (February 2026)
-- Runtime/build baseline aligned to **OpenJDK 25 LTS** and **Gradle 9.6.1**.
-- Added MongoDB analytics normalization and migration guidance:
-  - `architecture/MONGODB_BCNF_DKNF_BASELINE.md`
-  - `../scripts/mongodb/migrate-open-finance-analytics.sh`
-  - `../scripts/validation/validate-mongodb-analytics-design.sh`
-- Added service-mesh organizational and capability architecture documentation:
-  - `architecture/ORGANIZATIONAL_BIG_PICTURE_AS_IS_TO_BE.md`
-  - `architecture/ENTERPRISE_CAPABILITY_MAP.md`
-  - `architecture/REPOSITORY_CLEAN_CODING_REVIEW.md`
-  - `architecture/WAVE_B_LEGACY_ROOT_RATIONALIZATION_PLAN.md`
-  - `GENERAL_BACKLOG.md`
-- Updated core indexes and root README links to current file locations.
+The active repository baseline is Java 25, Gradle 9.6.1, Spring Boot 4.1.0 and Spring Cloud 2025.1.2. Use executable configuration and machine-readable governance when a historical narrative disagrees.
 
-## Core References
-- `../DOCUMENTATION_INDEX.md` - Root documentation index (cross-repo view)
-- `DOCUMENTATION_INDEX.md` - Docs-local index (category view)
-- `COMPREHENSIVE_SYSTEM_ANALYSIS.md` - System-wide analysis
-- `DEPLOYMENT_READY_STATUS.md` - Deployment readiness status
-- `KNOWLEDGE_TRANSFER.md` - Operations and onboarding transfer
+## Current State
+
+- [Project status](enterprisearchitecture/project-management/PROJECT_STATUS.md)
+- [Documentation audit](enterprisearchitecture/project-management/DOCUMENTATION_CURRENT_STATE_AUDIT_2026-08-03.md)
+- [Canonical backlog](GENERAL_BACKLOG.md)
+- [Organization project portfolio](enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md)
 
 ## Architecture
-- `architecture/overview/ARCHITECTURE_CATALOGUE.md`
-- `architecture/overview/SECURE_MICROSERVICES_ARCHITECTURE.md`
-- `architecture/README.md`
-- `architecture/DIAGRAM_REFERENCE_INDEX.md`
-- `architecture/MONGODB_BCNF_DKNF_BASELINE.md`
-- `architecture/ORGANIZATIONAL_BIG_PICTURE_AS_IS_TO_BE.md`
-- `architecture/ENTERPRISE_CAPABILITY_MAP.md`
-- `architecture/REPOSITORY_CLEAN_CODING_REVIEW.md`
-- `architecture/REPOSITORY_STRUCTURE_POLICY.md`
-- `architecture/MODULE_OWNERSHIP_MAP.md`
-- `architecture/WAVE_B_LEGACY_ROOT_RATIONALIZATION_PLAN.md`
-- `GENERAL_BACKLOG.md`
-- `architecture/adr/` - Core ADRs
-- `architecture/decisions/` - Extended ADRs
 
-## Implementation & Enterprise Architecture
-- `enterprisearchitecture/README.md`
-- `enterprisearchitecture/implementation-development/README-TESTING.md`
-- `enterprisearchitecture/implementation-development/COMPREHENSIVE_TESTING_STRATEGY.md`
-- `enterprisearchitecture/implementation-development/TDD_IMPLEMENTATION_GUIDE.md`
-- `enterprisearchitecture/application-architecture/integration-catalog.md`
-- `enterprisearchitecture/data-architecture/overview.md`
-- `enterprisearchitecture/technology-radar/current-stack.md`
+- [Architecture hub](architecture/README.md)
+- [Architecture catalogue](architecture/overview/ARCHITECTURE_CATALOGUE.md)
+- [Enterprise architecture index](ENTERPRISE_ARCHITECTURE_INDEX.md)
+- [DDD repository topology](architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)
+- [Open Finance provider HLD](architecture/OPEN_FINANCE_PROVIDER_OUTBOX_ACL_HLD.md)
+- [Diagram index](architecture/DIAGRAM_REFERENCE_INDEX.md)
 
-## API, Deployment, and Operations
-- `API_DOCUMENTATION_GUIDE.md`
-- `API_REFERENCE_GUIDE.md`
-- `DEPLOYMENT_GUIDE_COMPREHENSIVE.md`
-- `deployment/local-development.md`
-- `DEPLOYMENT.md`
-- `SIT_INTEGRATION_TEST_REPORT.md`
-- `POSTMAN_TESTING_GUIDE.md`
-- `LOAD_TESTING_MANUAL.md`
+## Engineering
 
-## Security & Compliance
-- `OAuth2.1-Architecture-Guide.md`
-- `architecture/overview/SECURE_MICROSERVICES_ARCHITECTURE.md`
-- `enterprisearchitecture/compliance-security/PCI_DSS_V4_COMPLIANCE_MAPPING.md`
-- `enterprisearchitecture/compliance-security/FAPI2_DPOP_ANALYSIS.md`
-- `enterprisearchitecture/compliance-security/SENSITIVE_DATA_MANAGEMENT.md`
+- [Development guide](guides/README-DEV.md)
+- [Testing guide](enterprisearchitecture/implementation-development/README-TESTING.md)
+- [TDD guide](enterprisearchitecture/implementation-development/TDD_IMPLEMENTATION_GUIDE.md)
+- [API documentation guide](API_DOCUMENTATION_GUIDE.md)
+- [Docker architecture](DOCKER_ARCHITECTURE.md)
 
-## Visual Architecture Assets
-- `images/security/` - Rendered architecture/security diagrams
-- `puml/` - PlantUML sources
-- `puml/service-mesh/` - Runtime, organizational as-is/to-be, and capability-map diagrams
-- `ci-cd.puml`
-- `ci-cd.svg`
+## Operations And Security
 
-## Validation Scripts
-- `../scripts/validation/validate-documentation.sh`
-- `../scripts/validation/validate-mongodb-analytics-design.sh`
-- `../scripts/run-validation.sh`
+- [Operations hub](operations/README.md)
+- [Kubernetes/OpenShift deployment](operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md)
+- [Observability runbook](operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md)
+- [FAPI/DPoP analysis](enterprisearchitecture/compliance-security/FAPI2_DPOP_ANALYSIS.md)
+- [PCI DSS v4 mapping](enterprisearchitecture/compliance-security/PCI_DSS_V4_COMPLIANCE_MAPPING.md)
 
-## Baseline
-- Java: `25`
-- Gradle: `9.3.1`
-- Spring Boot: `4.1.0`
+## Historical Records
 
----
-Last Updated: February 2026
+The migration, performance and dated transformation-output directories retain prior baselines for auditability. They are not current build or production-readiness instructions.
+
+## Validate
+
+```bash
+node tools/validation-node/src/bin/documentation-audit.mjs --strict
+npm --prefix tools/validation-node test
+```

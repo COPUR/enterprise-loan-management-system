@@ -1,93 +1,71 @@
-# Enterprise Loan Management System - Documentation Index
+# Documentation Index
 
-## Purpose
-This index maps the current, active documentation set and reflects the latest repository changes.
+Current as of: 2026-08-03
 
-## Recent Updates (February 2026)
-- Build/runtime baseline updated to **Gradle 9.3.1** + **OpenJDK 23.0.2**.
-- Mongo analytics design governance added:
-  - `architecture/MONGODB_BCNF_DKNF_BASELINE.md`
-  - `../scripts/mongodb/migrate-open-finance-analytics.sh`
-  - `../scripts/validation/validate-mongodb-analytics-design.sh`
-- PMD architecture governance review added:
-  - `architecture/PMD_HEXAGONAL_BIAN_REVIEW.md`
-- Documentation and README links synchronized with existing file paths.
+## Authority And Status
 
-## Primary Entry Points
-- `README.md` - Docs hub
-- `../DOCUMENTATION_INDEX.md` - Root/global index
-- `COMPREHENSIVE_SYSTEM_ANALYSIS.md` - Full system analysis
-- `DEPLOYMENT_READY_STATUS.md` - Current delivery status
-- `KNOWLEDGE_TRANSFER.md` - Operational handoff content
+- [Current project status](enterprisearchitecture/project-management/PROJECT_STATUS.md)
+- [Documentation current-state audit](enterprisearchitecture/project-management/DOCUMENTATION_CURRENT_STATE_AUDIT_2026-08-03.md)
+- [Canonical backlog](GENERAL_BACKLOG.md)
+- [Architecture decisions](ARCHITECTURAL_DECISIONS_EXPLANATION.md)
+- [Enterprise architecture index](ENTERPRISE_ARCHITECTURE_INDEX.md)
+
+The active baseline is Java 25, Gradle 9.6.1, Spring Boot 4.1.0 and Spring Cloud 2025.1.2. Historical migration documents retain older version references intentionally.
 
 ## Architecture
-- `architecture/overview/ARCHITECTURE_CATALOGUE.md`
-- `architecture/overview/SECURE_MICROSERVICES_ARCHITECTURE.md`
-- `architecture/README.md`
-- `architecture/DIAGRAM_REFERENCE_INDEX.md`
-- `architecture/adr/`
-- `architecture/decisions/`
-- `architecture/MONGODB_BCNF_DKNF_BASELINE.md`
-- `architecture/PMD_HEXAGONAL_BIAN_REVIEW.md`
-- `architecture/open-finance/capabilities/hld/`
-- `architecture/open-finance/capabilities/test-suites/`
 
-## Enterprise Architecture (TOGAF)
-- `enterprisearchitecture/README.md`
-- `enterprisearchitecture/architecture-vision/vision-document.md`
-- `enterprisearchitecture/business-architecture/capability-model.md`
-- `enterprisearchitecture/data-architecture/overview.md`
-- `enterprisearchitecture/application-architecture/integration-catalog.md`
-- `enterprisearchitecture/technology-radar/current-stack.md`
-- `enterprisearchitecture/project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md`
-- `enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md`
-- `enterprisearchitecture/project-management/OPEN_FINANCE_ADM_RETROSPECTIVE_2026-08-03.md`
-- `enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md`
-- `enterprisearchitecture/implementation-development/README-TESTING.md`
-- `enterprisearchitecture/implementation-development/MASTER_IMPLEMENTATION_CHECKLIST.md`
-- `enterprisearchitecture/implementation-development/MICROSERVICES_TRANSFORMATION_TASK_LIST.md`
-- `enterprisearchitecture/implementation-development/MICROSERVICE_SERVICE_NOMENCLATURE.md`
-- `enterprisearchitecture/implementation-development/MICROSERVICES_TRANSFORMATION_PLAN.md`
-- `enterprisearchitecture/implementation-development/SERVICE_DATA_OWNERSHIP_MATRIX.md`
-- `enterprisearchitecture/implementation-development/SERVICE_API_CONTRACTS_INDEX.md`
-- `enterprisearchitecture/implementation-development/OBSERVABILITY_BASELINE.md`
-- `enterprisearchitecture/implementation-development/transformation/PHASE_1_ANALYSIS_AND_GOVERNANCE.md`
-- `enterprisearchitecture/implementation-development/transformation/PHASE_2_TEMPLATE_AND_REPO_SETUP.md`
-- `enterprisearchitecture/implementation-development/transformation/PHASE_3_CICD_AUTOMATION.md`
-- `enterprisearchitecture/implementation-development/transformation/PHASE_4_TERRAFORM_AND_DEPLOYMENT.md`
-- `enterprisearchitecture/implementation-development/transformation/MICROSERVICES_REPO_AUDIT.md`
+- [Architecture hub](architecture/README.md)
+- [Architecture catalogue](architecture/overview/ARCHITECTURE_CATALOGUE.md)
+- [Hexagonal architecture guardrails](HEXAGONAL_ARCHITECTURE_GUARDRAILS.md)
+- [Repository structure policy](architecture/REPOSITORY_STRUCTURE_POLICY.md)
+- [DDD organization topology](architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)
+- [Open Finance provider HLD](architecture/OPEN_FINANCE_PROVIDER_OUTBOX_ACL_HLD.md)
+- [Open Finance service decomposition](architecture/OPEN_FINANCE_MICROSERVICE_DECOMPOSITION_DISCOVERY.md)
+- [Open Finance Kafka/Debezium analysis](architecture/OPEN_FINANCE_KAFKA_DEBEZIUM_INTEGRATION_ANALYSIS.md)
+- [UAE Open Finance v2 mapping](architecture/OPEN_FINANCE_UAE_V2_USE_CASE_MICROSERVICE_MAPPING.md)
 
-## Security & Compliance
-- `OAuth2.1-Architecture-Guide.md`
-- `architecture/overview/SECURE_MICROSERVICES_ARCHITECTURE.md`
-- `enterprisearchitecture/compliance-security/FAPI2_DPOP_ANALYSIS.md`
-- `enterprisearchitecture/compliance-security/PCI_DSS_V4_COMPLIANCE_MAPPING.md`
-- `enterprisearchitecture/compliance-security/SENSITIVE_DATA_MANAGEMENT.md`
-- `architecture/adr/ADR-004-oauth21-authentication.md`
-- `architecture/adr/ADR-005-istio-service-mesh.md`
-- `architecture/adr/ADR-006-zero-trust-security.md`
+## Enterprise Architecture
 
-## API, Testing, and Operations
-- `API_DOCUMENTATION_GUIDE.md`
-- `API_REFERENCE_GUIDE.md`
-- `POSTMAN_TESTING_GUIDE.md`
-- `SIT_INTEGRATION_TEST_REPORT.md`
-- `LOAD_TESTING_MANUAL.md`
-- `DEPLOYMENT_GUIDE_COMPREHENSIVE.md`
-- `deployment/local-development.md`
-- `DEPLOYMENT.md`
+- [TOGAF/ADM hub](enterprisearchitecture/README.md)
+- [Architecture vision](enterprisearchitecture/architecture-vision/vision-document.md)
+- [Business capability model](enterprisearchitecture/business-architecture/capability-model.md)
+- [Data architecture](enterprisearchitecture/data-architecture/overview.md)
+- [Integration catalogue](enterprisearchitecture/application-architecture/integration-catalog.md)
+- [Current technology radar](enterprisearchitecture/technology-radar/current-stack.md)
+- [Open Finance ADM closure](enterprisearchitecture/project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md)
+- [Organization project portfolio](enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md)
+
+## Delivery And Testing
+
+- [Transformation plan](enterprisearchitecture/implementation-development/MICROSERVICES_TRANSFORMATION_PLAN.md)
+- [Gap analysis and roadmap](enterprisearchitecture/implementation-development/MICROSERVICES_GAP_ANALYSIS_AND_ROADMAP.md)
+- [Testing guide](enterprisearchitecture/implementation-development/README-TESTING.md)
+- [TDD implementation guide](enterprisearchitecture/implementation-development/TDD_IMPLEMENTATION_GUIDE.md)
+- [Service data ownership](enterprisearchitecture/implementation-development/SERVICE_DATA_OWNERSHIP_MATRIX.md)
+- [Service API contracts](enterprisearchitecture/implementation-development/SERVICE_API_CONTRACTS_INDEX.md)
+- [Observability baseline](enterprisearchitecture/implementation-development/OBSERVABILITY_BASELINE.md)
+
+## Operations And Security
+
+- [Operations hub](operations/README.md)
+- [Kubernetes/OpenShift deployment](operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md)
+- [Open Finance observability](operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md)
+- [Local Kubernetes/Istio](technical/LOCAL_K8S_ISTIO_RUNBOOK.md)
+- [FAPI/DPoP analysis](enterprisearchitecture/compliance-security/FAPI2_DPOP_ANALYSIS.md)
+- [PCI DSS v4 mapping](enterprisearchitecture/compliance-security/PCI_DSS_V4_COMPLIANCE_MAPPING.md)
+- [Sensitive-data management](enterprisearchitecture/compliance-security/SENSITIVE_DATA_MANAGEMENT.md)
 
 ## Diagrams
-- Rendered: `images/security/`, `images/cross-platform/`
-- PlantUML: `puml/`
-- CI/CD: `ci-cd.puml`, `ci-cd.svg`
 
-## Validation and Maintenance
-- `../scripts/validation/validate-documentation.sh`
-- `../scripts/run-validation.sh`
-- `../scripts/validation/validate-mongodb-analytics-design.sh`
-- Update this index whenever new canonical docs are added or paths change.
+- [System context](architecture/system-context.puml)
+- [Hexagonal architecture](architecture/hexagonal-architecture.puml)
+- [Component diagram](architecture/component-diagram.puml)
+- [Deployment diagram](architecture/deployment-diagram.puml)
+- [PlantUML source tree](puml/)
 
----
-Last Updated: February 2026  
-Status: Active and synchronized with current repository structure
+## Validation
+
+```bash
+node tools/validation-node/src/bin/documentation-audit.mjs --strict
+npm --prefix tools/validation-node test
+```

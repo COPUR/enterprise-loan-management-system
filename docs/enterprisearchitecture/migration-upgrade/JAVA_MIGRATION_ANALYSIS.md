@@ -1,10 +1,10 @@
 # Comprehensive Java Migration Analysis for Enterprise Banking System
 
-## Current Runtime Status (February 2026)
+## Current Runtime Status (2026-08-03)
 
-- **Implemented runtime baseline**: `OpenJDK 23.0.2`
-- **Implemented build baseline**: `Gradle 9.3.1`
-- **Framework baseline**: `Spring Boot 3.3.6` with Java 23-compatible build/test tooling
+- **Implemented runtime baseline**: Java 25
+- **Implemented build baseline**: Gradle 9.6.1
+- **Framework baseline**: Spring Boot 4.1.0 with Spring Framework 7
 - **CI baseline**: quality/security gates now run with executable tasks instead of placeholder skip stubs
 
 ## Historical Analysis Context

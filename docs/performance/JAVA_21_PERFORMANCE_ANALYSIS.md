@@ -1,5 +1,7 @@
 # Java 21 Performance Analysis and Optimization Report
 
+> Historical benchmark report. Results are not transferable to the current Java 25/Spring Boot 4.1 baseline without rerunning the workloads on current code and infrastructure.
+
 ## Executive Summary
 
 This document presents a comprehensive analysis of performance improvements achieved through the Java 21 migration for the Enterprise Loan Management System. The migration demonstrates significant performance gains in throughput, scalability, and resource utilization specifically optimized for banking operations.

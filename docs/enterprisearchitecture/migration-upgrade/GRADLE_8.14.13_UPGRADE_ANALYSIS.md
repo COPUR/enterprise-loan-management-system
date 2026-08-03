@@ -1,5 +1,7 @@
 # Gradle Upgrade Analysis for Enterprise Banking System
 
+> Historical migration analysis. The repository now uses Gradle 9.6.1, Java 25 and Spring Boot 4.1.0; the remainder preserves the earlier upgrade rationale.
+
 ## Status Update (February 2026)
 
 This document started as the Gradle `8.14.x` migration plan and is now retained as a historical reference.

@@ -12,13 +12,13 @@ This is a comprehensive enterprise banking system implementing all modern archit
 ## System Architecture
 
 ### Security Architecture
-![Enhanced Enterprise Banking Security Architecture](docs/images/Enhanced%20Enterprise%20Banking%20Security%20Architecture.svg)
+![Enterprise Banking Security Architecture](../images/security/system-architecture-overview.svg)
 
 ### Hexagonal Architecture with DDD
-![Enhanced Enterprise Banking Hexagonal Architecture](docs/images/Enhanced%20Enterprise%20Banking%20-%20Hexagonal%20Architecture.svg)
+![Enterprise Banking Bounded Context Architecture](../images/security/bounded-context-map.svg)
 
 ### Service Mesh Architecture
-![Enhanced Enterprise Banking Service Mesh Architecture](docs/images/Enhanced%20Enterprise%20Banking%20-%20Service%20Mesh%20Architecture.svg)
+![Enterprise Banking Deployment Architecture](../images/security/deployment-architecture.svg)
 
 ## Enhanced Features
 
@@ -102,8 +102,8 @@ This is a comprehensive enterprise banking system implementing all modern archit
 ## Technology Stack
 
 ### Core Platform
-- **Java 23** with Virtual Threads for massive concurrency
-- **Spring Boot 3.3.6** with comprehensive enterprise features
+- **Java 25** with virtual threads for high-concurrency workloads
+- **Spring Boot 4.1.0** with the Spring Framework 7 platform contract
 - **Spring AI** for LLM integration and RAG implementation
 - **Spring Security** with OAuth2.1 and FAPI compliance
 - **Hexagonal Architecture** with Domain-Driven Design
@@ -383,12 +383,12 @@ export SPRING_PROFILES_ACTIVE=dev,ai-enabled,debug
 
 ## Documentation
 
-- [Architecture Decision Records](docs/adr/)
-- [API Documentation](docs/api/)
-- [Security Architecture](docs/architecture/security-architecture.puml)
-- [AI Integration Guide](docs/ai/)
-- [Service Mesh Configuration](docs/service-mesh/)
-- [Compliance Documentation](docs/compliance/)
+- [Architecture Decision Records](../architecture/adr/)
+- [API Documentation](../API_DOCUMENTATION_GUIDE.md)
+- [Security Architecture](../architecture/security-architecture.puml)
+- [AI Integration Guide](../architecture/AI_ML_ARCHITECTURE_GUIDE.md)
+- [Service Mesh Configuration](../puml/service-mesh/README.md)
+- [Compliance Documentation](../enterprisearchitecture/compliance-security/PCI_DSS_V4_COMPLIANCE_MAPPING.md)
 
 ## Production Deployment
 

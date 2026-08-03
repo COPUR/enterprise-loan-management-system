@@ -25,16 +25,16 @@ The platform implements enterprise-grade architectural patterns ensuring scalabi
 #### Core Islamic Banking Architecture
 | Diagram | Description | Source |
 |---------|-------------|--------|
-| **[Islamic Banking Architecture](../docs/images/islamic-banking-architecture.svg)** | Complete AmanahFi platform architecture with Sharia compliance | [PlantUML Source](../docs/puml/amanahfi-platform/islamic-banking-architecture.puml) |
-| **[Bounded Context Integration](../docs/images/bounded-context-integration.svg)** | Inter-context communication and integration patterns | [PlantUML Source](../docs/puml/amanahfi-platform/bounded-context-integration.puml) |
+| **[Islamic Banking Architecture](../docs/images/security/islamic-banking-architecture.svg)** | Complete AmanahFi platform architecture with Sharia compliance | [PlantUML Source](../docs/puml/amanahfi-platform/islamic-banking-architecture.puml) |
+| **[Bounded Context Integration](../docs/images/security/bounded-context-integration.svg)** | Inter-context communication and integration patterns | [PlantUML Source](../docs/puml/amanahfi-platform/bounded-context-integration.puml) |
 
 #### Islamic Banking Process Flows
 | Diagram | Description | Source |
 |---------|-------------|--------|
-| **[Sharia Compliance Flow](../docs/images/sharia-compliance-flow.svg)** | End-to-end Sharia compliance validation process | [PlantUML Source](../docs/puml/amanahfi-platform/sharia-compliance-flow.puml) |
-| **[CBDC Payment Flow](../docs/images/cbdc-payment-flow.svg)** | UAE Digital Dirham payment processing workflow | [PlantUML Source](../docs/puml/amanahfi-platform/cbdc-payment-flow.puml) |
+| **[Sharia Compliance Flow](../docs/images/security/sharia-compliance-flow.svg)** | End-to-end Sharia compliance validation process | [PlantUML Source](../docs/puml/amanahfi-platform/sharia-compliance-flow.puml) |
+| **[CBDC Payment Flow](../docs/images/security/cbdc-payment-flow.svg)** | UAE Digital Dirham payment processing workflow | [PlantUML Source](../docs/puml/amanahfi-platform/cbdc-payment-flow.puml) |
 
-### Production-Ready Core Modules
+### Production-Target Core Modules
 
 #### 1. Enhanced Enterprise Integration (UPDATED)
 - **200+ Tests Passing** - Complete TDD implementation with enterprise banking integration
@@ -47,7 +47,7 @@ The platform implements enterprise-grade architectural patterns ensuring scalabi
   - Real-time threat detection and fraud prevention
   - Enterprise-grade event sourcing with snapshot strategy
   - Advanced database optimization with partitioning and indexing
-  - Production-ready CI/CD pipeline with blue-green deployment
+  - CI/CD and blue-green deployment templates requiring environment qualification
 
 #### 2. Islamic Finance Extensions (NEW)
 - **MasruFi Framework Integration** - Seamless Islamic finance capabilities
@@ -219,8 +219,8 @@ Infrastructure (Technical)
 - **BR-07**: Gig-worker customers - Individual customer type supported
 
 #### Technology Requirements Covered
-- **Java 23** with modern features
-- **Spring Boot 3.2** framework
+- **Java 25** application baseline
+- **Spring Boot 4.1.0** framework baseline
 - **Hexagonal Architecture** with DDD
 - **Event-Driven Architecture** foundation
 - **Test-First Development** approach
@@ -283,7 +283,7 @@ void shouldPerformAMLCheck() {
 - **Payments Context**: 100% (20/20 tests)
 - **Murabaha Context**: 100% (21/21 tests)
 - **Compliance Context**: 100% (18/18 tests)
-- **Monitoring & Observability**: 100% (Production-ready dashboards and alerts)
+- **Monitoring & Observability**: Reference dashboards and alerts; environment verification required
 - **Overall**: 250+ tests passing with enterprise banking platform integration
 
 #### Quality Metrics
@@ -307,8 +307,8 @@ void shouldPerformAMLCheck() {
 ### Development Environment Configuration
 
 #### Prerequisites
-- Java 23.0.2
-- Gradle 8.14+
+- Java 25
+- Repository Gradle wrapper 9.6.1
 - Docker & Docker Compose
 - PostgreSQL 15+
 
@@ -408,7 +408,7 @@ docker-compose up -d
   - ✅ Prometheus monitoring with 25+ alert rules
   - ✅ Grafana dashboards for Islamic banking metrics
   - ✅ Multi-channel alerting (Slack, email, PagerDuty)
-- ✅ **Advanced Database Optimization** - Production-ready performance
+- **Advanced Database Optimization** - Production-target design requiring workload evidence
   - ✅ Multi-level caching strategy (L1: Caffeine, L2: Redis, L3: Database)
   - ✅ Event sourcing with snapshot strategy for audit trails
   - ✅ Database partitioning and indexing for optimal performance

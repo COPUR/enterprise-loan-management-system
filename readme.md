@@ -34,6 +34,9 @@ This platform transcends traditional banking systems by implementing a **secure-
 
 - **DDD Git Organization and Repository Topology**: [docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md](docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md)
 - **GitHub Organization Control Audit**: [docs/architecture/GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md](docs/architecture/GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md)
+- **Current Project Status**: [docs/enterprisearchitecture/project-management/PROJECT_STATUS.md](docs/enterprisearchitecture/project-management/PROJECT_STATUS.md)
+- **Documentation Current-State Audit**: [docs/enterprisearchitecture/project-management/DOCUMENTATION_CURRENT_STATE_AUDIT_2026-08-03.md](docs/enterprisearchitecture/project-management/DOCUMENTATION_CURRENT_STATE_AUDIT_2026-08-03.md)
+- **GitHub Organization Project Portfolio**: [docs/enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md](docs/enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md)
 - **Figma/FigJam Registry (Enterprise Architecture)**: [docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md](docs/enterprisearchitecture/architecture-design/FIGMA_FIGJAM_REGISTRY.md)
 - **fintechbankx Enterprise Architecture GitHub Repository**: [COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture](https://github.com/COPUR/fintechbankx-governance-architecture-enablement-enterprise-architecture)
 - **Slack Collaboration Workspace**: [Copur Slack](https://app.slack.com/client/T0AP2SQ0UAK)
@@ -47,7 +50,7 @@ This platform transcends traditional banking systems by implementing a **secure-
 | Security (FAPI 2.0 + DPoP) | [FAPI 2.0 + DPoP Security Architecture](docs/diagrams/FAPI%202.0%20%2B%20DPoP%20Security%20Architecture.svg) |
 | To-Be Runtime Topology | [Open Finance Service Mesh To-Be](docs/puml/service-mesh/to-be-open-finance-service-mesh.svg) |
 | Organizational To-Be | [Organizational To-Be Big Picture](docs/puml/service-mesh/organizational-to-be-big-picture.svg) |
-| Sequence Walkthrough | [Loan Creation Sequence (Java 21 + FAPI 2.0)](docs/application-architecture/sequence-diagrams/docs/application-architecture/sequence-diagrams/generated-diagrams/Loan%20Creation%20Sequence%20(Java%2021%20%2B%20FAPI%202.0).svg) |
+| Historical Sequence Walkthrough | [Loan Creation Sequence (Java 21 + FAPI 2.0)](<docs/application-architecture/sequence-diagrams/docs/application-architecture/sequence-diagrams/generated-diagrams/Loan Creation Sequence (Java 21 + FAPI 2.0).svg>) |
 
 ### System Architecture Diagrams
 
@@ -150,12 +153,12 @@ The Enterprise Banking System implements **PCI-DSS v4.0 compliance** through a c
 
 | Architectural Component | Modular Implementation | Production Status |
 |-------------------------|------------------------|-------------------|
-| **Zero-Trust Security Architecture** | Configurable mTLS encryption with service-mesh integration | Production Ready |
-| **Identity & Access Management** | Modular OAuth 2.1 with pluggable Keycloak FAPI compliance | Production Ready |
-| **Service Mesh Orchestration** | Flexible Istio-based traffic management and security policies | Production Ready |
-| **Regulatory Compliance Framework** | Adaptable PCI DSS, SOX, GDPR, and FAPI compliance modules | Production Ready |
-| **Domain-Driven Microservices** | 6 independent bounded contexts with hexagonal architecture | Production Ready |
-| **Islamic Finance Integration** | Pluggable Sharia-compliant financial instrument modules | Production Ready |
+| **Zero-Trust Security Architecture** | Configurable mTLS encryption with service-mesh integration | Architecture baseline; environment evidence required |
+| **Identity & Access Management** | Modular OAuth 2.1 with pluggable Keycloak FAPI compliance | Implemented/reference; hardening gates open |
+| **Service Mesh Orchestration** | Flexible Istio-based traffic management and security policies | Target/pilot; staging evidence open |
+| **Regulatory Compliance Framework** | Adaptable PCI DSS, SOX, GDPR, and FAPI compliance modules | Control mapping; formal attestation required |
+| **Domain-Driven Microservices** | Governed bounded contexts with hexagonal architecture | Monorepo authoritative; extraction gates open |
+| **Islamic Finance Integration** | Pluggable Sharia-compliant financial instrument modules | Reference/implemented modules; product approval required |
 
 ## Quick Start
 
@@ -248,7 +251,7 @@ Deployment and infrastructure guides are intentionally omitted from this public-
 
 | Document | Description | Category |
 |----------|-------------|----------|
-| [SIT Integration Report](docs/SIT_INTEGRATION_TEST_REPORT.md) | End-to-end integration testing validation | Testing |
+| [Testing Guide](docs/enterprisearchitecture/implementation-development/README-TESTING.md) | Current test layers, commands and evidence rules | Testing |
 | [Comprehensive Testing Guide](docs/enterprisearchitecture/implementation-development/README-TESTING.md) | Functional and integration testing strategy | Testing |
 | [TDD Implementation Guide](docs/enterprisearchitecture/implementation-development/TDD_IMPLEMENTATION_GUIDE.md) | Test-driven development summary | Testing |
 | [Testing Strategy](docs/enterprisearchitecture/implementation-development/COMPREHENSIVE_TESTING_STRATEGY.md) | Comprehensive testing strategy | Testing |

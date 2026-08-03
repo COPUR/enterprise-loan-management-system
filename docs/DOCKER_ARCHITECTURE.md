@@ -43,7 +43,7 @@ security_context:
 #### 1. **Dockerfile.enhanced-v2** - Primary Production Image
 
 ```dockerfile
-# Production-ready multi-stage build for Enhanced Banking System
+# Multi-stage production-target image template for Enhanced Banking System
 FROM openjdk:21-jdk-slim as builder
 WORKDIR /app
 COPY . .
@@ -72,7 +72,7 @@ ENTRYPOINT ["./entrypoint.sh"]
 - Security hardening with non-root user
 - Comprehensive health checks
 - Banking-specific startup validation
-- Java 21 optimizations
+- Java 25 runtime and container optimizations
 
 **Build Targets:**
 - `builder` - Build environment with full JDK
@@ -836,10 +836,10 @@ scrape_configs:
 ## 📚 Documentation References
 
 ### Related Documentation
-- [Kubernetes Deployment Guide](../k8s/README.md)
-- [Security Architecture](security-architecture/README.md)
-- [Monitoring Guide](monitoring/README.md)
-- [API Documentation](API-Documentation.md)
+- [Kubernetes/OpenShift Deployment](operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md)
+- [Security Architecture](architecture/security-architecture.puml)
+- [Monitoring and Observability](operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md)
+- [API Documentation](API_DOCUMENTATION_GUIDE.md)
 
 ### External Resources
 - [Docker Best Practices](https://docs.docker.com/develop/dev-best-practices/)

@@ -8,14 +8,14 @@ Transform the current monorepo implementation into **separate, deployable micros
 - CI/CD pipelines must support **Jenkins** and **GitLab** in addition to existing workflows.
 - Terraform modules will be **provider-backed** (no output-only stubs) for each service.
 - Each phase produces a **delivery artifact** committed to this repo.
-- Java toolchain baseline is **Java 23** for all extracted services.
+- Java toolchain baseline is **Java 25** for all extracted services.
 - **DPoP is mandatory** for all protected Open Finance endpoints (AIS, PIS, CoP, Metadata). Open Data services can remain tokenless or bearer-only if approved by security architecture.
 
 ## Scope
 - In scope:
 - FAPI security chain (JWT validation, scope enforcement, DPoP proof verification, mTLS/client cert binding checks).
 - OpenAPI and implementation alignment with contract tests in CI.
-- Production-ready persistence/cache adapters behind existing ports (MongoDB/Redis for AIS services).
+- Production-target persistence/cache adapters behind existing ports (MongoDB/Redis for AIS services), subject to service-specific test and cutover evidence.
 - Distributed ETag/cache strategy with TTL and bounded growth.
 - Standard observability baseline (trace id, metrics, structured logs with PII masking).
 - Runnable Jenkins/GitLab pipelines and provider-backed Terraform base module.
