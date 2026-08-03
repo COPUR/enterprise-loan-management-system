@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 env:
-  JAVA_VERSION: "23"
+  JAVA_VERSION: "25"
 
 jobs:
   repository-governance:
@@ -428,7 +428,7 @@ jobs:
           ./gradlew -p services/openfinance-business-financial-data-service --no-daemon test --tests "*BusinessFinancialDataOpenApiContractTest"
           ./gradlew -p services/openfinance-atm-directory-service --no-daemon test --tests "*AtmDirectoryOpenApiContractTest"
           ./gradlew -p services/openfinance-open-products-service --no-daemon test --tests "*OpenProductsOpenApiContractTest"
-          ./gradlew -p services/openfinance-banking-metadata-service --no-daemon contractTest
+          ./gradlew -p services/openfinance-banking-metadata-service --no-daemon test --tests "*BankingMetadataOpenApiContractTest"
 
   build-and-test:
     name: Build and Test

@@ -13,6 +13,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -66,7 +67,7 @@ class RedisBackedPaymentIdempotencyAdapterTest {
         when(durableStore.find("key-1", "tpp-1", NOW)).thenReturn(Optional.of(record));
 
         assertThat(adapter.find("key-1", "tpp-1", NOW)).contains(record);
-        verify(values).set(anyString(), anyString(), any());
+        verify(values).set(anyString(), anyString(), any(Duration.class));
     }
 
     @Test
@@ -88,7 +89,7 @@ class RedisBackedPaymentIdempotencyAdapterTest {
     void shouldKeepDurableSaveAndLockWhenCacheWriteFails() {
         IdempotencyRecord record = record(NOW.plusSeconds(300));
         doThrow(new IllegalStateException("redis unavailable"))
-                .when(values).set(anyString(), anyString(), any());
+                .when(values).set(anyString(), anyString(), any(Duration.class));
 
         adapter.acquireProcessingLock("key-1", "tpp-1");
         adapter.save(record);

@@ -8,7 +8,7 @@ import com.enterprise.openfinance.application.consent.DistributedConsentService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.Set;
@@ -25,31 +25,31 @@ public class DistributedConsentServiceIntegrationTest {
     @Autowired
     private DistributedConsentService distributedConsentService;
 
-    @MockBean
+    @MockitoBean
     private EventStore eventStore;
 
-    @MockBean
+    @MockitoBean
     private ConsentRepository consentRepository;
 
-    @MockBean
+    @MockitoBean
     private ParticipantRepository participantRepository;
 
-    @MockBean
+    @MockitoBean
     private CBUAEIntegrationPort cbuaeIntegrationPort;
 
-    @MockBean
+    @MockitoBean
     private DomainEventPublisher eventPublisher;
 
-    @MockBean
+    @MockitoBean
     private ConsentCache consentCache;
 
-    @MockBean
+    @MockitoBean
     private ConsentMetricsCollector metricsCollector;
 
-    @MockBean
+    @MockitoBean
     private AuditTrailService auditTrailService;
 
-    @MockBean
+    @MockitoBean
     private SecurityComplianceService securityComplianceService;
 
     @Test

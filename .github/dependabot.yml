@@ -68,3 +68,38 @@ updates:
       timezone: "UTC"
     open-pull-requests-limit: 5
 
+  - package-ecosystem: "gradle"
+    directory: "/services/openfinance-banking-metadata-service"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "07:15"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "gradle"
+    directory: "/services/openfinance-business-financial-data-service"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "07:30"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "gradle"
+    directory: "/services/openfinance-personal-financial-data-service"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "07:45"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "gradle"
+    directory: "/integration-context/kafka-connect-open-finance-smt"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5

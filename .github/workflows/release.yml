@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 env:
-  JAVA_VERSION: "23"
+  JAVA_VERSION: "25"
   NODE_VERSION: "22"
 
 jobs:

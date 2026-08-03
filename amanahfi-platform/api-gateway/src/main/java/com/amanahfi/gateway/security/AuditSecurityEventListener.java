@@ -107,7 +107,8 @@ public class AuditSecurityEventListener {
         
         Map<String, Object> details = Map.of(
             "principal", principal,
-            "resource", event.getAuthorizationDecision().toString(),
+            "resource", String.valueOf(event.getObject()),
+            "authorizationResult", String.valueOf(event.getAuthorizationResult()),
             "timestamp", Instant.now()
         );
         

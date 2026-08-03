@@ -10,8 +10,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.*;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
-import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -47,7 +47,7 @@ public class KafkaConfiguration {
         // Basic configuration
         configProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         configProps.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        configProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+        configProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class);
         
         // Performance and reliability settings
         configProps.put(ProducerConfig.ACKS_CONFIG, "all"); // Wait for all replicas
@@ -96,7 +96,7 @@ public class KafkaConfiguration {
         // Basic configuration
         configProps.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         configProps.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        configProps.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
+        configProps.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JacksonJsonDeserializer.class);
         
         // Consumer group settings
         configProps.put(ConsumerConfig.GROUP_ID_CONFIG, "amanahfi-events");
@@ -114,8 +114,8 @@ public class KafkaConfiguration {
         configProps.put(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, 10000);
         
         // JSON deserialization settings
-        configProps.put(JsonDeserializer.TRUSTED_PACKAGES, "com.amanahfi.*");
-        configProps.put(JsonDeserializer.VALUE_DEFAULT_TYPE, Object.class);
+        configProps.put(JacksonJsonDeserializer.TRUSTED_PACKAGES, "com.amanahfi.*");
+        configProps.put(JacksonJsonDeserializer.VALUE_DEFAULT_TYPE, Object.class);
         
         return new DefaultKafkaConsumerFactory<>(configProps);
     }

@@ -5,7 +5,7 @@ plugins {
 // Base Java configuration - High cohesion for core Java setup
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(23)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
@@ -17,22 +17,22 @@ repositories {
 // Core dependencies - Minimal and focused
 dependencies {
     // Logging - Essential for all modules
-    implementation 'org.slf4j:slf4j-api:2.0.9'
-    implementation 'ch.qos.logback:logback-classic:1.4.14'
+    implementation 'org.slf4j:slf4j-api:2.0.18'
+    implementation 'ch.qos.logback:logback-classic:1.5.34'
     
     // Essential utilities
     implementation 'org.apache.commons:commons-lang3:3.20.0'
     
     // Validation
-    api 'jakarta.validation:jakarta.validation-api:3.0.2'
+    api 'jakarta.validation:jakarta.validation-api:3.1.1'
     
     // Lombok - Build-time only
-    compileOnly 'org.projectlombok:lombok:1.18.42'
-    annotationProcessor 'org.projectlombok:lombok:1.18.42'
+    compileOnly 'org.projectlombok:lombok:1.18.46'
+    annotationProcessor 'org.projectlombok:lombok:1.18.46'
     
     // Core testing - Minimal for all modules
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.5'
-    testImplementation 'org.assertj:assertj-core:3.24.2'
+    testImplementation 'org.assertj:assertj-core:3.27.7'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.5'
 }
 

@@ -22,6 +22,9 @@ sourceSets {
 }
 
 dependencies {
+    api platform('org.springframework.boot:spring-boot-dependencies:4.1.0')
+    api platform('org.springframework.cloud:spring-cloud-dependencies:2025.1.2')
+
     // Shared Kernel
     api project(':shared-kernel')
 
@@ -29,8 +32,8 @@ dependencies {
     // Infrastructure-specific dependencies
     // (Most dependencies are provided by convention plugins)
     implementation 'com.github.ben-manes.caffeine:caffeine:3.2.3'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.3.0'
-    implementation 'org.springframework.boot:spring-boot-starter-websocket:3.3.6'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
     
     // Resilience4J - specific to infrastructure
     api 'io.github.resilience4j:resilience4j-spring-boot3:2.3.0'

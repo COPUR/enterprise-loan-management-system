@@ -2,6 +2,7 @@
 set -euo pipefail
 
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GRADLE="$REPOSITORY_ROOT/gradlew"
 CHART="$REPOSITORY_ROOT/services/helm/open-finance-service"
 RENDER_DIR="$(mktemp -d)"
 trap 'rm -rf "$RENDER_DIR"' EXIT
@@ -30,22 +31,27 @@ PACKAGEABLE_SERVICES=(
   openfinance-personal-financial-data-service
 )
 
-for command in gradle helm jq; do
+for command in helm jq; do
   command -v "$command" >/dev/null || {
     echo "Required command is unavailable: $command" >&2
     exit 1
   }
 done
 
+test -x "$GRADLE" || {
+  echo "Gradle wrapper is unavailable or not executable: $GRADLE" >&2
+  exit 1
+}
+
 echo "==> Testing Open Finance Kafka Connect contract and privacy SMTs"
-gradle -p "$REPOSITORY_ROOT" \
+"$GRADLE" -p "$REPOSITORY_ROOT" \
   :integration-context:kafka-connect-open-finance-smt:test \
   :integration-context:kafka-connect-open-finance-smt:jacocoTestCoverageVerification \
   --no-daemon --no-configuration-cache
 
 for service in "${SERVICES[@]}"; do
   echo "==> Testing $service"
-  gradle -p "$REPOSITORY_ROOT/services/$service" \
+  "$GRADLE" -p "$REPOSITORY_ROOT/services/$service" \
     test jacocoTestCoverageVerification bootJar \
     --no-daemon --no-configuration-cache
 done

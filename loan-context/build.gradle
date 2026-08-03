@@ -18,17 +18,16 @@ subprojects {
 
     dependencyManagement {
         imports {
-            mavenBom 'org.springframework.boot:spring-boot-dependencies:3.3.6'
+            mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.0'
+            mavenBom 'org.junit:junit-bom:5.10.5'
         }
     }
     
     dependencies {
         // Shared Foundation
         api project(':shared-kernel')
-        api project(':shared-infrastructure')
         
         // Testing
-        testImplementation 'org.springframework.boot:spring-boot-starter-test'
         testImplementation 'org.junit.jupiter:junit-jupiter'
         testImplementation 'org.assertj:assertj-core'
         testImplementation 'org.mockito:mockito-core'

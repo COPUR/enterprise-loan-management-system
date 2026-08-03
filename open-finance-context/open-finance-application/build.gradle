@@ -56,7 +56,7 @@ sourceSets {
 
 dependencyManagement {
     imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:3.3.6'
+        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.0'
     }
 }
 
@@ -97,13 +97,13 @@ dependencies {
     testImplementation libs.mockito.core
     testImplementation 'org.springframework:spring-test'
     testImplementation 'org.springframework.boot:spring-boot-test'
-    testImplementation libs.archunit.junit5
+    testImplementation 'com.tngtech.archunit:archunit:1.4.1'
     testImplementation libs.awaitility
     
     // TestContainers for integration testing
-    testImplementation 'org.testcontainers:junit-jupiter'
-    testImplementation 'org.testcontainers:kafka'
-    testImplementation 'org.testcontainers:postgresql'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-kafka:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-postgresql:2.0.5'
 }
 
 test {

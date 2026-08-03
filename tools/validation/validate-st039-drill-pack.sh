@@ -27,7 +27,7 @@ done
 assert_markdown_heading() {
   local file="$1"
   local heading="$2"
-  if ! rg -n "^# ${heading}$|^## ${heading}$" "$file" >/dev/null; then
+  if ! grep -En "^#{1,2}[[:space:]]+${heading}$" "$file" >/dev/null; then
     echo "❌ Expected heading not found in ${file}: ${heading}"
     exit 1
   fi

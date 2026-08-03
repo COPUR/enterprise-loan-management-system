@@ -1,9 +1,9 @@
-# Microservice Template (Gradle / Java 23)
+# Microservice Template (Gradle / Java 25)
 
 This template is the baseline for extracted microservice repos.
 
 ## Stack
-- Gradle (Java 23 toolchain)
+- Gradle (Java 25 toolchain)
 - Spring Boot (web + validation)
 - JUnit 5 + Mockito
 - Jacoco (85% coverage gate)
@@ -30,4 +30,3 @@ This template is the baseline for extracted microservice repos.
 - Domain layer has zero framework dependencies.
 - Application layer orchestrates use cases and depends only on domain ports.
 - Infrastructure layer implements adapters (REST, persistence, external connectors).
-

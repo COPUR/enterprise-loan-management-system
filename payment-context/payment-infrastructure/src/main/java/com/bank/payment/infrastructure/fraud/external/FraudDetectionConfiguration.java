@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 
 import java.time.Duration;
 import java.util.concurrent.Executor;
@@ -33,8 +33,8 @@ public class FraudDetectionConfiguration {
     @Bean("fraudDetectionRestTemplate")
     public RestTemplate fraudDetectionRestTemplate(RestTemplateBuilder builder) {
         return builder
-            .setConnectTimeout(Duration.ofSeconds(timeoutSeconds))
-            .setReadTimeout(Duration.ofSeconds(timeoutSeconds))
+            .connectTimeout(Duration.ofSeconds(timeoutSeconds))
+            .readTimeout(Duration.ofSeconds(timeoutSeconds))
             .requestFactory(this::clientHttpRequestFactory)
             .build();
     }
@@ -45,7 +45,6 @@ public class FraudDetectionConfiguration {
     private ClientHttpRequestFactory clientHttpRequestFactory() {
         HttpComponentsClientHttpRequestFactory factory = new HttpComponentsClientHttpRequestFactory();
         Duration timeout = Duration.ofSeconds(timeoutSeconds);
-        factory.setConnectTimeout(timeout);
         factory.setConnectionRequestTimeout(timeout);
         return factory;
     }

@@ -13,10 +13,9 @@
 
 - Check existing issues and recent pull requests.
 - Run `./gradlew check` locally.
-- Confirm Java 23 is active for this repository.
+- Confirm Java 25 is active for this repository.
 
 ## Security issues
 
 Use private Security Advisories only:
 https://github.com/COPUR/enterprise-loan-management-system/security/advisories/new
-

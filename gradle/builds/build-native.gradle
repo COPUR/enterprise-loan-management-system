@@ -1,7 +1,7 @@
 
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.3.6'
+    id 'org.springframework.boot' version '4.1.0'
     id 'io.spring.dependency-management' version '1.1.7'
     id 'org.graalvm.buildtools.native' version '0.10.4'
     id 'jacoco'
@@ -9,12 +9,12 @@ plugins {
 
 group = 'com.bank'
 version = '1.0.0'
-sourceCompatibility = '23'
-targetCompatibility = '23'
+sourceCompatibility = '25'
+targetCompatibility = '25'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(23)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
@@ -29,13 +29,13 @@ repositories {
 }
 
 ext {
-    springBootVersion = '3.3.6'
-    postgresqlVersion = '42.7.4'
-    jedisVersion = '5.2.0'
-    jjwtVersion = '0.12.6'
-    mapstructVersion = '1.6.2'
-    lombokVersion = '1.18.34'
-    springdocVersion = '2.6.0'
+    springBootVersion = '4.1.0'
+    postgresqlVersion = '42.7.11'
+    jedisVersion = '7.4.1'
+    jjwtVersion = '0.13.0'
+    mapstructVersion = '1.6.3'
+    lombokVersion = '1.18.46'
+    springdocVersion = '3.0.3'
 }
 
 dependencies {
@@ -50,7 +50,7 @@ dependencies {
     
     // Database
     implementation "org.postgresql:postgresql:${postgresqlVersion}"
-    runtimeOnly "com.h2database:h2:2.3.232"
+    runtimeOnly "com.h2database:h2:2.4.240"
     
     // Redis
     implementation "redis.clients:jedis:${jedisVersion}"
@@ -62,7 +62,7 @@ dependencies {
     
     // Observability
     implementation 'io.micrometer:micrometer-registry-prometheus'
-    implementation 'net.logstash.logback:logstash-logback-encoder:8.0'
+    implementation 'net.logstash.logback:logstash-logback-encoder:8.1'
     
     // Utilities
     compileOnly "org.projectlombok:lombok:${lombokVersion}"
@@ -114,7 +114,7 @@ graalvmNative {
             ])
             
             javaLauncher = javaToolchains.launcherFor {
-                languageVersion = JavaLanguageVersion.of(23)
+                languageVersion = JavaLanguageVersion.of(25)
                 vendor = JvmVendorSpec.matching("GraalVM")
             }
         }
@@ -271,6 +271,6 @@ test {
 
 // Wrapper configuration
 wrapper {
-    gradleVersion = '9.3.1'
+    gradleVersion = '9.6.1'
     distributionType = Wrapper.DistributionType.ALL
 }

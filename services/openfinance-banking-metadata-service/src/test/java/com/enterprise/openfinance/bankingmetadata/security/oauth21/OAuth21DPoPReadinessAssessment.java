@@ -10,7 +10,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -34,10 +34,10 @@ import static org.mockito.Mockito.*;
 @DisplayName("OAuth 2.1 + DPoP - Production Readiness Assessment")
 class OAuth21DPoPReadinessAssessment {
 
-    @MockBean
+    @MockitoBean
     private RedisTemplate<String, String> redisTemplate;
     
-    @MockBean
+    @MockitoBean
     private ValueOperations<String, String> valueOperations;
     
     private DPoPValidator dpopValidator;
