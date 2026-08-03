@@ -216,5 +216,6 @@ As of 2026-08-03, GitHub authentication and organization ownership are active fo
 - Every wave 0 repository has a non-empty `main`, squash-only merge policy, automatic branch deletion, machine-readable ownership, CODEOWNERS, security policy, Dependabot configuration, and a passing governance workflow.
 - Organization Project `#1`, `Open Finance DDD Microservices Transformation`, is private and contains the six-state workflow, seven custom governance fields, and five required views.
 - Every wave 0 repository is linked to Project `#1`.
+- All 34 manifest repositories are represented by governed Project portfolio items. Wave 0 assignments are in `Gate`; future waves remain in `Backlog` until their entry criteria pass.
 
 Business-service waves remain intentionally unprovisioned. The organization is currently on GitHub Free, which does not support rulesets or advanced code security for private repositories. Before wave 1, owners must upgrade to GitHub Team or Enterprise, enforce the target rulesets and required checks, verify 2FA for every member and enable the organization requirement, and install the approved security integrations. Detailed evidence is recorded in `GITHUB_ORGANIZATION_CONTROL_AUDIT_2026-08-03.md`.

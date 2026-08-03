@@ -30,6 +30,7 @@ Wave 0 organizational architecture is implemented within the capabilities of the
 | Project governance fields | PASS | Wave, Bounded Context, Repository Type, Owning Team, Cutover Gate, Risk, Target |
 | Project views | PASS | Portfolio Roadmap, Service Extraction Board, Regulatory Readiness, Team Workload, Cutover Dashboard |
 | Project linkage | PASS | All wave 0 repositories and all 11 teams are linked to Project `#1` |
+| Portfolio assignment | PASS | All 34 topology repositories have Project items with Status, Wave, Bounded Context, Repository Type, Owning Team, Cutover Gate, Risk, and Target; repeat execution created 0 duplicate items |
 | Vulnerability alerts and automated fixes | PASS | Enablement API completed for all wave 0 repositories |
 | Private repository rulesets | BLOCKED | GitHub API returns `403 Upgrade to GitHub Team to enable this feature` |
 | CodeQL, secret scanning, push protection | BLOCKED | Private-repository enforcement requires the appropriate GitHub Team/Enterprise security capability |

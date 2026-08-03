@@ -496,8 +496,74 @@ function ensureRepositorySecurity(org, repository, defaults) {
 }
 
 function projectConfiguration(org, projectNumber) {
-  const query = `query { organization(login: ${JSON.stringify(org)}) { projectV2(number: ${projectNumber}) { id views(first: 50) { nodes { id name layout filter } } fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name color description } } } } } } }`;
+  const query = `query { organization(login: ${JSON.stringify(org)}) { projectV2(number: ${projectNumber}) { id views(first: 50) { nodes { id name layout filter } } fields(first: 50) { nodes { ... on ProjectV2Field { id name dataType } ... on ProjectV2SingleSelectField { id name options { id name color description } } } } items(first: 100) { nodes { id content { ... on DraftIssue { title } ... on Issue { title } ... on PullRequest { title } } } } } } }`;
   return runGhJson(["api", "graphql", "-f", `query=${query}`]).data.organization.projectV2;
+}
+
+export function repositoryProjectValues(repository) {
+  const repositoryTypes = {
+    service: "Service",
+    platform: "Platform",
+    plugin: "Plugin",
+    contracts: "Contract",
+    library: "Library",
+    governance: "Governance",
+  };
+  const regulatoryKinds = new Set(["service", "plugin", "contracts", "governance"]);
+  return {
+    Status: repository.wave === 0 ? "Gate" : "Backlog",
+    Wave: `Wave ${repository.wave}`,
+    "Bounded Context": repository.boundedContext,
+    "Repository Type": repositoryTypes[repository.kind],
+    "Owning Team": repository.owningTeam,
+    "Cutover Gate": "Not Started",
+    Risk: regulatoryKinds.has(repository.kind) ? "Regulatory" : "High",
+    Target: "Production",
+  };
+}
+
+function projectFieldMutation(project, itemId, values) {
+  const fields = new Map(project.fields.nodes.map((field) => [field.name, field]));
+  const mutations = [];
+  let index = 0;
+  for (const [name, value] of Object.entries(values)) {
+    const field = fields.get(name);
+    if (!field) throw new Error(`GitHub Project field was not found: ${name}`);
+    let fieldValue;
+    if (field.options) {
+      const option = field.options.find((candidate) => candidate.name === value);
+      if (!option) throw new Error(`GitHub Project option was not found: ${name}=${value}`);
+      fieldValue = `singleSelectOptionId:${JSON.stringify(option.id)}`;
+    } else {
+      fieldValue = `text:${JSON.stringify(value)}`;
+    }
+    mutations.push(
+      `field${index}: updateProjectV2ItemFieldValue(input:{projectId:${JSON.stringify(project.id)},itemId:${JSON.stringify(itemId)},fieldId:${JSON.stringify(field.id)},value:{${fieldValue}}}) { projectV2Item { id } }`,
+    );
+    index += 1;
+  }
+  return `mutation { ${mutations.join(" ")} }`;
+}
+
+function ensurePortfolioItems(org, projectNumber, repositories) {
+  let project = projectConfiguration(org, projectNumber);
+  const itemsByTitle = new Map(
+    project.items.nodes.filter((item) => item.content?.title).map((item) => [item.content.title, item]),
+  );
+  let created = 0;
+  for (const repository of repositories) {
+    const title = `[Repository] ${repository.name}`;
+    let item = itemsByTitle.get(title);
+    if (!item) {
+      const body = `Bounded context: ${repository.boundedContext}\nOwning team: @${org}/${repository.owningTeam}\nMigration wave: ${repository.wave}\n\nRepository provisioning does not transfer production authority. Cutover requires the manifest-defined architecture, reconciliation, security, and rollback gates.`;
+      const mutation = `mutation { addProjectV2DraftIssue(input:{projectId:${JSON.stringify(project.id)},title:${JSON.stringify(title)},body:${JSON.stringify(body)}}) { projectItem { id } } }`;
+      const result = runGhJson(["api", "graphql", "-f", `query=${mutation}`]);
+      item = result.data.addProjectV2DraftIssue.projectItem;
+      created += 1;
+    }
+    runGh(["api", "graphql", "-f", `query=${projectFieldMutation(project, item.id, repositoryProjectValues(repository))}`]);
+  }
+  return { created, total: repositories.length };
 }
 
 function ensureProjectStatus(org, projectNumber, expectedOptions) {
@@ -590,6 +656,21 @@ export function applyOrganizationGovernance(topology, plan, { confirmOrg = "" } 
   };
 }
 
+export function applyPortfolio(topology, { org = "", confirmOrg = "" } = {}) {
+  const organization = org || topology.organization.login;
+  if (confirmOrg !== organization) {
+    throw new Error(`refusing GitHub writes: pass --confirm-org ${organization}`);
+  }
+  runGh(["auth", "status"]);
+  runGh(["api", `orgs/${organization}`]);
+  const projectNumber = ensureProject(organization, topology.organization.project);
+  ensureProjectFields(organization, projectNumber, topology.organization.project.fields);
+  ensureProjectStatus(organization, projectNumber, topology.organization.project.statusOptions);
+  ensureProjectViews(organization, projectNumber, topology.organization.project.views);
+  const result = ensurePortfolioItems(organization, projectNumber, topology.repositories);
+  return { ...result, projectNumber };
+}
+
 export function planSatisfiesMinimum(actual, minimum) {
   const ranks = new Map([
     ["free", 0],
@@ -626,7 +707,7 @@ export function applyPlan(plan, { confirmOrg = "" } = {}) {
 }
 
 export function usage() {
-  return `Usage: node github-ddd-topology.mjs [validate|plan|apply|govern] [options]\n\n`
+  return `Usage: node github-ddd-topology.mjs [validate|plan|apply|govern|portfolio] [options]\n\n`
     + `Options:\n`
     + `  --file PATH          Topology YAML (default: governance/github/organization-topology.yaml)\n`
     + `  --org LOGIN          Override the manifest organization login\n`
@@ -667,6 +748,11 @@ export function main(argv = process.argv.slice(2)) {
     );
     for (const blocker of result.blockers) process.stdout.write(`BLOCKED: ${blocker}\n`);
     return result.blockers.length === 0 ? 0 : 2;
+  }
+  if (args.command === "portfolio") {
+    const result = applyPortfolio(topology, { org: args.org, confirmOrg: args.confirmOrg });
+    process.stdout.write(`Assigned ${result.total} repositories to project ${result.projectNumber}; created ${result.created} portfolio items\n`);
+    return 0;
   }
   throw new Error(`unknown command: ${args.command}`);
 }

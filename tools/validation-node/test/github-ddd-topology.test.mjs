@@ -11,6 +11,7 @@ import {
   planSatisfiesMinimum,
   renderRepositoryBootstrapFiles,
   renderPlan,
+  repositoryProjectValues,
   selectRepositories,
   validateTopology,
 } from "../src/bin/github-ddd-topology.mjs";
@@ -127,6 +128,29 @@ test("organization plan capability ordering accepts Team and Enterprise", () => 
   assert.equal(planSatisfiesMinimum("unknown", "team"), false);
 });
 
+test("portfolio assignments encode wave, ownership, risk, and target state", () => {
+  const topology = loadTopology();
+  const platform = repositoryProjectValues(
+    topology.repositories.find((repository) => repository.name === "platform-api-gateway"),
+  );
+  assert.deepEqual(platform, {
+    Status: "Gate",
+    Wave: "Wave 0",
+    "Bounded Context": "API Edge",
+    "Repository Type": "Platform",
+    "Owning Team": "platform-runtime",
+    "Cutover Gate": "Not Started",
+    Risk: "High",
+    Target: "Production",
+  });
+  const service = repositoryProjectValues(
+    topology.repositories.find((repository) => repository.name === "openfinance-payment-execution-service"),
+  );
+  assert.equal(service.Status, "Backlog");
+  assert.equal(service["Repository Type"], "Service");
+  assert.equal(service.Risk, "Regulatory");
+});
+
 test("argument parser requires explicit apply inputs without changing defaults", () => {
   const args = parseArgs(["apply", "--org", "regulated-finance", "--waves", "0,2", "--confirm-org", "regulated-finance"]);
   assert.equal(args.command, "apply");
@@ -135,4 +159,5 @@ test("argument parser requires explicit apply inputs without changing defaults",
   assert.equal(args.confirmOrg, "regulated-finance");
   assert.equal(parseArgs([]).command, "validate");
   assert.equal(parseArgs(["govern", "--waves", "0", "--confirm-org", "fintechbankx"]).command, "govern");
+  assert.equal(parseArgs(["portfolio", "--confirm-org", "fintechbankx"]).command, "portfolio");
 });
