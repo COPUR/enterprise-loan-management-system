@@ -203,18 +203,14 @@ node tools/validation-node/src/bin/github-ddd-topology.mjs apply \
 
 Provisioning is idempotent. It creates missing private repositories and teams, grants the owning team push access, creates or finds the portfolio Project, and links repositories. It does not transfer production authority or delete monorepo source.
 
-## 11. Current Blocker
+## 11. Current Provisioning State
 
-As of 2026-08-03:
+As of 2026-08-03, GitHub authentication and organization ownership are active for `fintechbankx`. Wave 0 has been applied and remotely audited:
 
-- The authenticated GitHub account has no organization membership.
-- The local `gh` token is invalid and must be refreshed.
-- Only `COPUR/enterprise-loan-management-system` is visible under the current owner.
+- 13 foundation repositories exist and are private.
+- `platform-runtime`, `platform-devsecops`, and `architecture-governance` exist as closed teams.
+- Each repository is assigned to its manifest-defined owning team.
+- Organization Project `#1`, `Open Finance DDD Microservices Transformation`, is private and contains all seven governance fields.
+- Every wave 0 repository is linked to Project `#1`.
 
-Required owner interaction:
-
-1. Confirm `fintechbankx` or provide the legal organization login.
-2. Create the organization at `https://github.com/account/organizations/new`.
-3. Require 2FA and configure organization billing/enterprise ownership.
-4. Refresh `gh` with the required scopes: `gh auth refresh -h github.com -s repo,read:org,admin:org,project`.
-5. Run wave 0 first; provision business-service waves only after platform controls exist.
+Business-service waves remain intentionally unprovisioned. Before wave 1, organization owners must enforce 2FA, configure billing or enterprise ownership, install security integrations, establish repository rulesets, initialize reusable pipelines, and verify that the three teams have the intended members.
