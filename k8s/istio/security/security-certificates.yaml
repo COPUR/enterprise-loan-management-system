@@ -348,6 +348,36 @@ spec:
   - server auth
 
 ---
+# Certificate for the dedicated Envoy gateway in the banking namespace. The
+# private key is generated and rotated by cert-manager and is never stored in
+# source control.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: banking-envoy-gateway-cert
+  namespace: banking
+  labels:
+    app: banking-envoy-gateway
+    compliance: fapi-2.0
+spec:
+  secretName: banking-envoy-gateway-tls
+  duration: 2160h
+  renewBefore: 360h
+  commonName: banking-envoy-gateway.banking.svc.cluster.local
+  dnsNames:
+  - banking-envoy-gateway
+  - banking-envoy-gateway.banking
+  - banking-envoy-gateway.banking.svc
+  - banking-envoy-gateway.banking.svc.cluster.local
+  issuerRef:
+    name: banking-ca-issuer
+    kind: Issuer
+  usages:
+  - digital signature
+  - key encipherment
+  - server auth
+
+---
 # Webhook certificates for sidecar injection
 apiVersion: cert-manager.io/v1
 kind: Certificate

@@ -5,7 +5,7 @@ services:
   # === DATABASE TIER (12-Factor: Backing Services) ===
   
   postgres:
-    image: postgres:15-alpine
+    image: postgres:15.18-alpine
     container_name: banking-postgres
     command:
       - postgres
@@ -47,7 +47,7 @@ services:
   # === CACHE TIER (12-Factor: Backing Services) ===
   
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.9-alpine
     container_name: banking-redis
     command: redis-server --requirepass ${REDIS_PASSWORD:-banking_redis_pass} --maxmemory 512mb --maxmemory-policy allkeys-lru
     ports:
@@ -236,16 +236,36 @@ services:
       - "com.banking.service=kafka-connect-init"
       - "com.banking.tier=infrastructure"
 
+  customer-kafka-connect-init:
+    image: quay.io/debezium/connect:3.6.0.Final
+    container_name: banking-customer-kafka-connect-init
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+    environment:
+      CONNECT_URL: http://kafka-connect:8083
+      CONNECTOR_NAME: customer-outbox
+    volumes:
+      - ./infrastructure/kafka-connect/register-open-finance-connector.sh:/opt/open-finance/register-connector.sh:ro
+      - ./infrastructure/kafka-connect/connectors/customer-outbox-postgres.json:/opt/open-finance/customer-outbox-postgres.json:ro
+    entrypoint: ["/bin/sh", "/opt/open-finance/register-connector.sh", "/opt/open-finance/customer-outbox-postgres.json"]
+    restart: "no"
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=customer-kafka-connect-init"
+      - "com.banking.tier=infrastructure"
+
   # === IDENTITY & ACCESS MANAGEMENT (OAuth2.1) ===
   
   keycloak:
-    image: quay.io/keycloak/keycloak:23.0.4
+    image: quay.io/keycloak/keycloak:26.7.0
     container_name: banking-keycloak
     command: start-dev --import-realm
     environment:
       # Admin Configuration
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-banking_keycloak_admin_2024}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-banking_keycloak_admin_2024}
       
       # Database Configuration (PostgreSQL)
       KC_DB: postgres
@@ -255,10 +275,8 @@ services:
       KC_DB_SCHEMA: keycloak
       
       # OAuth2.1 & Security Configuration
-      KC_HOSTNAME: localhost
-      KC_HOSTNAME_PORT: 8080
+      KC_HOSTNAME: http://localhost:8090
       KC_HOSTNAME_STRICT: false
-      KC_HOSTNAME_STRICT_HTTPS: false
       KC_HTTP_ENABLED: true
       KC_HTTPS_PORT: 8443
       
@@ -287,7 +305,11 @@ services:
       ldap:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health/ready"]
+      test:
+        - CMD-SHELL
+        - >-
+          { printf 'HEAD /health/ready HTTP/1.0\r\n\r\n' >&0;
+          grep 'HTTP/1.0 200'; } 0<>/dev/tcp/localhost/9000
       interval: 30s
       timeout: 10s
       retries: 10
@@ -718,7 +740,7 @@ services:
   # === REVERSE PROXY / API GATEWAY ===
   
   nginx:
-    image: nginx:1.25-alpine
+    image: nginx:1.30-alpine
     container_name: banking-gateway
     ports:
       - "80:80"

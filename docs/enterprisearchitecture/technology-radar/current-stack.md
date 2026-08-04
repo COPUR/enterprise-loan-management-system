@@ -2,7 +2,7 @@
 
 ## 📋 Executive Summary
 
-This technology radar represents the current technology stack of the Enterprise Loan Management System as of January 2025. It categorizes technologies into four rings (Adopt, Trial, Assess, Hold) and four quadrants (Languages & Frameworks, Tools, Platforms, Techniques).
+This technology radar represents the current technology stack of the Enterprise Loan Management System as of August 2026. It categorizes technologies into four rings (Adopt, Trial, Assess, Hold) and four quadrants (Languages & Frameworks, Tools, Platforms, Techniques).
 
 ## 🎯 Technology Radar Methodology
 
@@ -22,16 +22,16 @@ This technology radar represents the current technology stack of the Enterprise 
 
 ### Languages & Frameworks
 ```yaml
-Java 21:
+Java 26:
   status: ADOPT
-  confidence: HIGH
+  confidence: MEDIUM
   rationale: |
-    Current production language with LTS support until 2031.
+    Current repository build and runtime baseline.
     Virtual threads provide excellent performance for I/O operations.
-    Strong ecosystem and team expertise.
+    Feature-release adoption requires the controls in JAVA_26_RUNTIME_BASELINE.md.
   usage: Primary backend language for all microservices
   
-Spring Boot 3.3.6:
+Spring Boot 4.1.0:
   status: ADOPT
   confidence: HIGH
   rationale: |
@@ -67,7 +67,7 @@ IntelliJ IDEA:
   rationale: Best-in-class Java IDE with excellent Spring support
   usage: Primary development environment
   
-Gradle 8.14.3:
+Gradle 9.6.1:
   status: ADOPT
   confidence: HIGH
   rationale: |
@@ -97,7 +97,7 @@ SonarQube:
 
 ### Platforms
 ```yaml
-PostgreSQL 16.9:
+PostgreSQL 15.18 / 17.10:
   status: ADOPT
   confidence: HIGH
   rationale: |
@@ -106,7 +106,7 @@ PostgreSQL 16.9:
     Advanced features like partitioning and parallel queries.
   usage: Primary transactional database
   
-Redis 7.2:
+Redis 7.4.9:
   status: ADOPT
   confidence: HIGH
   rationale: |
@@ -115,7 +115,7 @@ Redis 7.2:
     Cluster mode for high availability.
   usage: Distributed caching and session storage
   
-Apache Kafka 3.6:
+Apache Kafka 4.3.1:
   status: ADOPT
   confidence: HIGH
   rationale: |
@@ -438,7 +438,7 @@ Java 8:
     End of extended support in 2030.
     Missing modern language features.
     Security and performance limitations.
-  recommendation: Migrate existing services to Java 21+
+  recommendation: Migrate existing services to the governed Java 26 baseline
   
 AngularJS (1.x):
   status: HOLD
@@ -578,7 +578,7 @@ Manual Testing:
 ## 🎯 Strategic Technology Decisions
 
 ### Core Platform Decisions
-1. **Java 21 LTS**: Continue as primary language with path to Java 24
+1. **Java 26**: Use as the governed baseline with explicit feature-release rollback controls
 2. **Spring Boot**: Remain on Spring ecosystem with AI integration
 3. **Kubernetes**: Strengthen container orchestration capabilities
 4. **PostgreSQL**: Primary database with specialized stores for specific needs
@@ -592,7 +592,7 @@ Manual Testing:
 5. **Edge Computing**: Assess for global deployment
 
 ### Technology Debt Reduction
-1. **Java 8 Migration**: Complete migration to Java 21
+1. **Legacy Java Migration**: Complete migration to the governed Java 26 baseline
 2. **Legacy Frontend**: Modernize React components
 3. **Manual Processes**: Automate remaining manual tasks
 4. **Monitoring Gaps**: Comprehensive observability

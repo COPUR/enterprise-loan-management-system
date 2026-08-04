@@ -44,12 +44,12 @@ security_context:
 
 ```dockerfile
 # Production-ready multi-stage build for Enhanced Banking System
-FROM openjdk:21-jdk-slim as builder
+FROM eclipse-temurin:26-jdk AS builder
 WORKDIR /app
 COPY . .
 RUN ./gradlew clean bootJar --no-daemon --build-cache -x test
 
-FROM openjdk:21-jre-slim as runtime
+FROM eclipse-temurin:26-jre AS runtime
 # Security hardening
 RUN groupadd -r banking && useradd -r -g banking banking
 RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
@@ -72,7 +72,7 @@ ENTRYPOINT ["./entrypoint.sh"]
 - Security hardening with non-root user
 - Comprehensive health checks
 - Banking-specific startup validation
-- Java 21 optimizations
+- Java 26 runtime and virtual-thread optimizations
 
 **Build Targets:**
 - `builder` - Build environment with full JDK
@@ -82,7 +82,7 @@ ENTRYPOINT ["./entrypoint.sh"]
 
 ```dockerfile
 # Development image with debugging tools
-FROM openjdk:21-jdk-slim
+FROM eclipse-temurin:26-jdk
 RUN apt-get update && apt-get install -y \
     curl wget netcat-openbsd telnet procps \
     && rm -rf /var/lib/apt/lists/*
@@ -103,7 +103,7 @@ CMD ["java", "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:50
 
 ```dockerfile
 # User Acceptance Testing optimized build
-FROM openjdk:21-jre-slim
+FROM eclipse-temurin:26-jre
 WORKDIR /app
 COPY build/libs/*.jar app.jar
 COPY docker/uat-entrypoint.sh entrypoint.sh
@@ -143,7 +143,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.9-alpine
     command: redis-server --requirepass redis123
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -230,7 +230,7 @@ services:
       - "5432:5432"
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.9-alpine
     command: redis-server --requirepass redis123
     ports:
       - "6379:6379"
@@ -636,7 +636,7 @@ docker exec banking-app-enhanced curl -v http://postgres:5432 2>&1 | head -5
 
 2. **Minimal Base Images**
    ```dockerfile
-   FROM openjdk:21-jre-slim  # Minimal JRE instead of full JDK
+   FROM eclipse-temurin:26-jre  # Minimal JRE instead of full JDK
    ```
 
 3. **Security Context**

@@ -5,8 +5,8 @@
 [![Architecture](https://img.shields.io/badge/architecture-microservices-blue)](docs/architecture/overview/ARCHITECTURE_CATALOGUE.md)
 [![OAuth 2.1](https://img.shields.io/badge/OAuth-2.1-blue)](docs/architecture/overview/SECURE_MICROSERVICES_ARCHITECTURE.md)
 [![Istio](https://img.shields.io/badge/service--mesh-Istio-blue)](docs/architecture/adr/ADR-005-istio-service-mesh.md)
-[![Java](https://img.shields.io/badge/Java-23.0.2-orange)](https://openjdk.org/projects/jdk/23/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.6-green)](https://spring.io/projects/spring-boot)
+[![Java](https://img.shields.io/badge/Java-26-orange)](https://openjdk.org/projects/jdk/26/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.0-green)](https://spring.io/projects/spring-boot)
 [![Compliance](https://img.shields.io/badge/compliance-FAPI%20|%20PCI%20DSS%20|%20GDPR-yellow)](docs/compliance)
 [![Slack](https://img.shields.io/badge/Slack-Collaboration-4A154B?logo=slack&logoColor=white)](https://app.slack.com/client/T0AP2SQ0UAK)
 ## Disclaimer and Maturity Scope
@@ -159,7 +159,7 @@ The Enterprise Banking System implements **PCI-DSS v4.0 compliance** through a c
 
 ### Prerequisites
 
-- **Java 23.0.2** (OpenJDK)
+- **Java 26** (OpenJDK)
 
 ### Local Development
 

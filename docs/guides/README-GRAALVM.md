@@ -28,7 +28,7 @@ This document provides comprehensive instructions for setting up, building, and 
 - **OS**: Linux, macOS, or Windows (with WSL2)
 
 ### Required Software
-- **Java**: OpenJDK 23.0.2 or later
+- **Java**: OpenJDK 26
 - **GraalVM**: Version 21.0.2 or later
 - **Gradle**: 9.3.1 or later
 - **Git**: For version control
@@ -320,8 +320,8 @@ buildArgs.addAll([
 - name: Setup GraalVM
   uses: graalvm/setup-graalvm@v1
   with:
-    version: '21.0.2'
-    java-version: '21'
+    version: 'latest'
+    java-version: '26'
 
 - name: Build Native Image
   run: ./scripts/graalvm-build.sh
@@ -395,4 +395,4 @@ time ./build/native/enterprise-loan-management-native --version
 **Status**: Production Ready  
 **Last Updated**: December 2024  
 **Version**: 1.0.0  
-**Compatibility**: GraalVM 21.0.2+, Spring Boot 3.3.6+
+**Compatibility**: GraalVM 21.0.2+, Spring Boot 4.1.0+

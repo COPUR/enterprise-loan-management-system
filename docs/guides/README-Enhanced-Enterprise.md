@@ -102,8 +102,8 @@ This is a comprehensive enterprise banking system implementing all modern archit
 ## Technology Stack
 
 ### Core Platform
-- **Java 23** with Virtual Threads for massive concurrency
-- **Spring Boot 3.3.6** with comprehensive enterprise features
+- **Java 26** with virtual threads for massive concurrency
+- **Spring Boot 4.1.0** with comprehensive enterprise features
 - **Spring AI** for LLM integration and RAG implementation
 - **Spring Security** with OAuth2.1 and FAPI compliance
 - **Hexagonal Architecture** with Domain-Driven Design

@@ -2,20 +2,16 @@ package com.bank.payment.application;
 
 import com.bank.payment.application.dto.CreatePaymentRequest;
 import com.bank.payment.application.dto.PaymentResponse;
+import com.bank.payment.application.dto.PaymentSearchPage;
 import com.bank.payment.domain.*;
 import com.bank.shared.kernel.domain.CustomerId;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Collections;
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
  * Application Service for Payment Processing
@@ -171,7 +167,7 @@ public class PaymentProcessingService {
      * FR-012: Search payments with filters and pagination
      */
     @Transactional(readOnly = true)
-    public Page<PaymentResponse> searchPayments(
+    public PaymentSearchPage searchPayments(
             String customerId,
             String status,
             String fromAccount,
@@ -180,77 +176,38 @@ public class PaymentProcessingService {
             BigDecimal maxAmount,
             LocalDateTime startDate,
             LocalDateTime endDate,
-            Pageable pageable) {
+            int page,
+            int size) {
 
         PaymentStatus parsedStatus = null;
         if (status != null && !status.isBlank()) {
             try {
                 parsedStatus = PaymentStatus.valueOf(status.trim().toUpperCase());
             } catch (IllegalArgumentException ex) {
-                return new PageImpl<>(Collections.emptyList(), pageable, 0);
+                return new PaymentSearchPage(List.of(), 0, page, size);
             }
         }
 
-        final PaymentStatus statusFilter = parsedStatus;
-        List<Payment> base = resolveInitialSearchSet(customerId, statusFilter, fromAccount, toAccount, startDate, endDate);
-
-        Stream<Payment> stream = base.stream();
-
-        if (customerId != null && !customerId.isBlank()) {
-            String normalized = customerId.trim();
-            stream = stream.filter(payment -> payment.getCustomerId() != null
-                && normalized.equals(payment.getCustomerId().getValue()));
-        }
-
-        if (statusFilter != null) {
-            stream = stream.filter(payment -> payment.getStatus() == statusFilter);
-        }
-
-        if (fromAccount != null && !fromAccount.isBlank()) {
-            String normalized = fromAccount.trim();
-            stream = stream.filter(payment -> payment.getFromAccountId() != null
-                && normalized.equals(payment.getFromAccountId().getValue()));
-        }
-
-        if (toAccount != null && !toAccount.isBlank()) {
-            String normalized = toAccount.trim();
-            stream = stream.filter(payment -> payment.getToAccountId() != null
-                && normalized.equals(payment.getToAccountId().getValue()));
-        }
-
-        if (minAmount != null) {
-            stream = stream.filter(payment -> payment.getAmount() != null
-                && payment.getAmount().getAmount().compareTo(minAmount) >= 0);
-        }
-
-        if (maxAmount != null) {
-            stream = stream.filter(payment -> payment.getAmount() != null
-                && payment.getAmount().getAmount().compareTo(maxAmount) <= 0);
-        }
-
-        if (startDate != null) {
-            stream = stream.filter(payment -> payment.getCreatedAt() != null
-                && !payment.getCreatedAt().isBefore(startDate));
-        }
-
-        if (endDate != null) {
-            stream = stream.filter(payment -> payment.getCreatedAt() != null
-                && !payment.getCreatedAt().isAfter(endDate));
-        }
-
-        List<PaymentResponse> responses = stream
-            .map(PaymentResponse::from)
-            .toList();
-
-        int total = responses.size();
-        int start = (int) pageable.getOffset();
-        int end = Math.min(start + pageable.getPageSize(), total);
-
-        List<PaymentResponse> pageContent = start >= total
-            ? Collections.emptyList()
-            : responses.subList(start, end);
-
-        return new PageImpl<>(pageContent, pageable, total);
+        PaymentRepository.PaymentSearchCriteria criteria = new PaymentRepository.PaymentSearchCriteria(
+            normalized(customerId),
+            parsedStatus,
+            normalized(fromAccount),
+            normalized(toAccount),
+            minAmount,
+            maxAmount,
+            startDate,
+            endDate
+        );
+        PaymentRepository.PaymentSearchResult result = paymentRepository.search(
+            criteria,
+            new PaymentRepository.PaymentPageRequest(page, size)
+        );
+        return new PaymentSearchPage(
+            result.content().stream().map(PaymentResponse::from).toList(),
+            result.total(),
+            result.page(),
+            result.size()
+        );
     }
 
     /**
@@ -294,36 +251,7 @@ public class PaymentProcessingService {
         return payment.getCustomerId().getValue();
     }
 
-    private List<Payment> resolveInitialSearchSet(
-            String customerId,
-            PaymentStatus status,
-            String fromAccount,
-            String toAccount,
-            LocalDateTime startDate,
-            LocalDateTime endDate) {
-
-        if (customerId != null && !customerId.isBlank()) {
-            return paymentRepository.findByCustomerId(CustomerId.of(customerId.trim()));
-        }
-
-        if (status != null) {
-            return paymentRepository.findByStatus(status);
-        }
-
-        if (fromAccount != null && !fromAccount.isBlank()) {
-            return paymentRepository.findByFromAccountId(AccountId.of(fromAccount.trim()));
-        }
-
-        if (toAccount != null && !toAccount.isBlank()) {
-            return paymentRepository.findByToAccountId(AccountId.of(toAccount.trim()));
-        }
-
-        if (startDate != null || endDate != null) {
-            LocalDate start = startDate != null ? startDate.toLocalDate() : endDate.toLocalDate();
-            LocalDate end = endDate != null ? endDate.toLocalDate() : startDate.toLocalDate();
-            return paymentRepository.findByDateRange(start, end);
-        }
-
-        return paymentRepository.findAll();
+    private static String normalized(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

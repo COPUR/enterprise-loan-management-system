@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -44,7 +45,7 @@ class CustomerCreditSagaTest {
     }
 
     @Test
-    void handleLoanDisbursedShouldSwallowExceptions() {
+    void handleLoanDisbursedShouldPropagateFailuresForBrokerRetry() {
         LoanDisbursedEvent event = new LoanDisbursedEvent(
             "LOAN-001",
             CustomerId.of("CUST-SAGA-002"),
@@ -53,7 +54,9 @@ class CustomerCreditSagaTest {
         );
         doThrow(new RuntimeException("failure")).when(customerService).reserveCredit(any(), any());
 
-        assertThatCode(() -> saga.handleLoanDisbursed(event)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> saga.handleLoanDisbursed(event))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage("failure");
     }
 
     @Test
@@ -68,14 +71,14 @@ class CustomerCreditSagaTest {
     }
 
     @Test
-    void compensateFailedCreditReservationShouldSwallowExceptions() {
+    void compensateFailedCreditReservationShouldPropagateFailuresForBrokerRetry() {
         doThrow(new RuntimeException("failure")).when(customerService).releaseCredit(any(), any());
 
-        assertThatCode(() -> saga.compensateFailedCreditReservation(
+        assertThatThrownBy(() -> saga.compensateFailedCreditReservation(
             "CUST-SAGA-004",
             Money.aed(new BigDecimal("50.00")),
             "reason"
-        )).doesNotThrowAnyException();
+        )).isInstanceOf(RuntimeException.class).hasMessage("failure");
     }
 
     @Test

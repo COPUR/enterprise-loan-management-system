@@ -1,15 +1,15 @@
 # Comprehensive Java Migration Analysis for Enterprise Banking System
 
-## Current Runtime Status (February 2026)
+## Current Runtime Status (August 2026)
 
-- **Implemented runtime baseline**: `OpenJDK 23.0.2`
-- **Implemented build baseline**: `Gradle 9.3.1`
-- **Framework baseline**: `Spring Boot 3.3.6` with Java 23-compatible build/test tooling
+- **Implemented runtime baseline**: `OpenJDK 26`
+- **Implemented build baseline**: `Gradle 9.6.1`
+- **Framework baseline**: mixed Spring Boot 4.1.0 and 4.0.4 modules under Java 26 compatibility validation
 - **CI baseline**: quality/security gates now run with executable tasks instead of placeholder skip stubs
 
 ## Historical Analysis Context
 
-The rest of this document captures the earlier migration decision path (Java 17 -> 21 -> 24) and remains useful as rationale for feature adoption and risk analysis.
+The rest of this document captures the earlier migration decision path (Java 17 -> 21 -> 24) and remains useful as historical rationale. The executable Java 26 baseline and its controls are defined in `../../../migration/JAVA_26_RUNTIME_BASELINE.md`.
 
 ## 📋 **Executive Summary**
 
@@ -34,13 +34,13 @@ This comprehensive analysis consolidates findings from our Java version analysis
 | Java 20 | March 2023 | Non-LTS | EOL | Sept 2023 |
 | **Java 21** | Sept 2023 | **LTS** | **Migration Target** | Sept 2031 |
 | Java 22 | March 2024 | Non-LTS | EOL | Sept 2024 |
-| Java 23 | Sept 2024 | Non-LTS | Current | March 2025 |
+| Java 23 | Sept 2024 | Non-LTS | Historical baseline | March 2025 |
 | **Java 24** | March 2025 | **Non-LTS** | **Future Target** | Sept 2025 |
 
 ### **Current System Status**
-- **Runtime**: OpenJDK 23.0.2
-- **Framework**: Spring Boot 3.3.6
-- **Build Tool**: Gradle 9.3.1
+- **Runtime**: OpenJDK 26
+- **Framework**: Spring Boot 4.1.0
+- **Build Tool**: Gradle 9.6.1
 - **Architecture**: Microservices with Islamic banking compliance
 
 ## 🚀 **Performance Improvements and Benefits**

@@ -11,8 +11,8 @@ version = '1.0.0-SNAPSHOT'
 description = 'MasruFi Framework - Islamic Finance Extension for Enterprise Loan Management Systems'
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_23
-    targetCompatibility = JavaVersion.VERSION_23
+    sourceCompatibility = JavaVersion.VERSION_26
+    targetCompatibility = JavaVersion.VERSION_26
     withSourcesJar()
     withJavadocJar()
 }
@@ -39,15 +39,13 @@ configurations {
 
 repositories {
     mavenCentral()
-    maven { url = 'https://repo.spring.io/milestone' }
-    maven { url = 'https://repo.spring.io/snapshot' }
 }
 
 ext {
-    springBootVersion = '3.3.6'
-    springCloudVersion = '2023.0.6'
+    springBootVersion = '4.1.0'
+    springCloudVersion = '2025.1.2'
     mapstructVersion = '1.6.3'
-    testcontainersVersion = '1.19.3'
+    testcontainersVersion = '2.0.5'
 }
 
 dependencyManagement {
@@ -85,15 +83,15 @@ dependencies {
     implementation 'io.jsonwebtoken:jjwt-jackson:0.13.0'
     
     // Resilience
-    implementation 'io.github.resilience4j:resilience4j-spring-boot3:2.2.0'
-    implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.2.0'
+    implementation 'io.github.resilience4j:resilience4j-spring-boot4:2.4.0'
+    implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.4.0'
     
     // Monitoring
-    implementation 'io.micrometer:micrometer-registry-prometheus:1.16.3'
-    implementation 'io.micrometer:micrometer-tracing-bridge-brave:1.6.3'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
+    implementation 'io.micrometer:micrometer-tracing-bridge-brave'
     
     // API Documentation
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.2.0'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3'
     
     // Financial Standards
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml'
@@ -104,16 +102,16 @@ dependencies {
     annotationProcessor 'org.mapstruct:mapstruct-processor:1.6.3'
     
     // Configuration
-    compileOnly 'org.projectlombok:lombok:1.18.42'
-    annotationProcessor 'org.projectlombok:lombok:1.18.42'
+    compileOnly 'org.projectlombok:lombok:1.18.46'
+    annotationProcessor 'org.projectlombok:lombok:1.18.46'
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor:${springBootVersion}"
     
     // Testing
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
-    testImplementation 'org.testcontainers:junit-jupiter:1.19.3'
-    testImplementation 'org.testcontainers:postgresql:1.19.3'
-    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.1'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-postgresql:2.0.5'
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.2'
     testImplementation 'org.mockito:mockito-core'
     testImplementation 'org.awaitility:awaitility'
     testImplementation 'io.rest-assured:rest-assured'

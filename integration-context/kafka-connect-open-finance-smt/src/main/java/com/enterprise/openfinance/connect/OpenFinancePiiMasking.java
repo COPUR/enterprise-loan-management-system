@@ -335,7 +335,7 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
             throw new DataException("Only string-keyed JSON maps are supported");
         }
         Map<Object, Object> result = new LinkedHashMap<>();
-        node.fields().forEachRemaining(entry -> result.put(
+        node.properties().forEach(entry -> result.put(
                 entry.getKey(), toConnectValue(entry.getValue(), schema.valueSchema())));
         return result;
     }

@@ -3,6 +3,8 @@ package com.bank.payment.domain;
 import com.bank.shared.kernel.domain.CustomerId;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -73,4 +75,56 @@ public interface PaymentRepository {
      * Find pending payments older than specified hours
      */
     List<Payment> findPendingPaymentsOlderThan(int hours);
+
+    /**
+     * Execute a bounded, ordered search in the persistence adapter.
+     */
+    PaymentSearchResult search(PaymentSearchCriteria criteria, PaymentPageRequest pageRequest);
+
+    record PaymentSearchCriteria(
+        String customerId,
+        PaymentStatus status,
+        String fromAccountId,
+        String toAccountId,
+        BigDecimal minAmount,
+        BigDecimal maxAmount,
+        LocalDateTime startDate,
+        LocalDateTime endDate
+    ) {
+        public PaymentSearchCriteria {
+            if (minAmount != null && minAmount.signum() < 0) {
+                throw new IllegalArgumentException("Minimum amount must be >= 0");
+            }
+            if (maxAmount != null && maxAmount.signum() < 0) {
+                throw new IllegalArgumentException("Maximum amount must be >= 0");
+            }
+            if (minAmount != null && maxAmount != null && minAmount.compareTo(maxAmount) > 0) {
+                throw new IllegalArgumentException("Minimum amount must not exceed maximum amount");
+            }
+            if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+                throw new IllegalArgumentException("Start date must not be after end date");
+            }
+        }
+    }
+
+    record PaymentPageRequest(int page, int size) {
+        public PaymentPageRequest {
+            if (page < 0) {
+                throw new IllegalArgumentException("Page must be >= 0");
+            }
+            if (size < 1 || size > 100) {
+                throw new IllegalArgumentException("Page size must be between 1 and 100");
+            }
+        }
+
+        public long offset() {
+            return (long) page * size;
+        }
+    }
+
+    record PaymentSearchResult(List<Payment> content, long total, int page, int size) {
+        public PaymentSearchResult {
+            content = List.copyOf(content);
+        }
+    }
 }

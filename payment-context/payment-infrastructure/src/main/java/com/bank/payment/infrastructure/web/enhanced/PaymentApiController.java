@@ -3,6 +3,7 @@ package com.bank.payment.infrastructure.web.enhanced;
 import com.bank.payment.application.PaymentProcessingService;
 import com.bank.payment.application.dto.CreatePaymentRequest;
 import com.bank.payment.application.dto.PaymentResponse;
+import com.bank.payment.application.dto.PaymentSearchPage;
 import com.bank.shared.kernel.domain.Money;
 import com.bank.shared.kernel.web.ApiResponse;
 import com.bank.shared.kernel.web.IdempotencyKey;
@@ -17,7 +18,6 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.hateoas.EntityModel;
@@ -245,17 +245,17 @@ public class PaymentApiController {
             
             @PageableDefault(size = 20) Pageable pageable) {
         
-        Page<PaymentResponse> payments = paymentService.searchPayments(
+        PaymentSearchPage payments = paymentService.searchPayments(
             customerId, status, fromAccount, toAccount, minAmount, maxAmount, 
-            startDate, endDate, pageable);
+            startDate, endDate, pageable.getPageNumber(), pageable.getPageSize());
         
         PagedModel<EntityModel<PaymentResponse>> pagedModel = PagedModel.of(
-            payments.getContent().stream()
+            payments.content().stream()
                 .map(payment -> EntityModel.of(payment)
                     .add(linkTo(methodOn(PaymentApiController.class)
                         .getPayment(payment.paymentId())).withSelfRel()))
                 .toList(),
-            new PagedModel.PageMetadata(payments.getSize(), payments.getNumber(), payments.getTotalElements())
+            new PagedModel.PageMetadata(payments.size(), payments.page(), payments.totalElements())
         );
         
         return ResponseEntity.ok(pagedModel);

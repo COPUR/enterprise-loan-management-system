@@ -8,16 +8,16 @@ dependencies {
     api project(':common:common-domain')
     api project(':common:common-infrastructure')
     
-    api 'org.junit.jupiter:junit-jupiter:5.10.1'
-    api 'org.testcontainers:testcontainers:1.21.4'
-    api 'org.testcontainers:junit-jupiter:1.21.4'
-    api 'org.testcontainers:postgresql:1.21.4'
-    api 'org.testcontainers:mongodb:1.21.4'
-    api 'org.mockito:mockito-core:5.22.0'
+    api 'org.junit.jupiter:junit-jupiter:6.0.3'
+    api 'org.testcontainers:testcontainers:2.0.5'
+    api 'org.testcontainers:testcontainers-junit-jupiter:2.0.5'
+    api 'org.testcontainers:testcontainers-postgresql:2.0.5'
+    api 'org.testcontainers:testcontainers-mongodb:2.0.5'
+    api 'org.mockito:mockito-core:5.23.0'
     api 'org.assertj:assertj-core:3.27.7'
     
-    compileOnly 'org.projectlombok:lombok:1.18.42'
-    annotationProcessor 'org.projectlombok:lombok:1.18.42'
+    compileOnly 'org.projectlombok:lombok:1.18.46'
+    annotationProcessor 'org.projectlombok:lombok:1.18.46'
 }
 
 test {

@@ -64,6 +64,14 @@ validate_prerequisites() {
         warn "cert-manager is not installed. Installing cert-manager..."
         install_cert_manager
     fi
+
+    if ! kubectl get customresourcedefinition externalsecrets.external-secrets.io &> /dev/null; then
+        error "External Secrets Operator is required; refusing to deploy static credentials"
+    fi
+
+    if ! kubectl get clustersecretstore banking-vault &> /dev/null; then
+        error "Required ClusterSecretStore banking-vault is not installed or accessible"
+    fi
     
     # Check if Istio is installed
     if ! kubectl get namespace "$ISTIO_NAMESPACE" &> /dev/null; then
@@ -89,6 +97,11 @@ validate_prerequisites() {
             error "Required security policy file not found: $file"
         fi
     done
+
+    if grep -REq '^kind:[[:space:]]+Secret$|^[[:space:]]*stringData:|BEGIN (RSA |EC )?PRIVATE KEY|change-me-in-production' \
+        "$ISTIO_SECURITY_DIR" "$K8S_DIR/envoy"; then
+        error "Deployable manifests contain an embedded Secret, credential, or private key"
+    fi
     
     log "Prerequisites validation completed successfully"
 }
@@ -150,6 +163,9 @@ deploy_service_accounts() {
         "ai-service"
         "audit-service"
         "compliance-service"
+        "account-service"
+        "payment-initiation-service"
+        "external-api-client"
     )
     
     for sa in "${service_accounts[@]}"; do
@@ -157,6 +173,34 @@ deploy_service_accounts() {
             log "✅ Service account created: $sa"
         else
             error "❌ Failed to create service account: $sa"
+        fi
+    done
+
+
+    info "Waiting for Vault-backed external API credentials..."
+    kubectl wait --for=condition=Ready --timeout=120s \
+        externalsecret/external-api-credentials -n "$BANKING_NAMESPACE"
+    kubectl get secret external-api-credentials -n "$BANKING_NAMESPACE" &> /dev/null || \
+        error "External Secrets Operator did not materialize external-api-credentials"
+
+    local secret_denied_accounts=(
+        "loan-service"
+        "payment-service"
+        "customer-service"
+        "ai-service"
+        "audit-service"
+        "compliance-service"
+        "account-service"
+        "payment-initiation-service"
+        "external-api-client"
+    )
+
+    for sa in "${secret_denied_accounts[@]}"; do
+        local identity="system:serviceaccount:${BANKING_NAMESPACE}:${sa}"
+        if [[ "$(kubectl auth can-i list secrets -n "$BANKING_NAMESPACE" --as="$identity")" != "no" ]] || \
+           [[ "$(kubectl auth can-i watch secrets -n "$BANKING_NAMESPACE" --as="$identity")" != "no" ]] || \
+           [[ "$(kubectl auth can-i get secret/external-api-credentials -n "$BANKING_NAMESPACE" --as="$identity")" != "no" ]]; then
+            error "Service account ${sa} has forbidden direct Secret API access"
         fi
     done
     

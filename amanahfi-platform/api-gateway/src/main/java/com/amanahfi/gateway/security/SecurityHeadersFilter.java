@@ -21,18 +21,18 @@ public class SecurityHeadersFilter implements WebFilter {
             HttpHeaders headers = exchange.getResponse().getHeaders();
 
             // Add FAPI 2.0 required security headers if not already present
-            if (!headers.containsKey("X-XSS-Protection")) {
+            if (!headers.containsHeader("X-XSS-Protection")) {
                 headers.add("X-XSS-Protection", "1; mode=block");
             }
-            if (!headers.containsKey("Content-Security-Policy")) {
+            if (!headers.containsHeader("Content-Security-Policy")) {
                 headers.add("Content-Security-Policy",
                     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
                     "img-src 'self' data:; font-src 'self'; object-src 'none'; frame-ancestors 'none';");
             }
-            if (!headers.containsKey("X-Permitted-Cross-Domain-Policies")) {
+            if (!headers.containsHeader("X-Permitted-Cross-Domain-Policies")) {
                 headers.add("X-Permitted-Cross-Domain-Policies", "none");
             }
-            if (!headers.containsKey("Permissions-Policy")) {
+            if (!headers.containsHeader("Permissions-Policy")) {
                 headers.add("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()");
             }
 

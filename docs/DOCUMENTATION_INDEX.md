@@ -3,8 +3,9 @@
 ## Purpose
 This index maps the current, active documentation set and reflects the latest repository changes.
 
-## Recent Updates (February 2026)
-- Build/runtime baseline updated to **Gradle 9.3.1** + **OpenJDK 23.0.2**.
+## Recent Updates (August 2026)
+- Build/runtime baseline updated to **Gradle 9.6.1** + **OpenJDK 26**, with **Spring Boot 4.1.0** and **Spring Cloud 2025.1.2**.
+- Added `migration/COMPONENT_BASELINE_2026.md` as the authoritative component matrix.
 - Mongo analytics design governance added:
   - `architecture/MONGODB_BCNF_DKNF_BASELINE.md`
   - `../scripts/mongodb/migrate-open-finance-analytics.sh`
@@ -19,6 +20,7 @@ This index maps the current, active documentation set and reflects the latest re
 - `COMPREHENSIVE_SYSTEM_ANALYSIS.md` - Full system analysis
 - `DEPLOYMENT_READY_STATUS.md` - Current delivery status
 - `KNOWLEDGE_TRANSFER.md` - Operational handoff content
+- `migration/COMPONENT_BASELINE_2026.md` - Governed framework, data, integration, and container versions
 
 ## Architecture
 - `architecture/overview/ARCHITECTURE_CATALOGUE.md`
@@ -85,5 +87,5 @@ This index maps the current, active documentation set and reflects the latest re
 - Update this index whenever new canonical docs are added or paths change.
 
 ---
-Last Updated: February 2026  
+Last Updated: August 2026
 Status: Active and synchronized with current repository structure

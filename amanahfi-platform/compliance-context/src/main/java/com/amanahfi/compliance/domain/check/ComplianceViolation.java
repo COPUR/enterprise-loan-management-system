@@ -1,8 +1,5 @@
 package com.amanahfi.compliance.domain.check;
 
-import jakarta.persistence.*;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -13,31 +10,20 @@ import java.util.UUID;
 /**
  * Compliance Violation Entity
  */
-@Entity
-@Table(name = "compliance_violations")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ComplianceViolation {
 
-    @Id
     private String violationId;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
     private ViolationType violationType;
 
-    @NotBlank
     private String description;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
     private SeverityLevel severityLevel;
 
-    @NotNull
     private LocalDateTime detectedAt;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "compliance_check_id")
     private ComplianceCheck complianceCheck;
 
     public ComplianceViolation(ViolationType violationType, String description, SeverityLevel severityLevel) {
@@ -53,6 +39,22 @@ public class ComplianceViolation {
      */
     public static ComplianceViolation create(ViolationType violationType, SeverityLevel severityLevel, String description) {
         return new ComplianceViolation(violationType, description, severityLevel);
+    }
+
+    public static ComplianceViolation rehydrate(
+            String violationId,
+            ViolationType violationType,
+            String description,
+            SeverityLevel severityLevel,
+            LocalDateTime detectedAt
+    ) {
+        ComplianceViolation violation = new ComplianceViolation();
+        violation.violationId = violationId;
+        violation.violationType = violationType;
+        violation.description = description;
+        violation.severityLevel = severityLevel;
+        violation.detectedAt = detectedAt;
+        return violation;
     }
 
     void assignToCheck(ComplianceCheck check) {

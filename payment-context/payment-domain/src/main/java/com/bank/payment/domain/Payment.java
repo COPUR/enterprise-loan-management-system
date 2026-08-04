@@ -69,6 +69,40 @@ public class Payment extends AggregateRoot<PaymentId> {
                                 AccountId toAccountId, Money amount, PaymentType paymentType, String description) {
         return new Payment(paymentId, customerId, fromAccountId, toAccountId, amount, paymentType, description);
     }
+
+    public static Payment rehydrate(
+            PaymentId paymentId,
+            CustomerId customerId,
+            AccountId fromAccountId,
+            AccountId toAccountId,
+            Money amount,
+            Money fee,
+            PaymentType paymentType,
+            PaymentStatus status,
+            String description,
+            String failureReason,
+            LocalDateTime createdAt,
+            LocalDateTime completedAt,
+            LocalDateTime updatedAt,
+            long version
+    ) {
+        Payment payment = new Payment();
+        payment.paymentId = Objects.requireNonNull(paymentId, "Payment ID cannot be null");
+        payment.customerId = Objects.requireNonNull(customerId, "Customer ID cannot be null");
+        payment.fromAccountId = fromAccountId;
+        payment.toAccountId = toAccountId;
+        payment.amount = Objects.requireNonNull(amount, "Amount cannot be null");
+        payment.fee = Objects.requireNonNull(fee, "Fee cannot be null");
+        payment.paymentType = Objects.requireNonNull(paymentType, "Payment type cannot be null");
+        payment.status = Objects.requireNonNull(status, "Payment status cannot be null");
+        payment.description = description;
+        payment.failureReason = failureReason;
+        payment.createdAt = Objects.requireNonNull(createdAt, "Created timestamp cannot be null");
+        payment.completedAt = completedAt;
+        payment.updatedAt = Objects.requireNonNull(updatedAt, "Updated timestamp cannot be null");
+        payment.setVersion(version);
+        return payment;
+    }
     
     // Loan payment specific constructor
     private Payment(PaymentId paymentId, CustomerId customerId, LoanId loanId, Money scheduledAmount, LocalDate scheduledDate) {

@@ -251,12 +251,12 @@ public class JpaLoanRepository implements LoanRepository {
 
 | Service | Purpose | Technology Stack | Scaling Strategy |
 |---------|---------|------------------|------------------|
-| **Customer Service** | Customer management and KYC | Spring Boot 3.3.6, PostgreSQL | Horizontal Pod Autoscaling |
-| **Loan Service** | Loan processing and lifecycle | Spring Boot 3.3.6, PostgreSQL | Vertical scaling with memory optimization |
-| **Payment Service** | Payment processing and clearing | Spring Boot 3.3.6, Redis, Kafka | High availability with circuit breakers |
-| **Risk Service** | Credit scoring and risk assessment | Spring Boot 3.3.6, PGVector, ML models | GPU-accelerated pods for ML workloads |
-| **Audit Service** | Compliance logging and reporting | Spring Boot 3.3.6, PostgreSQL, Elasticsearch | Write-heavy optimization |
-| **Notification Service** | Customer and internal notifications | Spring Boot 3.3.6, Kafka, SMTP/SMS | Event-driven processing |
+| **Customer Service** | Customer management and KYC | Spring Boot 4.1.0, PostgreSQL | Horizontal Pod Autoscaling |
+| **Loan Service** | Loan processing and lifecycle | Spring Boot 4.1.0, PostgreSQL | Vertical scaling with memory optimization |
+| **Payment Service** | Payment processing and clearing | Spring Boot 4.1.0, Redis, Kafka | High availability with circuit breakers |
+| **Risk Service** | Credit scoring and risk assessment | Spring Boot 4.1.0, PGVector, ML models | GPU-accelerated pods for ML workloads |
+| **Audit Service** | Compliance logging and reporting | Spring Boot 4.1.0, PostgreSQL, Elasticsearch | Write-heavy optimization |
+| **Notification Service** | Customer and internal notifications | Spring Boot 4.1.0, Kafka, SMTP/SMS | Event-driven processing |
 | **AI/ML Services** | Intelligent banking operations | Python 3.11, TensorFlow/PyTorch, NVIDIA Triton | GPU-accelerated inference |
 
 #### Service Communication Patterns

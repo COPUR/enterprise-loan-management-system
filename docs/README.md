@@ -3,8 +3,9 @@
 ## Overview
 This is the top-level documentation hub for architecture, operations, security, testing, and implementation guidance.
 
-## Recent Changes (February 2026)
-- Runtime/build baseline aligned to **OpenJDK 23.0.2** and **Gradle 9.3.1**.
+## Recent Changes (August 2026)
+- Runtime/build baseline aligned to **OpenJDK 26**, **Gradle 9.6.1**, **Spring Boot 4.1.0**, and **Spring Cloud 2025.1.2**.
+- Added the governed component matrix in `migration/COMPONENT_BASELINE_2026.md`.
 - Added MongoDB analytics normalization and migration guidance:
   - `architecture/MONGODB_BCNF_DKNF_BASELINE.md`
   - `../scripts/mongodb/migrate-open-finance-analytics.sh`
@@ -79,7 +80,7 @@ This is the top-level documentation hub for architecture, operations, security, 
 - `../scripts/run-validation.sh`
 
 ## Baseline
-- Java: `23.0.2`
+- Java: `26`
 - Gradle: `9.3.1`
 - Spring Boot: `3.3.6`
 

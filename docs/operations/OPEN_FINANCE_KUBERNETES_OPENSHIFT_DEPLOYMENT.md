@@ -37,7 +37,7 @@ docker build \
 ```
 
 CI must scan both images, generate an SBOM, sign the immutable digest, and deploy by digest in controlled environments.
-The provider runtime uses the Java 25 LTS JRE and executes the existing Java 21+ virtual-thread consumer model.
+The provider runtime uses the Java 26 JRE and executes the virtual-thread consumer model introduced in Java 21.
 
 ## 4. Required Secrets
 
@@ -155,7 +155,7 @@ Run `scripts/verify-open-finance-k8s-ocp.sh`, the Gradle tests and coverage gate
 
 ## 13. Standalone Bounded-Context Services
 
-Banking Metadata, Business Financial Data, Personal Financial Data, and Consent Authorization are separate Boot 4/Java 21 release units. Build and verify all standalone candidates with:
+Banking Metadata, Business Financial Data, Personal Financial Data, and Consent Authorization are separate Boot 4/Java 26 release units. Build and verify all standalone candidates with:
 
 ```bash
 scripts/verify-open-finance-services.sh

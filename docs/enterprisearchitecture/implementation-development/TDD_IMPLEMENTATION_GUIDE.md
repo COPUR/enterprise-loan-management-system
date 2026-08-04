@@ -399,7 +399,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '26'
           
       - name: Run Architecture Tests
         run: ./gradlew archTest

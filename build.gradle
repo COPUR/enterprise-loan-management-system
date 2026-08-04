@@ -14,8 +14,8 @@ group = 'com.bank'
 version = '1.0.0-SNAPSHOT'
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_23
-    targetCompatibility = JavaVersion.VERSION_23
+    sourceCompatibility = JavaVersion.VERSION_26
+    targetCompatibility = JavaVersion.VERSION_26
 }
 
 sourceSets {
@@ -30,70 +30,15 @@ sourceSets {
 
 repositories {
     mavenCentral()
-    maven { url = 'https://repo.spring.io/milestone' }
-    maven { url = 'https://repo.spring.io/snapshot' }
 }
 
-// =================================================================
-// ENTERPRISE DEPENDENCY VERSIONS (BOM)
-// =================================================================
+// Versions are governed by gradle/libs.versions.toml and the Spring Boot/Cloud
+// BOMs imported by the convention plugins. These two properties remain for
+// bounded-context build scripts that consume annotation processors directly.
 ext {
-    // Core Framework Versions
-    springBootVersion = '3.3.6'
-    springCloudVersion = '2023.0.6'
-    springSecurityVersion = '6.2.0'
-    springDataVersion = '2023.1.0'
-    
-    // Database & Persistence
-    postgresqlVersion = '42.7.1'
-    flywayVersion = '10.2.0'
-    hikariVersion = '5.1.0'
-    h2Version = '2.2.224'
-    
-    // Mapping & Serialization
-    mapstructVersion = '1.5.5.Final'
-    jacksonVersion = '2.16.0'
-    
-    // Monitoring & Observability
-    micrometerVersion = '1.12.0'
-    logbackVersion = '7.4'
-    prometheusVersion = '0.16.0'
-    
-    // Messaging & Communication
-    kafkaVersion = '3.6.0'
-    rabbitmqVersion = '3.0.10'
-    
-    // Testing Framework Versions
-    testcontainersVersion = '1.19.3'
-    archUnitVersion = '1.2.1'
-    restAssuredVersion = '5.3.2'
-    awaitilityVersion = '4.2.0'
-    
-    // Security & Compliance
-    oauth2Version = '6.2.0'
-    jwtVersion = '4.4.0'
-    bouncyCastleVersion = '1.77'
-    
-    // Utilities & Libraries
-    commonsLang3Version = '3.20.0'
-    commonsCsvVersion = '1.10.0'
-    guavaVersion = '32.1.3-jre'
-    
-    // Islamic Finance & Banking
-    javaxMoneyVersion = '1.1'
-    
-    // Documentation
-    openApiVersion = '2.2.0'
-    
-    // Build & Development
-    lombokVersion = '1.18.42'
-    spotbugsVersion = '4.9.8'
+    mapstructVersion = '1.6.3'
+    lombokVersion = '1.18.46'
 }
-
-// =================================================================
-// DEPENDENCY MANAGEMENT PLATFORM (BOM) - Moved to convention plugins
-// =================================================================
-// dependencyManagement configuration moved to banking-spring-conventions.gradle
 
 dependencies {
     // Core Bounded Contexts
@@ -117,7 +62,7 @@ dependencies {
     implementation libs.spring.boot.starter.validation
     implementation libs.spring.boot.starter.security
     implementation libs.spring.boot.starter.actuator
-    implementation libs.spring.boot.starter.aop
+    implementation libs.spring.aspects
     implementation libs.spring.boot.starter.cache
     
     // Database & Persistence
@@ -126,7 +71,7 @@ dependencies {
     runtimeOnly libs.h2.database
     
     // Resilience & Circuit Breaker
-    implementation libs.resilience4j.spring.boot3
+    implementation libs.resilience4j.spring.boot4
     implementation libs.resilience4j.circuitbreaker
     implementation libs.resilience4j.retry
     
@@ -212,20 +157,15 @@ allprojects {
 
     repositories {
         mavenCentral()
-        maven { url = 'https://repo.spring.io/milestone' }
-        maven { url = 'https://repo.spring.io/snapshot' }
     }
 }
 
 subprojects { subproject ->
     apply plugin: 'java-library'
 
-    def usesSpringBoot4TestStack =
-            subproject.path == ':open-finance-context:open-finance-infrastructure'
-    
     java {
-        sourceCompatibility = JavaVersion.VERSION_23
-        targetCompatibility = JavaVersion.VERSION_23
+        sourceCompatibility = JavaVersion.VERSION_26
+        targetCompatibility = JavaVersion.VERSION_26
     }
     
     // Apply dependency management from convention plugins
@@ -236,50 +176,33 @@ subprojects { subproject ->
             extendsFrom annotationProcessor
         }
         configureEach {
-            if (!usesSpringBoot4TestStack) {
-                resolutionStrategy.force(
-                        'org.junit.jupiter:junit-jupiter:5.10.5',
-                        'org.junit.jupiter:junit-jupiter-api:5.10.5',
-                        'org.junit.jupiter:junit-jupiter-engine:5.10.5',
-                        'org.junit.jupiter:junit-jupiter-params:5.10.5',
-                        'org.junit.vintage:junit-vintage-engine:5.10.5',
-                        'org.junit.platform:junit-platform-commons:1.10.5',
-                        'org.junit.platform:junit-platform-engine:1.10.5',
-                        'org.junit.platform:junit-platform-launcher:1.10.5',
-                        'org.junit.platform:junit-platform-suite:1.10.5',
-                        'org.junit.platform:junit-platform-suite-api:1.10.5',
-                        'org.junit.platform:junit-platform-suite-commons:1.10.5',
-                        'org.junit.platform:junit-platform-suite-engine:1.10.5'
-                )
-                resolutionStrategy.eachDependency { details ->
-                    if (details.requested.group == 'org.junit.jupiter' ||
-                            details.requested.group == 'org.junit.vintage') {
-                        details.useVersion '5.10.5'
-                        details.because 'Keep JUnit Jupiter/Vintage aligned with the shared launcher and engines'
-                    }
-                    if (details.requested.group == 'org.junit.platform') {
-                        details.useVersion '1.10.5'
-                        details.because 'Keep JUnit Platform artifacts aligned across Spring Boot and non-Boot modules'
-                    }
-                }
-            }
+            resolutionStrategy.force(
+                    'org.junit.jupiter:junit-jupiter:6.0.3',
+                    'org.junit.jupiter:junit-jupiter-api:6.0.3',
+                    'org.junit.jupiter:junit-jupiter-engine:6.0.3',
+                    'org.junit.jupiter:junit-jupiter-params:6.0.3',
+                    'org.junit.vintage:junit-vintage-engine:6.0.3',
+                    'org.junit.platform:junit-platform-commons:6.0.3',
+                    'org.junit.platform:junit-platform-engine:6.0.3',
+                    'org.junit.platform:junit-platform-launcher:6.0.3',
+                    'org.junit.platform:junit-platform-suite:6.0.3',
+                    'org.junit.platform:junit-platform-suite-api:6.0.3',
+                    'org.junit.platform:junit-platform-suite-commons:6.0.3',
+                    'org.junit.platform:junit-platform-suite-engine:6.0.3'
+            )
         }
     }
 
     dependencies {
-        if (usesSpringBoot4TestStack) {
-            testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
-        } else {
-            testRuntimeOnly libs.junit.platform.launcher
-        }
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
     }
 
     plugins.withId('io.spring.dependency-management') {
         dependencyManagement {
             dependencies {
-                // Override older BOM-managed Byte Buddy versions for JDK 23.
-                dependency 'net.bytebuddy:byte-buddy:1.18.7'
-                dependency 'net.bytebuddy:byte-buddy-agent:1.18.7'
+                // Override older BOM-managed Byte Buddy versions for JDK 26.
+                dependency 'net.bytebuddy:byte-buddy:1.18.10'
+                dependency 'net.bytebuddy:byte-buddy-agent:1.18.10'
             }
         }
     }
@@ -294,7 +217,7 @@ subprojects { subproject ->
         // Enable parallel test execution
         systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
         systemProperty 'junit.jupiter.execution.parallel.mode.default', 'concurrent'
-        // Required for Mockito/ByteBuddy on Java 23.
+        // Required for Mockito/ByteBuddy on Java 26.
         systemProperty 'net.bytebuddy.experimental', 'true'
     }
     

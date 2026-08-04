@@ -4,7 +4,7 @@ import com.loanmanagement.party.application.PartyDataServerService;
 import com.loanmanagement.party.domain.*;
 import com.loanmanagement.party.infrastructure.PartyRepository;
 import org.junit.jupiter.api.*;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import java.util.List;
@@ -23,7 +23,7 @@ import static org.mockito.Mockito.*;
 @DisplayName("Party Data Server - IDP Integration Tests")
 class PartyDataServerIDPIntegrationTest {
 
-    @MockBean
+    @MockitoBean
     private PartyRepository partyRepository;
     
     private PartyDataServerService partyDataServerService;

@@ -4,6 +4,8 @@ import com.bank.shared.kernel.domain.Money;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -77,5 +79,32 @@ class PaymentValueObjectsTest {
         assertThat(PaymentStatus.SETTLED.isTerminalStatus()).isTrue();
         assertThat(PaymentStatus.DISPUTED.isTerminalStatus()).isFalse();
         assertThat(PaymentStatus.COMPLETED.getDisplayName()).isEqualTo("Completed Successfully");
+    }
+
+    @Test
+    void paymentSearchValueObjectsShouldEnforceBoundedValidRanges() {
+        PaymentRepository.PaymentPageRequest page = new PaymentRepository.PaymentPageRequest(2, 25);
+        assertThat(page.offset()).isEqualTo(50);
+        assertThatThrownBy(() -> new PaymentRepository.PaymentPageRequest(-1, 20))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PaymentRepository.PaymentPageRequest(0, 101))
+            .isInstanceOf(IllegalArgumentException.class);
+
+        LocalDateTime now = LocalDateTime.now();
+        assertThatThrownBy(() -> new PaymentRepository.PaymentSearchCriteria(
+            null, null, null, null, new BigDecimal("-1"), null, null, null
+        )).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PaymentRepository.PaymentSearchCriteria(
+            null, null, null, null, null, new BigDecimal("-1"), null, null
+        )).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PaymentRepository.PaymentSearchCriteria(
+            null, null, null, null, BigDecimal.TEN, BigDecimal.ONE, null, null
+        )).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PaymentRepository.PaymentSearchCriteria(
+            null, null, null, null, null, null, now, now.minusDays(1)
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        PaymentRepository.PaymentSearchResult result = new PaymentRepository.PaymentSearchResult(List.of(), 0, 0, 20);
+        assertThat(result.content()).isEmpty();
     }
 }

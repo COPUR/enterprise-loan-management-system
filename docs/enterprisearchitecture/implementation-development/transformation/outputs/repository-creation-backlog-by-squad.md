@@ -30,7 +30,7 @@ Provide a PR-ready backlog to create **new repositories only** (no code migratio
 | --- | --- | --- | --- | --- | --- | ---: | --- |
 | REP-ST-001 | REP-EP-001 | P0 | Publish repo naming and ownership policy | DevSecOps Enablement Squad | None | 3 | Policy approved and linked from governance docs |
 | REP-ST-002 | REP-EP-001 | P0 | Standardize CODEOWNERS and branch protection baseline template | DevSecOps Enablement Squad | REP-ST-001 | 5 | Template includes required approvers and mandatory checks |
-| REP-ST-003 | REP-EP-002 | P0 | Create Jenkins template for Java 23 + security + coverage gates | DevSecOps Enablement Squad | REP-ST-002 | 5 | Template runs in a sandbox repo and blocks on gate failures |
+| REP-ST-003 | REP-EP-002 | P0 | Create Jenkins template for Java 26 + security + coverage gates | DevSecOps Enablement Squad | REP-ST-002 | 5 | Template runs in a sandbox repo and blocks on gate failures |
 | REP-ST-004 | REP-EP-002 | P0 | Create GitLab template with equivalent blocking gates | DevSecOps Enablement Squad | REP-ST-003 | 5 | Gate parity documented against Jenkins |
 | REP-ST-005 | REP-EP-002 | P0 | Create standard repo skeleton (DDD + hexagonal + test folders) | Architecture Enablement + DevSecOps | REP-ST-001 | 3 | Template published and reusable by scripts |
 | REP-ST-006 | REP-EP-003 | P0 | Create `fintechbankx-platform-identity-keycloak-ldap` repo | Identity Platform Squad | REP-ST-005 | 3 | Repo initialized with README, ADR, CI template, IaC stub |

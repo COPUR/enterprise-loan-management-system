@@ -2,6 +2,5 @@
 
 Repository stub for the public products catalog microservice.
 
-- Runtime: Java 23 + Gradle
+- Runtime: Java 26 + Gradle
 - Architecture: Hexagonal (Ports & Adapters)
-

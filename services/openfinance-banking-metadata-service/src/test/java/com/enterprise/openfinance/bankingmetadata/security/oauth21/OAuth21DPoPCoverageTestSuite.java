@@ -11,7 +11,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,10 +42,10 @@ import static org.mockito.Mockito.*;
 @DisplayName("OAuth 2.1 + DPoP Implementation - 85% TDD Coverage Suite")
 class OAuth21DPoPCoverageTestSuite {
 
-    @MockBean
+    @MockitoBean
     private RedisTemplate<String, String> redisTemplate;
     
-    @MockBean
+    @MockitoBean
     private ValueOperations<String, String> valueOperations;
     
     private DPoPValidator dpopValidator;
