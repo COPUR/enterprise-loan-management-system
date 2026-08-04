@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "auditedAt": "2026-08-03",
+  "auditedAt": "2026-08-04",
   "authority": {
     "java": "build.gradle",
     "gradle": "gradle/wrapper/gradle-wrapper.properties",
@@ -9,7 +9,7 @@
     "organization": ["governance/github/organization-topology.yaml", "governance/github/program-projects.json"]
   },
   "baseline": {
-    "java": "25",
+    "java": "26",
     "gradle": "9.6.1",
     "springBoot": "4.1.0",
     "springCloud": "2025.1.2",
@@ -80,10 +80,10 @@
     "Spring Boot 3.2.x"
   ],
   "requiredCurrentText": {
-    "readme.md": ["Java-25_LTS", "Spring%20Boot-4.1.0"],
-    "docs/enterprisearchitecture/technology-radar/current-stack.md": ["Java | 25", "Spring Boot | 4.1.0", "Gradle | 9.6.1"],
-    "docs/enterprisearchitecture/project-management/PROJECT_STATUS.md": ["not declared production-ready", "Java | 25", "Gradle | 9.6.1"],
-    "docs/puml/system-overview/technology-stack-diagram.puml": ["Spring Boot 4.1.0", "Java 25 LTS", "Gradle 9.6.1"],
+    "readme.md": ["OpenJDK 26", "Spring Boot 4.1"],
+    "docs/enterprisearchitecture/technology-radar/current-stack.md": ["Java 26:", "Spring Boot 4.1.0:", "Gradle 9.6.1:"],
+    "docs/enterprisearchitecture/project-management/PROJECT_STATUS.md": ["not declared production-ready", "OpenJDK 26", "Gradle 9.6.1"],
+    "docs/puml/system-overview/technology-stack-diagram.puml": ["Spring Boot 4.1.0", "Java 26", "Gradle 9.6.1"],
     "docs/architecture/system-context.puml": ["Open Finance Provider Platform", "FAPI 2.0"],
     "docs/architecture/container-diagram.puml": ["Debezium 3.6", "Service-owned Databases", "PII"],
     "docs/architecture/component-diagram.puml": ["Payment Initiation Service", "One transaction", "event_outbox"],

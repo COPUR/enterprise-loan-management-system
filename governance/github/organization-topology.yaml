@@ -28,6 +28,26 @@ organization:
   project:
     title: Open Finance DDD Microservices Transformation
     description: Portfolio delivery, extraction, and production-readiness tracking for independently deployable bounded contexts.
+    readme: |
+      # Open Finance DDD Microservices Transformation
+
+      Portfolio authority for extracting 34 governed bounded-context, platform, contract, library, plugin, and governance repositories from `COPUR/enterprise-loan-management-system`.
+
+      ## Operating Rules
+
+      - The monorepo remains source authority until each repository completes extraction, shadow operation, reconciliation, rollback validation, security review, and explicit cutover approval.
+      - Repository bootstrap, source extraction, and passing CI do not authorize production use.
+      - Status is evidence-derived. `Done` requires accepted exit criteria; `Cutover Gate` remains `Not Started` unless a recorded human decision advances it.
+      - One service owns one bounded context and private data authority. Cross-context database access and repositories split by hexagonal layer are forbidden.
+      - Versioned APIs and canonical events cross boundaries through explicit anti-corruption layers.
+
+      ## Delivery Architecture
+
+      PostgreSQL is authoritative for transactional state. Aggregate and outbox writes commit atomically; Debezium publishes to Kafka; consumers use inbox deduplication, bounded retries, and DLT recovery. Redis is cache-aside acceleration only. Provider APIs, PII controls, externally injected secrets, audit trails, and Kubernetes/OpenShift deployment evidence fail closed.
+
+      ## Project Views
+
+      Use the roadmap for migration sequencing, the extraction board for service work, regulatory readiness for control evidence, team workload for ownership, and the cutover dashboard for explicit migration decisions. Execution detail is split across the linked security/compliance, platform/API governance, resilience, and event-integration projects.
     statusOptions:
       - {name: Backlog, color: GRAY, description: Accepted work not yet ready for execution}
       - {name: Ready, color: BLUE, description: Dependencies and entry criteria are satisfied}
@@ -520,7 +540,7 @@ repositories:
     deployable: false
     dataAuthority: none
     eventNamespace: null
-    description: Java 25, Spring Boot 4.1, quality, test, security, and publication convention plugins.
+    description: Java 26, Spring Boot 4.1, quality, test, security, and publication convention plugins.
     migration:
       mode: extract
       sourcePaths: [buildSrc, gradle]

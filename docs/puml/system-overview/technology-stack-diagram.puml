@@ -5,7 +5,7 @@ title Enterprise Banking System - Technology Stack
 
 ' Application Layer
 package "Application Layer" #lightblue {
-  rectangle "Spring Boot 3.2.0" as SpringBoot #lightblue
+  rectangle "Spring Boot 4.1.0" as SpringBoot #lightblue
   rectangle "Spring Security 6.2.0" as SpringSec #lightblue
   rectangle "Spring Data JPA 2023.1.0" as SpringData #lightblue
   rectangle "Spring Cloud Gateway" as SpringGW #lightblue

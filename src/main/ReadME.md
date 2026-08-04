@@ -21,7 +21,7 @@ The application follows Hexagonal Architecture (Ports & Adapters) with Domain-Dr
 ## Requirements
 
 - Java 26
-- Gradle 9.3.1+
+- Gradle 9.6.1+
 
 ## Running the Application
 

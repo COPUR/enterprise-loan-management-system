@@ -367,7 +367,7 @@ time ./build/native/enterprise-loan-management-native --version
 ### Documentation
 - [GraalVM Documentation](https://www.graalvm.org/docs/)
 - [Spring Native Guide](https://docs.spring.io/spring-native/docs/current/reference/htmlsingle/)
-- [Project Wiki](./docs/enterprise-governance/documentation/)
+- [Documentation Catalogue](../README.md)
 
 ### Getting Help
 1. Check the troubleshooting section above

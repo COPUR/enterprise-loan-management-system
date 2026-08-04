@@ -17,6 +17,7 @@ import {
   loadTopology,
   parseArgs,
   planSatisfiesMinimum,
+  renderOrganizationProfileFiles,
   renderRepositoryBootstrapFiles,
   renderPlan,
   repositoryProjectValues,
@@ -42,6 +43,7 @@ test("canonical topology defines valid DDD repository and deployment boundaries"
   assert.equal(topology.organization.minimumPlan, "team");
   assert.equal(topology.organization.settings.defaultRepositoryPermission, "none");
   assert.equal(topology.organization.repositoryDefaults.governanceReviewTeam, "architecture-governance");
+  assert.match(topology.organization.project.readme, /Cutover Gate/);
 });
 
 test("canonical topology assigns every UAE Open Finance v2 use case exactly once", () => {
@@ -207,11 +209,24 @@ test("repository bootstrap renders ownership and fail-closed governance metadata
   const repository = topology.repositories.find((candidate) => candidate.name === "platform-api-gateway");
   const files = renderRepositoryBootstrapFiles(topology.organization.login, repository);
   assert.match(files["README.md"], /API Edge/);
+  assert.match(files["README.md"], /production cutover is \*\*Not Started\*\*/);
+  assert.match(files["README.md"], /Java 26 and Spring Boot 4\.1/);
+  assert.match(files["README.md"], /Redis is cache-aside acceleration only/);
+  assert.match(files["README.md"], /Kubernetes and OpenShift/);
   assert.match(files["OWNERSHIP.yaml"], /owningTeam: "platform-runtime"/);
   assert.match(files[".github/CODEOWNERS"], /@fintechbankx\/platform-runtime/);
   assert.match(files[".github/workflows/governance.yml"], /actions\/checkout@v7/);
   assert.match(files[".github/workflows/governance.yml"], /cutoverGate: "Not Started"/);
   assert.equal(Object.keys(files).length, 8);
+});
+
+test("organization profile renders the governed catalogue and authority warning", () => {
+  const files = renderOrganizationProfileFiles(loadTopology());
+  assert.equal(Object.keys(files).length, 2);
+  assert.match(files["profile/README.md"], /FintechBankX/);
+  assert.match(files["profile/README.md"], /openfinance-payment-initiation-service/);
+  assert.match(files["profile/README.md"], /governance-architecture/);
+  assert.match(files["profile/README.md"], /cutover gate remains \*\*Not Started\*\*/);
 });
 
 test("managed-file reconciliation uses canonical Git blob identities", () => {

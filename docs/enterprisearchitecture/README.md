@@ -22,7 +22,7 @@ This directory organizes the active architecture repository using the canonical 
 
 ## Current Delivery State
 
-- The implemented build baseline is Java 25, Gradle 9.6.1 and Spring Boot 4.1.0.
+- The implemented build baseline is Java 26, Gradle 9.6.1 and Spring Boot 4.1.0.
 - The monorepo remains source and production authority.
 - The 34 target repositories are governed shells until service-specific extraction and cutover gates pass.
 - GitHub Project 1 governs portfolio/cutover readiness; Projects 2-5 partition all 54 execution stories.

@@ -469,10 +469,10 @@ All test executions generate comprehensive audit trails including:
 
 ### Additional Resources
 
-- [API Documentation](docs/API-Documentation.md)
-- [Architecture Guide](docs/architecture/README.md)
-- [Deployment Guide](docs/DEPLOYMENT.md)
-- [Security Guide](docs/SECURITY_IMPLEMENTATION_GUIDE.md)
+- [API Documentation](../../API_DOCUMENTATION_GUIDE.md)
+- [Architecture Guide](../../architecture/README.md)
+- [Deployment Guide](../../operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md)
+- [Security Guide](../compliance-security/ENTERPRISE_ANONYMITY_SECURITY_STANDARD.md)
 
 ### Getting Help
 

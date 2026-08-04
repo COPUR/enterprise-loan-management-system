@@ -298,6 +298,8 @@ export function validateTopology(topology) {
     if (repositoryDefaults[key] !== true) errors.push(`organization.repositoryDefaults.${key} must be true`);
   }
   if (!organization.project?.title) errors.push("organization.project.title is required");
+  if (!String(organization.project?.description ?? "").trim()) errors.push("organization.project.description is required");
+  if (!String(organization.project?.readme ?? "").trim()) errors.push("organization.project.readme is required");
   const statusOptions = organization.project?.statusOptions ?? [];
   if (statusOptions.length < 2) errors.push("organization.project.statusOptions requires at least two options");
   for (const option of statusOptions) {
@@ -605,6 +607,7 @@ function yamlString(value) {
 export function renderRepositoryBootstrapFiles(org, repository) {
   const packageRoot = repository.packageRoot ?? "not-applicable";
   const eventNamespace = repository.eventNamespace ?? "none";
+  const sourcePaths = repository.migration.sourcePaths.map((sourcePath) => `\`${sourcePath}\``).join(", ");
   const standardsUseCases = Array.isArray(repository.standardsUseCases) ? repository.standardsUseCases : null;
   const standardsReadmeRow = standardsUseCases === null
     ? ""
@@ -612,8 +615,17 @@ export function renderRepositoryBootstrapFiles(org, repository) {
   const standardsOwnershipLine = standardsUseCases === null
     ? ""
     : `standardsUseCases: [${standardsUseCases.map(yamlString).join(", ")}]\n`;
+  const runtimePosture = repository.deployable
+    ? "This boundary targets independent deployment on Kubernetes and OpenShift. Runtime promotion requires immutable images, external secret injection, least-privilege service accounts, health probes, resource limits, network policy, observability, rollback evidence, and an approved cutover gate."
+    : "This repository is a build-time, contract, library, infrastructure, or governance authority. It is not an independently deployed business runtime. Consumers must use released, versioned artifacts or governed configuration."
+  const eventPosture = repository.eventNamespace
+    ? `Durable business facts use the \`${repository.eventNamespace}\` namespace. Aggregate and outbox records commit in one local PostgreSQL transaction; Debezium publishes the outbox change to Kafka. Consumers use an inbox uniqueness constraint for at-least-once deduplication, and retries/DLTs must preserve correlation and trace headers.`
+    : "This boundary does not own a domain-event namespace. Any integration artifacts it produces must remain versioned and must not become an undeclared event authority.";
+  const javaPosture = repository.packageRoot
+    ? "Java modules target Java 26 and Spring Boot 4.1 where Spring runtime support applies. Domain code remains free of Spring and Jakarta Persistence annotations; infrastructure adapters own framework integration."
+    : "The implementation toolchain is repository-specific. Contract and governance repositories remain runtime-neutral unless an ADR explicitly introduces an implementation dependency.";
   const files = {
-    "README.md": `# ${repository.name}\n\n${repository.description}\n\n## Ownership\n\n| Attribute | Value |\n|---|---|\n| Bounded context | ${repository.boundedContext} |\n| Owning team | [@${org}/${repository.owningTeam}](https://github.com/orgs/${org}/teams/${repository.owningTeam}) |\n| Repository type | ${repository.kind} |\n| Portfolio | ${repository.portfolio} |\n${standardsReadmeRow}| Migration wave | ${repository.wave} |\n| Java package root | \`${packageRoot}\` |\n| Event namespace | \`${eventNamespace}\` |\n| Data authority | \`${repository.dataAuthority}\` |\n| Independently deployable | ${repository.deployable} |\n\n## Boundary\n\nThis repository owns one bounded context. Domain, application, and infrastructure are internal hexagonal layers and must not be split into separate repositories. Cross-context integration uses versioned APIs or events; cross-service database access is forbidden.\n\n## Migration State\n\nBootstrap governance is active. The monorepo remains source authority until the documented extraction, reconciliation, rollback, and cutover gates are approved.\n`,
+    "README.md": `# ${repository.name}\n\n${repository.description}\n\n> **Governance status:** repository bootstrap is active; production cutover is **Not Started**. [\`COPUR/enterprise-loan-management-system\`](https://github.com/COPUR/enterprise-loan-management-system) remains source authority until extraction, reconciliation, security, rollback, and human approval gates are complete.\n\n## Responsibility\n\n| Attribute | Value |\n|---|---|\n| Bounded context | ${repository.boundedContext} |\n| Owning team | [@${org}/${repository.owningTeam}](https://github.com/orgs/${org}/teams/${repository.owningTeam}) |\n| Repository type | ${repository.kind} |\n| Portfolio | ${repository.portfolio} |\n${standardsReadmeRow}| Migration wave | ${repository.wave} |\n| Migration mode | ${repository.migration.mode} |\n| Monorepo source paths | ${sourcePaths} |\n| Java package root | \`${packageRoot}\` |\n| Event namespace | \`${eventNamespace}\` |\n| Data authority | \`${repository.dataAuthority}\` |\n| Independently deployable | ${repository.deployable} |\n\n## Architecture Contract\n\nThis repository owns one bounded context. Domain, application, and infrastructure are internal hexagonal layers and must not be split into separate repositories. The aggregate root protects local invariants, one database transaction does not cross aggregate boundaries, and no service may read or write another service's database. Cross-context collaboration uses versioned OpenAPI/AsyncAPI contracts or canonical Kafka events through an explicit anti-corruption layer.\n\n${javaPosture}\n\n## Reliability and Data\n\n${eventPosture}\n\nPostgreSQL is authoritative for transactional state. Redis is cache-aside acceleration only and never participates in the transaction path or becomes a source of truth. Consumers must tolerate duplicate Kafka delivery and treat a unique inbox conflict as a successful no-op.\n\n## Security and Audit\n\nProvider APIs apply the governed FAPI 2.0 security profile, including sender-constrained access where required. PII is minimized before Kafka publication; Kafka Connect transformations and ACL adapters fail closed on missing classification, invalid schema, or unauthorized fields. Secrets are externally injected and are never committed to repository or Kubernetes manifests. Audit records retain tenant, subject, correlation, causation, event, and trace identifiers without logging raw regulated data.\n\n## Deployment and Operations\n\n${runtimePosture}\n\nOperational readiness requires metrics, structured logs, distributed traces, replication-slot and consumer-lag alerts, DLT recovery procedures, reconciliation evidence, and tested backup/restore and disaster recovery runbooks.\n\n## Delivery Gates\n\nChanges use signed commits, reviewed pull requests, conventional commit messages, contract compatibility checks, architecture tests, security scans, and at least 85% coverage for changed production code. Passing CI is evidence, not production authorization. Organization-wide decisions are maintained in [\`${org}/governance-architecture\`](https://github.com/${org}/governance-architecture).\n`,
     "OWNERSHIP.yaml": `schemaVersion: 1\nrepository: ${yamlString(repository.name)}\nboundedContext: ${yamlString(repository.boundedContext)}\n${standardsOwnershipLine}portfolio: ${yamlString(repository.portfolio)}\nkind: ${yamlString(repository.kind)}\nowningTeam: ${yamlString(repository.owningTeam)}\nwave: ${repository.wave}\npackageRoot: ${yamlString(repository.packageRoot)}\ndataAuthority: ${yamlString(repository.dataAuthority)}\neventNamespace: ${yamlString(repository.eventNamespace)}\ndeployable: ${repository.deployable}\nmigrationMode: ${yamlString(repository.migration.mode)}\nsourceAuthority: ${yamlString("COPUR/enterprise-loan-management-system")}\ncutoverGate: ${yamlString("Not Started")}\n`,
     ".github/CODEOWNERS": `* @${org}/${repository.owningTeam}\n\n/.github/ @${org}/${repository.owningTeam} @${org}/architecture-governance\n/OWNERSHIP.yaml @${org}/${repository.owningTeam} @${org}/architecture-governance\n/docs/adr/ @${org}/${repository.owningTeam} @${org}/architecture-governance\n`,
     ".github/SECURITY.md": `# Security Policy\n\nDo not disclose vulnerabilities in public issues. Use the repository Security tab to create a private security advisory and include the affected revision, impact, reproduction steps, and suggested mitigation.\n\nSecurity findings are triaged by the owning team and Architecture Governance. Regulatory, credential, PII, payment, consent, or cryptographic findings require immediate escalation through the approved incident channel.\n`,
@@ -623,6 +635,30 @@ export function renderRepositoryBootstrapFiles(org, repository) {
     "docs/adr/README.md": `# Architecture Decisions\n\nRecord repository-specific decisions here. Organization-wide decisions remain authoritative in \`${org}/governance-architecture\`.\n`,
   };
   return files;
+}
+
+export function renderOrganizationProfileFiles(topology) {
+  const { organization, repositories } = topology;
+  const portfolios = new Map();
+  for (const repository of repositories) {
+    if (!portfolios.has(repository.portfolio)) portfolios.set(repository.portfolio, []);
+    portfolios.get(repository.portfolio).push(repository);
+  }
+  const catalogue = [...portfolios.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([portfolio, entries]) => {
+      const links = entries
+        .sort((left, right) => left.name.localeCompare(right.name))
+        .map((repository) => `- [\`${repository.name}\`](https://github.com/${organization.login}/${repository.name}) - ${repository.boundedContext}`)
+        .join("\n");
+      return `### ${portfolio}\n\n${links}`;
+    })
+    .join("\n\n");
+  const profile = `# ${organization.displayName}\n\n${organization.displayName} is the governed organization for the Enterprise Loan Management and Open Finance platform. Its repositories align one bounded context or platform authority to one owning team and one independently governed lifecycle.\n\n> **Current authority:** the repositories below are governed extraction targets. [\`COPUR/enterprise-loan-management-system\`](https://github.com/COPUR/enterprise-loan-management-system) remains source authority, and every production cutover gate remains **Not Started** until evidence and human approvals are recorded.\n\n## Architecture Principles\n\n- Domain-Driven Design defines bounded contexts, aggregates, value objects, and explicit context maps.\n- Hexagonal architecture keeps domain code independent of Spring, persistence, messaging, and transport adapters.\n- PostgreSQL is the transactional source of truth; Redis is cache-aside acceleration only.\n- Aggregate state and outbox events commit atomically; Debezium and Kafka provide asynchronous integration.\n- Consumers use database inbox deduplication, bounded retries, DLT recovery, and idempotent side effects.\n- Versioned OpenAPI, AsyncAPI, and event schemas form the external contract; ACLs prevent model leakage.\n- PII handling, access control, secret injection, trace continuity, and immutable audit evidence fail closed.\n- Deployable services target Kubernetes and OpenShift with least privilege, external secrets, observability, and rollback gates.\n\n## Delivery Portfolio\n\nThe [Open Finance DDD Microservices Transformation project](https://github.com/orgs/${organization.login}/projects/1) is the portfolio authority. Execution projects separate security/compliance, platform/API governance, resilience, and event-integration delivery while retaining the canonical backlog in the source repository.\n\n## Repository Catalogue\n\n${catalogue}\n\n## Governance\n\nOrganization-wide ADRs, ownership policy, contract rules, and extraction gates are maintained in [\`${organization.login}/governance-architecture\`](https://github.com/${organization.login}/governance-architecture). Repository provisioning or a passing build does not by itself authorize production use.\n`;
+  return {
+    "README.md": `# Organization Profile\n\nThe member-visible organization profile is maintained in [\`profile/README.md\`](profile/README.md). Updates are generated from the governed DDD topology in [\`COPUR/enterprise-loan-management-system\`](https://github.com/COPUR/enterprise-loan-management-system).\n`,
+    "profile/README.md": profile,
+  };
 }
 
 function createGitObject(org, repositoryName, type, body) {
@@ -713,6 +749,49 @@ function ensureRepositoryBootstrap(org, repository, defaultBranch) {
     { input: JSON.stringify({ sha: commit.sha, force: false }) },
   );
   runGh(["api", "--method", "PATCH", `repos/${fullName}`, "-f", `default_branch=${defaultBranch}`]);
+  return "created";
+}
+
+function ensureOrganizationProfile(topology) {
+  const { organization } = topology;
+  const repository = {
+    name: ".github",
+    description: `${organization.displayName} organization profile and governed repository catalogue.`,
+    owningTeam: organization.repositoryDefaults.governanceReviewTeam,
+  };
+  ensureRepository(organization.login, repository);
+  ensureRepositorySettings(organization.login, repository, organization.repositoryDefaults);
+  ensureRepositorySecurity(organization.login, repository, organization.repositoryDefaults);
+  const fullName = `${organization.login}/${repository.name}`;
+  const existing = runGh(
+    ["api", `repos/${fullName}/git/ref/heads/${organization.defaultBranch}`],
+    { allowFailure: true },
+  );
+  const files = renderOrganizationProfileFiles(topology);
+  if (existing.status === 0) {
+    return updateRepositoryFiles(
+      organization.login,
+      repository.name,
+      organization.defaultBranch,
+      files,
+    ) ? "updated" : "existing";
+  }
+  if (!hasHttpStatus(existing, 404, 409)) {
+    throwGhFailure(existing, `could not inspect ${fullName}:${organization.defaultBranch}`);
+  }
+  const initial = runGhJson(
+    ["api", "--method", "PUT", `repos/${fullName}/contents/README.md`, "--input", "-"],
+    {
+      input: JSON.stringify({
+        message: "docs: initialize organization profile",
+        content: Buffer.from(files["README.md"], "utf8").toString("base64"),
+      }),
+    },
+  );
+  const headSha = initial.commit?.sha;
+  if (!headSha) throw new Error(`${fullName}: initial commit SHA was not returned`);
+  runGh(["api", "--method", "PATCH", `repos/${fullName}`, "-f", `default_branch=${organization.defaultBranch}`]);
+  updateRepositoryFiles(organization.login, repository.name, organization.defaultBranch, files);
   return "created";
 }
 
@@ -893,16 +972,14 @@ export function applyOrganizationGovernance(topology, plan, { confirmOrg = "" } 
     }
   }
   const projectNumber = ensureProject(plan.organization, organization.project);
-  runGh([
-    "project", "edit", String(projectNumber), "--owner", plan.organization,
-    "--description", organization.project.description, "--visibility", "PRIVATE",
-  ]);
+  ensureProjectMetadata(plan.organization, projectNumber, organization.project);
   ensureProjectFields(plan.organization, projectNumber, organization.project.fields);
   ensureProjectStatus(plan.organization, projectNumber, organization.project.statusOptions);
   ensureProjectViews(plan.organization, projectNumber, organization.project.views);
   for (const team of topology.teams) {
     runGh(["project", "link", String(projectNumber), "--owner", plan.organization, "--team", team.slug]);
   }
+  const organizationProfile = ensureOrganizationProfile(topology);
   let initialized = 0;
   let updated = 0;
   for (const repository of plan.repositories) {
@@ -932,6 +1009,7 @@ export function applyOrganizationGovernance(topology, plan, { confirmOrg = "" } 
     initialized,
     updated,
     blockers,
+    organizationProfile,
   };
 }
 
@@ -943,6 +1021,7 @@ export function applyPortfolio(topology, { org = "", confirmOrg = "" } = {}) {
   runGh(["auth", "status"]);
   runGh(["api", `orgs/${organization}`]);
   const projectNumber = ensureProject(organization, topology.organization.project);
+  ensureProjectMetadata(organization, projectNumber, topology.organization.project);
   ensureProjectFields(organization, projectNumber, topology.organization.project.fields);
   ensureProjectStatus(organization, projectNumber, topology.organization.project.statusOptions);
   ensureProjectViews(organization, projectNumber, topology.organization.project.views);
@@ -1023,6 +1102,7 @@ export function applyPlan(plan, { confirmOrg = "" } = {}) {
   for (const team of plan.teams) ensureTeam(plan.organization, team);
   for (const repository of plan.repositories) ensureRepository(plan.organization, repository);
   const projectNumber = ensureProject(plan.organization, plan.project);
+  ensureProjectMetadata(plan.organization, projectNumber, plan.project);
   ensureProjectFields(plan.organization, projectNumber, plan.project.fields);
   for (const repository of plan.repositories) {
     runGh([
@@ -1093,7 +1173,7 @@ export function main(argv = process.argv.slice(2)) {
   if (args.command === "govern") {
     const result = applyOrganizationGovernance(topology, plan, { confirmOrg: args.confirmOrg });
     process.stdout.write(
-      `Governed ${result.repositories} repositories and ${result.teams} teams; initialized ${result.initialized}; updated ${result.updated}; project ${result.projectNumber}\n`,
+      `Governed ${result.repositories} repositories and ${result.teams} teams; initialized ${result.initialized}; updated ${result.updated}; organization profile ${result.organizationProfile}; project ${result.projectNumber}\n`,
     );
     for (const blocker of result.blockers) process.stdout.write(`BLOCKED: ${blocker}\n`);
     return result.blockers.length === 0 ? 0 : 2;

@@ -1,6 +1,6 @@
 # GitHub Organization Control Audit
 
-Date: 2026-08-03
+Date: 2026-08-04 (supersedes the 2026-08-03 evidence snapshot in place)
 
 Organization: `fintechbankx`
 
@@ -8,7 +8,7 @@ Authority: `governance/github/organization-topology.yaml` and ADR-017
 
 ## Decision
 
-All 34 repository shells in the approved DDD topology are administratively provisioned and governed within the capabilities of the current GitHub Free plan. This does not authorize source extraction, implementation pull requests, credentials, data, traffic, releases, or production cutover. Those activities remain blocked until the subscription, security, ownership, and 2FA gates below are closed.
+All 34 repository shells in the approved DDD topology plus the special `.github` organization-profile repository are administratively provisioned and governed within the capabilities of the current GitHub Free plan. Their READMEs and all five GitHub Project READMEs are reconciled from local authority and verified byte-for-byte. This does not authorize source extraction, implementation pull requests, credentials, data, traffic, releases, or production cutover. Those activities remain blocked until the subscription, security, ownership, and 2FA gates below are closed.
 
 ## Control Results
 
@@ -23,6 +23,8 @@ All 34 repository shells in the approved DDD topology are administratively provi
 | Ownership | PASS | Owning team has write; `architecture-governance` has scoped CODEOWNERS review access |
 | Merge policy | PASS | Squash only; merge commits and rebase merge disabled; merged branches deleted |
 | Repository metadata | PASS | README, `OWNERSHIP.yaml`, CODEOWNERS, security policy, PR template, Dependabot, ADR root |
+| Organization profile | PASS | Private `fintechbankx/.github` repository created with governed root and member-visible `profile/README.md` catalogue |
+| README reconciliation | PASS | All 34 DDD repository READMEs and both organization-profile README files match the generated authority with `mismatches=0`; all state source authority and `Cutover Gate: Not Started` |
 | Governance workflow | PASS | `ci/governance` baseline uses official `actions/checkout@v7`; representative run succeeded |
 | Idempotent reconciliation | PASS | Full-topology provisioning converged; the latest UAE standards metadata pass reported `initialized 0; updated 0` across all 18 Open Finance repositories and 11 teams |
 | Standards use-case traceability | PASS | UC001-UC015 have one primary owner across 14 standards-facing services; missing, duplicate and unknown IDs fail topology validation; README and `OWNERSHIP.yaml` metadata are reconciled across all 18 Open Finance repositories |
@@ -31,10 +33,11 @@ All 34 repository shells in the approved DDD topology are administratively provi
 | Project governance fields | PASS | Wave, Bounded Context, Repository Type, Owning Team, Cutover Gate, Risk, Target |
 | Project views | PASS | Portfolio Roadmap, Service Extraction Board, Regulatory Readiness, Team Workload, Cutover Dashboard |
 | Project linkage | PASS | All 34 repositories and all 11 teams are linked to Project `#1` |
+| Project READMEs | PASS | Portfolio Project `#1` and execution Projects `#2` through `#5` match the governed README authority with `mismatches=0` |
 | Portfolio assignment | PASS | All 34 topology repositories have Project items with Status, Wave, Bounded Context, Repository Type, Owning Team, Cutover Gate, Risk, and Target; repeat execution created 0 duplicate items |
 | ADM transition backlog | PASS | Project `#1` contains the 12 governed `ST-043` through `ST-054` implementation items in addition to the 34 repository portfolio items; all 12 carry ownership, wave, risk and target metadata, remain at `Cutover Gate: Not Started`, and repeat synchronization created 0 duplicate items |
 | Execution project portfolio | PASS | Private Projects `#2` through `#5` partition EP-001 through EP-015 and ST-001 through ST-054 exactly once in a 14/16/12/12 split; every item has governed planning metadata and `Delivery Gate: Not Started`; repeat reconciliation created 0 duplicate items |
-| Vulnerability alerts and automated fixes | PASS | Enablement API completed for all 34 repositories |
+| Vulnerability alerts and automated fixes | PASS | Enablement API completed for all 34 DDD repositories and the `.github` profile repository |
 | Production authority | BLOCKED | Repository shells contain governance scaffolding only; no service source, history, credentials, data, event authority, or traffic has moved from the monorepo |
 | Private repository rulesets | BLOCKED | GitHub API returns `403 Upgrade to GitHub Team to enable this feature` |
 | CodeQL, secret scanning, push protection | BLOCKED | Private-repository enforcement requires the appropriate GitHub Team/Enterprise security capability |
