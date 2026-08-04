@@ -759,7 +759,7 @@ benefits:
 | Standard | Implementation | Services | Compliance Level |
 |----------|----------------|----------|------------------|
 | **FAPI 2.0** | Financial-grade API security | OpenFinance controllers | Full compliance |
-| **OAuth2.1 + PKCE** | Modern authentication | All authenticated services | Production ready |
+| **OAuth2.1 + PKCE** | Modern authentication | All authenticated services | Implementation baseline; conformance evidence required |
 | **DPoP (RFC 9449)** | Token binding | FAPI 2.0 endpoints | Implemented |
 | **mTLS** | Mutual TLS authentication | External integrations | Enforced |
 | **RBAC** | Role-based access control | All services | Comprehensive |

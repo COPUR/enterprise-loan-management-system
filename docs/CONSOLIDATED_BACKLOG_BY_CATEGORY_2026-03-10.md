@@ -1,7 +1,7 @@
 # Consolidated Backlog by Category (Single Planning View)
 
 Date Baseline: 2026-03-10
-Last Synced: 2026-03-19
+Last Synced: 2026-08-03
 Source of truth: `docs/GENERAL_BACKLOG.md`
 
 ## Purpose
@@ -61,6 +61,26 @@ This document provides a category-based planning view of the enterprise backlog 
 |---|---|---|---|
 | Critical Service Blast Radius Governance | P0 | EP-014 Blast Radius and Cell Architecture | ST-037, ST-038 |
 | Cell-Based Multi-AZ Pilot | P0/P1 | EP-014 Blast Radius and Cell Architecture | ST-039, ST-040, ST-041, ST-042 |
+
+### 7) Open Finance Event Integration Industrialization
+
+| Category | Priority | Epic | Stories |
+|---|---|---|---|
+| Connector and Contract Governance | P0 | EP-015 Open Finance Event Integration Industrialization | ST-043, ST-045, ST-046 |
+| Kafka Resource and Command Rollout | P0/P1 | EP-015 Open Finance Event Integration Industrialization | ST-044, ST-047, ST-051 |
+| Projection and Legacy CDC Integration | P1 | EP-015 Open Finance Event Integration Industrialization | ST-048, ST-049 |
+| Eventing Observability and Recovery | P1 | EP-015 Open Finance Event Integration Industrialization | ST-050, ST-052 |
+| Bounded-Context Decisions | P0 | EP-015 Open Finance Event Integration Industrialization | ST-053, ST-054 |
+
+## Added in This Sync (2026-08-03)
+
+- EP-015: Open Finance Event Integration Industrialization.
+- ST-043 through ST-052: Connector, Kafka, CDC bridge, DLT, observability and recovery delivery.
+- ST-053 and ST-054: Remittance and Product Lead bounded-context ADRs.
+- ADM closure, transition backlog and retrospective:
+  - `docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md`
+  - `docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md`
+  - `docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_RETROSPECTIVE_2026-08-03.md`
 
 ## Newly Added in This Sync (2026-03-19)
 

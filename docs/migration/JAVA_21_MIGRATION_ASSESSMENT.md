@@ -1,5 +1,7 @@
 # Java 21 Migration Assessment and Implementation Plan
 
+> Historical migration assessment. The current application baseline is Java 25, Gradle 9.6.1 and Spring Boot 4.1.0. This file preserves the Java 17-to-21 decision record.
+
 ## Executive Summary
 
 This document outlines the comprehensive migration from Java 17 to Java 21 for the Enterprise Loan Management System. The migration leverages Java 21's LTS features including Virtual Threads, Pattern Matching, Record Patterns, and enhanced security capabilities specifically for banking applications.

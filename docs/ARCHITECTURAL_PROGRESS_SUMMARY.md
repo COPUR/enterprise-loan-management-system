@@ -1,5 +1,7 @@
 #  Architectural Progress Summary
 
+> Historical progress snapshot. Its Java 23/Spring Boot 3 baseline is superseded by Java 25/Spring Boot 4.1.0 and the 2026-08-03 project status.
+
 ## Executive Summary
 
 This document summarizes the comprehensive architectural refactoring undertaken to address critical architectural debt and implement proper hexagonal architecture with Domain-Driven Design (DDD) principles in the enterprise banking system.

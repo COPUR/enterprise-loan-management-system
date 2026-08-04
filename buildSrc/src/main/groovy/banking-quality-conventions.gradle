@@ -87,7 +87,7 @@ tasks.withType(org.gradle.api.plugins.quality.Pmd).configureEach {
 
 // Checkstyle configuration  
 checkstyle {
-    toolVersion = '10.12.4'
+    toolVersion = '13.9.0'
     configFile = file("${rootProject.projectDir}/config/checkstyle/banking-checkstyle.xml")
     ignoreFailures = false
     maxWarnings = 0

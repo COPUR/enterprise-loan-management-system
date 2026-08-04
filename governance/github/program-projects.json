@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "organization": "fintechbankx",
+  "portfolioProjectNumber": 1,
+  "sourceBacklog": "docs/GENERAL_BACKLOG.md",
+  "projects": [
+    {
+      "key": "security-identity-compliance",
+      "title": "Security, Identity and Compliance Delivery",
+      "description": "Execution backlog for identity, DPoP, zero trust, authorization, compliance and data-contract controls.",
+      "readme": "# Security, Identity and Compliance Delivery\n\nExecution project for EP-001, EP-002, EP-003, EP-004 and EP-013. Status is evidence-derived and conservative. A backlog item is not production authorization; Delivery Gate remains Not Started until its acceptance evidence and human approvals are recorded.",
+      "epics": ["EP-001", "EP-002", "EP-003", "EP-004", "EP-013"]
+    },
+    {
+      "key": "platform-observability-api-governance",
+      "title": "Platform, Observability and API Governance Delivery",
+      "description": "Execution backlog for observability, delivery gates, repository hygiene, contracts, IaC, GitOps and API governance.",
+      "readme": "# Platform, Observability and API Governance Delivery\n\nExecution project for EP-005, EP-006, EP-007, EP-008, EP-009, EP-011 and EP-012. Historical completion claims are treated as evidence inputs, not automatic closure. Delivery Gate remains Not Started until current controls are verified.",
+      "epics": ["EP-005", "EP-006", "EP-007", "EP-008", "EP-009", "EP-011", "EP-012"]
+    },
+    {
+      "key": "resilience-cell-architecture",
+      "title": "Resilience and Cell Architecture Delivery",
+      "description": "Execution backlog for degraded modes, rollout safety, blast-radius governance, cells and disaster drills.",
+      "readme": "# Resilience and Cell Architecture Delivery\n\nExecution project for EP-010 and EP-014. ST-039 is In Progress because its current tracker records unfinished staging/prod-dr drills and approvals. No local drill or document alone advances a production gate.",
+      "epics": ["EP-010", "EP-014"]
+    },
+    {
+      "key": "open-finance-event-integration",
+      "title": "Open Finance Event Integration Delivery",
+      "description": "Execution backlog for EP-015 outbox, Debezium, Kafka, ACL, projection, DLT and recovery delivery.",
+      "readme": "# Open Finance Event Integration Delivery\n\nExecution project for ADM transition epic EP-015 and ST-043 through ST-054. Ready means architecture-ready for planning only. Formal planning acceptance, security controls, human approval and production evidence remain required.",
+      "epics": ["EP-015"]
+    }
+  ],
+  "statusOverrides": {
+    "ST-039": {
+      "status": "In Progress",
+      "evidence": "docs/enterprisearchitecture/project-management/ST-039_PILOT_EXECUTION_TRACKER.md"
+    },
+    "ST-043": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    },
+    "ST-045": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    },
+    "ST-053": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    },
+    "ST-054": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    }
+  }
+}

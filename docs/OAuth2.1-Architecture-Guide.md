@@ -35,7 +35,7 @@ The system provides multi-layered security architecture with identity federation
 - **Temporal Access Control** with role expiration and review cycles
 - **12-Factor App** methodology for cloud-native deployment
 
-![OAuth2.1 Architecture Overview](generated-diagrams/OAuth2.1%20Architecture%20Overview_v1.0.0.svg)
+![FAPI 2.0 and DPoP Architecture](diagrams/FAPI%202.0%20%2B%20DPoP%20Security%20Architecture.svg)
 
 ---
 
@@ -93,7 +93,7 @@ The system provides multi-layered security architecture with identity federation
 
 The system implements OAuth2.1 Authorization Code Flow with PKCE for enhanced security:
 
-![OAuth2.1 Authentication Sequence](generated-diagrams/OAuth2.1%20Authentication%20%26%20Authorization%20Sequence_v1.0.0.svg)
+[API flow diagrams](architecture/api-flow-diagrams.md)
 
 ### Step-by-Step Process
 
@@ -278,7 +278,7 @@ CREATE TABLE party_groups (
 
 ### Domain Model
 
-![Domain Model](generated-diagrams/Domain%20Model_v1.0.0.svg)
+![Bounded Context Model](images/security/bounded-context-map.svg)
 
 The domain model shows the complete Party Data Management bounded context with:
 
@@ -528,4 +528,4 @@ Key benefits achieved:
 - **Scalability** through microservices architecture
 - **Maintainability** via 12-Factor App methodology
 
-For technical support or questions, please refer to the [API Documentation](API-Documentation.md) or contact the Security Architecture team.
+For technical support or questions, refer to the [API Documentation Guide](API_DOCUMENTATION_GUIDE.md) or contact the Security Architecture team.

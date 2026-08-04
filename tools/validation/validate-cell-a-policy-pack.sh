@@ -15,7 +15,16 @@ fi
 assert_pattern() {
   local label="$1"
   local pattern="$2"
-  if ! rg -n --pcre2 --multiline "$pattern" "$POLICY_FILE" >/dev/null; then
+  if ! python3 - "$pattern" "$POLICY_FILE" <<'PY'
+import pathlib
+import re
+import sys
+
+pattern = sys.argv[1]
+policy = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+raise SystemExit(0 if re.search(pattern, policy, re.MULTILINE) else 1)
+PY
+  then
     echo "❌ Missing control: ${label}"
     echo "   Pattern: ${pattern}"
     exit 1

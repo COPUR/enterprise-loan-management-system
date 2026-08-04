@@ -1,5 +1,7 @@
 # Java 21 Migration Guide for Enterprise Banking Systems
 
+> Historical migration guide. The current application baseline is Java 25, Gradle 9.6.1 and Spring Boot 4.1.0; commands and measurements below describe the earlier Java 21 transition.
+
 ## Overview
 
 This comprehensive guide documents the successful migration of the Enterprise Loan Management System from Java 17 to Java 21, showcasing the implementation of cutting-edge Java features specifically optimized for banking operations.
