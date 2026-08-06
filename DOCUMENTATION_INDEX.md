@@ -140,7 +140,7 @@ Documents organized under **docs/enterprisearchitecture/project-management/**:
 
 ### 🔧 For DevOps/SRE
 - [Technology Radar](docs/enterprisearchitecture/technology-radar/current-stack.md) - Technology stack
-- [Deployment Guide](docs/DEPLOYMENT_GUIDE_COMPREHENSIVE.md) - Infrastructure deployment
+- [Kubernetes/OpenShift Deployment](docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md) - Infrastructure deployment target and evidence gates
 - [Knowledge Transfer](docs/KNOWLEDGE_TRANSFER.md) - System overview and operations
 
 ### 🛡️ For Security/Compliance
@@ -294,9 +294,9 @@ The system is designed for continuous evolution with:
 
 ---
 
-**Project Status**: ✅ **PRODUCTION READY**  
-**Documentation Status**: ✅ **COMPLETE**  
-**Last Updated**: February 2026  
-**Next Review**: April 2026
+**Project Status**: Productionization and bounded-context extraction in progress.
+**Documentation Status**: Current sources are indexed; historical sources are retained as evidence.
+**Last Updated**: August 2026
+**Next Review**: On the next architecture or baseline change.
 
 For detailed information, start with the [TOGAF Enterprise Architecture README](docs/enterprisearchitecture/README.md).

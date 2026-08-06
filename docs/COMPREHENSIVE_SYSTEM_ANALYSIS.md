@@ -1,6 +1,6 @@
 # Enterprise Loan Management System - Comprehensive Analysis Report
 
-> Historical system snapshot. The current baseline is Java 25, Gradle 9.6.1 and Spring Boot 4.1.0; see the current architecture catalogue and project status.
+> Historical system snapshot. The current baseline is Java 26, Gradle 9.6.1 and Spring Boot 4.1.0; see the current architecture catalogue and project status.
 
 ## 📋 Executive Summary
 

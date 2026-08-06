@@ -1,6 +1,6 @@
 # Migration Task List: Gradle 8.14.13 & Java 24 with Project Guardrails
 
-> Historical migration plan. The implemented repository baseline is now Gradle 9.6.1, Java 25 and Spring Boot 4.1.0. Open checklist items below are not the active delivery backlog.
+> Historical migration plan. The implemented repository baseline is now Gradle 9.6.1, Java 26 and Spring Boot 4.1.0. Open checklist items below are not the active delivery backlog.
 
 ## 📋 **Executive Summary**
 

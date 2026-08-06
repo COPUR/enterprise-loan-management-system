@@ -3,7 +3,7 @@
 ## Status
 **Accepted** - December 2024; Java 26 baseline amendment - August 2026
 
-Technology baseline note: the multi-stage decision remains accepted, but its JDK/Gradle image examples are historical and are superseded by [ADR-016](ADR-016-spring-boot-4-platform-contract.md) and the current Java 25/Gradle 9.6.1 build configuration.
+Technology baseline note: the multi-stage decision remains accepted, but its JDK/Gradle image examples are historical and are superseded by [ADR-016](ADR-016-spring-boot-4-platform-contract.md) and the current Java 26/Gradle 9.6.1 build configuration.
 
 ## Context
 

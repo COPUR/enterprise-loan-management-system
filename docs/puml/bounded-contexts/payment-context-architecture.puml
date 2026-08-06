@@ -1,143 +1,75 @@
 @startuml payment-context-architecture
 !theme spacelab
-title Payment Context - Real-time Payment Processing Architecture
 
-skinparam componentStyle rectangle
-skinparam backgroundColor white
-skinparam component {
-    BackgroundColor LightCyan
-    BorderColor DarkCyan
+title Payment Context - Hexagonal, Outbox, Inbox, and Retry Architecture
+
+legend top
+Payment owns payment state and never shares its persistence model. Commands are
+processed at least once, deduplicated through the local inbox, and leave the
+context through the transactional outbox rather than an application Kafka publish.
+endlegend
+
+package "Driving adapters" #lightblue {
+  component "FAPI payment REST adapter" as rest
+  component "payment-execution.v1\nKafka consumer" as consumer
+  component "DLT management API" as dlt_api
 }
 
-package "External Payment Networks" as networks {
-    component [ACH Network] as ach
-    component [Wire Network] as wire
-    component [Card Networks] as cards
-    component [Digital Wallets] as wallets
-    component [CBDC Network] as cbdc
+package "Application layer" #lightgreen {
+  component "Initiate payment use case" as initiate
+  component "Execute payment command use case" as execute
+  component "Inbox coordinator\nunique event_id + consumer_group" as inbox
+  component "Idempotency coordinator" as idempotency
+  interface "Payment ports" as ports
 }
 
-package "Fraud & Risk Services" as fraud {
-    component [Fraud Detection] as fd
-    component [AML Screening] as aml
-    component [Risk Scoring] as rs
-    component [Behavioral Analysis] as ba
+package "Pure domain layer" #lightyellow {
+  component "Payment aggregate" as payment
+  component "Payment policies\nand state transitions" as policies
+  component "Payment domain events" as domain_events
 }
 
-package "Payment Context" as pc {
-    package "Application Services" as app {
-        component [PaymentOrchestrator] as po
-        component [FraudValidationService] as fvs
-        component [SettlementService] as ss
-        component [ReconciliationService] as recon
-        component [RefundService] as refund
-    }
-    
-    package "Domain Model" as domain {
-        component [Payment] as payment
-        component [PaymentMethod] as method
-        component [Transaction] as txn
-        component [Settlement] as settlement
-        component [PaymentState] as state
-    }
-    
-    package "Infrastructure" as infra {
-        database "Payment Store" as paydb
-        database "Event Store" as eventdb
-        component [Redis Cache] as cache
-        component [Kafka Streams] as streams
-    }
+package "Driven adapters" #lightcyan {
+  component "PostgreSQL transaction adapter\npayment + inbox + outbox" as persistence
+  component "Payee, core ledger, AML,\nand fraud ACLs" as acl
+  component "Redis cache-aside adapter" as cache
+  component "Telemetry adapter" as telemetry
 }
 
-package "Real-time Features" as realtime {
-    component [Server-Sent Events] as sse
-    component [WebSocket Gateway] as ws
-    component [Push Notifications] as push
+package "Integration and data" #lightgray {
+  database "Payment-owned PostgreSQL\npayment, inbox, idempotency, audit, event_outbox" as database
+  component "Debezium Connect\nOpen Finance ACL SMT" as connect
+  queue "Kafka\ncommands, facts, 1m/15m retries, DLT" as kafka
+  database "Redis" as redis
+  component "Payment rail, CoP, AML,\nfraud, and core ledger providers" as providers
 }
 
-package "Compliance & Reporting" as compliance {
-    component [Regulatory Reports] as reports
-    component [Audit Logger] as audit
-    component [Transaction Monitor] as monitor
-}
+rest --> initiate : idempotent payment intent
+consumer --> inbox : event envelope
+inbox --> execute : first delivery only
+dlt_api --> kafka : reviewed replay or discard
+initiate --> idempotency
+initiate --> payment
+execute --> payment
+payment --> policies
+payment --> domain_events
+initiate --> ports
+execute --> ports
+persistence --> ports : implements persistence/outbox
+acl --> ports : implements external provider ports
+cache --> ports : implements cache port
+telemetry --> ports : implements telemetry port
+persistence --> database : one local transaction
+acl --> providers : translated, policy-bound request
+cache --> redis : cache-aside only
+database --> connect : committed event_outbox WAL
+connect --> kafka : validated and PII-minimized records
+kafka --> consumer : at-least-once delivery
 
-' Main payment flow
-po --> fvs : validate
-po --> payment : create
-po --> ss : settle
-fvs --> fd : screen
-fvs --> aml : check
-fvs --> rs : score
-
-' Payment processing
-payment --> method
-payment --> txn
-payment --> state
-ss --> settlement
-ss --> networks
-
-' External integrations
-po --> ach : ACH payments
-po --> wire : Wire transfers
-po --> cards : Card payments
-po --> wallets : Digital wallet
-po --> cbdc : CBDC payments
-
-' Fraud and risk
-fvs --> ba : analyze behavior
-fd --> cache : fraud scores
-aml --> monitor : monitor
-
-' Real-time updates
-po --> sse : status updates
-po --> ws : real-time events
-po --> push : notifications
-
-' Data persistence
-payment --> paydb
-txn --> paydb
-settlement --> paydb
-po --> eventdb : events
-po --> streams : event streaming
-
-' Compliance
-po --> audit : log transactions
-ss --> reports : regulatory data
-monitor --> compliance
-
-' Reconciliation
-recon --> paydb : payment data
-recon --> networks : network data
-recon --> reports : reconciliation
-
-' Refunds
-refund --> payment : refund request
-refund --> networks : process refund
-refund --> audit : log refund
-
-note right of domain
-    Payment Domain:
-    • Payment Aggregates
-    • State Machine Pattern
-    • Idempotency Support
-    • Multi-currency Support
-    • Fee Calculations
-end note
-
-note bottom of realtime
-    Real-time Capabilities:
-    • Server-Sent Events (SSE)
-    • WebSocket connections
-    • Push notifications
-    • Live payment tracking
-end note
-
-note left of fraud
-    Fraud Prevention:
-    • Real-time screening
-    • ML-based detection
-    • Behavioral analysis
-    • Risk-based authentication
-end note
+legend bottom
+Retries do not repeat a settled payment: duplicate inbox inserts are swallowed as
+successful no-ops. Malformed or exhausted messages go to the DLT with trace and
+failure metadata; any replay is authorized and audit-recorded.
+endlegend
 
 @enduml

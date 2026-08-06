@@ -3,6 +3,11 @@
 
 title MasruFi Framework - Integration Architecture & Extension Model
 
+legend top
+Reference framework integration model. A host context reaches framework features
+through an explicit adapter and maintains ownership of its own authority.
+endlegend
+
 ' Host Enterprise Banking System
 package "Host Enterprise Banking System" #lightsteelblue {
   rectangle "Enterprise Loan Management" as EnterpriseCore #lightsteelblue

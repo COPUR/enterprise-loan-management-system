@@ -43,7 +43,7 @@ The status policy deliberately resolves conflicting repository history conservat
 - ST-043, ST-045, ST-053 and ST-054 are `Ready` only because the 2026-08-03 ADM backlog identifies them as architecture-ready for planning.
 - The remaining 49 stories stay in `Backlog` until owners attach current acceptance evidence.
 
-Relevant history includes the Java 25/Spring Boot 4.1 baseline, DDD organization topology, repository provisioning, portfolio assignment, UAE standards ownership, Kafka/Debezium analysis and ADM closure commits. Git history is supporting evidence; the manifest and canonical backlog remain the repeatable control inputs.
+Relevant history includes the Java 26/Spring Boot 4.1 baseline, DDD organization topology, repository provisioning, portfolio assignment, UAE standards ownership, Kafka/Debezium analysis and ADM closure commits. Git history is supporting evidence; the manifest and canonical backlog remain the repeatable control inputs.
 
 ## 5. Workflow Controls
 

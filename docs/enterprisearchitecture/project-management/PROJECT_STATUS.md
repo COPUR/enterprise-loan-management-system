@@ -7,7 +7,7 @@ The Enterprise Loan Management System is in an active productionization and repo
 ## 🔄 **Recent Execution Update (August 2026)**
 
 ### **Build and Runtime Baseline**
-- ✅ Upgraded Gradle wrapper to `9.4.0`
+- ✅ Upgraded Gradle wrapper to `9.6.1`
 - ✅ Standardized local/CI runtime on `OpenJDK 26`
 - ✅ Aligned framework dependencies to `Spring Boot 4.1.0` + `Spring Cloud 2025.1.2`
 
@@ -44,11 +44,15 @@ The Enterprise Loan Management System is in an active productionization and repo
 - **Security posture**: active hardening and evidence collection; no blanket compliance claim
 - **5 Convention Plugins**: Standardized build processes
 - **2 Banking Frameworks**: MasruFi and AmanahFi integration
-- **Current Build Baseline**: Gradle `9.4.0` + OpenJDK `26`
+- **Current Build Baseline**: Gradle `9.6.1` + OpenJDK `26`
 
 ---
 
-## 📅 **Project Timeline**
+## 📅 **Historical Project Timeline (Superseded Evidence)**
+
+The following sections preserve earlier delivery snapshots. Their completion and
+production-readiness claims are historical statements, not the current release
+decision. The executive summary and current baseline above take precedence.
 
 ### **Phase 0: Initial Development & Analysis**
 *Timeline: Pre-January 2025*
@@ -318,9 +322,9 @@ Enterprise Loan Management System
 
 ---
 
-## 🚀 **Current Status: Production Ready**
+## Historical Readiness Claim - Not Current
 
-### **Enterprise Readiness Checklist**
+### Historical Readiness Checklist
 - ✅ **Code Quality**: 170+ tests, 80% coverage minimum
 - ✅ **Security**: 100% compliance, zero hardcoded credentials
 - ✅ **Architecture**: Clean, maintainable, scalable design
@@ -328,7 +332,7 @@ Enterprise Loan Management System
 - ✅ **Performance**: Optimized build and runtime performance
 - ✅ **Compliance**: Banking regulations and Islamic finance standards
 
-### **Deployment Readiness**
+### Historical Deployment Readiness
 - ✅ **Environment Configuration**: `.env.template` with security guidelines
 - ✅ **Container Architecture**: Complete Docker infrastructure
 - ✅ **CI/CD Pipeline**: Automated build, test, and deployment
@@ -340,7 +344,7 @@ Enterprise Loan Management System
 
 ## 🛣️ **Future Roadmap**
 
-### **Phase 2: Version Catalog Migration** (Resumed - In Progress)
+### Historical Phase 2: Version Catalog Migration
 - [x] Implement gradle/libs.versions.toml
 - [x] Migrate shared modules to convention plugins baseline
 - [x] Restore PMD execution compatibility on Gradle 9.6.1
@@ -429,10 +433,12 @@ The Enterprise Loan Management System has successfully achieved all development 
 - ✅ **Production-Ready Architecture** (scalable microservices)
 - ✅ **Comprehensive Documentation** (complete guides and APIs)
 
-The system demonstrates enterprise-grade quality, security, and maintainability standards suitable for production banking environments.
+This historical snapshot does not establish present production suitability. The
+current productionization gates, unresolved risks, and required evidence are
+maintained in the executive summary and active backlog.
 
 ---
 
-*Last Updated: January 22, 2025*  
-*Status: Production Ready*  
-*Next Phase: Version Catalog Migration*
+*Historical snapshot date: January 22, 2025*
+*Current status: Productionization and bounded-context extraction in progress*
+*Current baseline: Gradle 9.6.1, OpenJDK 26, Spring Boot 4.1.0*

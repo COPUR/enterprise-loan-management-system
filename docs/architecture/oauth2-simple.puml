@@ -1,64 +1,47 @@
-@startuml OAuth2.1 Architecture Overview
+@startuml oauth2-simple
 !theme plain
 
-title OAuth2.1 Authentication & Authorization Architecture\nEnterprise Banking System
+title FAPI 2.0 Authorization and API Invocation
 
-package "Client Applications" {
-    [Web Banking App] as WEB
-    [Mobile App] as MOBILE
-    [Third Party Apps] as THIRD_PARTY
-}
+actor "Customer" as customer
+participant "Licensed TPP" as tpp
+participant "API Gateway" as gateway
+participant "Identity and Trust\nKeycloak / PKI" as identity
+participant "Consent Authority" as consent
+database "Consent-owned PostgreSQL\nconsent + audit + outbox" as consent_db
+participant "Protected bounded context" as service
+database "Service-owned PostgreSQL" as service_db
+database "DPoP replay store\nTTL only" as replay
 
-package "OAuth2.1 Identity Layer" {
-    [Keycloak OAuth2.1 Server] as KEYCLOAK
-    [LDAP Identity Provider] as LDAP
-    [Party Data Management] as PARTY_DB
-}
+legend top
+Target sequence. Authentication, authorization, consent, and resource access are
+separate decisions. Runtime secrets and certificates are injected externally;
+Redis may be used as a bounded cache but does not become authorization authority.
+endlegend
 
-package "Banking Application" {
-    [API Gateway] as GATEWAY
-    [Banking Services] as BANKING
-    [Authorization Service] as AUTH_SERVICE
-}
+tpp -> gateway : PAR / authorization request\nPKCE, signed request object, DPoP key
+gateway -> identity : authenticate client and validate mTLS certificate
+identity --> gateway : participant identity and trust claims
+gateway -> consent : create scoped consent proposal
+consent -> consent_db : proposal + audit + outbox\none transaction
+gateway --> customer : consent interaction
+customer -> gateway : authenticate and approve scopes
+gateway -> consent : record grant
+consent -> consent_db : grant + audit + outbox\none transaction
+consent --> gateway : authorization code
+gateway --> tpp : authorization code
+tpp -> gateway : token exchange\ncode verifier + DPoP proof
+gateway -> identity : validate code and client binding
+identity --> gateway : DPoP-bound access token
+gateway --> tpp : access token
 
-package "Data Layer" {
-    database PostgreSQL as DB
-    component "Redis Cache" as REDIS
-}
-
-' Authentication Flow
-WEB --> GATEWAY : 1. Access Request
-GATEWAY --> KEYCLOAK : 2. OAuth2.1 Redirect
-KEYCLOAK --> LDAP : 3. Identity Verification
-LDAP --> KEYCLOAK : 4. User Authenticated
-KEYCLOAK --> PARTY_DB : 5. Role Resolution
-PARTY_DB --> KEYCLOAK : 6. Business Roles
-KEYCLOAK --> GATEWAY : 7. JWT Token
-GATEWAY --> AUTH_SERVICE : 8. Token Validation
-AUTH_SERVICE --> BANKING : 9. Authorized Request
-BANKING --> DB : 10. Business Logic
-BANKING --> GATEWAY : 11. Response
-GATEWAY --> WEB : 12. Secure Response
-
-' Caching
-AUTH_SERVICE --> REDIS : Token Cache
-PARTY_DB --> REDIS : Role Cache
-
-note right of KEYCLOAK
-  OAuth2.1 Features:
-  - PKCE Flow
-  - Banking Realm
-  - JWT Tokens (RS256)
-  - Session Management
-  - Audit Logging
-end note
-
-note right of PARTY_DB
-  Authoritative Roles:
-  - Temporal Access Control
-  - Monetary Limits
-  - Business Unit Scope
-  - Compliance Tracking
-end note
+tpp -> gateway : API request + token + DPoP proof
+gateway -> identity : validate token signature and claims
+gateway -> replay : enforce nonce/JTI replay protection
+gateway -> consent : validate resource, purpose, and scope
+gateway -> service : identity claims + approved policy\ntrace context
+service -> service_db : context-local query or mutation
+service --> gateway : minimized business response
+gateway --> tpp : response + interaction id
 
 @enduml

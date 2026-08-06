@@ -2,6 +2,11 @@
 !theme spacelab
 title Data Protection Layers - PCI-DSS v4.0 & GDPR Compliance
 
+legend top
+Reference control model. A control is implemented only when its configuration,
+tests, operational evidence, and environment ownership are present.
+endlegend
+
 skinparam componentStyle rectangle
 skinparam backgroundColor white
 skinparam database {

@@ -5,6 +5,11 @@ skinparam participantPadding 20
 
 title Service-Level Security Flow (JWT + DPoP + mTLS)
 
+legend top
+Target control design. Runtime security depends on deployed policy, externally
+managed secrets, certificate lifecycle, and continuously verified evidence.
+endlegend
+
 actor Client
 participant "API Gateway" as Gateway
 participant "Ingress Security Chain" as SecurityChain

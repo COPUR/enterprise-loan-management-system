@@ -1,187 +1,82 @@
 @startuml technology-stack-diagram
 !theme spacelab
 
-title Enterprise Banking System - Technology Stack
+title Enterprise Open Finance Provider - Governed Technology Baseline
 
-' Application Layer
-package "Application Layer" #lightblue {
-  rectangle "Spring Boot 4.1.0" as SpringBoot #lightblue
-  rectangle "Spring Security 6.2.0" as SpringSec #lightblue
-  rectangle "Spring Data JPA 2023.1.0" as SpringData #lightblue
-  rectangle "Spring Cloud Gateway" as SpringGW #lightblue
-  rectangle "Spring WebFlux" as WebFlux #lightblue
-  rectangle "Jackson 2.16.0" as Jackson #lightblue
-  rectangle "MapStruct 1.5.5" as MapStruct #lightblue
+legend top
+Versions are derived from gradle/libs.versions.toml and the Gradle wrapper.
+The Kafka Connect SMT is deliberately compiled for Java 21 because the approved
+Debezium worker image runs that boundary; application services use Java 26.
+endlegend
+
+package "Application platform" #lightblue {
+  rectangle "Java 26" as java
+  rectangle "Spring Boot 4.1.0\nSpring Framework 7.0.8" as spring_boot
+  rectangle "Spring Security 7.1.0\nOAuth 2.1 resource server" as security
+  rectangle "Spring Data 4.1.0\nHibernate 7.4.1.Final" as data
+  rectangle "Spring Cloud 2025.1.2\nGateway 5.0.2" as cloud
+  rectangle "Jackson 2.21.4\nMapStruct 1.6.3" as serialization
 }
 
-' Framework Layer
-package "Framework Layer" #lightgreen {
-  rectangle "Java 26" as Java26 #lightgreen
-  rectangle "Gradle 9.6.1+" as Gradle #lightgreen
-  rectangle "JUnit 5" as JUnit #lightgreen
-  rectangle "Testcontainers" as TestContainers #lightgreen
-  rectangle "AssertJ" as AssertJ #lightgreen
-  rectangle "Mockito" as Mockito #lightgreen
+package "Data and integration" #lightyellow {
+  rectangle "PostgreSQL 15+\nservice-owned authority" as postgres
+  rectangle "Redis 7\ncache-aside only" as redis
+  rectangle "Flyway 12.4.0" as flyway
+  rectangle "Apache Kafka 4.3.1\nSpring Kafka 4.1.0" as kafka
+  rectangle "Debezium Connect 3.6.0.Final\nJava 21 SMT runtime boundary" as debezium
 }
 
-' Security & Authentication
-package "Security Layer" #lightsteelblue {
-  rectangle "OAuth 2.1" as OAuth #lightsteelblue
-  rectangle "JWT / JWE" as JWT #lightsteelblue
-  rectangle "FAPI 2.0" as FAPI #lightsteelblue
-  rectangle "DPoP (RFC 9449)" as DPoP #lightsteelblue
-  rectangle "Keycloak 22+" as Keycloak #lightsteelblue
-  rectangle "Multi-Factor Auth" as MFA #lightsteelblue
+package "Security and observability" #lightsteelblue {
+  rectangle "Keycloak 26.0.11\nFAPI, DPoP, mTLS" as keycloak
+  rectangle "Micrometer 1.17.0\nOpenTelemetry 1.62.0" as telemetry
+  rectangle "Prometheus, Grafana/Tempo,\nstructured log pipeline" as operations
+  rectangle "External Secrets, CSI, KMS" as secret_management
 }
 
-' Data Layer
-package "Data Layer" #lightyellow {
-  rectangle "PostgreSQL 15+" as PostgreSQL #lightcoral
-  rectangle "Redis 7.0+" as Redis #lightpink
-  rectangle "H2 Database" as H2 #lightcoral
+package "Verification" #lightgreen {
+  rectangle "JUnit 6.0.3\nMockito 5.23.0\nAssertJ 3.27.7" as unit_tests
+  rectangle "Testcontainers 2.0.5\nArchUnit 1.4.2" as integration_tests
+  rectangle "Checkstyle, PMD, SpotBugs,\nJaCoCo, OWASP dependency check" as quality
 }
 
-' Event Streaming & Messaging
-package "Event Streaming" #lightpink {
-  rectangle "Apache Kafka 3.5+" as Kafka #lightpink
-  rectangle "Spring Kafka" as SpringKafka #lightblue
+package "Delivery runtime" #lightgray {
+  rectangle "Gradle 9.6.1" as gradle
+  rectangle "Docker Compose\nlocal dependency runtime" as compose
+  rectangle "Kubernetes 1.29+\nor OpenShift" as kubernetes
+  rectangle "Istio 1.20 / Envoy\nwhen mesh is enabled" as mesh
+  rectangle "Helm, Kustomize,\nArgo CD / OpenShift GitOps" as delivery
 }
 
-' Infrastructure Layer
-package "Infrastructure Layer" #lightgray {
-  rectangle "Docker 24+" as Docker #lightgray
-  rectangle "Docker Compose" as DockerCompose #lightgray
-  rectangle "Kubernetes 1.28+" as K8s #lightgray
-  rectangle "Istio Service Mesh" as Istio #lightgray
-  rectangle "Helm Charts" as Helm #lightgray
-  rectangle "Kustomize" as Kustomize #lightgray
-}
+spring_boot --> java
+security --> spring_boot
+data --> spring_boot
+cloud --> spring_boot
+serialization --> spring_boot
+data --> postgres
+flyway --> postgres
+spring_boot --> redis
+spring_boot --> kafka
+postgres --> debezium : outbox WAL capture
+debezium --> kafka : provider contracts
+keycloak --> security
+spring_boot --> telemetry
+telemetry --> operations
+secret_management --> spring_boot
+unit_tests --> spring_boot
+integration_tests --> postgres
+integration_tests --> kafka
+quality --> gradle
+gradle --> java
+compose --> postgres
+compose --> redis
+compose --> kafka
+kubernetes --> spring_boot
+mesh --> kubernetes
+delivery --> kubernetes
 
-' Cloud Platforms
-package "Cloud Platforms" #lightsteelblue {
-  rectangle "AWS EKS" as EKS #lightsteelblue
-  rectangle "Azure AKS" as AKS #lightsteelblue
-  rectangle "Google GKE" as GKE #lightsteelblue
-  rectangle "Terraform" as Terraform #lightsteelblue
-  rectangle "AWS RDS" as RDS #lightsteelblue
-  rectangle "Azure Database" as AzureDB #lightsteelblue
-}
-
-' Monitoring & Observability
-package "Monitoring Stack" #lightyellow {
-  rectangle "Prometheus" as Prometheus #lightyellow
-  rectangle "Grafana" as Grafana #lightyellow
-  rectangle "Micrometer" as Micrometer #lightblue
-  rectangle "Spring Actuator" as Actuator #lightblue
-  rectangle "ELK Stack" as ELK #lightyellow
-}
-
-' Development & CI/CD
-package "Development Tools" #lightcyan {
-  rectangle "Git" as Git #lightcyan
-  rectangle "GitHub Actions" as GHActions #lightcyan
-  rectangle "SonarQube" as SonarQube #lightcyan
-  rectangle "OWASP Dependency Check" as OWASP #lightcyan
-  rectangle "Checkstyle" as Checkstyle #lightcyan
-  rectangle "SpotBugs" as SpotBugs #lightcyan
-  rectangle "JaCoCo" as JaCoCo #lightcyan
-}
-
-' Islamic Banking Extensions
-package "Islamic Banking Stack" #lightgoldenrodyellow {
-  rectangle "MasruFi Framework" as MasruFi #lightgoldenrodyellow
-  rectangle "AmanahFi Platform" as AmanahFi #lightgoldenrodyellow
-  rectangle "UAE CBDC Integration" as CBDC #lightgoldenrodyellow
-  rectangle "Sharia Compliance Engine" as ShariaEngine #lightgoldenrodyellow
-}
-
-' External Integrations
-package "External Systems" #lavender {
-  rectangle "Central Bank APIs" as CBAPIs #lavender
-  rectangle "Payment Networks" as PaymentNets #lavender
-  rectangle "Credit Bureaus" as CreditBureaus #lavender
-  rectangle "Regulatory Systems" as RegSystems #lavender
-  rectangle "Open Banking APIs" as OpenBanking #lavender
-}
-
-' Dependencies
-
-' Application Dependencies
-SpringBoot --> Java26
-SpringSec --> OAuth
-SpringData --> PostgreSQL
-SpringGW --> WebFlux
-Jackson --> SpringBoot
-MapStruct --> SpringBoot
-
-' Security Dependencies
-OAuth --> JWT
-JWT --> FAPI
-FAPI --> DPoP
-Keycloak --> OAuth
-MFA --> Keycloak
-
-' Data Dependencies
-SpringData --> PostgreSQL
-Redis --> SpringBoot
-PostgreSQL --> HikariCP : Connection Pool
-SpringBoot --> H2
-
-' Event Streaming Dependencies
-Kafka --> SpringKafka
-SpringKafka --> SpringBoot
-
-' Infrastructure Dependencies
-Docker --> SpringBoot
-DockerCompose --> Docker
-K8s --> Docker
-Istio --> K8s
-Helm --> K8s
-Kustomize --> K8s
-
-' Cloud Platform Dependencies
-EKS --> K8s
-AKS --> K8s
-GKE --> K8s
-Terraform --> EKS
-Terraform --> AKS
-RDS --> PostgreSQL
-AzureDB --> PostgreSQL
-
-' Monitoring Dependencies
-Prometheus --> Micrometer
-Micrometer --> Actuator
-Actuator --> SpringBoot
-Grafana --> Prometheus
-ELK --> SpringBoot
-
-' Development Tools Dependencies
-Git --> GHActions
-GHActions --> SonarQube
-GHActions --> OWASP
-GHActions --> Checkstyle
-GHActions --> SpotBugs
-JaCoCo --> JUnit
-
-' Islamic Banking Dependencies
-MasruFi --> SpringBoot
-AmanahFi --> MasruFi
-CBDC --> AmanahFi
-ShariaEngine --> MasruFi
-
-' External System Dependencies
-CBAPIs --> SpringGW
-PaymentNets --> SpringGW
-CreditBureaus --> SpringGW
-RegSystems --> SpringGW
-OpenBanking --> SpringGW
-
-' Version Notes
-note top of Java26 : **Feature Release**\nCurrent Java runtime baseline
-note top of SpringBoot : **Production Ready**\nEnterprise Grade Framework
-note top of PostgreSQL : **ACID Compliant**\nHigh Performance Database
-note top of Kafka : **Event Streaming**\nHigh Throughput Messaging
-note top of Istio : **Service Mesh**\nZero-Trust Security
-note top of Prometheus : **Cloud Native**\nCNCF Graduated Project
+legend bottom
+This catalog is a compatibility and ownership baseline, not an assertion that
+every optional component is installed in every environment or production-ready.
+endlegend
 
 @enduml

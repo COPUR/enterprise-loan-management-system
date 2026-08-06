@@ -2,6 +2,11 @@
 !theme spacelab
 title To-Be Architecture (Service Mesh Target State)
 
+legend top
+Target runtime reference. Mesh adoption, service identity, and traffic policy
+must be verified in the deployed Kubernetes or OpenShift environment.
+endlegend
+
 skinparam packageStyle rectangle
 skinparam linetype ortho
 

@@ -20,12 +20,12 @@ Deployment_Node(regulated_region, "Regulated Region", "Multi-availability-zone i
         }
 
         Deployment_Node(service_namespaces, "Bounded-context Namespaces", "Namespace per service or controlled service family") {
-            Container(consent_workloads, "Consent Authorization Workloads", "Spring Boot 4.1 / Java 25", "Horizontally scaled consent and authorization pods")
-            Container(payment_workloads, "Payment Workloads", "Spring Boot 4.1 / Java 25", "Initiation, execution, CoP, bulk, recurring, and request-to-pay pods")
-            Container(data_workloads, "Financial Data Workloads", "Spring Boot 4.1 / Java 25", "Personal, business, metadata, ATM, and product API pods")
-            Container(insurance_fx_workloads, "Insurance and FX Workloads", "Spring Boot 4.1 / Java 25", "Insurance data, quote, underwriting, FX, and remittance pods")
-            Container(risk_core_workloads, "Risk, Compliance, and Core Domain Workloads", "Spring Boot 4.1 / Java 25", "Decisioning, screening, customer, lending, and core payment pods")
-            Container(dlt_api, "DLT Management API", "Spring Boot 4.1 / Java 25", "RBAC-controlled DLT inspection, replay, and discard workflow")
+            Container(consent_workloads, "Consent Authorization Workloads", "Spring Boot 4.1 / Java 26", "Horizontally scaled consent and authorization pods")
+            Container(payment_workloads, "Payment Workloads", "Spring Boot 4.1 / Java 26", "Initiation, execution, CoP, bulk, recurring, and request-to-pay pods")
+            Container(data_workloads, "Financial Data Workloads", "Spring Boot 4.1 / Java 26", "Personal, business, metadata, ATM, and product API pods")
+            Container(insurance_fx_workloads, "Insurance and FX Workloads", "Spring Boot 4.1 / Java 26", "Insurance data, quote, underwriting, FX, and remittance pods")
+            Container(risk_core_workloads, "Risk, Compliance, and Core Domain Workloads", "Spring Boot 4.1 / Java 26", "Decisioning, screening, customer, lending, and core payment pods")
+            Container(dlt_api, "DLT Management API", "Spring Boot 4.1 / Java 26", "RBAC-controlled DLT inspection, replay, and discard workflow")
         }
 
         Deployment_Node(integration_namespace, "Event Integration Namespace", "Restricted namespace") {

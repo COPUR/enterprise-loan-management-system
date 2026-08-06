@@ -17,7 +17,7 @@ Executable configuration and machine-readable governance override narrative text
 
 | Concern | Current repository declaration | Authority |
 |---|---|---|
-| Java | 25 | `build.gradle`, convention plugins |
+| Java | 26 | `build.gradle`, convention plugins |
 | Gradle | 9.6.1 | `gradle/wrapper/gradle-wrapper.properties` |
 | Spring Boot | 4.1.0 | `gradle/libs.versions.toml`, `buildSrc/build.gradle` |
 | Spring Cloud | 2025.1.2 | `gradle/libs.versions.toml` |
@@ -43,7 +43,7 @@ The initial automated inventory found 343 tracked Markdown/PlantUML files and 15
 
 - Rebuilt the root, documentation, enterprise architecture and diagram indexes from tracked files.
 - Replaced the technology radar, architecture catalogue, project status and testing guide with evidence-backed current versions.
-- Updated active module/service guides to Java 25, Gradle 9.6.1 and Spring Boot 4.1 where applicable.
+- Updated active module/service guides to Java 26, Gradle 9.6.1 and Spring Boot 4.1 where applicable.
 - Reclassified Java 21/23/24 and Gradle 8 migration material as historical evidence.
 - Removed unconditional repository-level production-readiness claims from current documents.
 - Added a tested documentation audit for tracked Markdown/PlantUML links and current-document existence.
@@ -53,7 +53,7 @@ The initial automated inventory found 343 tracked Markdown/PlantUML files and 15
 
 - Final automated inventory after the C4 refresh: 345 tracked Markdown/PlantUML files and zero broken local references.
 - Strict current-document result: zero missing documents, stale forbidden baseline markers or broken local references.
-- Technology-stack PlantUML and its rendered SVG were regenerated together for the Java 25/Boot 4.1/Gradle 9.6.1 baseline.
+- Technology-stack PlantUML and its rendered SVG were regenerated together for the Java 26/Boot 4.1/Gradle 9.6.1 baseline.
 - The governed C4 model now includes explicit context, container, representative component, Kubernetes/OpenShift deployment, hexagonal DDD, and cross-platform ecosystem views with synchronized SVG renders.
 - Architecture baseline: current and indexed.
 - Build/runtime documentation: aligned to repository configuration.

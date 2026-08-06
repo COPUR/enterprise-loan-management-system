@@ -2,6 +2,11 @@
 !theme spacelab
 title PCI-DSS v4.0 Compliance Architecture - Multi-Layer Security
 
+legend top
+Reference control model. PCI DSS compliance requires scoped assessment and
+evidence; this diagram is not a compliance attestation.
+endlegend
+
 skinparam componentStyle rectangle
 skinparam backgroundColor white
 skinparam component {

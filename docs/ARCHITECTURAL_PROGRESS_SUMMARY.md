@@ -1,6 +1,6 @@
 #  Architectural Progress Summary
 
-> Historical progress snapshot. Its Java 23/Spring Boot 3 baseline is superseded by Java 25/Spring Boot 4.1.0 and the 2026-08-03 project status.
+> Historical progress snapshot. Its Java 23/Spring Boot 3 baseline is superseded by Java 26/Spring Boot 4.1.0 and the current project status.
 
 ## Executive Summary
 

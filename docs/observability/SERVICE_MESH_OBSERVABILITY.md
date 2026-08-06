@@ -38,7 +38,7 @@ This document describes the comprehensive observability solution implemented for
    ```
    Banking Apps → Prometheus Metrics → ServiceMonitors → Prometheus → Grafana
    Envoy Sidecars → Stats Endpoint → Prometheus → Grafana
-   Istio Pilot → Telemetry → Prometheus → Grafana
+   Istiod → Telemetry → Prometheus → Grafana
    ```
 
 2. **Tracing Flow:**
@@ -187,7 +187,7 @@ This document describes the comprehensive observability solution implemented for
 ```yaml
 Banking Apps → Kubernetes Logs → Fluentd → Loki
 Envoy Sidecars → Access Logs → Fluentd → Loki  
-Istio Pilot → Component Logs → Fluentd → Loki
+Istiod → Component Logs → Fluentd → Loki
 ```
 
 **Log Correlation:**

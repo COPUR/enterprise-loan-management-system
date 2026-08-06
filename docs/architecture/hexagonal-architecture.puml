@@ -2,7 +2,7 @@
 !include <C4/C4_Component>
 
 LAYOUT_LEFT_RIGHT()
-title Open Finance Bounded Context - Supplementary Hexagonal DDD View
+title Open Finance Bounded Context - Governed Target Hexagonal DDD View
 
 Person_Ext(api_client, "FAPI Client", "Customer channel or licensed TPP")
 System_Ext(event_platform, "Event Platform", "Kafka, Connect, provider facts, commands, retries, and DLT")

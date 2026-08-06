@@ -2,30 +2,40 @@
 !theme plain
 skinparam shadowing false
 
-title Authentication and Authorization Flow (PKCE + DPoP)
+title FAPI Request Security Flow - PKCE, DPoP, Consent, and Audit
 
-actor "TPP or End User Client" as Client
-participant "API Gateway" as Gateway
-participant "Keycloak Authorization Server" as IdP
-participant "Token Endpoint" as Token
-participant "Protected API" as Api
-database "DPoP Nonce/JTI Store" as ReplayStore
+actor "TPP or customer channel" as client
+participant "API Gateway" as gateway
+participant "Identity and Trust" as identity
+participant "Consent Authority" as consent
+database "DPoP nonce/JTI store" as replay
+participant "Protected bounded context" as service
+database "Service-owned PostgreSQL" as database
 
 == Authorization ==
-Client -> IdP: Authorization request (PKCE code_challenge)
-IdP --> Client: Authorization code
+client -> gateway : PAR authorization request\nPKCE, signed request, DPoP key, requested scope
+gateway -> identity : validate client registration and mTLS certificate
+gateway -> consent : create consent proposal
+gateway --> client : authorization interaction
+client -> gateway : authenticate and grant consent
+gateway -> consent : record consent decision and audit
+consent --> gateway : authorization code bound to consent
+gateway --> client : authorization code
 
 == Token ==
-Client -> Token: Code + code_verifier + client auth
-Token --> Client: Access token (JWT) + optional refresh token
+client -> gateway : code + code_verifier + DPoP proof
+gateway -> identity : validate authorization code and client binding
+identity --> gateway : DPoP-bound access token
+gateway --> client : access token
 
-== API Invocation ==
-Client -> Gateway: API call with DPoP-bound token + proof
-Gateway -> IdP: Verify JWT (jwks/introspection)
-IdP --> Gateway: Claims and token status
-Gateway -> ReplayStore: Validate DPoP jti/nonce
-ReplayStore --> Gateway: Proof accepted
-Gateway -> Api: Forward request with identity claims
-Api --> Client: Business response
+== Protected API invocation ==
+client -> gateway : request + token + DPoP proof
+gateway -> identity : validate signature, issuer, audience, expiry, and client claims
+gateway -> replay : validate nonce/JTI and enforce TTL replay protection
+gateway -> consent : validate resource, purpose, scope, and revocation state
+gateway -> service : approved policy, identity claims, and trace context
+service -> database : execute local query/mutation\nwith audit/outbox when state changes
+service --> gateway : minimized response
+gateway --> client : response + interaction id
 
 @enduml

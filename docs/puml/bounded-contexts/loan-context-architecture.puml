@@ -1,128 +1,72 @@
 @startuml loan-context-architecture
 !theme spacelab
-title Loan Context - Hexagonal Architecture
 
-skinparam componentStyle rectangle
-skinparam backgroundColor white
-skinparam component {
-    BackgroundColor LightBlue
-    BorderColor DarkBlue
-}
-skinparam interface {
-    BackgroundColor LightGreen
-    BorderColor DarkGreen
-}
+title Loan Context - Hexagonal Architecture and Reliable Integration
 
-package "External Systems" as ext {
-    component [Credit Bureau] as cb
-    component [Risk Engine] as risk
-    component [Payment Gateway] as pg
-    component [Document Service] as docs
-    component [Notification Service] as notif
+legend top
+The Loan Context owns loan lifecycle state. This diagram describes its target
+service boundary while the current source remains a domain/application/infrastructure
+Gradle module set. External models enter only through adapters and ACLs.
+endlegend
+
+package "Driving adapters" #lightblue {
+  component "Loan REST API" as rest
+  component "Kafka command/fact consumer" as consumer
+  component "Operations API" as operations
 }
 
-package "Loan Context" as lc {
-    package "Application Layer" as app {
-        component [LoanApplicationService] as las
-        component [CreditAssessmentService] as cas
-        component [PaymentProcessingService] as pps
-        component [LoanServicingService] as lss
-    }
-    
-    package "Domain Layer" as domain {
-        component [Loan] as loan
-        component [Customer] as customer
-        component [Payment] as payment
-        component [CreditScore] as credit
-        component [LoanRepository] as loanRepo
-        component [PaymentRepository] as payRepo
-    }
-    
-    package "Infrastructure Layer" as infra {
-        database "PostgreSQL" as db
-        component [JPA Adapters] as jpa
-        component [Kafka Publisher] as kafka
-        component [REST Controllers] as rest
-        component [Event Handlers] as events
-    }
+package "Application layer" #lightgreen {
+  component "Loan use cases" as use_cases
+  component "Inbox coordinator" as inbox
+  interface "Loan command and query ports" as input_ports
+  interface "Repository, policy, event,\ncache and provider ports" as output_ports
 }
 
-package "Input Ports" as inputs {
-    interface "Loan API" as loanAPI
-    interface "Payment API" as payAPI
-    interface "Assessment API" as assessAPI
+package "Pure domain layer" #lightyellow {
+  component "Loan aggregate root" as loan
+  component "Loan policies and\nvalue objects" as domain_policy
+  component "Domain events" as domain_events
 }
 
-package "Output Ports" as outputs {
-    interface "Credit Bureau Port" as cbPort
-    interface "Risk Assessment Port" as riskPort
-    interface "Payment Port" as payPort
-    interface "Document Port" as docPort
-    interface "Event Port" as eventPort
+package "Driven adapters" #lightcyan {
+  component "PostgreSQL transaction adapter\naggregate + inbox + outbox" as persistence
+  component "Credit, risk, and document ACLs" as acl
+  component "Redis cache-aside adapter" as cache
+  component "Telemetry adapter" as telemetry
 }
 
-' Input connections
-loanAPI --> las
-payAPI --> pps
-assessAPI --> cas
+package "Platform dependencies" #lightgray {
+  database "Loan-owned PostgreSQL\nloan, inbox, idempotency, audit, event_outbox" as database
+  component "Debezium / Kafka Connect\nOpen Finance ACL SMT" as connect
+  queue "Kafka provider facts, commands,\nretries and DLT" as kafka
+  database "Redis" as redis
+  component "Credit, risk, document,\nand notification providers" as providers
+}
 
-' Application to Domain
-las --> loan
-las --> customer
-las --> loanRepo
-cas --> credit
-cas --> customer
-pps --> payment
-pps --> payRepo
-lss --> loan
-lss --> payment
+rest --> input_ports : commands and queries
+consumer --> inbox : at-least-once envelope
+operations --> input_ports : governed operations
+input_ports --> use_cases
+inbox --> use_cases : after durable claim
+use_cases --> loan
+loan --> domain_policy
+loan --> domain_events
+use_cases --> output_ports
+persistence --> output_ports : implements
+acl --> output_ports : implements
+cache --> output_ports : implements
+telemetry --> output_ports : implements
+persistence --> database : one transaction
+acl --> providers : translated calls
+cache --> redis : cache-aside
+database --> connect : committed outbox WAL
+connect --> kafka : contract-safe facts
+kafka --> consumer : delivery and retry
 
-' Domain to Infrastructure
-loanRepo --> jpa
-payRepo --> jpa
-jpa --> db
-
-' Output Port connections
-las --> eventPort
-cas --> cbPort
-cas --> riskPort
-pps --> payPort
-las --> docPort
-
-' External connections through adapters
-cbPort --> cb
-riskPort --> risk
-payPort --> pg
-docPort --> docs
-eventPort --> kafka
-eventPort --> notif
-
-' REST API
-rest --> loanAPI
-rest --> payAPI
-rest --> assessAPI
-
-' Event handling
-events --> kafka
-events --> las
-events --> pps
-
-note right of domain
-    Domain Layer contains:
-    - Aggregate Roots (Loan, Customer)
-    - Value Objects (LoanId, Amount)
-    - Domain Services
-    - Repository Interfaces
-    - Domain Events
-end note
-
-note left of infra
-    Infrastructure Layer:
-    - Database Adapters
-    - External Service Clients
-    - Message Publishers
-    - REST Controllers
-    - Event Handlers
-end note
+legend bottom
+No Kafka publisher participates in the loan mutation transaction. A committed
+loan state change and its outbox row succeed or roll back together; consumer
+duplicates are successful no-ops after the inbox unique constraint is claimed.
+endlegend
 
 @enduml

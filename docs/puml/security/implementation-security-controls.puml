@@ -2,6 +2,11 @@
 !theme spacelab
 title Implementation Security Controls - Code to Runtime Protection
 
+legend top
+Reference control model. Repository diagrams do not substitute for executable
+configuration, security tests, admission policy, or audit evidence.
+endlegend
+
 skinparam componentStyle rectangle
 skinparam backgroundColor white
 

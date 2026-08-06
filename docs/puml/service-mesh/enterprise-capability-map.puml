@@ -2,6 +2,11 @@
 !theme spacelab
 title Enterprise Capability Map (Current vs Target)
 
+legend top
+Current-versus-target planning reference. Capability maturity is not a production
+readiness assertion and must be verified through the owning delivery backlog.
+endlegend
+
 skinparam packageStyle rectangle
 skinparam linetype ortho
 
@@ -62,4 +67,3 @@ note bottom of Maturity
 end note
 
 @enduml
-

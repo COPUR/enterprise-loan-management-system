@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "auditedAt": "2026-08-04",
+  "auditedAt": "2026-08-06",
   "authority": {
     "java": "build.gradle",
     "gradle": "gradle/wrapper/gradle-wrapper.properties",

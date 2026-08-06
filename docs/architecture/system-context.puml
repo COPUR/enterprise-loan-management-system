@@ -2,7 +2,7 @@
 !include <C4/C4_Context>
 
 LAYOUT_LEFT_RIGHT()
-title Open Finance Provider Platform - C4 Level 1: System Context
+title Open Finance Provider Platform - C4 Level 1: Governed Target System Context
 
 Person(customer, "Retail or Business Customer", "Owns financial data, grants consent, and initiates regulated journeys")
 Person(tpp, "Licensed TPP or Partner", "Consumes FAPI provider APIs for banking, insurance, and FX use cases")

@@ -14,7 +14,7 @@ ContainerDb_Ext(postgresql, "Payment Initiation Database", "PostgreSQL", "Paymen
 ContainerDb_Ext(redis, "Derived Read Cache", "Redis", "Optional cache-aside responses; never authoritative")
 Container_Ext(observability, "Observability Platform", "OpenTelemetry / Prometheus / Tempo / Logs", "Trace, metric, log, SLO, and alert correlation")
 
-Container_Boundary(payment_service, "Payment Initiation Service - Java 25 / Spring Boot 4.1") {
+Container_Boundary(payment_service, "Payment Initiation Service - Java 26 / Spring Boot 4.1") {
     Component(api_adapter, "FAPI Payment REST Adapter", "Primary adapter", "Validates request shape and security context, then invokes an input port")
     Component(event_adapter, "Kafka Fact Consumer", "Primary adapter / Spring Kafka", "Resumes trace context and accepts consent, screening, and execution facts")
 

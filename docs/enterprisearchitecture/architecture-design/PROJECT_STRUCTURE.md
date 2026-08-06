@@ -111,7 +111,7 @@ A comprehensive Islamic banking platform designed for UAE and MENAT markets:
 ## 🚀 **Technology Stack**
 
 ### **Core Technologies**
-- **Java 25**: Application-service programming language baseline
+- **Java 26**: Application-service programming language baseline
 - **Spring Boot 4.1.0**: Microservices framework baseline
 - **Spring Cloud**: Distributed systems patterns
 - **PostgreSQL**: Primary database

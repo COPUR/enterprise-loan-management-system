@@ -4,121 +4,75 @@ skinparam shadowing false
 skinparam componentStyle rectangle
 left to right direction
 
-title Security Architecture - Contract-Driven Microservices Runtime
+title Security Architecture - Regulated Open Finance Runtime
 
-actor "Retail App" as Retail
-actor "Corporate ERP" as Corporate
-actor "TPP Client" as Tpp
+actor "Retail or Corporate Client" as customer
+actor "Licensed TPP" as tpp
 
-rectangle "Edge Security" {
-  component "API Gateway\n(TLS, WAF, Rate Limit)" as Gateway
-  component "Ingress Controller\n(Istio/Kong)" as Ingress
+rectangle "Edge and identity controls" {
+  component "Ingress / OpenShift Route\nTLS and route policy" as ingress
+  component "API Gateway\nFAPI, DPoP, rate limits, interaction id" as gateway
+  component "Identity and Trust\nKeycloak / PKI" as identity
+  database "DPoP replay store\nTTL only" as replay
 }
 
-rectangle "Identity and AAA" {
-  component "Keycloak Cluster\n(OAuth2.1/OIDC)" as Keycloak
-  database "LDAP/AD Federation" as Ldap
-  component "JWKS Cache" as JwksCache
-  database "DPoP Replay Store\n(Nonce/JTI TTL)" as DpopStore
+rectangle "Protected bounded contexts" {
+  component "Consent authority" as consent
+  component "Financial data services" as data_services
+  component "Payment services" as payment_services
+  component "Customer, loan, risk,\nand compliance contexts" as core_services
 }
 
-rectangle "Service Mesh" {
-  component "Istio Control Plane" as Istio
-  component "Policy Engine\n(AuthorizationPolicy/OPA)" as Policy
+rectangle "Data and event controls" {
+  database "Service-owned PostgreSQL\naggregate, inbox, audit, outbox" as postgres
+  component "Debezium Connect\nOpen Finance ACL SMT" as connect
+  queue "Kafka contracts\ncommands, facts, retries, DLT" as kafka
+  database "Redis\ncache-aside only" as redis
 }
 
-rectangle "Protected Service Domain" {
-  component "Consent Authorization Service" as Consent
-  component "Personal Financial Data Service" as PersonalAis
-  component "Business Financial Data Service" as CorporateAis
-  component "Confirmation of Payee Service" as Cop
-
-  component "Payment Context" as PaymentContext
-  component "Customer Context" as CustomerContext
-  component "Loan Context" as LoanContext
-  component "Risk Context" as RiskContext
-  component "Compliance Context" as ComplianceContext
+rectangle "Platform controls" {
+  component "External Secrets / CSI / KMS" as secrets
+  component "NetworkPolicy, service identity,\nand optional Istio mTLS" as network
+  component "OpenTelemetry Collector" as telemetry
+  component "Prometheus, Grafana/Tempo,\nstructured logs and SIEM" as observability
 }
 
-rectangle "Data and Platform" {
-  database "PostgreSQL" as Postgres
-  database "Redis" as Redis
-  queue "Kafka" as Kafka
-  component "Secret Provider\n(Vault/Internal Secrets API)" as Secrets
-  component "OpenTelemetry Collector" as OTel
-  component "Metrics + Logs + Traces" as Obs
-}
+customer --> ingress : HTTPS
+tpp --> ingress : FAPI HTTPS + mTLS
+ingress --> gateway : route-approved traffic
+gateway --> identity : token, certificate, and trust validation
+gateway --> replay : DPoP replay validation
+gateway --> consent : scope, purpose, and resource decision
+gateway --> data_services : consented request
+gateway --> payment_services : payment intent
+gateway --> core_services : context request
 
-Retail --> Gateway : HTTPS + OAuth redirect
-Corporate --> Gateway : mTLS + OAuth client credentials
-Tpp --> Gateway : DPoP bound API calls
+consent --> postgres : context-local authority
+data_services --> postgres : context-local authority
+payment_services --> postgres : context-local authority
+core_services --> postgres : context-local authority
+postgres --> connect : committed event_outbox WAL only
+connect --> kafka : fail-closed contract validation,\naccess policy, PII masking/hashing
+kafka --> payment_services : at-least-once delivery
+kafka --> core_services : at-least-once delivery
+data_services --> redis : bounded cache-aside
+payment_services --> redis : bounded cache-aside
 
-Gateway --> Ingress : validated request
-Ingress --> Keycloak : token validation/JWKS
-Keycloak --> Ldap : identity federation
-Ingress --> JwksCache : cached keys
-Ingress --> DpopStore : replay check
+gateway --> secrets : runtime-only credentials
+connect --> secrets : connector credentials and SMT salt
+network --> gateway : workload identity and mTLS policy
+network --> data_services : workload identity and mTLS policy
+network --> payment_services : workload identity and mTLS policy
+network --> core_services : workload identity and mTLS policy
+gateway --> telemetry : sanitized traces and metrics
+data_services --> telemetry : sanitized traces and metrics
+payment_services --> telemetry : sanitized traces and metrics
+core_services --> telemetry : sanitized traces and metrics
+telemetry --> observability : governed export
 
-Ingress --> Consent : mTLS + JWT + DPoP
-Ingress --> PersonalAis : mTLS + JWT + DPoP
-Ingress --> CorporateAis : mTLS + JWT + DPoP
-Ingress --> Cop : mTLS + JWT + DPoP
-
-Ingress --> PaymentContext : mTLS + JWT + DPoP
-Ingress --> CustomerContext : mTLS + JWT + DPoP
-Ingress --> LoanContext : mTLS + JWT + DPoP
-Ingress --> RiskContext : mTLS + JWT + DPoP
-Ingress --> ComplianceContext : mTLS + JWT + DPoP
-
-Istio --> Ingress : service identity + mTLS certs
-Policy --> Ingress : allow/deny decisions
-
-Consent --> Redis : consent cache/idempotency
-PaymentContext --> Postgres : transactions
-CustomerContext --> Postgres : customer data
-LoanContext --> Postgres : loan data
-RiskContext --> Kafka : risk events
-ComplianceContext --> Kafka : compliance events
-
-Consent --> Secrets
-PersonalAis --> Secrets
-CorporateAis --> Secrets
-Cop --> Secrets
-PaymentContext --> Secrets
-CustomerContext --> Secrets
-LoanContext --> Secrets
-RiskContext --> Secrets
-ComplianceContext --> Secrets
-
-Consent --> OTel
-PersonalAis --> OTel
-CorporateAis --> OTel
-Cop --> OTel
-PaymentContext --> OTel
-CustomerContext --> OTel
-LoanContext --> OTel
-RiskContext --> OTel
-ComplianceContext --> OTel
-OTel --> Obs
-
-note right of Gateway
-- TLS termination
-- WAF and quota
-- Header normalization
-- Interaction ID enforcement
-end note
-
-note right of Ingress
-Protected routes require:
-1) JWT validation
-2) DPoP proof validation
-3) Scope/consent checks
-4) Policy decision
-end note
-
-note bottom of Secrets
-Secrets are runtime-resolved only.
-No real secrets in source or .env files.
+note bottom of postgres
+There are no shared context tables. Kafka and Redis are not part of the critical
+database transaction; reliable integration begins with a committed outbox row.
 end note
 
 @enduml

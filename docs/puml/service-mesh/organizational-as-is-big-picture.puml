@@ -2,6 +2,11 @@
 !theme spacelab
 title Organizational Big Picture - As-Is
 
+legend top
+Historical organizational reference. It preserves the baseline used for
+transformation planning and does not describe the current runtime.
+endlegend
+
 skinparam packageStyle rectangle
 skinparam linetype ortho
 
@@ -74,4 +79,3 @@ note bottom of Delivery
 end note
 
 @enduml
-

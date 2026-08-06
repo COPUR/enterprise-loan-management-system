@@ -2,6 +2,11 @@
 !theme spacelab
 title Organizational Big Picture - To-Be
 
+legend top
+Target operating-model reference. Implementation remains subject to ownership,
+platform controls, and delivery evidence.
+endlegend
+
 skinparam packageStyle rectangle
 skinparam linetype ortho
 
@@ -100,4 +105,3 @@ note bottom of Platform
 end note
 
 @enduml
-
