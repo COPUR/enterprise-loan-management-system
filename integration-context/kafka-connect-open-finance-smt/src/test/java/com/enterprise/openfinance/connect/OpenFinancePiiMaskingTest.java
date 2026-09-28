@@ -3,16 +3,23 @@ package com.enterprise.openfinance.connect;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.common.config.ConfigException;
+import org.apache.kafka.connect.data.Date;
+import org.apache.kafka.connect.data.Decimal;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaBuilder;
 import org.apache.kafka.connect.data.Struct;
+import org.apache.kafka.connect.data.Time;
+import org.apache.kafka.connect.data.Timestamp;
 import org.apache.kafka.connect.errors.DataException;
 import org.apache.kafka.connect.header.ConnectHeaders;
+import org.apache.kafka.connect.json.JsonConverter;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.transforms.Transformation;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +27,7 @@ import java.util.Map;
 import java.util.ServiceLoader;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OpenFinancePiiMaskingTest {
@@ -55,6 +63,11 @@ class OpenFinancePiiMaskingTest {
               }
             }
             """;
+
+    private static final String PAYMENT_SCHEMA = "open-finance/schemas/payment-submitted-v1.json";
+    private static final long TIMESTAMP_MILLIS = 1_785_726_000_123L;
+    private static final int EPOCH_DAY = 20_669;
+    private static final int MILLIS_OF_DAY = 10_800_123;
 
     private final OpenFinancePiiMasking<SourceRecord> transform = new OpenFinancePiiMasking<>();
 
@@ -450,6 +463,232 @@ class OpenFinancePiiMaskingTest {
                 .hasMessageContaining("format");
     }
 
+    @Test
+    void shouldPreserveExactDecimalAmountForStringPayloads() {
+        configurePaymentContract();
+
+        for (String amount : List.of("123456789012345.6789", "100.10")) {
+            String output = (String) transform.apply(record(paymentWireValue(amount), "CONFIDENTIAL")).value();
+
+            assertThat(output).as(amount).contains("\"amount\":" + amount + ",");
+        }
+    }
+
+    @Test
+    void shouldEnforceExclusiveMinimumOnExactDecimals() {
+        configurePaymentContract();
+
+        assertThatCode(() -> transform.apply(record(paymentWireValue("0.0001"), "CONFIDENTIAL")))
+                .doesNotThrowAnyException();
+        for (String amount : List.of("0", "0.00", "-0.01")) {
+            assertThatThrownBy(() -> transform.apply(record(paymentWireValue(amount), "CONFIDENTIAL")))
+                    .as(amount)
+                    .isInstanceOf(DataException.class)
+                    .hasMessageContaining("schema contract violation")
+                    .hasMessageContaining("exclusiveMinimum");
+        }
+    }
+
+    @Test
+    void shouldPreserveConnectLogicalTypesInStructPayloads() {
+        transform.configure(Map.of(
+                "allowed.classifications", "RESTRICTED",
+                "policy.rules", "RESTRICTED|MASK|**.iban",
+                "contract.schema", "{\"type\":\"object\"}"
+        ));
+        Struct input = logicalTypesStruct();
+
+        Struct output = (Struct) transform.apply(record(input, input.schema(), "RESTRICTED")).value();
+
+        assertThat(output.get("amount")).isInstanceOf(BigDecimal.class);
+        assertThat(output.get("amount").equals(new BigDecimal("100.10")))
+                .as("scale-sensitive BigDecimal.equals, was %s", output.get("amount"))
+                .isTrue();
+        assertThat(output.get("optionalAmount")).isNull();
+        assertThat(output.get("occurredAt")).isEqualTo(new java.util.Date(TIMESTAMP_MILLIS));
+        assertThat(output.get("executionDate")).isEqualTo(new java.util.Date(EPOCH_DAY * 86_400_000L));
+        assertThat(output.get("cutOffTime")).isEqualTo(new java.util.Date(MILLIS_OF_DAY));
+        assertThat(output.getStruct("debtor").getString("iban")).isEqualTo("[REDACTED]");
+        assertThat(output.getArray("parties"))
+                .extracting(party -> ((Struct) party).getString("iban"))
+                .containsExactly("[REDACTED]", "[REDACTED]");
+        assertThat(output.getArray("parties"))
+                .extracting(party -> ((Struct) party).getString("role"))
+                .containsExactly("creditor", "ultimateCreditor");
+        assertThat(input.getStruct("debtor").getString("iban")).isEqualTo("AE000000000000000000001");
+        assertThat(((Struct) input.getArray("parties").get(0)).getString("iban"))
+                .isEqualTo("AE000000000000000000002");
+    }
+
+    @Test
+    void shouldValidateStructLogicalTypesUsingJsonConverterRepresentation() {
+        transform.configure(Map.of(
+                "allowed.classifications", "RESTRICTED",
+                "policy.rules", "RESTRICTED|MASK|**.iban",
+                "contract.schema", """
+                        {"type":"object","required":["amount","occurredAt","executionDate","cutOffTime"],
+                         "properties":{
+                           "amount":{"type":"number","exclusiveMinimum":100.09,"maximum":100.1},
+                           "optionalAmount":{"type":"null"},
+                           "occurredAt":{"type":"integer","const":%d},
+                           "executionDate":{"type":"integer","const":%d},
+                           "cutOffTime":{"type":"integer","const":%d}}}
+                        """.formatted(TIMESTAMP_MILLIS, EPOCH_DAY, MILLIS_OF_DAY)
+        ));
+        Struct input = logicalTypesStruct();
+
+        Struct output = (Struct) transform.apply(record(input, input.schema(), "RESTRICTED")).value();
+
+        assertThat(output.get("amount")).isEqualTo(new BigDecimal("100.10"));
+        assertThat(output.get("occurredAt")).isEqualTo(new java.util.Date(TIMESTAMP_MILLIS));
+    }
+
+    @Test
+    void shouldFailClosedWhenStructTimestampMeetsDateTimeStringContract() {
+        transform.configure(Map.of(
+                "allowed.classifications", "RESTRICTED",
+                "policy.rules", List.of(),
+                "contract.schema", """
+                        {"type":"object","properties":{"occurredAt":{"type":"string","format":"date-time"}}}
+                        """
+        ));
+        Schema schema = SchemaBuilder.struct().field("occurredAt", Timestamp.SCHEMA).build();
+        Struct input = new Struct(schema).put("occurredAt", new java.util.Date(TIMESTAMP_MILLIS));
+
+        assertThatThrownBy(() -> transform.apply(record(input, schema, "RESTRICTED")))
+                .isInstanceOf(DataException.class)
+                .hasMessageContaining("schema contract violation");
+    }
+
+    @Test
+    void shouldPreserveSchemalessLeafTypes() {
+        configure("{\"type\":\"object\"}", List.of("RESTRICTED|MASK|**.iban"));
+        Map<String, Object> debtor = new LinkedHashMap<>();
+        debtor.put("iban", "AE000000000000000000001");
+        debtor.put("weight", 0.25D);
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("amount", new BigDecimal("100.10"));
+        input.put("rate", 1.5D);
+        input.put("count", 7L);
+        input.put("flag", true);
+        input.put("missing", null);
+        input.put("tags", List.of("urgent", 3L, new BigDecimal("0.0001")));
+        input.put("debtor", debtor);
+        input.put("parties", List.of(Map.of("iban", "AE000000000000000000002", "share", new BigDecimal("1.50"))));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> output = (Map<String, Object>) transform.apply(record(input, null, "RESTRICTED")).value();
+
+        assertThat(output.get("amount")).isInstanceOf(BigDecimal.class);
+        assertThat(output.get("amount").equals(new BigDecimal("100.10"))).isTrue();
+        assertThat(output.get("rate")).isInstanceOf(Double.class).isEqualTo(1.5D);
+        assertThat(output.get("count")).isInstanceOf(Long.class).isEqualTo(7L);
+        assertThat(output.get("flag")).isEqualTo(Boolean.TRUE);
+        assertThat(output).containsEntry("missing", null);
+        assertThat(output.get("tags")).asInstanceOf(InstanceOfAssertFactories.LIST).containsExactly("urgent", 3L, new BigDecimal("0.0001"));
+        assertThat(((List<?>) output.get("tags")).get(1)).isInstanceOf(Long.class);
+        Map<?, ?> maskedDebtor = (Map<?, ?>) output.get("debtor");
+        assertThat(maskedDebtor.get("iban")).isEqualTo("[REDACTED]");
+        assertThat(maskedDebtor.get("weight")).isInstanceOf(Double.class).isEqualTo(0.25D);
+        Map<?, ?> party = (Map<?, ?>) ((List<?>) output.get("parties")).get(0);
+        assertThat(party.get("iban")).isEqualTo("[REDACTED]");
+        assertThat(party.get("share").equals(new BigDecimal("1.50"))).isTrue();
+        assertThat(debtor.get("iban")).isEqualTo("AE000000000000000000001");
+    }
+
+    @Test
+    void schemalessMapWithFloatLeafStaysJsonConverterSerializable() {
+        configure("{\"type\":\"object\"}", List.of("RESTRICTED|MASK|**.iban"));
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("amount", 1.5D);
+        input.put("debtor", Map.of("iban", "AE000000000000000000001"));
+
+        Object output = transform.apply(record(input, null, "RESTRICTED")).value();
+
+        assertThat(((Map<?, ?>) output).get("amount")).isEqualTo(Double.valueOf(1.5));
+        try (JsonConverter converter = new JsonConverter()) {
+            converter.configure(Map.of("schemas.enable", "false"), false);
+            byte[] serialized = converter.fromConnectData("openfinance.provider.payment.v1", null, output);
+            assertThat(new String(serialized, StandardCharsets.UTF_8))
+                    .isEqualTo("{\"amount\":1.5,\"debtor\":{\"iban\":\"[REDACTED]\"}}");
+        }
+    }
+
+    @Test
+    void shouldProjectConnectMapsAndBuffersAndRejectNonStringMapKeys() {
+        configure("{\"type\":\"object\"}", List.of("RESTRICTED|MASK|**.iban"));
+        Schema accountSchema = SchemaBuilder.struct().field("iban", Schema.STRING_SCHEMA).build();
+        Schema schema = SchemaBuilder.struct()
+                .field("accounts", SchemaBuilder.map(Schema.STRING_SCHEMA, accountSchema).build())
+                .field("limits", SchemaBuilder.map(Schema.STRING_SCHEMA, Decimal.schema(2)).build())
+                .field("signature", Schema.BYTES_SCHEMA)
+                .build();
+        java.nio.ByteBuffer signature = java.nio.ByteBuffer.wrap(new byte[]{7, 8, 9});
+        Struct input = new Struct(schema)
+                .put("accounts", Map.of("primary", new Struct(accountSchema).put("iban", "AE000000000000000000001")))
+                .put("limits", Map.of("daily", new BigDecimal("5000.00")))
+                .put("signature", signature);
+
+        Struct output = (Struct) transform.apply(record(input, schema, "RESTRICTED")).value();
+
+        assertThat(((Struct) output.getMap("accounts").get("primary")).getString("iban")).isEqualTo("[REDACTED]");
+        assertThat(output.getMap("limits").get("daily").equals(new BigDecimal("5000.00"))).isTrue();
+        assertThat(output.get("signature")).isSameAs(signature);
+        assertThat(signature.remaining()).isEqualTo(3);
+
+        Schema intKeyed = SchemaBuilder.struct()
+                .field("byId", SchemaBuilder.map(Schema.INT32_SCHEMA, Schema.STRING_SCHEMA).build())
+                .build();
+        Struct intKeyedInput = new Struct(intKeyed).put("byId", Map.of(1, "AE000000000000000000001"));
+        assertThatThrownBy(() -> transform.apply(record(intKeyedInput, intKeyed, "RESTRICTED")))
+                .isInstanceOf(DataException.class)
+                .hasMessage("JSON object keys must be strings");
+    }
+
+    @Test
+    void shouldFailClosedWhenSanitizedTreeNoLongerMatchesTheSourceShape() {
+        assertThatThrownBy(() -> OpenFinancePiiMasking.overlay(
+                List.of("a", "b"), OBJECT_MAPPER.createArrayNode().add("a")))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Sanitized value no longer matches the source shape at $");
+        assertThatThrownBy(() -> OpenFinancePiiMasking.overlay(
+                Map.of("iban", "AE000000000000000000001"), OBJECT_MAPPER.createObjectNode().put("iban", 1)))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Sanitized value no longer matches the source shape at iban")
+                .hasMessageNotContaining("AE000000000000000000001");
+        assertThatThrownBy(() -> OpenFinancePiiMasking.overlay(
+                Map.of("debtor", Map.of("iban", "AE000000000000000000001")),
+                OBJECT_MAPPER.createObjectNode().put("debtor", "[REDACTED]")))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Sanitized value no longer matches the source shape at debtor");
+        assertThatThrownBy(() -> OpenFinancePiiMasking.overlay(
+                Map.of("amount", new BigDecimal("1.00")), OBJECT_MAPPER.createObjectNode()))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Sanitized value no longer matches the source shape at amount");
+        assertThatThrownBy(() -> OpenFinancePiiMasking.overlay(
+                Map.of(1, "AE000000000000000000001"), OBJECT_MAPPER.createObjectNode()))
+                .isInstanceOf(DataException.class)
+                .hasMessage("JSON object keys must be strings");
+    }
+
+    @Test
+    void shouldFailClosedWhenSchemalessLeafCannotCarryItsSanitizedProjection() {
+        configure("{\"type\":\"object\"}", List.of("RESTRICTED|MASK|**.iban"));
+        Map<String, Object> setOfParties = new LinkedHashMap<>();
+        setOfParties.put("parties", java.util.Set.of(Map.of("iban", "AE000000000000000000001")));
+        Map<String, Object> uuidIban = new LinkedHashMap<>();
+        uuidIban.put("debtor", Map.of("iban", java.util.UUID.fromString("5b0c9a3e-2f6d-4c1a-9e7b-3d8f1a2b4c6e")));
+
+        assertThatThrownBy(() -> transform.apply(record(setOfParties, null, "RESTRICTED")))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Sanitized value no longer matches the source shape at parties")
+                .hasMessageNotContaining("AE000000000000000000001");
+        assertThatThrownBy(() -> transform.apply(record(uuidIban, null, "RESTRICTED")))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Sanitized value no longer matches the source shape at debtor.iban")
+                .hasMessageNotContaining("5b0c9a3e");
+    }
+
     private void configure(List<String> rules) {
         configure(CONTRACT, rules);
     }
@@ -461,6 +700,50 @@ class OpenFinancePiiMaskingTest {
                 "contract.schema", contract,
                 "hash.salt", SALT
         ));
+    }
+
+    private void configurePaymentContract() {
+        transform.configure(Map.of(
+                "allowed.classifications", "CONFIDENTIAL",
+                "policy.rules", "CONFIDENTIAL|MASK|**.debtorAccountReference,"
+                        + "CONFIDENTIAL|MASK|**.creditorAccountReference",
+                "contract.schema.resource", PAYMENT_SCHEMA
+        ));
+    }
+
+    private static String paymentWireValue(String amount) {
+        return "{\"paymentId\":\"PAY-9F2C4D7E\",\"consentId\":\"CONSENT-3B6E1A2C\","
+                + "\"status\":\"ACCEPTED_SETTLEMENT_IN_PROCESS\",\"amount\":" + amount + ",\"currency\":\"AED\","
+                + "\"requestedExecutionDate\":\"2026-08-04\",\"debtorAccountReference\":\"[REDACTED]\","
+                + "\"creditorAccountReference\":\"[REDACTED]\",\"occurredAt\":\"2026-08-03T03:00:00.123456Z\"}";
+    }
+
+    private static Struct logicalTypesStruct() {
+        Schema accountSchema = SchemaBuilder.struct().field("iban", Schema.STRING_SCHEMA).build();
+        Schema partySchema = SchemaBuilder.struct()
+                .field("iban", Schema.STRING_SCHEMA)
+                .field("role", Schema.STRING_SCHEMA)
+                .build();
+        Schema schema = SchemaBuilder.struct()
+                .field("amount", Decimal.schema(2))
+                .field("optionalAmount", Decimal.builder(2).optional().build())
+                .field("occurredAt", Timestamp.SCHEMA)
+                .field("executionDate", Date.SCHEMA)
+                .field("cutOffTime", Time.SCHEMA)
+                .field("debtor", accountSchema)
+                .field("parties", SchemaBuilder.array(partySchema).build())
+                .build();
+        return new Struct(schema)
+                .put("amount", new BigDecimal("100.10"))
+                .put("optionalAmount", null)
+                .put("occurredAt", new java.util.Date(TIMESTAMP_MILLIS))
+                .put("executionDate", new java.util.Date(EPOCH_DAY * 86_400_000L))
+                .put("cutOffTime", new java.util.Date(MILLIS_OF_DAY))
+                .put("debtor", new Struct(accountSchema).put("iban", "AE000000000000000000001"))
+                .put("parties", List.of(
+                        new Struct(partySchema).put("iban", "AE000000000000000000002").put("role", "creditor"),
+                        new Struct(partySchema).put("iban", "AE000000000000000000003")
+                                .put("role", "ultimateCreditor")));
     }
 
     private static String validJson() {

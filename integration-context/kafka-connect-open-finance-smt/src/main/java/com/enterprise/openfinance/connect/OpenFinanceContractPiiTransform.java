@@ -2,7 +2,6 @@ package com.enterprise.openfinance.connect;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.kafka.common.config.AbstractConfig;
@@ -45,8 +44,6 @@ public final class OpenFinanceContractPiiTransform<R extends ConnectRecord<R>>
                     ConfigDef.Importance.HIGH, "Field rename mappings in internal:external form")
             .define(MASK_REPLACEMENT, ConfigDef.Type.STRING, "[REDACTED]",
                     ConfigDef.Importance.MEDIUM, "Replacement value for masked fields");
-
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private Set<String> allowedContracts = Set.of();
     private Set<String> requiredFields = Set.of();
@@ -155,7 +152,7 @@ public final class OpenFinanceContractPiiTransform<R extends ConnectRecord<R>>
 
     private ObjectNode parseObject(String payload) {
         try {
-            JsonNode parsed = objectMapper.readTree(payload);
+            JsonNode parsed = OpenFinanceJson.EXACT.readTree(payload);
             if (parsed instanceof ObjectNode object) {
                 return object;
             }
@@ -167,7 +164,7 @@ public final class OpenFinanceContractPiiTransform<R extends ConnectRecord<R>>
 
     private String write(ObjectNode payload) {
         try {
-            return objectMapper.writeValueAsString(payload);
+            return OpenFinanceJson.EXACT.writeValueAsString(payload);
         } catch (JsonProcessingException exception) {
             throw new DataException("Unable to serialize sanitized Open Finance payload", exception);
         }

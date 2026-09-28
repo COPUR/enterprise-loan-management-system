@@ -5,6 +5,14 @@ plugins {
 
 description = 'Kafka Connect SMT enforcing Open Finance event contracts and PII policy'
 
+// Unit tests run on the Jackson version the plugin jar ships; connect-json (test only) would
+// otherwise upgrade it on the test runtime classpath.
+java {
+    consistentResolution {
+        useRuntimeClasspathVersions()
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.release = 21
 }
@@ -17,6 +25,7 @@ dependencies {
     }
 
     testImplementation 'org.apache.kafka:connect-api:4.3.1'
+    testImplementation 'org.apache.kafka:connect-json:4.3.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.5'
     testImplementation 'org.assertj:assertj-core:3.27.7'
 }

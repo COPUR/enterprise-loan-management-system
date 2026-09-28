@@ -61,6 +61,28 @@ class OpenFinanceContractPiiTransformTest {
     }
 
     @Test
+    void shouldPreserveExactAmountTextThroughContractTransform() {
+        transform.configure(Map.of(
+                "allowed.contracts", "openfinance.payment-submitted:1",
+                "required.fields", "paymentId,amount",
+                "masked.fields", "debtorAccountId",
+                "field.renames", "debtorAccountId:debtorAccountReference"
+        ));
+
+        SourceRecord result = transform.apply(record("openfinance.payment-submitted", "1", """
+                {"tppId": "TPP-0001", "amount": 123456789012345.6789, "charges": {"amount": 100.10},
+                 "paymentId": "PAY-9F2C4D7E", "debtorAccountId": "AE000000000000000000001"}
+                """));
+
+        String payload = payload(result);
+        assertThat(payload)
+                .contains("\"amount\":123456789012345.6789")
+                .contains("\"charges\":{\"amount\":100.10}")
+                .contains("\"debtorAccountReference\":\"[REDACTED]\"")
+                .doesNotContain("AE000000000000000000001");
+    }
+
+    @Test
     void shouldRejectUnapprovedContractVersion() {
         transform.configure(Map.of("allowed.contracts", "openfinance.payment-submitted:1"));
 
