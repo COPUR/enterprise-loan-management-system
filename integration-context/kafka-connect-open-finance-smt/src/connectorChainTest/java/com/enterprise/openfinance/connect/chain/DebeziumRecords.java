@@ -52,6 +52,19 @@ final class DebeziumRecords {
         return change(table, row, lsn, table.envelope().delete(table.after(row), source(table, lsn), CAPTURED_AT));
     }
 
+    /**
+     * The heartbeat topic Debezium derives from a connector configuration
+     * ({@code AbstractTopicNamingStrategy.heartbeatTopic}): {@code topic.heartbeat.name} when set,
+     * otherwise {@code <topic.heartbeat.prefix>.<topic.prefix>} with Debezium's default prefix.
+     */
+    static String heartbeatTopic(Map<String, String> config) {
+        String fullName = config.get("topic.heartbeat.name");
+        if (fullName != null && !fullName.isEmpty()) {
+            return fullName;
+        }
+        return config.getOrDefault("topic.heartbeat.prefix", "__debezium-heartbeat") + "." + config.get("topic.prefix");
+    }
+
     /** A heartbeat exactly as {@code HeartbeatImpl} builds it: no headers, serverName key, ts_ms value. */
     static SourceRecord heartbeat(String topic, String serverName, long lsn) {
         Schema keySchema = SchemaFactory.get().heartbeatKeySchema(SchemaNameAdjuster.NO_OP);

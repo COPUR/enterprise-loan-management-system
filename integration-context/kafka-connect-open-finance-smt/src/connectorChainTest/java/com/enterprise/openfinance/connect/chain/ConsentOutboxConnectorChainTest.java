@@ -4,9 +4,11 @@ import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
 import com.enterprise.openfinance.connect.chain.ConnectorChain.WireRecord;
 import com.enterprise.openfinance.connect.chain.DebeziumRecords.OutboxRow;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.apache.kafka.connect.source.SourceRecord;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 import static com.enterprise.openfinance.connect.chain.ChainFixtures.example;
 import static com.enterprise.openfinance.connect.chain.ChainFixtures.object;
@@ -42,6 +44,21 @@ class ConsentOutboxConnectorChainTest {
             "RESTRICTED",
             "2026-08-03T03:00:00.123456Z"
     );
+
+    @Test
+    void heartbeatRecordsBypassPrivacy() throws Exception {
+        Map<String, String> config = resolvedConfig(Definition.CONSENT);
+        String heartbeatTopic = DebeziumRecords.heartbeatTopic(config);
+        SourceRecord heartbeat = DebeziumRecords.heartbeat(heartbeatTopic, config.get("topic.prefix"), LSN);
+
+        try (ConnectorChain chain = ConnectorChain.of(config)) {
+            assertThat(chain.transform(heartbeat)).as("no transform touches a heartbeat").isSameAs(heartbeat);
+            WireRecord wire = chain.publish(heartbeat);
+
+            assertThat(wire).isNotNull();
+            assertThat(wire.topic()).isEqualTo("open-finance-connect-heartbeat.opf-consent");
+        }
+    }
 
     @Test
     void realisticConsentCandidatePublishesHashedCustomerReference() throws Exception {

@@ -4,7 +4,11 @@ import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
 import com.enterprise.openfinance.connect.chain.ConnectorChain.WireRecord;
 import com.enterprise.openfinance.connect.chain.DebeziumRecords.OutboxRow;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.apache.kafka.connect.data.Schema;
+import org.apache.kafka.connect.data.SchemaBuilder;
+import org.apache.kafka.connect.data.Struct;
 import org.apache.kafka.connect.errors.DataException;
+import org.apache.kafka.connect.source.SourceRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -140,6 +144,69 @@ class PaymentOutboxConnectorChainTest {
                     .hasMessageContaining("schema contract violation")
                     .hasMessageNotContainingAny("2026", "1785726000", "123456789012345.6789",
                             "AE000000000000000000001", "PAY-9F2C4D7E", "CONSENT-3B6E1A2C");
+        }
+    }
+
+    /**
+     * Heartbeats advance the replication slot (HLD 3.1, 21.1). They carry no classification header,
+     * so they must bypass the privacy SMT untouched and reach this connector's heartbeat topic.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Definition.class, names = {"PAYMENT_LOCAL", "PAYMENT_HELM"})
+    void heartbeatRecordsBypassPrivacyAndReachHeartbeatTopic(Definition definition) throws Exception {
+        Map<String, String> config = resolvedConfig(definition);
+        String heartbeatTopic = DebeziumRecords.heartbeatTopic(config);
+        SourceRecord heartbeat = DebeziumRecords.heartbeat(heartbeatTopic, config.get("topic.prefix"), LSN);
+
+        try (ConnectorChain chain = ConnectorChain.of(config)) {
+            assertThat(chain.transform(heartbeat)).as("no transform touches a heartbeat").isSameAs(heartbeat);
+            WireRecord wire = chain.publish(heartbeat);
+
+            assertThat(wire).isNotNull();
+            assertThat(wire.topic()).isEqualTo("open-finance-connect-heartbeat.opf");
+        }
+    }
+
+    /** Records EventRouter passes through unrouted are still classified, so they fail closed. */
+    @ParameterizedTest
+    @EnumSource(value = Definition.class, names = {"PAYMENT_LOCAL", "PAYMENT_HELM"})
+    void unroutedRecordsWithoutClassificationFailClosed(Definition definition) throws Exception {
+        Schema schema = SchemaBuilder.struct().name("opf.open_finance.other_table.Value")
+                .field("id", Schema.STRING_SCHEMA)
+                .field("debtorAccountId", Schema.STRING_SCHEMA)
+                .build();
+        SourceRecord unrouted = new SourceRecord(Map.of("server", "opf"), Map.of("lsn", LSN),
+                "opf.open_finance.other_table", null, null, null, schema,
+                new Struct(schema).put("id", "ROW-1").put("debtorAccountId", "AE000000000000000000001"));
+
+        try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(definition))) {
+            assertThatThrownBy(() -> chain.publish(unrouted))
+                    .isInstanceOf(DataException.class)
+                    .hasMessage("Required data-classification header is missing");
+        }
+    }
+
+    static Stream<Arguments> unapprovedClassifications() {
+        return Stream.of(Definition.PAYMENT_LOCAL, Definition.PAYMENT_HELM).flatMap(definition -> Stream.of(
+                Arguments.of(definition, "PUBLIC", "Data classification is not approved: PUBLIC"),
+                Arguments.of(definition, "", "Required data-classification header is missing")
+        ));
+    }
+
+    /** A routed provider record is published only with an allow-listed classification (HLD 11.4). */
+    @ParameterizedTest(name = "{0} [{1}]")
+    @MethodSource("unapprovedClassifications")
+    void routedProviderRecordWithUnapprovedClassificationFailsClosed(
+            Definition definition,
+            String classification,
+            String expectedMessage
+    ) throws Exception {
+        OutboxRow row = PAYMENT_ROW.withDataClassification(classification);
+
+        try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(definition))) {
+            assertThatThrownBy(() -> chain.publish(DebeziumRecords.insert(PAYMENT_OUTBOX, row, LSN)))
+                    .isInstanceOf(DataException.class)
+                    .hasMessage(expectedMessage);
         }
     }
 
