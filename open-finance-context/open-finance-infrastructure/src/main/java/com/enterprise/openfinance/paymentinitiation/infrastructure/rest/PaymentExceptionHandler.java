@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.rest;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.rest.dto.PaymentErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -31,6 +32,20 @@ public class PaymentExceptionHandler {
         }
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(PaymentErrorResponse.of("CONFLICT", exception.getMessage(), interactionId(request)));
+    }
+
+    /** Nothing was persisted, so the TPP may retry with the same idempotency key. */
+    @ExceptionHandler(FundsReservationUnavailableException.class)
+    public ResponseEntity<PaymentErrorResponse> handleFundsReservationUnavailable(
+            FundsReservationUnavailableException exception,
+            HttpServletRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(PaymentErrorResponse.of(
+                        "SERVICE_UNAVAILABLE",
+                        "Funds reservation is temporarily unavailable",
+                        interactionId(request)
+                ));
     }
 
     @ExceptionHandler(Exception.class)

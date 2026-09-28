@@ -2,7 +2,9 @@ package com.enterprise.openfinance.paymentinitiation.application;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
 import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
+import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsent;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentInitiation;
@@ -29,7 +31,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -179,11 +183,13 @@ class PaymentInitiationServiceTest {
 
     @Test
     void shouldRejectWhenFundsAreInsufficient() {
+        TestFundsReservation funds = new TestFundsReservation(false);
+        TestTransactionPort transactionPort = new TestTransactionPort();
         PaymentInitiationService service = service(
                 new TestConsentPort(authorizedConsent()),
                 new TestIdempotencyPort(),
-                new TestTransactionPort(),
-                new TestFundsReservation(false),
+                transactionPort,
+                funds,
                 new TestRisk(RiskAssessmentDecision.PASS),
                 new TestSignatureValidation(true),
                 new TestPayloadHash(),
@@ -193,6 +199,171 @@ class PaymentInitiationServiceTest {
         assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Insufficient funds");
+        assertThat(funds.releasedReferences).isEmpty();
+        assertThat(transactionPort.saveCount.get()).isZero();
+    }
+
+    @Test
+    void shouldReserveWithTppScopedIdempotencyReference() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                new TestIdempotencyPort(),
+                new TestTransactionPort(),
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+
+        service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null));
+        service.submitPayment(commandFor("TPP-002", "IDEMP-001"));
+
+        assertThat(funds.reservedReferences).containsExactly(
+                new IdempotencyScope("TPP-001", "IDEMP-001").sha256Hex(),
+                new IdempotencyScope("TPP-002", "IDEMP-001").sha256Hex()
+        );
+        assertThat(funds.reservedReferences.getFirst())
+                .as("the reference is opaque: no raw TPP or idempotency key reaches the funds provider")
+                .doesNotContain("TPP-001", "IDEMP-001");
+    }
+
+    @Test
+    void shouldReleaseReservationWhenPersistenceFailsAfterReserve() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        TestTransactionPort transactionPort = new TestTransactionPort();
+        transactionPort.saveFailure = new IllegalStateException("Idempotency conflict");
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                new TestIdempotencyPort(),
+                transactionPort,
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+
+        assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
+                .isSameAs(transactionPort.saveFailure);
+        assertThat(funds.releasedReferences).containsExactlyElementsOf(funds.reservedReferences).hasSize(1);
+        assertThat(funds.calls).containsExactly("reserve", "release");
+    }
+
+    @Test
+    void shouldReleaseReservationWhenIdempotencyBindingFails() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        TestIdempotencyPort idempotencyPort = new TestIdempotencyPort();
+        idempotencyPort.saveFailure = new IllegalStateException("Idempotency conflict");
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                idempotencyPort,
+                new TestTransactionPort(),
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+
+        assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
+                .isSameAs(idempotencyPort.saveFailure);
+        assertThat(funds.releasedReferences).containsExactlyElementsOf(funds.reservedReferences).hasSize(1);
+    }
+
+    @Test
+    void shouldReleaseWhenReserveThrows() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        funds.reserveFailure = new FundsReservationUnavailableException("Funds reservation is not configured");
+        TestTransactionPort transactionPort = new TestTransactionPort();
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                new TestIdempotencyPort(),
+                transactionPort,
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+
+        assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
+                .isSameAs(funds.reserveFailure);
+        assertThat(funds.releasedReferences)
+                .containsExactly(new IdempotencyScope("TPP-001", "IDEMP-001").sha256Hex());
+        assertThat(transactionPort.saveCount.get()).isZero();
+    }
+
+    @Test
+    void shouldKeepOriginalFailureWhenReleaseFails() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        funds.releaseFailure = new IllegalStateException("release unavailable");
+        TestEventPublisher events = new TestEventPublisher();
+        events.failure = new IllegalStateException("outbox unavailable");
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                new TestIdempotencyPort(),
+                new TestTransactionPort(),
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                events
+        );
+
+        assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
+                .isSameAs(events.failure)
+                .hasSuppressedException(funds.releaseFailure);
+        assertThat(funds.calls).containsExactly("reserve", "release");
+    }
+
+    @Test
+    void shouldNotReserveForPendingOrRejected() {
+        TestFundsReservation pendingFunds = new TestFundsReservation(true);
+        TestFundsReservation rejectedFunds = new TestFundsReservation(true);
+
+        PaymentResult pending = service(
+                new TestConsentPort(authorizedConsent()), new TestIdempotencyPort(), new TestTransactionPort(),
+                pendingFunds, new TestRisk(RiskAssessmentDecision.PASS), new TestSignatureValidation(true),
+                new TestPayloadHash(), new TestEventPublisher()
+        ).submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", LocalDate.parse("2026-02-14")));
+        PaymentResult rejected = service(
+                new TestConsentPort(authorizedConsent()), new TestIdempotencyPort(), new TestTransactionPort(),
+                rejectedFunds, new TestRisk(RiskAssessmentDecision.REJECT), new TestSignatureValidation(true),
+                new TestPayloadHash(), new TestEventPublisher()
+        ).submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null));
+
+        assertThat(pending.status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(rejected.status()).isEqualTo(PaymentStatus.REJECTED);
+        assertThat(pendingFunds.calls).isEmpty();
+        assertThat(rejectedFunds.calls).isEmpty();
+    }
+
+    @Test
+    void shouldUseTheTrimmedScopeForLockLookupAndBinding() {
+        TestIdempotencyPort idempotencyPort = new TestIdempotencyPort();
+        TestTransactionPort transactionPort = new TestTransactionPort();
+        TestFundsReservation funds = new TestFundsReservation(true);
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                idempotencyPort,
+                transactionPort,
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+
+        PaymentResult first = service.submitPayment(commandFor(" TPP-001 ", " IDEMP-001 "));
+        PaymentResult replay = service.submitPayment(commandFor("TPP-001", "IDEMP-001"));
+
+        assertThat(idempotencyPort.lockedScopes).containsExactly("IDEMP-001|TPP-001", "IDEMP-001|TPP-001");
+        assertThat(replay.idempotencyReplay()).isTrue();
+        assertThat(replay.paymentId()).isEqualTo(first.paymentId());
+        assertThat(transactionPort.saveCount.get()).isOne();
+        assertThat(funds.reserveCount.get()).isOne();
     }
 
     @Test
@@ -285,6 +456,19 @@ class PaymentInitiationServiceTest {
         );
     }
 
+    private static SubmitPaymentCommand commandFor(String tppId, String idempotencyKey) {
+        SubmitPaymentCommand template = validCommand(idempotencyKey, "{\"amount\":\"100.00\"}", null);
+        return new SubmitPaymentCommand(
+                tppId,
+                idempotencyKey,
+                template.consentId(),
+                template.initiation(),
+                template.interactionId(),
+                template.rawPayload(),
+                template.jwsSignature()
+        );
+    }
+
     private static SubmitPaymentCommand validCommand(String idempotencyKey, String payload, LocalDate executionDate) {
         return new SubmitPaymentCommand(
                 "TPP-001",
@@ -333,6 +517,13 @@ class PaymentInitiationServiceTest {
 
     private static final class TestIdempotencyPort implements PaymentIdempotencyPort {
         private final Map<String, IdempotencyRecord> records = new HashMap<>();
+        private final List<String> lockedScopes = new ArrayList<>();
+        private RuntimeException saveFailure;
+
+        @Override
+        public void acquireProcessingLock(String idempotencyKey, String tppId) {
+            lockedScopes.add(idempotencyKey + "|" + tppId);
+        }
 
         @Override
         public Optional<IdempotencyRecord> find(String idempotencyKey, String tppId, Instant now) {
@@ -346,6 +537,9 @@ class PaymentInitiationServiceTest {
 
         @Override
         public void save(IdempotencyRecord record) {
+            if (saveFailure != null) {
+                throw saveFailure;
+            }
             records.put(record.idempotencyKey() + ":" + record.tppId(), record);
         }
     }
@@ -353,9 +547,13 @@ class PaymentInitiationServiceTest {
     private static final class TestTransactionPort implements PaymentTransactionPort {
         private final Map<String, PaymentTransaction> data = new HashMap<>();
         private final AtomicInteger saveCount = new AtomicInteger();
+        private RuntimeException saveFailure;
 
         @Override
         public PaymentTransaction save(PaymentTransaction transaction) {
+            if (saveFailure != null) {
+                throw saveFailure;
+            }
             saveCount.incrementAndGet();
             data.put(transaction.paymentId(), transaction);
             return transaction;
@@ -370,6 +568,11 @@ class PaymentInitiationServiceTest {
     private static final class TestFundsReservation implements FundsReservationPort {
         private final boolean allowed;
         private final AtomicInteger reserveCount = new AtomicInteger();
+        private final List<String> reservedReferences = new ArrayList<>();
+        private final List<String> releasedReferences = new ArrayList<>();
+        private final List<String> calls = new ArrayList<>();
+        private RuntimeException reserveFailure;
+        private RuntimeException releaseFailure;
 
         private TestFundsReservation(boolean allowed) {
             this.allowed = allowed;
@@ -377,8 +580,24 @@ class PaymentInitiationServiceTest {
 
         @Override
         public boolean reserve(String debtorAccountId, BigDecimal amount, String currency, String reservationReference) {
+            calls.add("reserve");
             reserveCount.incrementAndGet();
+            if (reserveFailure != null) {
+                throw reserveFailure;
+            }
+            if (allowed) {
+                reservedReferences.add(reservationReference);
+            }
             return allowed;
+        }
+
+        @Override
+        public void release(String reservationReference) {
+            calls.add("release");
+            releasedReferences.add(reservationReference);
+            if (releaseFailure != null) {
+                throw releaseFailure;
+            }
         }
     }
 
@@ -417,9 +636,13 @@ class PaymentInitiationServiceTest {
 
     private static final class TestEventPublisher implements PaymentEventPort {
         private final AtomicInteger publishCount = new AtomicInteger();
+        private RuntimeException failure;
 
         @Override
         public void publishSubmitted(PaymentSubmittedEvent event) {
+            if (failure != null) {
+                throw failure;
+            }
             publishCount.incrementAndGet();
         }
     }

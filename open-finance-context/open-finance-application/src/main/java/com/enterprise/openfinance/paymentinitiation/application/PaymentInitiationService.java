@@ -2,6 +2,7 @@ package com.enterprise.openfinance.paymentinitiation.application;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
+import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentSettings;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
@@ -74,9 +75,10 @@ public class PaymentInitiationService implements PaymentInitiationUseCase {
 
         Instant now = Instant.now(clock);
         String requestHash = payloadHashPort.hash(command.rawPayload());
+        IdempotencyScope scope = new IdempotencyScope(command.tppId(), command.idempotencyKey());
 
-        paymentIdempotencyPort.acquireProcessingLock(command.idempotencyKey(), command.tppId());
-        Optional<IdempotencyRecord> existingRecord = paymentIdempotencyPort.find(command.idempotencyKey(), command.tppId(), now);
+        paymentIdempotencyPort.acquireProcessingLock(scope.idempotencyKey(), scope.tppId());
+        Optional<IdempotencyRecord> existingRecord = paymentIdempotencyPort.find(scope.idempotencyKey(), scope.tppId(), now);
         if (existingRecord.isPresent()) {
             IdempotencyRecord record = existingRecord.orElseThrow();
             if (!record.requestHash().equals(requestHash)) {
@@ -95,39 +97,76 @@ public class PaymentInitiationService implements PaymentInitiationUseCase {
         var riskDecision = riskAssessmentPort.assess(command.initiation(), command.tppId());
         PaymentStatus status = paymentStatusPolicy.decide(processingDate, command.initiation().requestedExecutionDate(), riskDecision);
 
-        if (status == PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS) {
-            boolean reserved = fundsReservationPort.reserve(
-                    command.initiation().debtorAccountId(),
-                    command.initiation().instructedAmount(),
-                    command.initiation().currency(),
-                    command.idempotencyKey()
-            );
-            if (!reserved) {
-                throw new IllegalStateException("Insufficient funds");
-            }
-        }
-
         PaymentTransaction transaction = PaymentTransaction.create(
                 command.consentId(),
-                command.tppId(),
-                command.idempotencyKey(),
+                scope.tppId(),
+                scope.idempotencyKey(),
                 status,
                 command.initiation(),
                 now
         );
+        if (!transaction.requiresFundsReservation()) {
+            return persist(transaction, scope, requestHash, command.interactionId(), now);
+        }
+        return reserveAndPersist(transaction, scope, requestHash, command.interactionId(), now);
+    }
+
+    /**
+     * Saga step with compensation: the hold is keyed by the TPP-scoped command key, so a retry
+     * never places a second hold, and it is released if reserve itself or any later step fails.
+     */
+    private PaymentResult reserveAndPersist(
+            PaymentTransaction transaction,
+            IdempotencyScope scope,
+            String requestHash,
+            String interactionId,
+            Instant now
+    ) {
+        String reservationReference = scope.sha256Hex();
+        try {
+            if (fundsReservationPort.reserve(
+                    transaction.debtorAccountId(),
+                    transaction.amount(),
+                    transaction.currency(),
+                    reservationReference
+            )) {
+                return persist(transaction, scope, requestHash, interactionId, now);
+            }
+        } catch (RuntimeException failure) {
+            release(reservationReference, failure);
+            throw failure;
+        }
+        throw new IllegalStateException("Insufficient funds");
+    }
+
+    private PaymentResult persist(
+            PaymentTransaction transaction,
+            IdempotencyScope scope,
+            String requestHash,
+            String interactionId,
+            Instant now
+    ) {
         PaymentTransaction saved = paymentTransactionPort.save(transaction);
         paymentEventPort.publishSubmitted(saved.submittedEvent());
 
-        PaymentResult result = PaymentResult.from(saved, command.interactionId());
+        PaymentResult result = PaymentResult.from(saved, interactionId);
         paymentIdempotencyPort.save(new IdempotencyRecord(
-                command.idempotencyKey(),
-                command.tppId(),
+                scope.idempotencyKey(),
+                scope.tppId(),
                 requestHash,
                 result,
                 now,
                 now.plus(paymentSettings.idempotencyTtl())
         ));
         return result;
+    }
+
+    private void release(String reservationReference, RuntimeException failure) {
+        try {
+            fundsReservationPort.release(reservationReference);
+        } catch (RuntimeException releaseFailure) {
+            failure.addSuppressed(releaseFailure);
+        }
     }
 
     @Override

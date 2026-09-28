@@ -1,16 +1,21 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.funds;
 
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
-import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
 
-@Component
+/**
+ * Sandbox funds simulator (ADR-012 Decision 6). Balances are seeded, per replica and not
+ * authoritative, so it is created only by {@code FundsReservationConfiguration} for memory mode
+ * or an explicit sandbox opt-in, never by component scanning.
+ */
 public class InMemoryFundsReservationAdapter implements FundsReservationPort {
 
-    private final Map<String, BigDecimal> balances = new ConcurrentHashMap<>();
+    private final Map<String, BigDecimal> balances = new HashMap<>();
+    private final Map<String, Hold> holds = new HashMap<>();
 
     public InMemoryFundsReservationAdapter() {
         balances.put("ACC-DEBTOR-001", new BigDecimal("10000.00"));
@@ -18,17 +23,47 @@ public class InMemoryFundsReservationAdapter implements FundsReservationPort {
     }
 
     @Override
-    public boolean reserve(String debtorAccountId, BigDecimal amount, String currency, String reservationReference) {
+    public synchronized boolean reserve(
+            String debtorAccountId,
+            BigDecimal amount,
+            String currency,
+            String reservationReference
+    ) {
+        if (reservationReference == null || reservationReference.isBlank()) {
+            throw new IllegalArgumentException("reservationReference is required");
+        }
         if (debtorAccountId == null || amount == null) {
             return false;
         }
-        synchronized (balances) {
-            BigDecimal current = balances.getOrDefault(debtorAccountId, BigDecimal.ZERO);
-            if (current.compareTo(amount) < 0) {
-                return false;
+        Hold existing = holds.get(reservationReference);
+        if (existing != null) {
+            if (!existing.matches(debtorAccountId, amount, currency)) {
+                throw new IllegalStateException("Funds reservation reference conflict");
             }
-            balances.put(debtorAccountId, current.subtract(amount));
             return true;
+        }
+        BigDecimal current = balances.getOrDefault(debtorAccountId, BigDecimal.ZERO);
+        if (current.compareTo(amount) < 0) {
+            return false;
+        }
+        balances.put(debtorAccountId, current.subtract(amount));
+        holds.put(reservationReference, new Hold(debtorAccountId, amount, currency));
+        return true;
+    }
+
+    @Override
+    public synchronized void release(String reservationReference) {
+        Hold hold = holds.remove(reservationReference);
+        if (hold != null) {
+            balances.merge(hold.debtorAccountId(), hold.amount(), BigDecimal::add);
+        }
+    }
+
+    private record Hold(String debtorAccountId, BigDecimal amount, String currency) {
+        boolean matches(String otherAccountId, BigDecimal otherAmount, String otherCurrency) {
+            return debtorAccountId.equals(otherAccountId)
+                    && amount.compareTo(otherAmount) == 0
+                    && Objects.equals(currency, otherCurrency);
         }
     }
 }

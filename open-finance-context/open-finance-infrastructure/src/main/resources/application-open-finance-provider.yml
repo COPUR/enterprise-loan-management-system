@@ -11,6 +11,10 @@ open-finance:
       timeout: ${OPF_OUTBOX_RETRY_TIMEOUT:1s}
   cache:
     idempotency-enabled: ${OPF_IDEMPOTENCY_CACHE_ENABLED:true}
+  funds:
+    reservation:
+      # Required in durable modes: 'unavailable' (fail closed, 503) or 'simulator' (sandbox only).
+      mode: ${OPF_FUNDS_RESERVATION_MODE:}
   kafka:
     security:
       protocol: ${OPF_KAFKA_SECURITY_PROTOCOL:PLAINTEXT}

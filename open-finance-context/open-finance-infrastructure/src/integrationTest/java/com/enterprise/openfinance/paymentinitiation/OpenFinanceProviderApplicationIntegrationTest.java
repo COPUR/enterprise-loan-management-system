@@ -1,6 +1,8 @@
 package com.enterprise.openfinance.paymentinitiation;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentInitiationUseCase;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
@@ -18,7 +20,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.math.BigDecimal;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -28,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
                 "spring.profiles.active=open-finance-provider",
                 "open-finance.cache.idempotency-enabled=false",
+                "open-finance.funds.reservation.mode=unavailable",
                 "open-finance.kafka.payment-execution.enabled=false",
                 "management.opentelemetry.tracing.export.otlp.enabled=false",
                 "management.otlp.metrics.export.enabled=false"
@@ -61,6 +67,9 @@ class OpenFinanceProviderApplicationIntegrationTest {
     private PaymentEventPort paymentEventPort;
 
     @Autowired
+    private FundsReservationPort fundsReservationPort;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
@@ -69,6 +78,9 @@ class OpenFinanceProviderApplicationIntegrationTest {
         assertThat(paymentTransactionPort).isInstanceOf(JpaPaymentTransactionAdapter.class);
         assertThat(paymentIdempotencyPort).isInstanceOf(JdbcPaymentIdempotencyAdapter.class);
         assertThat(paymentEventPort).isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);
+        assertThatThrownBy(() -> fundsReservationPort.reserve("ACC-DEBTOR-001", BigDecimal.ONE, "AED", "BOOT-PROBE"))
+                .as("the durable profile never falls back to the seeded in-memory balances")
+                .isInstanceOf(FundsReservationUnavailableException.class);
 
         Integer migratedTables = jdbc.queryForObject("""
                 SELECT count(*)

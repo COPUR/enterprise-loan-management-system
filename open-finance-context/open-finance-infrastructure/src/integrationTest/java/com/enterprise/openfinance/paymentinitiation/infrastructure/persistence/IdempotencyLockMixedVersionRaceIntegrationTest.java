@@ -52,7 +52,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope#canonicalKey()}.
  * The two locks do not serialize each other, so PostgreSQL's permanent
  * UNIQUE (tpp_id, idempotency_key) must decide: exactly one payment row, and the losing request
- * fails closed with an idempotency conflict (409) instead of a second payment or a 500.
+ * fails closed with an idempotency conflict (409) instead of a second payment or a 500, and
+ * releases the funds it reserved.
  */
 @ExtendWith(RequireDockerInCi.class)
 @Testcontainers
@@ -66,6 +67,7 @@ class IdempotencyLockMixedVersionRaceIntegrationTest {
     private static final String DEBTOR = "ACC-DEBTOR-001";
     private static final String CREDITOR = "AE120001000000123456789";
     private static final String PAYLOAD = "{\"amount\":\"100.00\"}";
+    private static final BigDecimal SIMULATOR_BALANCE = new BigDecimal("10000.00");
     private static final PayloadHashPort PAYLOAD_HASH = payload -> Integer.toHexString(payload.hashCode());
 
     @Container
@@ -97,7 +99,8 @@ class IdempotencyLockMixedVersionRaceIntegrationTest {
     void shouldKeepOnePaymentAndFailClosedWhenLegacyAndCanonicalLockHoldersRace() throws Exception {
         JdbcPaymentTransactionAdapter payments = new JdbcPaymentTransactionAdapter(jdbc);
         JdbcPaymentIdempotencyAdapter idempotency = new JdbcPaymentIdempotencyAdapter(jdbc);
-        PaymentInitiationService currentRelease = currentRelease(payments, idempotency);
+        InMemoryFundsReservationAdapter currentReleaseFunds = new InMemoryFundsReservationAdapter();
+        PaymentInitiationService currentRelease = currentRelease(payments, idempotency, currentReleaseFunds);
         CountDownLatch legacyInserted = new CountDownLatch(1);
         CountDownLatch legacyMayCommit = new CountDownLatch(1);
         ExecutorService pods = Executors.newFixedThreadPool(2);
@@ -135,6 +138,9 @@ class IdempotencyLockMixedVersionRaceIntegrationTest {
                     SELECT payment_id FROM open_finance.payment_idempotency
                     WHERE tpp_id = ? AND idempotency_key = ?
                     """, String.class, TPP, KEY)).isEqualTo(legacyPaymentId);
+            assertThat(currentReleaseFunds.reserve(DEBTOR, SIMULATOR_BALANCE, "AED", "PROBE-FULL-BALANCE"))
+                    .as("the losing request released its hold, so the whole simulator balance is available again")
+                    .isTrue();
         } finally {
             legacyMayCommit.countDown();
             pods.shutdownNow();
@@ -143,7 +149,8 @@ class IdempotencyLockMixedVersionRaceIntegrationTest {
 
     private static PaymentInitiationService currentRelease(
             JdbcPaymentTransactionAdapter payments,
-            JdbcPaymentIdempotencyAdapter idempotency
+            JdbcPaymentIdempotencyAdapter idempotency,
+            InMemoryFundsReservationAdapter funds
     ) {
         PaymentConsent consent = new PaymentConsent(
                 CONSENT, PaymentConsentStatus.AUTHORIZED, new BigDecimal("500.00"), "AED",
@@ -153,7 +160,7 @@ class IdempotencyLockMixedVersionRaceIntegrationTest {
                 consentId -> Optional.of(consent).filter(value -> value.consentId().equals(consentId)),
                 idempotency,
                 payments,
-                new InMemoryFundsReservationAdapter(),
+                funds,
                 (initiation, tppId) -> RiskAssessmentDecision.PASS,
                 (signature, payload) -> true,
                 PAYLOAD_HASH,

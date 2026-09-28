@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.rest;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.rest.dto.PaymentErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Tag;
@@ -49,6 +50,20 @@ class PaymentExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("BUSINESS_RULE_VIOLATION");
+    }
+
+    @Test
+    void shouldMapFundsReservationUnavailableTo503() {
+        ResponseEntity<PaymentErrorResponse> response = handler.handleFundsReservationUnavailable(
+                new FundsReservationUnavailableException("Funds reservation is not configured"),
+                request("ix-005")
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(response.getBody().message()).isEqualTo("Funds reservation is temporarily unavailable");
+        assertThat(response.getBody().interactionId()).isEqualTo("ix-005");
     }
 
     @Test

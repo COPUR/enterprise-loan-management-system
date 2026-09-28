@@ -118,6 +118,11 @@ public record PaymentTransaction(
         );
     }
 
+    /** Only an immediate, accepted payment holds funds; future-dated and rejected ones never do. */
+    public boolean requiresFundsReservation() {
+        return status == PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS;
+    }
+
     public PaymentSubmittedEvent submittedEvent() {
         return PaymentSubmittedEvent.from(this);
     }

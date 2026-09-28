@@ -37,6 +37,16 @@ class PaymentTransactionTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void requiresFundsReservationOnlyWhenAcceptedInProcess() {
+        Instant createdAt = Instant.parse("2026-08-02T10:00:00Z");
+
+        assertThat(payment(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS, createdAt).requiresFundsReservation()).isTrue();
+        assertThat(payment(PaymentStatus.PENDING, createdAt).requiresFundsReservation()).isFalse();
+        assertThat(payment(PaymentStatus.REJECTED, createdAt).requiresFundsReservation()).isFalse();
+        assertThat(payment(PaymentStatus.ACCEPTED_SETTLEMENT_COMPLETED, createdAt).requiresFundsReservation()).isFalse();
+    }
+
     private static PaymentTransaction payment(PaymentStatus status, Instant createdAt) {
         return new PaymentTransaction(
                 "PAY-1", "CONSENT-1", "TPP-1", "IDEMPOTENCY-1", status,
