@@ -4,6 +4,8 @@ import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -112,5 +114,46 @@ class ConnectorConfigContractTest {
         assertThat(Long.parseLong(config.get("heartbeat.interval.ms")))
                 .as("%s heartbeat.interval.ms", definition.name())
                 .isPositive();
+    }
+
+    /**
+     * RESTRICTED is the higher classification (ADR-006 3), so every path the privacy policy protects
+     * under CONFIDENTIAL is protected at least as strongly under RESTRICTED, where MASK is stronger
+     * than HASH (HLD 3 principle 4, 11.3). Paths are compared exactly, so a broader RESTRICTED
+     * pattern does not count as cover.
+     */
+    @ParameterizedTest
+    @EnumSource(Definition.class)
+    void restrictedPolicyIsAtLeastAsProtectiveAsConfidential(Definition definition) {
+        Map<String, String> config = definition.load();
+        Map<String, Map<String, Integer>> protection = protectionByClassification(
+                config.get("transforms.privacy.policy.rules"));
+        Map<String, Integer> confidential = protection.getOrDefault("CONFIDENTIAL", Map.of());
+        Map<String, Integer> restricted = protection.getOrDefault("RESTRICTED", Map.of());
+
+        if (ConnectorConfigs.list(config.get("transforms.privacy.allowed.classifications")).contains("RESTRICTED")) {
+            assertThat(confidential)
+                    .as("%s CONFIDENTIAL paths under RESTRICTED", definition.name())
+                    .allSatisfy((path, strength) -> assertThat(restricted.getOrDefault(path, 0))
+                            .as("%s RESTRICTED protection of %s", definition.name(), path)
+                            .isGreaterThanOrEqualTo(strength));
+        }
+    }
+
+    /** Protection strength per classification and path: MASK 2, HASH 1, none 0. */
+    private static Map<String, Map<String, Integer>> protectionByClassification(String rules) {
+        Map<String, Map<String, Integer>> result = new HashMap<>();
+        for (String rule : ConnectorConfigs.list(rules)) {
+            String[] parts = rule.split("\\|", -1);
+            assertThat(parts).as("policy rule %s", rule).hasSize(3);
+            int strength = switch (parts[1].trim().toUpperCase(Locale.ROOT)) {
+                case "MASK" -> 2;
+                case "HASH" -> 1;
+                default -> throw new AssertionError("Unknown policy action in " + rule);
+            };
+            result.computeIfAbsent(parts[0].trim().toUpperCase(Locale.ROOT), ignored -> new HashMap<>())
+                    .merge(parts[2].trim(), strength, Math::max);
+        }
+        return result;
     }
 }

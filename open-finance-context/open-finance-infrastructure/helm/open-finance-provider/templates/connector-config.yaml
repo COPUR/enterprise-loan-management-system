@@ -69,7 +69,7 @@ data:
       "transforms.privacy.predicate": "isDebeziumControl",
       "transforms.privacy.negate": "true",
       "transforms.privacy.allowed.classifications": "CONFIDENTIAL,RESTRICTED",
-      "transforms.privacy.policy.rules": "CONFIDENTIAL|MASK|**.debtorAccountReference,CONFIDENTIAL|MASK|**.creditorAccountReference,RESTRICTED|HASH|**.nationalIdentityNumber",
+      "transforms.privacy.policy.rules": "CONFIDENTIAL|MASK|**.debtorAccountReference,CONFIDENTIAL|MASK|**.creditorAccountReference,RESTRICTED|MASK|**.debtorAccountReference,RESTRICTED|MASK|**.creditorAccountReference,RESTRICTED|HASH|**.nationalIdentityNumber",
       "transforms.privacy.contract.schema.resource": "open-finance/schemas/payment-submitted-v1.json",
       "transforms.privacy.hash.salt": "${env:OPF_PII_HASH_SALT}",
       "errors.tolerance": "none",

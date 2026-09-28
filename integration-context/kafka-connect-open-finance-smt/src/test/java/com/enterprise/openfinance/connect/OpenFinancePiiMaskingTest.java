@@ -1,7 +1,9 @@
 package com.enterprise.openfinance.connect;
 
+import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.kafka.common.config.ConfigException;
 import org.apache.kafka.connect.data.Date;
 import org.apache.kafka.connect.data.Decimal;
@@ -18,9 +20,13 @@ import org.apache.kafka.connect.transforms.Transformation;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +71,9 @@ class OpenFinancePiiMaskingTest {
             """;
 
     private static final String PAYMENT_SCHEMA = "open-finance/schemas/payment-submitted-v1.json";
+    private static final String PRIVACY_PREFIX = "transforms.privacy.";
+    private static final String DEBTOR_IBAN = "AE000000000000000000001";
+    private static final String CREDITOR_IBAN = "AE000000000000000000002";
     private static final long TIMESTAMP_MILLIS = 1_785_726_000_123L;
     private static final int EPOCH_DAY = 20_669;
     private static final int MILLIS_OF_DAY = 10_800_123;
@@ -503,6 +512,41 @@ class OpenFinancePiiMaskingTest {
         }
     }
 
+    /**
+     * RESTRICTED payments are protected at least as strongly as CONFIDENTIAL ones (HLD 3 principle 4,
+     * 11.3). The inline contract drops the canonical const, so only the committed MASK rules can
+     * redact the raw references.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Definition.class, names = {"PAYMENT_LOCAL", "PAYMENT_HELM"})
+    void shouldMaskRawAccountReferencesForRestrictedPayments(Definition definition) throws Exception {
+        Map<String, Object> privacy = committedPrivacyConfig(definition);
+        privacy.remove("contract.schema.resource");
+        privacy.put("contract.schema", paymentContractWithoutConst());
+        transform.configure(privacy);
+        String raw = paymentWireValue("100.10")
+                .replace("\"debtorAccountReference\":\"[REDACTED]\"", "\"debtorAccountReference\":\"" + DEBTOR_IBAN + "\"")
+                .replace("\"creditorAccountReference\":\"[REDACTED]\"", "\"creditorAccountReference\":\"" + CREDITOR_IBAN + "\"");
+
+        String output = (String) transform.apply(record(raw, "RESTRICTED")).value();
+
+        JsonNode published = OBJECT_MAPPER.readTree(output);
+        assertThat(published.path("debtorAccountReference").asText()).isEqualTo("[REDACTED]");
+        assertThat(published.path("creditorAccountReference").asText()).isEqualTo("[REDACTED]");
+        assertThat(output).doesNotContain(DEBTOR_IBAN, CREDITOR_IBAN);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Definition.class, names = {"PAYMENT_LOCAL", "PAYMENT_HELM"})
+    void shouldKeepMaskedReferencesForRestrictedPayment(Definition definition) {
+        transform.configure(committedPrivacyConfig(definition));
+        String masked = paymentWireValue("100.10");
+
+        String output = (String) transform.apply(record(masked, "RESTRICTED")).value();
+
+        assertThat(output).isEqualTo(masked);
+    }
+
     @Test
     void shouldPreserveConnectLogicalTypesInStructPayloads() {
         transform.configure(Map.of(
@@ -723,6 +767,36 @@ class OpenFinancePiiMaskingTest {
                         + "CONFIDENTIAL|MASK|**.creditorAccountReference",
                 "contract.schema.resource", PAYMENT_SCHEMA
         ));
+    }
+
+    /**
+     * The committed {@code transforms.privacy.*} sub-configuration as Connect hands it to the SMT:
+     * predicate and negate removed, the salt resolved to a test value.
+     */
+    private static Map<String, Object> committedPrivacyConfig(Definition definition) {
+        Map<String, String> privacy = new LinkedHashMap<>();
+        definition.load().forEach((key, value) -> {
+            if (key.startsWith(PRIVACY_PREFIX)) {
+                privacy.put(key, value);
+            }
+        });
+        Map<String, Object> config = new HashMap<>(ConnectorConfigs.withPrefix(
+                ConnectorConfigs.resolve(privacy, Map.of("OPF_PII_HASH_SALT", SALT)), PRIVACY_PREFIX));
+        config.remove("predicate");
+        config.remove("negate");
+        return config;
+    }
+
+    /** The canonical payment contract without the const on the account references. */
+    private static String paymentContractWithoutConst() throws Exception {
+        ObjectNode contract = (ObjectNode) OBJECT_MAPPER.readTree(Files.readString(ConnectorConfigs.repositoryRoot()
+                .resolve("contracts/events/open-finance/payment-submitted-v1.schema.json")));
+        for (String reference : List.of("debtorAccountReference", "creditorAccountReference")) {
+            assertThat(((ObjectNode) contract.path("properties").path(reference)).remove("const"))
+                    .as("canonical const on %s", reference)
+                    .isNotNull();
+        }
+        return OBJECT_MAPPER.writeValueAsString(contract);
     }
 
     private static String paymentWireValue(String amount) {
