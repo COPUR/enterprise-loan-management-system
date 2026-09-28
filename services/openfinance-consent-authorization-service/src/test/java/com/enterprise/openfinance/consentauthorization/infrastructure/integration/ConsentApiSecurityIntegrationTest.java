@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -25,10 +27,12 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -36,7 +40,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Runs the real security filter chain and Spring Boot's issuer-uri JwtDecoder against an in-JVM issuer.
- * Each negative case changes exactly one field of the known-good token or proof.
+ * Each negative case changes exactly one field of the known-good token or proof. The ownership cases bind every
+ * consent reference to the caller: a TPP reaches only its own participant's consents, and only the PSU, through
+ * the bank's first-party channel with SCA, can authorize or list its consents.
  */
 @Tag("integration")
 @SpringBootTest(
@@ -64,6 +70,9 @@ class ConsentApiSecurityIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     private final FapiTestTokens tokens = new FapiTestTokens(ISSUER);
 
@@ -182,12 +191,158 @@ class ConsentApiSecurityIntegrationTest {
     }
 
     @Test
+    void tppCannotCreateConsentForOtherParticipant() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        send(HttpMethod.POST, CONSENTS_PATH, accessToken, consentPayload("CUST-SEC-OTHER", "TPP-SEC-02"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.message").value("Access to the consent is not permitted"));
+    }
+
+    @Test
+    void otherTppGetsNotFoundForForeignConsent() throws Exception {
+        String consentId = createConsentFor(uniqueCustomer());
+        String consentPath = CONSENTS_PATH + "/" + consentId;
+
+        send(HttpMethod.GET, consentPath, tokens.accessToken().authorizedParty("TPP-SEC-02").sign(), null)
+                .andExpect(status().isNotFound());
+        send(HttpMethod.GET, consentPath, tokens.accessToken().sign(), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.consentId").value(consentId));
+    }
+
+    @Test
+    void listForAnotherCustomerIsForbidden() throws Exception {
+        String owner = uniqueCustomer();
+        createConsentFor(owner);
+
+        String otherPsuToken = tokens.psuAccessToken(uniqueCustomer()).sign();
+
+        mockMvc.perform(dpopRequest(HttpMethod.GET, CONSENTS_PATH, otherPsuToken, null)
+                        .queryParam("customerId", owner))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void listWithoutCustomerIdDerivesFromPrincipal() throws Exception {
+        String customerId = uniqueCustomer();
+        String consentId = createConsentFor(customerId);
+        createConsentFor(uniqueCustomer());
+
+        send(HttpMethod.GET, CONSENTS_PATH, tokens.psuAccessToken(customerId).sign(), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].consentId").value(consentId));
+    }
+
+    @Test
+    void tppCannotAuthorizeConsent() throws Exception {
+        String consentId = createConsentFor(uniqueCustomer());
+
+        authorize(consentId, tokens.accessToken().sign())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        assertStatus(consentId, "PENDING");
+    }
+
+    @Test
+    void firstPartyTokenWithoutRequiredAcrCannotAuthorize() throws Exception {
+        String customerId = uniqueCustomer();
+        String consentId = createConsentFor(customerId);
+
+        authorize(consentId, tokens.psuAccessToken(customerId).acr(null).sign())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        assertStatus(consentId, "PENDING");
+    }
+
+    @Test
+    void firstPartyPsuWithScaCanAuthorizeOwnConsent() throws Exception {
+        String customerId = uniqueCustomer();
+        String consentId = createConsentFor(customerId);
+
+        authorize(consentId, tokens.psuAccessToken(customerId).sign())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AUTHORIZED"));
+    }
+
+    @Test
+    void otherTppCannotRevokeForeignConsent() throws Exception {
+        String consentId = createConsentFor(uniqueCustomer());
+        String revokePath = CONSENTS_PATH + "/" + consentId + "/revoke";
+
+        send(HttpMethod.PATCH, revokePath, tokens.accessToken().authorizedParty("TPP-SEC-02").sign(),
+                "{\"reason\":\"Not my consent\"}")
+                .andExpect(status().isNotFound());
+        assertStatus(consentId, "PENDING");
+    }
+
+    @Test
     void unmappedPathIsDenied() throws Exception {
         mockMvc.perform(get("/internal/v1/unknown"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/anything"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(not(containsString("Whitelabel"))));
+    }
+
+    private String createConsentFor(String customerId) throws Exception {
+        String body = send(HttpMethod.POST, CONSENTS_PATH, tokens.accessToken().sign(),
+                consentPayload(customerId, FapiTestTokens.TPP_CLIENT))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return objectMapper.readTree(body).path("consentId").asText();
+    }
+
+    private ResultActions authorize(String consentId, String accessToken) throws Exception {
+        String authorizePath = CONSENTS_PATH + "/" + consentId + "/authorize";
+        return send(HttpMethod.POST, authorizePath, accessToken, null);
+    }
+
+    private void assertStatus(String consentId, String expectedStatus) throws Exception {
+        String consentPath = CONSENTS_PATH + "/" + consentId;
+        send(HttpMethod.GET, consentPath, tokens.accessToken().sign(), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(expectedStatus));
+    }
+
+    /**
+     * Sends a DPoP-bound request; the proof's htu is the request URL without its query, as RFC 9449 requires.
+     */
+    private ResultActions send(HttpMethod method, String path, String accessToken, String body) throws Exception {
+        return mockMvc.perform(dpopRequest(method, path, accessToken, body));
+    }
+
+    private MockHttpServletRequestBuilder dpopRequest(HttpMethod method, String path, String accessToken,
+                                                      String body) {
+        MockHttpServletRequestBuilder builder = request(method, path)
+                .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                .header("DPoP", tokens.proof(method.name(), "http://localhost" + path, accessToken).sign())
+                .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString());
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON).content(body);
+        }
+        return builder;
+    }
+
+    private static String consentPayload(String customerId, String participantId) {
+        return """
+                {
+                  "customerId": "%s",
+                  "participantId": "%s",
+                  "scopes": ["ReadAccounts"],
+                  "purpose": "Security integration test",
+                  "expiresAt": "%s"
+                }
+                """.formatted(customerId, participantId, Instant.now().plus(2, ChronoUnit.DAYS));
+    }
+
+    private static String uniqueCustomer() {
+        return "CUST-SEC-" + UUID.randomUUID();
     }
 
     private void assertTokenRejected(String accessToken) throws Exception {

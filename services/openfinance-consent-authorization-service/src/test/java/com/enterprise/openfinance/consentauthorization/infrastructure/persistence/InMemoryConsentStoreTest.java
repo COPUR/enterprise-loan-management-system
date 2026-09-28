@@ -2,6 +2,7 @@ package com.enterprise.openfinance.consentauthorization.infrastructure.persisten
 
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
+import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +65,7 @@ class InMemoryConsentStoreTest {
                         "PFM",
                         NOW.plusSeconds(3600)
                 ),
+                new ConsentRequester(null, participantId, false, false),
                 CLOCK
         );
     }

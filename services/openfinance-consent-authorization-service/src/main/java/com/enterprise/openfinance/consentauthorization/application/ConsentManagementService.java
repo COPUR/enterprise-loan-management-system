@@ -3,7 +3,9 @@ package com.enterprise.openfinance.consentauthorization.application;
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentEventType;
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentLifecycleEvent;
+import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
+import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentManagementUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
@@ -32,20 +34,25 @@ public class ConsentManagementService implements ConsentManagementUseCase {
     }
 
     @Override
-    public Consent createConsent(CreateConsentCommand command) {
-        Consent consent = Consent.create(command, clock);
+    public Consent createConsent(CreateConsentCommand command, ConsentRequester requester) {
+        Consent consent = Consent.create(command, requester, clock);
         Consent saved = consentStore.save(consent);
         publish(saved, ConsentEventType.CREATED, saved.getCreatedAt());
         return saved;
     }
 
     @Override
-    public Optional<Consent> getConsent(String consentId) {
-        return consentStore.findById(consentId).map(this::refreshExpiryState);
+    public Optional<Consent> getConsent(String consentId, ConsentRequester requester) {
+        return consentStore.findById(consentId)
+                .filter(consent -> consent.isVisibleTo(requester))
+                .map(this::refreshExpiryState);
     }
 
     @Override
-    public List<Consent> listConsentsByCustomer(String customerId) {
+    public List<Consent> listConsentsByCustomer(String customerId, ConsentRequester requester) {
+        if (requester == null || !requester.canListConsentsOf(customerId)) {
+            throw new ConsentAccessDeniedException();
+        }
         return consentStore.findByCustomerId(customerId).stream()
                 .map(this::refreshExpiryState)
                 .toList();
@@ -53,9 +60,13 @@ public class ConsentManagementService implements ConsentManagementUseCase {
 
     @Override
     @Transactional(noRollbackFor = IllegalStateException.class)
-    public Optional<Consent> authorizeConsent(String consentId) {
+    public Optional<Consent> authorizeConsent(String consentId, ConsentRequester requester) {
         return consentStore.findById(consentId)
+                .filter(consent -> consent.isVisibleTo(requester))
                 .map(consent -> {
+                    if (!consent.canBeAuthorizedBy(requester)) {
+                        throw new ConsentAccessDeniedException();
+                    }
                     ConsentStatus previousStatus = consent.getStatus();
                     try {
                         consent.authorize(Instant.now(clock));
@@ -76,8 +87,9 @@ public class ConsentManagementService implements ConsentManagementUseCase {
     }
 
     @Override
-    public Optional<Consent> revokeConsent(String consentId, String reason) {
+    public Optional<Consent> revokeConsent(String consentId, String reason, ConsentRequester requester) {
         return consentStore.findById(consentId)
+                .filter(consent -> consent.canBeRevokedBy(requester))
                 .map(consent -> {
                     ConsentStatus previousStatus = consent.getStatus();
                     consent.revoke(reason, Instant.now(clock));

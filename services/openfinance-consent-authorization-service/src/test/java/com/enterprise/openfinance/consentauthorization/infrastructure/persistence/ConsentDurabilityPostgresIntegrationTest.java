@@ -6,6 +6,7 @@ import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAu
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentEventType;
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentLifecycleEvent;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
+import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentManagementUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthorizationUseCase;
@@ -70,6 +71,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 })
 class ConsentDurabilityPostgresIntegrationTest {
 
+    private static final ConsentRequester REGULATED_TPP = new ConsentRequester(null, "TPP-REGULATED", false, false);
+
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>("postgres:15-alpine")
@@ -118,7 +121,7 @@ class ConsentDurabilityPostgresIntegrationTest {
 
     @Test
     void commitsConsentAndOutboxAtomicallyAndRollsBothBackOnFailure() {
-        Consent committed = consentManagement.createConsent(command("CUST-ATOMIC"));
+        Consent committed = consentManagement.createConsent(command("CUST-ATOMIC"), REGULATED_TPP);
 
         assertThat(count("consents")).isOne();
         assertThat(count("event_outbox")).isOne();
@@ -127,7 +130,7 @@ class ConsentDurabilityPostgresIntegrationTest {
                 String.class)).isEqualTo(committed.getConsentId());
 
         assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
-            Consent rolledBack = Consent.create(command("CUST-ROLLBACK"), java.time.Clock.systemUTC());
+            Consent rolledBack = Consent.create(command("CUST-ROLLBACK"), REGULATED_TPP, java.time.Clock.systemUTC());
             consentStore.save(rolledBack);
             consentEventPort.publish(ConsentLifecycleEvent.from(
                     rolledBack,
@@ -142,8 +145,8 @@ class ConsentDurabilityPostgresIntegrationTest {
 
     @Test
     void reloadsConsentAndTokenSessionFromPostgres() {
-        Consent created = consentManagement.createConsent(command("CUST-DURABLE"));
-        consentManagement.authorizeConsent(created.getConsentId());
+        Consent created = consentManagement.createConsent(command("CUST-DURABLE"), REGULATED_TPP);
+        consentManagement.authorizeConsent(created.getConsentId(), psu("CUST-DURABLE"));
 
         Consent reloaded = consentStore.findById(created.getConsentId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(ConsentStatus.AUTHORIZED);
@@ -166,8 +169,8 @@ class ConsentDurabilityPostgresIntegrationTest {
     @Test
     void allowsExactlyOneConcurrentAuthorizationCodeExchange() throws Exception {
         String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-        Consent consent = consentManagement.createConsent(command("CUST-CONCURRENT"));
-        consentManagement.authorizeConsent(consent.getConsentId());
+        Consent consent = consentManagement.createConsent(command("CUST-CONCURRENT"), REGULATED_TPP);
+        consentManagement.authorizeConsent(consent.getConsentId(), psu("CUST-CONCURRENT"));
         String code = pkceAuthorization.authorize(new AuthorizeWithPkceCommand(
                 "code",
                 "regulated-tpp",
@@ -208,6 +211,10 @@ class ConsentDurabilityPostgresIntegrationTest {
             assertThat(exception.getMessage()).contains("already been consumed");
             return false;
         }
+    }
+
+    private static ConsentRequester psu(String customerId) {
+        return new ConsentRequester(customerId, "consent-portal-test", true, true);
     }
 
     private static CreateConsentCommand command(String customerId) {

@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.consentauthorization.domain.model;
 
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
+import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -61,7 +62,18 @@ public final class Consent {
         this.status = ConsentStatus.PENDING;
     }
 
-    public static Consent create(CreateConsentCommand command, Clock clock) {
+    /**
+     * Creates a consent intent on behalf of the requesting participant. A client can only create consents for
+     * its own participant id; the check runs before any validation or state change.
+     */
+    public static Consent create(CreateConsentCommand command, ConsentRequester requester, Clock clock) {
+        if (requester == null || !requester.isParticipant(command.participantId().trim())) {
+            throw new ConsentAccessDeniedException();
+        }
+        return create(command, clock);
+    }
+
+    private static Consent create(CreateConsentCommand command, Clock clock) {
         Instant now = Instant.now(clock);
         if (!command.expiresAt().isAfter(now)) {
             throw new IllegalArgumentException("expiresAt must be in the future");
@@ -117,6 +129,34 @@ public final class Consent {
         consent.revokedAt = revokedAt;
         consent.revocationReason = revocationReason;
         return consent;
+    }
+
+    /**
+     * A consent is visible to the participant that holds it and, through a first-party channel, to the PSU who
+     * gave it. Anyone else must not learn that it exists.
+     */
+    public boolean isVisibleTo(ConsentRequester requester) {
+        return requester != null
+                && (requester.isParticipant(participantId)
+                || (requester.firstPartyChannel() && requester.isCustomer(customerId)));
+    }
+
+    /**
+     * Only the PSU who gave the consent can authorize it, in the bank's first-party channel and with strong
+     * customer authentication; never the TPP that requested it.
+     */
+    public boolean canBeAuthorizedBy(ConsentRequester requester) {
+        return requester != null
+                && requester.firstPartyChannel()
+                && requester.strongCustomerAuthentication()
+                && requester.isCustomer(customerId);
+    }
+
+    /**
+     * The holding participant or the PSU (first-party channel) can revoke at any time.
+     */
+    public boolean canBeRevokedBy(ConsentRequester requester) {
+        return isVisibleTo(requester);
     }
 
     public void authorize(Instant at) {

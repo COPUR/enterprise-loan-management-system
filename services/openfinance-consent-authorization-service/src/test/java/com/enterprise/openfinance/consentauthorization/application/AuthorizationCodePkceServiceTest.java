@@ -5,6 +5,7 @@ import com.enterprise.openfinance.consentauthorization.domain.command.CreateCons
 import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAuthorizationCodeCommand;
 import com.enterprise.openfinance.consentauthorization.domain.model.AuthorizationCodeGrant;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
+import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.RegisteredOAuthClient;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.AuthorizationCodeStore;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.OAuthClientRegistry;
@@ -43,6 +44,7 @@ class AuthorizationCodePkceServiceTest {
     private static final String PARTICIPANT_ID = "TPP-01";
     private static final String REDIRECT_URI = "https://tpp.example/callback";
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    private static final String CUSTOMER_ID = "CUST-PKCE-1";
 
     private final InMemoryConsentStore consentStore = new InMemoryConsentStore();
     private final ConsentManagementService consentService =
@@ -72,7 +74,8 @@ class AuthorizationCodePkceServiceTest {
     @Test
     void shouldRejectAuthorizationWhenConsentIsNotActive() {
         AuthorizationCodePkceService service = service(registry(client(REDIRECT_URI)));
-        String pendingConsentId = consentService.createConsent(consentCommand(PARTICIPANT_ID)).getConsentId();
+        String pendingConsentId = consentService.createConsent(consentCommand(PARTICIPANT_ID), tpp(PARTICIPANT_ID))
+                .getConsentId();
 
         assertOAuthError(() -> service.authorize(authorizeCommand(pendingConsentId, null)), "access_denied", 403);
         assertThat(codeStore.isEmpty()).isTrue();
@@ -183,14 +186,18 @@ class AuthorizationCodePkceServiceTest {
     }
 
     private String authorizedConsent(String participantId) {
-        Consent consent = consentService.createConsent(consentCommand(participantId));
-        consentService.authorizeConsent(consent.getConsentId());
+        Consent consent = consentService.createConsent(consentCommand(participantId), tpp(participantId));
+        consentService.authorizeConsent(consent.getConsentId(), new ConsentRequester(CUSTOMER_ID, "portal", true, true));
         return consent.getConsentId();
+    }
+
+    private static ConsentRequester tpp(String participantId) {
+        return new ConsentRequester(null, participantId, false, false);
     }
 
     private static CreateConsentCommand consentCommand(String participantId) {
         return new CreateConsentCommand(
-                "CUST-PKCE-1", participantId, Set.of("ReadAccounts", "ReadBalances"), "PFM", NOW.plusSeconds(3600));
+                CUSTOMER_ID, participantId, Set.of("ReadAccounts", "ReadBalances"), "PFM", NOW.plusSeconds(3600));
     }
 
     private AuthorizeWithPkceCommand authorizeCommand(String consentId, String state) {

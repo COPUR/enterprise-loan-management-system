@@ -28,15 +28,19 @@ import java.util.UUID;
 /**
  * Mints FAPI 2.0 style DPoP-bound access tokens and DPoP proofs (RFC 9449) for API tests.
  * <p>
- * Every builder starts from a known-good value, so a negative test changes exactly one field. Keys are
- * generated at runtime and each proof gets a fresh {@code jti}: Spring Security keeps DPoP replay state in
- * a JVM-wide cache shared by every cached test context.
+ * Every builder starts from a known-good value, so a negative test changes exactly one field. The default
+ * access token is a TPP client's token ({@code azp} = {@link #TPP_CLIENT}); {@link #psuAccessToken(String)}
+ * starts from the bank's first-party channel with an SCA {@code acr}. Keys are generated at runtime and each
+ * proof gets a fresh {@code jti}: Spring Security keeps DPoP replay state in a JVM-wide cache shared by every
+ * cached test context.
  */
 public final class FapiTestTokens {
 
     public static final String AUDIENCE = "consent-api-test";
     public static final String REQUIRED_SCOPE = "consents";
     public static final String FIRST_PARTY_CLIENT = "consent-portal-test";
+    public static final String TPP_CLIENT = "TPP-SEC-01";
+    public static final String SCA_ACR = "urn:test:acr:sca";
 
     private final TestIssuerServer issuer;
     private final ECKey dpopKey;
@@ -48,6 +52,13 @@ public final class FapiTestTokens {
 
     public AccessToken accessToken() {
         return new AccessToken();
+    }
+
+    /**
+     * A PSU token from the bank's first-party consent channel, authenticated with SCA.
+     */
+    public AccessToken psuAccessToken(String customerId) {
+        return new AccessToken().authorizedParty(FIRST_PARTY_CLIENT).subject(customerId).acr(SCA_ACR);
     }
 
     public DpopProof proof(String method, String targetUri, String accessToken) {
@@ -67,7 +78,8 @@ public final class FapiTestTokens {
         private List<String> audience = List.of(AUDIENCE);
         private String scope = REQUIRED_SCOPE;
         private String subject = "CUST-SEC-001";
-        private String authorizedParty = FIRST_PARTY_CLIENT;
+        private String authorizedParty = TPP_CLIENT;
+        private String acr;
         private JWSAlgorithm algorithm = JWSAlgorithm.PS256;
 
         private AccessToken() {
@@ -90,6 +102,16 @@ public final class FapiTestTokens {
 
         public AccessToken subject(String value) {
             this.subject = value;
+            return this;
+        }
+
+        public AccessToken authorizedParty(String value) {
+            this.authorizedParty = value;
+            return this;
+        }
+
+        public AccessToken acr(String value) {
+            this.acr = value;
             return this;
         }
 
@@ -146,6 +168,7 @@ public final class FapiTestTokens {
                         .subject(subject)
                         .claim("azp", authorizedParty)
                         .claim("scope", scope)
+                        .claim("acr", acr)
                         .claim("cnf", Map.of("jkt", dpopKey.toPublicJWK().computeThumbprint().toString()))
                         .jwtID(UUID.randomUUID().toString())
                         .issueTime(Date.from(now))

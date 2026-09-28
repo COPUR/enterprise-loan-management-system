@@ -1,54 +1,60 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.integration;
 
-import com.enterprise.openfinance.consentauthorization.infrastructure.config.OpenFinanceSecurityConfiguration;
+import com.enterprise.openfinance.consentauthorization.Application;
+import com.enterprise.openfinance.consentauthorization.support.FapiTestTokens;
+import com.enterprise.openfinance.consentauthorization.support.TestIssuerServer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.SpringBootConfiguration;
-import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
-import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
-import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
-import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
-import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
-import org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.OAuth2ResourceServerAutoConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.FilterType;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * Consent API journey through the real security filter chain: the TPP creates the consent, the PSU authorizes,
+ * reads, lists and revokes it through the bank's first-party channel with SCA.
+ */
 @Tag("integration")
 @SpringBootTest(
-        classes = ConsentManagementApiIntegrationTest.TestApplication.class,
+        classes = Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = {
-                "spring.autoconfigure.exclude=org.springframework.boot.security.autoconfigure.actuate.web.servlet.ManagementWebSecurityAutoConfiguration",
-                "spring.profiles.active=test",
                 "openfinance.consent.persistence.mode=inmemory",
                 "openfinance.outbox.enabled=false",
                 "openfinance.internal.tokens.storage=memory",
                 "openfinance.internal.secrets.storage=memory"
         }
 )
-@AutoConfigureMockMvc(addFilters = false)
+@ActiveProfiles("test")
+@AutoConfigureMockMvc
 class ConsentManagementApiIntegrationTest {
+
+    private static final TestIssuerServer ISSUER = TestIssuerServer.shared();
+    private static final String CONSENTS_PATH = "/open-finance/v1/consents";
+
+    @DynamicPropertySource
+    static void issuer(DynamicPropertyRegistry registry) {
+        registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", ISSUER::issuer);
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -56,9 +62,13 @@ class ConsentManagementApiIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    private final FapiTestTokens tokens = new FapiTestTokens(ISSUER);
+
     @Test
     void shouldCreateAuthorizeListAndRevokeConsentViaApi() throws Exception {
-        String customerId = "CUST-IT-1001";
+        String customerId = "CUST-IT-" + UUID.randomUUID();
+        String tppToken = tokens.accessToken().authorizedParty("TPP-IT-01").sign();
+        String psuToken = tokens.psuAccessToken(customerId).sign();
 
         String createPayload = """
                 {
@@ -70,7 +80,7 @@ class ConsentManagementApiIntegrationTest {
                 }
                 """.formatted(customerId, Instant.now().plus(2, ChronoUnit.DAYS));
 
-        String createResponseBody = mockMvc.perform(withSecurityHeaders(post("/open-finance/v1/consents"))
+        String createResponseBody = mockMvc.perform(dpop(HttpMethod.POST, CONSENTS_PATH, tppToken)
                         .contentType("application/json")
                         .content(createPayload))
                 .andExpect(status().isCreated())
@@ -84,23 +94,24 @@ class ConsentManagementApiIntegrationTest {
         JsonNode createResponse = objectMapper.readTree(createResponseBody);
         String consentId = createResponse.path("consentId").asText();
         assertThat(consentId).startsWith("CONSENT-");
+        String consentPath = CONSENTS_PATH + "/" + consentId;
 
-        mockMvc.perform(withSecurityHeaders(post("/open-finance/v1/consents/{consentId}/authorize", consentId)))
+        mockMvc.perform(dpop(HttpMethod.POST, consentPath + "/authorize", psuToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AUTHORIZED"))
                 .andExpect(jsonPath("$.active").value(true));
 
-        mockMvc.perform(withSecurityHeaders(get("/open-finance/v1/consents/{consentId}", consentId)))
+        mockMvc.perform(dpop(HttpMethod.GET, consentPath, psuToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AUTHORIZED"))
                 .andExpect(jsonPath("$.customerId").value(customerId));
 
-        mockMvc.perform(withSecurityHeaders(get("/open-finance/v1/consents")
-                        .param("customerId", customerId)))
+        mockMvc.perform(dpop(HttpMethod.GET, CONSENTS_PATH, psuToken)
+                        .param("customerId", customerId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].consentId").value(consentId));
 
-        mockMvc.perform(withSecurityHeaders(patch("/open-finance/v1/consents/{consentId}/revoke", consentId))
+        mockMvc.perform(dpop(HttpMethod.PATCH, consentPath + "/revoke", psuToken)
                         .contentType("application/json")
                         .content("""
                                 {"reason":"Customer requested revocation"}
@@ -123,7 +134,7 @@ class ConsentManagementApiIntegrationTest {
                 }
                 """.formatted(Instant.now().plus(1, ChronoUnit.DAYS));
 
-        mockMvc.perform(withSecurityHeaders(post("/open-finance/v1/consents"))
+        mockMvc.perform(dpop(HttpMethod.POST, CONSENTS_PATH, tokens.accessToken().authorizedParty("TPP-IT-02").sign())
                         .contentType("application/json")
                         .content(createPayload))
                 .andExpect(status().isBadRequest())
@@ -143,42 +154,21 @@ class ConsentManagementApiIntegrationTest {
                 }
                 """.formatted(Instant.now().plus(1, ChronoUnit.DAYS));
 
-        mockMvc.perform(post("/open-finance/v1/consents")
-                        .header("Authorization", "Bearer token")
+        mockMvc.perform(request(HttpMethod.POST, CONSENTS_PATH)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer token")
                         .header("DPoP", "proof")
                         .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
                         .contentType("application/json")
                         .content(createPayload))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("DPoP token type")));
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("DPoP")));
     }
 
-    private static MockHttpServletRequestBuilder withSecurityHeaders(MockHttpServletRequestBuilder builder) {
-        return builder
-                .header("Authorization", "DPoP consent-management-integration-test-token")
-                .header("DPoP", "proof-jwt")
+    private MockHttpServletRequestBuilder dpop(HttpMethod method, String path, String accessToken) {
+        return request(method, path)
+                .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                .header("DPoP", tokens.proof(method.name(), "http://localhost" + path, accessToken).sign())
                 .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
                 .accept("application/json");
-    }
-
-    @SpringBootConfiguration
-    @EnableAutoConfiguration(exclude = {
-            SecurityAutoConfiguration.class,
-            ServletWebSecurityAutoConfiguration.class,
-            UserDetailsServiceAutoConfiguration.class,
-            DataSourceAutoConfiguration.class,
-            DataSourceTransactionManagerAutoConfiguration.class,
-            HibernateJpaAutoConfiguration.class,
-            OAuth2ResourceServerAutoConfiguration.class,
-    })
-    // Security stays off in this legacy slice until C-P11 moves it onto the real filter chain.
-    @ComponentScan(basePackages = {
-            "com.enterprise.openfinance.consentauthorization.application",
-            "com.enterprise.openfinance.consentauthorization.infrastructure"
-    }, excludeFilters = @ComponentScan.Filter(
-            type = FilterType.ASSIGNABLE_TYPE,
-            classes = OpenFinanceSecurityConfiguration.class))
-    static class TestApplication {
     }
 }

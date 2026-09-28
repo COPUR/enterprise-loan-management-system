@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.rest;
 
+import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Tag;
@@ -47,6 +48,23 @@ class ConsentExceptionHandlerTest {
         assertThat(response.getBody().code()).isEqualTo("CONFLICT");
         assertThat(response.getBody().message()).isEqualTo("consent expired");
         assertThat(response.getBody().interactionId()).isEqualTo("ix-002");
+    }
+
+    @Test
+    void shouldMapConsentAccessDeniedToForbiddenWithoutEchoingIdentifiers() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+        Mockito.when(request.getHeader("X-FAPI-Interaction-ID")).thenReturn("ix-004");
+
+        ResponseEntity<ErrorResponse> response = handler.handleAccessDenied(
+                new ConsentAccessDeniedException(),
+                request
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("FORBIDDEN");
+        assertThat(response.getBody().message()).isEqualTo("Access to the consent is not permitted");
+        assertThat(response.getBody().interactionId()).isEqualTo("ix-004");
     }
 
     @Test

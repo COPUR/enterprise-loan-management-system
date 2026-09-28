@@ -39,7 +39,9 @@ import java.util.Set;
  * with {@code response_type=code} and {@code code_challenge_method=S256} (case-sensitive), and only for a
  * consent that is authorized, active, held by the client's participant and covers the requested scopes. This
  * endpoint does not authenticate the PSU itself: the "authenticated PSU" requirement is met through the
- * consent, because a code can only be issued for a consent the PSU has already authorized.
+ * consent, because a code can only be issued for a consent the PSU has already authorized, and the consent API
+ * accepts that authorization only from the PSU in the bank's first-party channel with strong customer
+ * authentication. A code therefore cannot exist for a consent the PSU has not approved with SCA.
  */
 @Service
 @Transactional

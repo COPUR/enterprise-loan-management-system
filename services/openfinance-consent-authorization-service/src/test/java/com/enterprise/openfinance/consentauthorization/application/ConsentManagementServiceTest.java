@@ -1,7 +1,9 @@
 package com.enterprise.openfinance.consentauthorization.application;
 
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
+import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
+import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,15 +43,15 @@ class ConsentManagementServiceTest {
                 NOW.plusSeconds(3600)
         );
 
-        Consent created = service.createConsent(command);
+        Consent created = service.createConsent(command, tpp("TPP-01"));
         assertThat(created.getConsentId()).startsWith("CONSENT-");
         assertThat(created.getStatus()).isEqualTo(ConsentStatus.PENDING);
 
-        Optional<Consent> authorized = service.authorizeConsent(created.getConsentId());
+        Optional<Consent> authorized = service.authorizeConsent(created.getConsentId(), psu("CUST-1001"));
         assertThat(authorized).isPresent();
         assertThat(authorized.orElseThrow().getStatus()).isEqualTo(ConsentStatus.AUTHORIZED);
 
-        Optional<Consent> revoked = service.revokeConsent(created.getConsentId(), "Customer request");
+        Optional<Consent> revoked = service.revokeConsent(created.getConsentId(), "Customer request", psu("CUST-1001"));
         assertThat(revoked).isPresent();
         assertThat(revoked.orElseThrow().getStatus()).isEqualTo(ConsentStatus.REVOKED);
         assertThat(revoked.orElseThrow().getRevocationReason()).isEqualTo("Customer request");
@@ -60,13 +63,13 @@ class ConsentManagementServiceTest {
         ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
 
         service.createConsent(new CreateConsentCommand(
-                "CUST-2001", "TPP-01", java.util.Set.of("read_accounts"), "PFM", NOW.plusSeconds(7200)));
+                "CUST-2001", "TPP-01", java.util.Set.of("read_accounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-01"));
         service.createConsent(new CreateConsentCommand(
-                "CUST-2001", "TPP-02", java.util.Set.of("read_transactions"), "PFM", NOW.plusSeconds(7200)));
+                "CUST-2001", "TPP-02", java.util.Set.of("read_transactions"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-02"));
         service.createConsent(new CreateConsentCommand(
-                "CUST-OTHER", "TPP-03", java.util.Set.of("read_accounts"), "PFM", NOW.plusSeconds(7200)));
+                "CUST-OTHER", "TPP-03", java.util.Set.of("read_accounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-03"));
 
-        List<Consent> consents = service.listConsentsByCustomer("CUST-2001");
+        List<Consent> consents = service.listConsentsByCustomer("CUST-2001", psu("CUST-2001"));
         assertThat(consents).hasSize(2);
     }
 
@@ -81,7 +84,7 @@ class ConsentManagementServiceTest {
                 Set.of("ReadAdminData"),
                 "PFM",
                 NOW.plusSeconds(7200)
-        )))
+        ), tpp("TPP-01")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("invalid scope");
     }
@@ -98,11 +101,11 @@ class ConsentManagementServiceTest {
                 Set.of("ReadAccounts"),
                 "PFM",
                 NOW.plusSeconds(30)
-        ));
+        ), tpp("TPP-01"));
 
         clock.setInstant(NOW.plusSeconds(31));
 
-        assertThatThrownBy(() -> service.authorizeConsent(created.getConsentId()))
+        assertThatThrownBy(() -> service.authorizeConsent(created.getConsentId(), psu("CUST-3002")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("expired");
 
@@ -122,11 +125,11 @@ class ConsentManagementServiceTest {
                 Set.of("ReadAccounts"),
                 "PFM",
                 NOW.plusSeconds(10)
-        ));
+        ), tpp("TPP-01"));
 
         clock.setInstant(NOW.plusSeconds(20));
 
-        Optional<Consent> fetched = service.getConsent(created.getConsentId());
+        Optional<Consent> fetched = service.getConsent(created.getConsentId(), tpp("TPP-01"));
         assertThat(fetched).isPresent();
         assertThat(fetched.orElseThrow().getStatus()).isEqualTo(ConsentStatus.EXPIRED);
         assertThat(store.findById(created.getConsentId()).orElseThrow().getStatus())
@@ -144,16 +147,16 @@ class ConsentManagementServiceTest {
                 Set.of("ReadAccounts", "ReadBalances"),
                 "PFM",
                 NOW.plusSeconds(7200)
-        ));
+        ), tpp("TPP-02"));
 
-        service.authorizeConsent(consent.getConsentId());
+        service.authorizeConsent(consent.getConsentId(), psu("CUST-3004"));
 
         assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_accounts")))
                 .isTrue();
         assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_transactions")))
                 .isFalse();
 
-        service.revokeConsent(consent.getConsentId(), "Customer requested revocation");
+        service.revokeConsent(consent.getConsentId(), "Customer requested revocation", tpp("TPP-02"));
         assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_accounts")))
                 .isFalse();
     }
@@ -163,8 +166,8 @@ class ConsentManagementServiceTest {
         InMemoryStore store = new InMemoryStore();
         ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
         Consent consent = service.createConsent(new CreateConsentCommand(
-                "CUST-3005", "TPP-02", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)));
-        service.authorizeConsent(consent.getConsentId());
+                "CUST-3005", "TPP-02", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-02"));
+        service.authorizeConsent(consent.getConsentId(), psu("CUST-3005"));
 
         assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-OTHER", Set.of("read_accounts")))
                 .isFalse();
@@ -194,13 +197,111 @@ class ConsentManagementServiceTest {
         assertThat(service.canIssueAuthorizationCode(" ", "TPP-01", Set.of("read_accounts"))).isFalse();
     }
 
+    @Test
+    void getConsentReturnsEmptyForNonOwningParticipant() {
+        MutableClock clock = new MutableClock(NOW);
+        InMemoryStore store = new InMemoryStore();
+        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, clock);
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                "CUST-4001", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(10)), tpp("TPP-01"));
+        clock.setInstant(NOW.plusSeconds(20));
+        int savesBefore = store.saves();
+
+        assertThat(service.getConsent(consent.getConsentId(), tpp("TPP-OTHER"))).isEmpty();
+        assertThat(service.getConsent(consent.getConsentId(), psu("CUST-OTHER"))).isEmpty();
+        assertThat(service.getConsent(consent.getConsentId(), new ConsentRequester("CUST-4001", "TPP-OTHER", false, true)))
+                .as("a TPP of another participant presenting the customer's subject")
+                .isEmpty();
+        assertThat(store.saves()).as("a non-visible consent is never written").isEqualTo(savesBefore);
+        assertThat(service.getConsent(consent.getConsentId(), psu("CUST-4001"))).isPresent();
+    }
+
+    @Test
+    void listConsentsByCustomerRejectsOtherCustomer() {
+        ConsentManagementService service = new ConsentManagementService(new InMemoryStore(), NO_OP_EVENTS, FIXED_CLOCK);
+        service.createConsent(new CreateConsentCommand(
+                "CUST-4002", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-01"));
+
+        assertThatThrownBy(() -> service.listConsentsByCustomer("CUST-4002", psu("CUST-OTHER")))
+                .isInstanceOf(ConsentAccessDeniedException.class);
+        assertThatThrownBy(() -> service.listConsentsByCustomer("CUST-4002",
+                new ConsentRequester("CUST-4002", "TPP-01", false, true)))
+                .as("a TPP token carrying the customer's subject")
+                .isInstanceOf(ConsentAccessDeniedException.class);
+        assertThatThrownBy(() -> service.listConsentsByCustomer(null, psu("CUST-4002")))
+                .isInstanceOf(ConsentAccessDeniedException.class);
+    }
+
+    @Test
+    void authorizeRejectsTppRequester() {
+        InMemoryStore store = new InMemoryStore();
+        AtomicInteger events = new AtomicInteger();
+        ConsentManagementService service = new ConsentManagementService(store, event -> events.incrementAndGet(), FIXED_CLOCK);
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                "CUST-4003", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-01"));
+        int savesBefore = store.saves();
+        int eventsBefore = events.get();
+
+        assertThatThrownBy(() -> service.authorizeConsent(consent.getConsentId(), tpp("TPP-01")))
+                .isInstanceOf(ConsentAccessDeniedException.class);
+        assertThatThrownBy(() -> service.authorizeConsent(consent.getConsentId(),
+                new ConsentRequester("CUST-4003", "consent-portal", true, false)))
+                .as("first-party channel without SCA")
+                .isInstanceOf(ConsentAccessDeniedException.class);
+
+        assertThat(store.saves()).isEqualTo(savesBefore);
+        assertThat(events.get()).isEqualTo(eventsBefore);
+        assertThat(store.findById(consent.getConsentId()).orElseThrow().getStatus()).isEqualTo(ConsentStatus.PENDING);
+    }
+
+    @Test
+    void authorizeAndRevokeReturnEmptyForRequestersThatCannotSeeTheConsent() {
+        InMemoryStore store = new InMemoryStore();
+        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                "CUST-4004", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-01"));
+        int savesBefore = store.saves();
+
+        assertThat(service.authorizeConsent(consent.getConsentId(), psu("CUST-OTHER"))).isEmpty();
+        assertThat(service.revokeConsent(consent.getConsentId(), "Not mine", tpp("TPP-OTHER"))).isEmpty();
+        assertThat(service.revokeConsent(consent.getConsentId(), "Not mine", psu("CUST-OTHER"))).isEmpty();
+
+        assertThat(store.saves()).isEqualTo(savesBefore);
+        assertThat(store.findById(consent.getConsentId()).orElseThrow().getStatus()).isEqualTo(ConsentStatus.PENDING);
+    }
+
+    @Test
+    void createRejectsRequesterThatIsNotTheConsentParticipant() {
+        InMemoryStore store = new InMemoryStore();
+        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
+
+        assertThatThrownBy(() -> service.createConsent(new CreateConsentCommand(
+                "CUST-4005", "TPP-02", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-01")))
+                .isInstanceOf(ConsentAccessDeniedException.class);
+        assertThat(store.saves()).isZero();
+    }
+
+    private static ConsentRequester tpp(String participantId) {
+        return new ConsentRequester(null, participantId, false, false);
+    }
+
+    private static ConsentRequester psu(String customerId) {
+        return new ConsentRequester(customerId, "consent-portal", true, true);
+    }
+
     private static final class InMemoryStore implements ConsentStore {
         private final ConcurrentHashMap<String, Consent> data = new ConcurrentHashMap<>();
+        private final AtomicInteger saves = new AtomicInteger();
 
         @Override
         public Consent save(Consent consent) {
+            saves.incrementAndGet();
             data.put(consent.getConsentId(), consent);
             return consent;
+        }
+
+        int saves() {
+            return saves.get();
         }
 
         @Override

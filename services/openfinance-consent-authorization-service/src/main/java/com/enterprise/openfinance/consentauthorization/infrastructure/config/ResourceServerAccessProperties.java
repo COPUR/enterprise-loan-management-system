@@ -11,13 +11,17 @@ import java.util.Set;
 /**
  * Access rules for the FAPI resource server that protects {@code /open-finance/**}.
  * <p>
- * The scope and claim names are deployment configuration because the governing documents mandate scope
- * checks without naming the scope. {@link SecurityConfigurationGuard} rejects missing or placeholder values.
+ * The scope, claim names, first-party clients and SCA {@code acr} values are deployment configuration because
+ * the governing documents mandate the checks without naming the values. {@link SecurityConfigurationGuard}
+ * rejects missing or placeholder values; if either set is empty anyway, authorizing and listing consents is
+ * denied for every caller.
  *
  * @param requiredScope        OAuth scope every consent API call must carry (checked as {@code SCOPE_<value>})
  * @param customerIdClaim      access-token claim that identifies the PSU
  * @param participantIdClaim   access-token claim that identifies the calling TPP client
  * @param firstPartyClientIds  client ids of the bank's own consent channels
+ * @param authorizeRequiredAcr {@code acr} values that prove strong customer authentication; authorizing a
+ *                             consent requires one of them
  */
 @Validated
 @ConfigurationProperties(prefix = "openfinance.security.resource-server")
@@ -25,11 +29,13 @@ public record ResourceServerAccessProperties(
         @NotBlank @Pattern(regexp = "^[A-Za-z0-9:._-]{1,80}$") String requiredScope,
         @DefaultValue("sub") @NotBlank String customerIdClaim,
         @DefaultValue("azp") @NotBlank String participantIdClaim,
-        @DefaultValue Set<String> firstPartyClientIds
+        @DefaultValue Set<String> firstPartyClientIds,
+        @DefaultValue Set<String> authorizeRequiredAcr
 ) {
 
     public ResourceServerAccessProperties {
         firstPartyClientIds = Set.copyOf(firstPartyClientIds);
+        authorizeRequiredAcr = Set.copyOf(authorizeRequiredAcr);
     }
 
     public String requiredAuthority() {

@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.consentauthorization.domain.model;
 
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
+import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -15,10 +16,59 @@ class ConsentTest {
 
     private static final Instant NOW = Instant.parse("2026-02-09T10:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final ConsentRequester TPP = new ConsentRequester(null, "TPP-9001", false, false);
+    private static final ConsentRequester OWNING_PSU_WITH_SCA = new ConsentRequester("CUST-9001", "portal", true, true);
+
+    @Test
+    void createRejectsParticipantMismatch() {
+        ConsentRequester otherTpp = new ConsentRequester(null, "TPP-OTHER", false, false);
+
+        assertThatThrownBy(() -> Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), otherTpp, CLOCK))
+                .isInstanceOf(ConsentAccessDeniedException.class)
+                .isNotInstanceOf(IllegalStateException.class)
+                .hasMessage("Access to the consent is not permitted");
+        assertThatThrownBy(() -> Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)),
+                OWNING_PSU_WITH_SCA, CLOCK))
+                .isInstanceOf(ConsentAccessDeniedException.class);
+        assertThatThrownBy(() -> Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), null, CLOCK))
+                .isInstanceOf(ConsentAccessDeniedException.class);
+    }
+
+    @Test
+    void isVisibleToOwningParticipantOrFirstPartyCustomerOnly() {
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
+
+        assertThat(consent.isVisibleTo(TPP)).isTrue();
+        assertThat(consent.isVisibleTo(new ConsentRequester("CUST-9001", "portal", true, false))).isTrue();
+        assertThat(consent.isVisibleTo(new ConsentRequester("CUST-9001", "TPP-OTHER", false, false)))
+                .as("a TPP acting for the same customer but another participant")
+                .isFalse();
+        assertThat(consent.isVisibleTo(new ConsentRequester("CUST-OTHER", "portal", true, true))).isFalse();
+        assertThat(consent.isVisibleTo(new ConsentRequester(null, null, true, true))).isFalse();
+        assertThat(consent.isVisibleTo(null)).isFalse();
+        assertThat(consent.canBeRevokedBy(TPP)).isTrue();
+        assertThat(consent.canBeRevokedBy(new ConsentRequester("CUST-9001", "portal", true, false))).isTrue();
+        assertThat(consent.canBeRevokedBy(new ConsentRequester(null, "TPP-OTHER", false, false))).isFalse();
+    }
+
+    @Test
+    void canBeAuthorizedOnlyByFirstPartyOwningCustomerWithSca() {
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
+
+        assertThat(consent.canBeAuthorizedBy(OWNING_PSU_WITH_SCA)).isTrue();
+        assertThat(consent.canBeAuthorizedBy(TPP)).as("the TPP itself").isFalse();
+        assertThat(consent.canBeAuthorizedBy(new ConsentRequester("CUST-9001", "TPP-9001", false, true)))
+                .as("the TPP presenting the customer's subject").isFalse();
+        assertThat(consent.canBeAuthorizedBy(new ConsentRequester("CUST-9001", "portal", true, false)))
+                .as("first-party without SCA").isFalse();
+        assertThat(consent.canBeAuthorizedBy(new ConsentRequester("CUST-OTHER", "portal", true, true)))
+                .as("another customer").isFalse();
+        assertThat(consent.canBeAuthorizedBy(null)).isFalse();
+    }
 
     @Test
     void shouldCreatePendingConsentWithNormalizedScopes() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts", " read_balances ", "READ-TRANSACTIONS"), NOW.plusSeconds(1200)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts", " read_balances ", "READ-TRANSACTIONS"), NOW.plusSeconds(1200)), TPP, CLOCK);
 
         assertThat(consent.getConsentId()).startsWith("CONSENT-");
         assertThat(consent.getStatus()).isEqualTo(ConsentStatus.PENDING);
@@ -28,28 +78,28 @@ class ConsentTest {
 
     @Test
     void shouldRejectCreateWhenExpiryIsNotInFuture() {
-        assertThatThrownBy(() -> Consent.create(command(Set.of("ReadAccounts"), NOW), CLOCK))
+        assertThatThrownBy(() -> Consent.create(command(Set.of("ReadAccounts"), NOW), TPP, CLOCK))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("expiresAt must be in the future");
     }
 
     @Test
     void shouldRejectUnsupportedScopeOnCreate() {
-        assertThatThrownBy(() -> Consent.create(command(Set.of("ReadAdminData"), NOW.plusSeconds(3600)), CLOCK))
+        assertThatThrownBy(() -> Consent.create(command(Set.of("ReadAdminData"), NOW.plusSeconds(3600)), TPP, CLOCK))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("invalid scope");
     }
 
     @Test
     void shouldRejectBlankScopeOnCreate() {
-        assertThatThrownBy(() -> Consent.create(command(Set.of(" "), NOW.plusSeconds(3600)), CLOCK))
+        assertThatThrownBy(() -> Consent.create(command(Set.of(" "), NOW.plusSeconds(3600)), TPP, CLOCK))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("scope cannot be blank");
     }
 
     @Test
     void shouldAuthorizeConsentAndRemainIdempotent() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
 
         Instant firstAuth = NOW.plusSeconds(30);
         consent.authorize(firstAuth);
@@ -62,7 +112,7 @@ class ConsentTest {
 
     @Test
     void shouldNotAuthorizeRevokedConsent() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
         consent.revoke("Customer request", NOW.plusSeconds(10));
 
         assertThatThrownBy(() -> consent.authorize(NOW.plusSeconds(20)))
@@ -73,7 +123,7 @@ class ConsentTest {
 
     @Test
     void shouldMarkConsentExpiredWhenAuthorizationAfterExpiry() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
 
         assertThatThrownBy(() -> consent.authorize(NOW.plusSeconds(11)))
                 .isInstanceOf(IllegalStateException.class)
@@ -83,7 +133,7 @@ class ConsentTest {
 
     @Test
     void shouldRequireRevocationReason() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
 
         assertThatThrownBy(() -> consent.revoke(" ", NOW.plusSeconds(30)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -92,7 +142,7 @@ class ConsentTest {
 
     @Test
     void shouldKeepInitialRevocationDataWhenRevokedTwice() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
         Instant firstRevokeAt = NOW.plusSeconds(30);
 
         consent.revoke("Initial reason", firstRevokeAt);
@@ -105,7 +155,7 @@ class ConsentTest {
 
     @Test
     void shouldReturnActiveForAuthorizedAndNotExpiredConsent() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
         consent.authorize(NOW.plusSeconds(10));
 
         assertThat(consent.isActive(NOW.plusSeconds(20))).isTrue();
@@ -113,7 +163,7 @@ class ConsentTest {
 
     @Test
     void shouldTransitionPendingConsentToExpiredWhenCheckingActive() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
 
         assertThat(consent.isActive(NOW.plusSeconds(11))).isFalse();
         assertThat(consent.getStatus()).isEqualTo(ConsentStatus.EXPIRED);
@@ -121,7 +171,7 @@ class ConsentTest {
 
     @Test
     void shouldNotTransitionRevokedConsentToExpiredWhenCheckingActive() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
         consent.revoke("Customer request", NOW.plusSeconds(5));
 
         assertThat(consent.isActive(NOW.plusSeconds(11))).isFalse();
@@ -130,7 +180,7 @@ class ConsentTest {
 
     @Test
     void shouldEvaluateScopeCoverageWithNormalization() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts", "ReadBalances"), NOW.plusSeconds(3600)), CLOCK);
+        Consent consent = Consent.create(command(Set.of("ReadAccounts", "ReadBalances"), NOW.plusSeconds(3600)), TPP, CLOCK);
 
         assertThat(consent.coversScopes(null)).isTrue();
         assertThat(consent.coversScopes(Set.of())).isTrue();

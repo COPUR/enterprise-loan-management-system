@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.rest;
 
+import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.OAuthErrorResponse;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.exception.InternalAuthenticationException;
@@ -25,6 +26,13 @@ public class ConsentExceptionHandler {
                                                         HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ErrorResponse.of("CONFLICT", exception.getMessage(), interactionId(request)));
+    }
+
+    @ExceptionHandler(ConsentAccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(ConsentAccessDeniedException exception,
+                                                            HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ErrorResponse.of("FORBIDDEN", "Access to the consent is not permitted", interactionId(request)));
     }
 
     @ExceptionHandler(OAuthException.class)
