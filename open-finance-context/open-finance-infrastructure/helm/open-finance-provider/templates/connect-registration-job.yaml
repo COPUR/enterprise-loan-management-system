@@ -61,7 +61,7 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - >-
-              until curl --fail --silent --max-time 10 http://{{ include "open-finance-provider.fullname" . }}-connect:8083/connectors;
+              until curl --fail --silent --max-time 10 --output /dev/null http://{{ include "open-finance-provider.fullname" . }}-connect:8083/connectors;
               do sleep 5; done;
               echo "Registering connector {{ .Values.kafkaConnect.connector.name }} for release revision ${RELEASE_REVISION} with connector checksum ${CONNECTOR_CHECKSUM}";
               curl --fail --show-error --silent --max-time 10
