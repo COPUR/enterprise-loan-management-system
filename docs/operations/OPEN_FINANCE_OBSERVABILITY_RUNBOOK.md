@@ -90,8 +90,67 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
    Use read-only `GET` requests during triage. Connector configuration changes go through the Helm registration hook or the governed procedure in the deployment guide.
 2. Inspect `MilliSecondsBehindSource`, erroneous events, and queue remaining capacity.
-3. Confirm the custom contract and privacy SMT did not fail closed on a contract violation.
+3. Confirm the custom contract and privacy SMT did not fail closed on a contract violation. A failed task follows [Connector Not Running](#connector-not-running).
 4. Check PostgreSQL logical slot WAL retention before restarting or resnapshotting.
+
+### Connector Not Running
+
+`OpenFinanceConnectorTaskNotRunning` pages when a connector or task reports a state other than `running` for 1 minute. `OpenFinanceConnectorFailedTasks` pages when any worker reports failed tasks for a connector. Both use the canonical Connect JMX rules (`monitoring/jmx/debezium.yml` and the chart's `connect-jmx-config.yaml`). A failed Debezium task stops reading its replication slot and unregisters its streaming MBean, so `DebeziumSourceLagHigh` goes silent while retained WAL grows.
+
+1. Read the connector and task state through the approved operator path (Debezium Lag step 1): `GET /connectors/<name>/status`. The `trace` of a failed task names the exception.
+2. `paused`: confirm that an approved change paused it. Otherwise resume it through the governed procedure.
+3. A `DataException` from `OpenFinanceContractPiiTransform` or `OpenFinancePiiMasking` (for example `Contract is not allowed: <contract> [eventId=<id>, lsn=<lsn>]`) is an SMT rejection: follow [Connector FAILED on SMT Rejection](#connector-failed-on-smt-rejection).
+4. Any other failure (database reachability or credentials, Kafka authentication or ACLs, worker resources): repair the dependency, then restart the failed task through the approved operator path with `POST /connectors/<name>/tasks/<id>/restart`, and record the action.
+5. Watch the slot's WAL retention alerts until the task runs again ([WAL Retention](#wal-retention)).
+
+### Connector FAILED on SMT Rejection
+
+The pipeline stays fail-closed (HLD § 11.2 and § 19.2; UAE-C03; XD-07): the task stopped before anything unsafe was published, and the slot retains WAL from the rejected row on. The only recovery paths are a forward-fix or an approved quarantine entry for that one row.
+
+Forbidden in every environment: `errors.tolerance=all`, rewinding or deleting connector offsets, dropping or recreating the replication slot, and updating or deleting outbox rows.
+
+1. Triage from the status trace only. Take the rule and the `[eventId=<id>, lsn=<lsn>]` context from the task `trace` of `GET /connectors/<name>/status`. Record the event id, LSN, rule and contract. Do not paste payloads or full traces into tickets or chat.
+2. Look up the row by id, selecting metadata columns only:
+
+   ```sql
+   SELECT id, aggregate_type, event_type, contract_name, contract_version,
+          data_classification, occurred_at, created_at
+   FROM open_finance.event_outbox
+   WHERE id = :event_id;
+   ```
+
+3. Open the approval record in the governed audit system: event id, LSN, rule, root cause, chosen path, requester, approvers and timestamps (HLD § 14.2 and § 17).
+4. Forward-fix when the row is valid and the contract or policy bundle is wrong: release the corrected SMT policy through controlled promotion (HLD § 18.4). The restarted task re-reads the row from the slot.
+5. Quarantine when the row itself cannot be published. It needs four-eyes approval (support authorization plus a second approver) and is allowed only where the Connect REST lockdown is deployed (deployment guide § 6). Add exactly one entry `<eventId>|<lsn>|<approvalRef>` for that row to `kafkaConnect.connector.quarantineEntries` in the reviewed environment values file (at most 50 entries), and apply it with `helm upgrade`, so the registration hook updates the connector:
+
+   ```yaml
+   kafkaConnect:
+     connector:
+       quarantineEntries:
+         - "<eventId>|<lsn>|<approvalRef>"
+   ```
+
+   Confirm the task is `RUNNING`; restart it as in Connector Not Running step 4 if it is still `FAILED`. The SMT drops only that record at that LSN, logs the ids and counts the drop. The row stays in PostgreSQL.
+6. Resnapshot caveat: a resnapshot re-emits rows at new LSNs, so the entry stops matching and the task fails closed again on the same row. Triage and approve a new entry for the new LSN; never widen an entry.
+7. Remove the entry in a reviewed change once the connector's committed offset LSN is past it. Read the offset through the operator path; `offset.lsn` must be greater than the entry's LSN:
+
+   ```bash
+   curl --silent --max-time 10 \
+     http://127.0.0.1:18083/connectors/open-finance-outbox-postgres/offsets
+   ```
+
+8. Reconcile (HLD § 21.4). The quarantined fact was never published. The corrective fact must be a new outbox event (new id and idempotency key, `causation_id` = the quarantined id) written through the producer's normal path. Until the producer can emit one, the row stays an open reconciliation item:
+
+   ```sql
+   SELECT q.id AS quarantined_event_id, q.contract_name, q.contract_version, q.occurred_at,
+          c.id AS corrective_event_id, c.occurred_at AS corrective_occurred_at,
+          (SELECT count(*) FROM open_finance.event_inbox i WHERE i.event_id = q.id) AS inbox_claims
+   FROM open_finance.event_outbox q
+   LEFT JOIN open_finance.event_outbox c ON c.causation_id = q.id::text
+   WHERE q.id = :event_id;
+   ```
+
+   Expect the quarantined row, no inbox claim, and either a corrective event or an open reconciliation item. Record the outcome in the approval record.
 
 ### WAL Retention
 

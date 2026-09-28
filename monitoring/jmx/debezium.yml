@@ -1,29 +1,68 @@
+# Local Debezium and Kafka Connect JMX rules for the connect-jmx-exporter
+# service in docker-compose.yml, which reads the kafka-connect worker's remote
+# JMX (JMXHOST=kafka-connect, JMXPORT=9998).
+#
+# The rules are the canonical Open Finance Connect rule set: keep them identical
+# to the chart's templates/connect-jmx-config.yaml (enforced by
+# scripts/verify-open-finance-observability.sh, "D8: local parity").
 hostPort: "kafka-connect:9998"
 lowercaseOutputName: true
 lowercaseOutputLabelNames: true
 rules:
-  - pattern: 'debezium.postgresql<type=connector-metrics, context=streaming, server=([^,>]+).*><>MilliSecondsBehindSource: (.*)'
+  # Debezium PostgreSQL streaming metrics. server is topic.prefix; the
+  # custom.metric.tags keys and an optional task key follow it. Every
+  # attribute ends with ':' because the exporter matches patterns
+  # unanchored, and MilliSecondsBehindSource is also the prefix of its
+  # average, maximum and percentile attributes.
+  - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+)(?:, [^>]*)?><>MilliSecondsBehindSource:'
     name: debezium_milliseconds_behind_source
-    value: '$2'
     labels:
-      server: '$1'
+      server: "$1"
     type: GAUGE
-  - pattern: 'debezium.postgresql<type=connector-metrics, context=streaming, server=([^,>]+).*><>NumberOfErroneousEvents: (.*)'
+  - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+)(?:, [^>]*)?><>NumberOfErroneousEvents:'
     name: debezium_erroneous_events_total
-    value: '$2'
     labels:
-      server: '$1'
+      server: "$1"
     type: COUNTER
-  - pattern: 'debezium.postgresql<type=connector-metrics, context=streaming, server=([^,>]+).*><>QueueRemainingCapacity: (.*)'
+  - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+)(?:, [^>]*)?><>QueueRemainingCapacity:'
     name: debezium_queue_remaining_capacity
-    value: '$2'
     labels:
-      server: '$1'
+      server: "$1"
     type: GAUGE
-  - pattern: 'kafka.connect<type=connector-task-metrics, connector=([^,]+), task=([^,]+)><>(running-ratio|batch-size-avg|poll-batch-avg-time-ms): (.*)'
+  # Connector and task state: one series with value 1 carrying the current
+  # state (running, paused, failed, unassigned, restarting or destroyed).
+  - pattern: 'kafka\.connect<type=connector-metrics, connector=([^,>]+)><>status: ([a-z-]+)'
+    name: kafka_connect_connector_status
+    value: 1
+    labels:
+      connector: "$1"
+      status: "$2"
+    type: GAUGE
+  - pattern: 'kafka\.connect<type=connector-task-metrics, connector=([^,]+), task=([^,>]+)><>status: ([a-z-]+)'
+    name: kafka_connect_task_status
+    value: 1
+    labels:
+      connector: "$1"
+      task: "$2"
+      status: "$3"
+    type: GAUGE
+  - pattern: 'kafka\.connect<type=connector-task-metrics, connector=([^,]+), task=([^,>]+)><>(running-ratio|batch-size-avg):'
     name: kafka_connect_task_$3
-    value: '$4'
     labels:
-      connector: '$1'
-      task: '$2'
+      connector: "$1"
+      task: "$2"
     type: GAUGE
+  - pattern: 'kafka\.connect<type=source-task-metrics, connector=([^,]+), task=([^,>]+)><>(poll-batch-avg-time-ms|source-record-poll-rate|source-record-active-count):'
+    name: kafka_connect_source_task_$3
+    labels:
+      connector: "$1"
+      task: "$2"
+    type: GAUGE
+  # Task counts per connector on this worker.
+  - pattern: 'kafka\.connect<type=connect-worker-metrics, connector=([^,>]+)><>(connector-running-task-count|connector-paused-task-count|connector-failed-task-count|connector-unassigned-task-count|connector-restarting-task-count|connector-destroyed-task-count|connector-total-task-count):'
+    name: kafka_connect_worker_$2
+    labels:
+      connector: "$1"
+    type: GAUGE
+  - pattern: 'kafka\.connect<type=connect-worker-metrics><>([^:]+):'
+    name: kafka_connect_worker_$1

@@ -20,6 +20,7 @@ spec:
     metadata:
       annotations:
         checksum/connector: {{ include (print $.Template.BasePath "/connector-config.yaml") . | sha256sum }}
+        checksum/jmx-config: {{ include (print $.Template.BasePath "/connect-jmx-config.yaml") . | sha256sum }}
         prometheus.io/scrape: "true"
         prometheus.io/port: "9404"
       labels:
@@ -58,7 +59,7 @@ spec:
             - name: connect
               containerPort: 8083
             - name: jmx
-              containerPort: 9998
+              containerPort: {{ .Values.kafkaConnect.jmx.port }}
           env:
             - name: BOOTSTRAP_SERVERS
               value: {{ .Values.kafka.bootstrapServers | quote }}
@@ -128,10 +129,11 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret.name }}
                   key: {{ .Values.existingSecret.piiHashSaltKey }}
+            # Remote JMX for the exporter sidecar in the same pod (HLD § 21.5).
             - name: JMXHOST
               value: 127.0.0.1
             - name: JMXPORT
-              value: "9998"
+              value: {{ .Values.kafkaConnect.jmx.port | quote }}
           startupProbe:
             httpGet:
               path: /connectors
@@ -166,7 +168,7 @@ spec:
               mountPath: /etc/open-finance/kafka-tls
               readOnly: true
         - name: jmx-exporter
-          image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+          image: {{ required "kafkaConnect.jmxExporter.image is required" .Values.kafkaConnect.jmxExporter.image | quote }}
           args: ["9404", "/etc/jmx/config.yml"]
           securityContext:
             allowPrivilegeEscalation: false

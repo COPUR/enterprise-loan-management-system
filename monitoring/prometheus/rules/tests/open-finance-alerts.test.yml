@@ -7,6 +7,10 @@
 # Logical-slot WAL retention (HLD § 21.1 and § 21.3; UAE-C04): 512 MiB warning,
 # 1 GiB critical, per slot, for both Open Finance slots; invalidation and a
 # missing slot series page as well.
+#
+# Connector and task state (HLD § 21.1 and § 21.3; XD-07): a connector or task
+# that is not running for 1 minute pages, and so do failed tasks reported by
+# any worker.
 rule_files:
   - ../open-finance-alerts.yml
 
@@ -165,3 +169,90 @@ tests:
             exp_annotations:
               summary: No WAL retention metric for Open Finance logical slot open_finance_consent_outbox_v1
               runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+  # A FAILED task keeps its connector-task-metrics MBean with status failed,
+  # while the Debezium streaming MBean and its lag series disappear, so only the
+  # state alerts page (runtime shape verified by the Connect JMX scrape probe).
+  - name: connector task failed
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_task_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", status="failed"}'
+        values: '1x10'
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", status="running"}'
+        values: '1x10'
+      - series: 'kafka_connect_worker_connector_failed_task_count{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres"}'
+        values: '1x10'
+      - series: 'kafka_connect_worker_connector_failed_task_count{job="debezium-jmx", instance="connect-b:9404", connector="open-finance-outbox-postgres"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: debezium
+              connector: open-finance-outbox-postgres
+              task: "0"
+              status: failed
+            exp_annotations:
+              summary: Kafka Connect connector open-finance-outbox-postgres task 0 is failed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+      - eval_time: 2m
+        alertname: OpenFinanceConnectorFailedTasks
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: debezium
+              connector: open-finance-outbox-postgres
+            exp_annotations:
+              summary: Kafka Connect workers report failed tasks for connector open-finance-outbox-postgres
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+      - eval_time: 2m
+        alertname: DebeziumSourceLagHigh
+        exp_alerts: []
+
+  # A connector that fails before it creates tasks has no task series; its
+  # connector-metrics status pages instead.
+  - name: connector failed without tasks
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-b:9404", connector="openfinance-consent-outbox-postgres", status="failed"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: debezium
+              connector: openfinance-consent-outbox-postgres
+              status: failed
+            exp_annotations:
+              summary: Kafka Connect connector openfinance-consent-outbox-postgres is failed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+
+  # Running connector and task: no state alert. A task that restarts and runs
+  # again within the minute does not page either.
+  - name: connector and task running
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", status="running"}'
+        values: '1x10'
+      - series: 'kafka_connect_task_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", status="restarting"}'
+        values: '1 stale'
+      - series: 'kafka_connect_task_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", status="running"}'
+        values: '_ 1x9'
+      - series: 'kafka_connect_worker_connector_failed_task_count{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres"}'
+        values: '0x10'
+      - series: 'debezium_milliseconds_behind_source{job="debezium-jmx", instance="connect-a:9404", server="opf"}'
+        values: '100x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OpenFinanceConnectorFailedTasks
+        exp_alerts: []

@@ -79,6 +79,33 @@ groups:
           summary: Debezium CDC source lag exceeds 30 seconds
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#debezium-lag
 
+      # Connector and task state from the canonical Connect JMX rules
+      # (monitoring/jmx/debezium.yml; HLD § 21.1 and § 21.3; XD-07). A FAILED
+      # task, for example after an SMT rejection, unregisters the Debezium
+      # streaming MBean, so DebeziumSourceLagHigh cannot fire for it.
+      - alert: OpenFinanceConnectorTaskNotRunning
+        expr: |
+          max by (connector, task, status) (kafka_connect_task_status{status!="running"}) == 1
+          or
+          max by (connector, status) (kafka_connect_connector_status{status!="running"}) == 1
+        for: 1m
+        labels:
+          severity: critical
+          service: debezium
+        annotations:
+          summary: Kafka Connect connector {{ $labels.connector }}{{ with $labels.task }} task {{ . }}{{ end }} is {{ $labels.status }}
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+
+      - alert: OpenFinanceConnectorFailedTasks
+        expr: sum by (connector) (kafka_connect_worker_connector_failed_task_count) > 0
+        for: 1m
+        labels:
+          severity: critical
+          service: debezium
+        annotations:
+          summary: Kafka Connect workers report failed tasks for connector {{ $labels.connector }}
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+
       # Logical-slot WAL retention for open_finance_outbox_v1 and
       # open_finance_consent_outbox_v1, from monitoring/postgres-exporter/queries.yml
       # (HLD § 21.3; UAE-C04). The thresholds stay well below max_slot_wal_keep_size.

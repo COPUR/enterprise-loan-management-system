@@ -546,8 +546,10 @@ services:
       - "com.banking.service=kafka-exporter"
       - "com.banking.tier=monitoring"
 
+  # jmx_prometheus_standalone 1.6.0, pinned by digest like the chart's
+  # kafkaConnect.jmxExporter.image. JMX_EXPORTER_IMAGE substitutes a mirror.
   kafka-jmx-exporter:
-    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+    image: ${JMX_EXPORTER_IMAGE:-bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd}
     container_name: banking-kafka-jmx-exporter
     command: ["9404", "/etc/jmx-exporter/config.yml"]
     volumes:
@@ -563,7 +565,7 @@ services:
       - "com.banking.tier=monitoring"
 
   connect-jmx-exporter:
-    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+    image: ${JMX_EXPORTER_IMAGE:-bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd}
     container_name: banking-connect-jmx-exporter
     command: ["9405", "/etc/jmx-exporter/config.yml"]
     volumes:

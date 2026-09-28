@@ -219,6 +219,16 @@ kafkaConnect:
     port: 5432
     name: openfinance
     sslMode: verify-full
+  # Remote JMX of the Connect worker, read only by the jmx-exporter sidecar on
+  # 127.0.0.1 inside the pod. It is unauthenticated, so no NetworkPolicy may
+  # admit it; Prometheus scrapes the exporter on 9404.
+  jmx:
+    port: 9998
+  # jmx_prometheus_standalone 1.6.0, pinned by digest (HLD § 18.4). Controlled
+  # environments mirror this image to the approved registry and set the mirrored
+  # digest reference here.
+  jmxExporter:
+    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
   resources:
     requests:
       cpu: 500m

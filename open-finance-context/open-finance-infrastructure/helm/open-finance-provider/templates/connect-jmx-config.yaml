@@ -6,22 +6,73 @@ metadata:
   labels:
     {{- include "open-finance-provider.labels" . | nindent 4 }}
 data:
+  # The exporter sidecar shares the pod network namespace and reads the Connect
+  # worker's remote JMX on the loopback address (JMXHOST=127.0.0.1). No
+  # NetworkPolicy admits the JMX port.
+  #
+  # The rules below are the canonical Open Finance Connect rule set. Keep them
+  # identical to monitoring/jmx/debezium.yml (HLD § 21.1 and § 21.5); the
+  # observability gate enforces it.
   config.yml: |
+    hostPort: 127.0.0.1:{{ .Values.kafkaConnect.jmx.port }}
     lowercaseOutputName: true
     lowercaseOutputLabelNames: true
     rules:
-      - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+), task=([^,>]+)><>MilliSecondsBehindSource'
+      # Debezium PostgreSQL streaming metrics. server is topic.prefix; the
+      # custom.metric.tags keys and an optional task key follow it. Every
+      # attribute ends with ':' because the exporter matches patterns
+      # unanchored, and MilliSecondsBehindSource is also the prefix of its
+      # average, maximum and percentile attributes.
+      - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+)(?:, [^>]*)?><>MilliSecondsBehindSource:'
         name: debezium_milliseconds_behind_source
         labels:
           server: "$1"
-          task: "$2"
         type: GAUGE
-      - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+), task=([^,>]+)><>NumberOfErroneousEvents'
-        name: debezium_number_of_erroneous_events_total
+      - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+)(?:, [^>]*)?><>NumberOfErroneousEvents:'
+        name: debezium_erroneous_events_total
         labels:
           server: "$1"
-          task: "$2"
         type: COUNTER
-      - pattern: 'kafka\.connect<type=connect-worker-metrics><>([^:]+)'
+      - pattern: 'debezium\.postgres<type=connector-metrics, context=streaming, server=([^,>]+)(?:, [^>]*)?><>QueueRemainingCapacity:'
+        name: debezium_queue_remaining_capacity
+        labels:
+          server: "$1"
+        type: GAUGE
+      # Connector and task state: one series with value 1 carrying the current
+      # state (running, paused, failed, unassigned, restarting or destroyed).
+      - pattern: 'kafka\.connect<type=connector-metrics, connector=([^,>]+)><>status: ([a-z-]+)'
+        name: kafka_connect_connector_status
+        value: 1
+        labels:
+          connector: "$1"
+          status: "$2"
+        type: GAUGE
+      - pattern: 'kafka\.connect<type=connector-task-metrics, connector=([^,]+), task=([^,>]+)><>status: ([a-z-]+)'
+        name: kafka_connect_task_status
+        value: 1
+        labels:
+          connector: "$1"
+          task: "$2"
+          status: "$3"
+        type: GAUGE
+      - pattern: 'kafka\.connect<type=connector-task-metrics, connector=([^,]+), task=([^,>]+)><>(running-ratio|batch-size-avg):'
+        name: kafka_connect_task_$3
+        labels:
+          connector: "$1"
+          task: "$2"
+        type: GAUGE
+      - pattern: 'kafka\.connect<type=source-task-metrics, connector=([^,]+), task=([^,>]+)><>(poll-batch-avg-time-ms|source-record-poll-rate|source-record-active-count):'
+        name: kafka_connect_source_task_$3
+        labels:
+          connector: "$1"
+          task: "$2"
+        type: GAUGE
+      # Task counts per connector on this worker.
+      - pattern: 'kafka\.connect<type=connect-worker-metrics, connector=([^,>]+)><>(connector-running-task-count|connector-paused-task-count|connector-failed-task-count|connector-unassigned-task-count|connector-restarting-task-count|connector-destroyed-task-count|connector-total-task-count):'
+        name: kafka_connect_worker_$2
+        labels:
+          connector: "$1"
+        type: GAUGE
+      - pattern: 'kafka\.connect<type=connect-worker-metrics><>([^:]+):'
         name: kafka_connect_worker_$1
 {{- end }}

@@ -6,8 +6,9 @@
 # 2. Docker-backed evidence, always with `--pull never --network none`:
 #    promtool rule checks and rule unit tests, amtool check-config,
 #    alloy validate, the Connect image tooling probe (sh and curl for the
-#    registration hook and the Helm test) and the Debezium Connect
-#    entrypoint probe.
+#    registration hook and the Helm test), the Debezium Connect entrypoint
+#    probe, the replication-slot exporter scrape and the Connect JMX exporter
+#    scrape.
 #
 # Every failure is reported as "D<n>: <assertion>: <reason>". Docker evidence is
 # mandatory: when Docker or a pinned image is missing the gate FAILS. Only a
@@ -39,6 +40,9 @@ ALLOY_IMAGE="grafana/alloy:v1.18.0"
 DEBEZIUM_CONNECT_IMAGE="quay.io/debezium/connect:3.6.0.Final"
 POSTGRES_IMAGE="postgres:15-alpine"
 POSTGRES_EXPORTER_IMAGE="prometheuscommunity/postgres-exporter:v0.17.1"
+KAFKA_IMAGE="apache/kafka:4.3.1"
+# The chart's kafkaConnect.jmxExporter.image default (jmx_prometheus_standalone 1.6.0).
+JMX_EXPORTER_IMAGE="bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd"
 
 # promtool rule unit tests, relative to monitoring/prometheus. Each listed file
 # must exist; changes that add alert rules add their tests here.
@@ -73,12 +77,13 @@ status=0
 echo "==> Static observability and parity assertions"
 ruby - "${ROOT_DIR}" "${K8S_RENDER}" "${PROMETHEUS_IMAGE}" "${ALERTMANAGER_IMAGE}" \
   "${ALLOY_IMAGE}" "${DEBEZIUM_CONNECT_IMAGE}" "${POSTGRES_IMAGE}" "${POSTGRES_EXPORTER_IMAGE}" \
-  "${PROMTOOL_RULE_TESTS[*]}" <<'RUBY' || status=1
+  "${PROMTOOL_RULE_TESTS[*]}" "${KAFKA_IMAGE}" "${JMX_EXPORTER_IMAGE}" <<'RUBY' || status=1
 require "json"
+require "set"
 require "yaml"
 
 root, render_path, prometheus_image, alertmanager_image, alloy_image, debezium_image, postgres_image,
-  postgres_exporter_image, promtool_rule_tests = ARGV
+  postgres_exporter_image, promtool_rule_tests, kafka_image, jmx_exporter_image = ARGV
 
 $failures = []
 
@@ -102,6 +107,19 @@ def compose_service(compose, name)
   compose.fetch("services").fetch(name)
 end
 
+# "${VAR:-default}" yields default; a literal image reference yields itself.
+def compose_image_default(image)
+  image.to_s[/\A\$\{[A-Z0-9_]+:-(.+)\}\z/, 1] || image
+end
+
+def chart_jmx_exporter_image
+  connect = RENDER.find do |document|
+    document["kind"] == "Deployment" && document.dig("metadata", "name").to_s.end_with?("-connect")
+  end
+  sidecar = connect && connect.dig("spec", "template", "spec", "containers").find { |entry| entry["name"] == "jmx-exporter" }
+  sidecar && sidecar["image"]
+end
+
 assertion("GATE", "pinned image parity") do |reasons|
   {
     "docker-compose.yml prometheus" => [compose_service(COMPOSE, "prometheus")["image"], prometheus_image],
@@ -111,7 +129,14 @@ assertion("GATE", "pinned image parity") do |reasons|
     "docker-compose.yml postgres" => [compose_service(COMPOSE, "postgres")["image"], postgres_image],
     "docker-compose.yml postgres-exporter" => [compose_service(COMPOSE, "postgres-exporter")["image"], postgres_exporter_image],
     "docker-compose.open-finance-eventing.yml opf-kafka-connect" =>
-      [compose_service(EVENTING_COMPOSE, "opf-kafka-connect")["image"], debezium_image]
+      [compose_service(EVENTING_COMPOSE, "opf-kafka-connect")["image"], debezium_image],
+    "docker-compose.open-finance-eventing.yml opf-kafka" => [compose_service(EVENTING_COMPOSE, "opf-kafka")["image"], kafka_image],
+    # A mirror may be substituted through JMX_EXPORTER_IMAGE; the default must match.
+    "docker-compose.yml kafka-jmx-exporter default" =>
+      [compose_image_default(compose_service(COMPOSE, "kafka-jmx-exporter")["image"]), jmx_exporter_image],
+    "docker-compose.yml connect-jmx-exporter default" =>
+      [compose_image_default(compose_service(COMPOSE, "connect-jmx-exporter")["image"]), jmx_exporter_image],
+    "the chart jmx-exporter sidecar" => [chart_jmx_exporter_image, jmx_exporter_image]
   }.each do |where, (actual, pinned)|
     reasons << "#{where} uses #{actual.inspect}, the gate pins #{pinned}" unless actual == pinned
   end
@@ -302,6 +327,195 @@ assertion("D7", "thresholds") do |reasons|
   end
 end
 
+# D8: one canonical Connect JMX rule set serves the chart sidecar and the local
+# exporter, it matches the MBeans Debezium and Kafka Connect register, and every
+# debezium_* and kafka_connect_* metric used by the rules and dashboards is
+# produced by it (HLD § 21.1, § 21.3 and § 21.5).
+LOCAL_JMX_CONFIG_PATH = "monitoring/jmx/debezium.yml".freeze
+JMX_METRIC_REFERENCE = /\b((?:debezium|kafka_connect)_[a-z0-9_]+)(?:\{([^}]*)\})?/.freeze
+
+def chart_jmx_config
+  config_map = RENDER.find do |document|
+    document["kind"] == "ConfigMap" && document.dig("metadata", "name").to_s.end_with?("-connect-jmx")
+  end
+  config_map && YAML.safe_load(config_map.dig("data", "config.yml").to_s)
+end
+
+def local_jmx_config(root)
+  path = File.join(root, LOCAL_JMX_CONFIG_PATH)
+  File.file?(path) ? YAML.safe_load(File.read(path)) : nil
+end
+
+# Emulates jmx_prometheus 1.x: a rule pattern matches anywhere in
+# "<domain><<key>=<value>, ...><>attribute: value" (the exporter wraps it as
+# ^.*(?:pattern).*$), the first matching rule wins, names are lowercased and
+# sanitized, a COUNTER keeps a _total suffix and any other type loses it.
+def jmx_export(config, sample)
+  (config["rules"] || []).each do |rule|
+    match = Regexp.new("\\A.*(?:#{rule['pattern']}).*\\z").match(sample)
+    next unless match
+    substitute = ->(template) { template.to_s.gsub(/\$(\d+)/) { match[Regexp.last_match(1).to_i].to_s } }
+    name = substitute.call(rule["name"])
+    name = name.downcase if config["lowercaseOutputName"]
+    name = name.gsub(/[^a-zA-Z0-9_:]/, "_").squeeze("_")
+    name = rule["type"] == "COUNTER" ? name.sub(/(?:_total)?\z/, "_total") : name.sub(/_total\z/, "")
+    labels = (rule["labels"] || {}).to_h { |key, value| [key.to_s, substitute.call(value)] }
+    return { "name" => name, "labels" => labels, "value" => rule["value"] }
+  end
+  nil
+end
+
+# MBean attributes as the exporter formats them, captured with JmxTool from
+# quay.io/debezium/connect:3.6.0.Final (Kafka Connect 4.3.0) running the
+# provider connector with custom.metric.tags. The streaming MBean appears with
+# and without the custom tags and with a task key, the three plausible shapes.
+DEBEZIUM_STREAMING_BEANS = [
+  "debezium.postgres<type=connector-metrics, context=streaming, server=opf>",
+  "debezium.postgres<type=connector-metrics, context=streaming, server=opf, pipeline=open-finance-outbox, environment=production>",
+  "debezium.postgres<type=connector-metrics, context=streaming, server=opf, task=0>"
+].freeze
+CONNECTOR = "open-finance-outbox-postgres".freeze
+CONNECT_BEANS = {
+  "worker" => "kafka.connect<type=connect-worker-metrics>",
+  "worker_connector" => "kafka.connect<type=connect-worker-metrics, connector=#{CONNECTOR}>",
+  "connector" => "kafka.connect<type=connector-metrics, connector=#{CONNECTOR}>",
+  "task" => "kafka.connect<type=connector-task-metrics, connector=#{CONNECTOR}, task=0>",
+  "source_task" => "kafka.connect<type=source-task-metrics, connector=#{CONNECTOR}, task=0>",
+  "task_errors" => "kafka.connect<type=task-error-metrics, connector=#{CONNECTOR}, task=0>"
+}.freeze
+DEBEZIUM_ATTRIBUTES = %w[
+  MilliSecondsBehindSource MilliSecondsBehindSourceAverageValue MilliSecondsBehindSourceMaxValue
+  MilliSecondsBehindSourceMinValue MilliSecondsBehindSourceP50 MilliSecondsBehindSourceP95 MilliSecondsBehindSourceP99
+  MilliSecondsSinceLastEvent NumberOfErroneousEvents NumberOfEventsFiltered QueueRemainingCapacity QueueTotalCapacity
+  CurrentQueueSizeInBytes TotalNumberOfEventsSeen
+].freeze
+CONNECT_ATTRIBUTES = {
+  "worker" => %w[connector-count task-count connector-startup-failure-total task-startup-failure-total],
+  "worker_connector" => %w[
+    connector-running-task-count connector-paused-task-count connector-failed-task-count
+    connector-unassigned-task-count connector-restarting-task-count connector-destroyed-task-count connector-total-task-count
+  ],
+  "connector" => %w[status],
+  "task" => %w[status running-ratio pause-ratio batch-size-avg batch-size-max offset-commit-avg-time-ms],
+  "source_task" => %w[
+    poll-batch-avg-time-ms poll-batch-max-time-ms source-record-poll-rate source-record-poll-total
+    source-record-write-rate source-record-active-count source-record-active-count-avg source-record-active-count-max
+  ],
+  "task_errors" => %w[total-record-errors total-record-failures total-errors-logged]
+}.freeze
+
+def sample_value(attribute)
+  attribute == "status" ? "running" : "42"
+end
+
+JMX_SAMPLES = (
+  DEBEZIUM_STREAMING_BEANS.product(DEBEZIUM_ATTRIBUTES) +
+  DEBEZIUM_ATTRIBUTES.map { |attribute| ["debezium.postgres<type=connector-metrics, context=snapshot, server=opf>", attribute] } +
+  CONNECT_ATTRIBUTES.flat_map { |bean, attributes| attributes.map { |attribute| [CONNECT_BEANS.fetch(bean), attribute] } }
+).map { |bean, attribute| "#{bean}<>#{attribute}: #{sample_value(attribute)}" }.freeze
+
+CHART_JMX = chart_jmx_config
+LOCAL_JMX = local_jmx_config(root)
+
+assertion("D8", "local parity") do |reasons|
+  next reasons << "the chart renders no -connect-jmx ConfigMap config.yml mapping" unless CHART_JMX.is_a?(Hash)
+  next reasons << "#{LOCAL_JMX_CONFIG_PATH} is missing or not a mapping" unless LOCAL_JMX.is_a?(Hash)
+  if read(root, LOCAL_JMX_CONFIG_PATH).include?("debezium.postgresql")
+    reasons << "#{LOCAL_JMX_CONFIG_PATH} uses the domain debezium.postgresql; Debezium registers debezium.postgres"
+  end
+  %w[rules lowercaseOutputName lowercaseOutputLabelNames].each do |key|
+    reasons << "#{LOCAL_JMX_CONFIG_PATH} #{key} differs from the chart rule set" unless LOCAL_JMX[key] == CHART_JMX[key]
+  end
+  connect = compose_service(COMPOSE, "kafka-connect").fetch("environment", {})
+  local_target = "#{connect['JMXHOST']}:#{connect['JMXPORT']}"
+  unless LOCAL_JMX["hostPort"] == local_target
+    reasons << "#{LOCAL_JMX_CONFIG_PATH} hostPort is #{LOCAL_JMX['hostPort'].inspect}, docker-compose.yml kafka-connect serves JMX on #{local_target}"
+  end
+  exporter = compose_service(COMPOSE, "connect-jmx-exporter")
+  unless (exporter["volumes"] || []).any? { |volume| volume.to_s.start_with?("./#{LOCAL_JMX_CONFIG_PATH}:") }
+    reasons << "docker-compose.yml connect-jmx-exporter does not mount ./#{LOCAL_JMX_CONFIG_PATH}"
+  end
+end
+
+assertion("D8", "MBean match") do |reasons|
+  next reasons << "the chart renders no JMX rule set" unless CHART_JMX.is_a?(Hash)
+  (CHART_JMX["rules"] || []).each do |rule|
+    Regexp.new(rule["pattern"].to_s)
+  rescue RegexpError => error
+    reasons << "rule #{rule['name'].inspect} pattern does not compile: #{error.message}"
+  end
+  {
+    "MilliSecondsBehindSource" => "debezium_milliseconds_behind_source",
+    "NumberOfErroneousEvents" => "debezium_erroneous_events_total",
+    "QueueRemainingCapacity" => "debezium_queue_remaining_capacity"
+  }.each do |attribute, expected|
+    DEBEZIUM_STREAMING_BEANS.each do |bean|
+      exported = jmx_export(CHART_JMX, "#{bean}<>#{attribute}: 42")
+      unless exported && exported["name"] == expected && exported["labels"] == { "server" => "opf" }
+        reasons << "#{bean}<>#{attribute} exports #{exported.inspect}, expected #{expected}{server=\"opf\"}"
+      end
+    end
+  end
+  # The exporter matches unanchored, so a sibling attribute or the snapshot
+  # context must not collide with a streaming series.
+  series = Hash.new { |hash, key| hash[key] = [] }
+  JMX_SAMPLES.each do |sample|
+    exported = jmx_export(CHART_JMX, sample)
+    series[[sample.split("<>").first, exported["name"], exported["labels"]]] << sample if exported
+  end
+  series.each do |(bean, name, labels), samples|
+    next if samples.size == 1
+    attributes = samples.map { |sample| sample.split("<>", 2).last }
+    reasons << "#{bean}: #{name}#{labels.inspect} is exported by #{samples.size} attributes: #{attributes.join(' | ')}"
+  end
+  JMX_SAMPLES.grep(/context=snapshot/).each do |sample|
+    exported = jmx_export(CHART_JMX, sample)
+    reasons << "the snapshot MBean exports #{exported['name']} from #{sample}" if exported
+  end
+end
+
+assertion("D8", "status rule") do |reasons|
+  next reasons << "the chart renders no JMX rule set" unless CHART_JMX.is_a?(Hash)
+  {
+    "#{CONNECT_BEANS['task']}<>status: failed" =>
+      ["kafka_connect_task_status", { "connector" => CONNECTOR, "task" => "0", "status" => "failed" }, 1],
+    "#{CONNECT_BEANS['task']}<>status: running" =>
+      ["kafka_connect_task_status", { "connector" => CONNECTOR, "task" => "0", "status" => "running" }, 1],
+    "#{CONNECT_BEANS['connector']}<>status: failed" =>
+      ["kafka_connect_connector_status", { "connector" => CONNECTOR, "status" => "failed" }, 1],
+    "#{CONNECT_BEANS['worker_connector']}<>connector-failed-task-count: 1" =>
+      ["kafka_connect_worker_connector_failed_task_count", { "connector" => CONNECTOR }, nil],
+    "#{CONNECT_BEANS['task']}<>running-ratio: 1.0" =>
+      ["kafka_connect_task_running_ratio", { "connector" => CONNECTOR, "task" => "0" }, nil],
+    "#{CONNECT_BEANS['source_task']}<>poll-batch-avg-time-ms: 501.0" =>
+      ["kafka_connect_source_task_poll_batch_avg_time_ms", { "connector" => CONNECTOR, "task" => "0" }, nil]
+  }.each do |sample, (name, labels, value)|
+    exported = jmx_export(CHART_JMX, sample)
+    expected = { "name" => name, "labels" => labels, "value" => value }
+    reasons << "#{sample} exports #{exported.inspect}, expected #{expected.inspect}" unless exported == expected
+  end
+end
+
+assertion("D8", "metric provenance") do |reasons|
+  next reasons << "the chart renders no JMX rule set" unless CHART_JMX.is_a?(Hash)
+  produced = JMX_SAMPLES.each_with_object(Hash.new { |hash, key| hash[key] = Set.new }) do |sample, all|
+    exported = jmx_export(CHART_JMX, sample)
+    all[exported["name"]].merge(exported["labels"].keys) if exported
+  end
+  sources = RULE_FILES + Dir.glob(File.join(root, "monitoring/grafana/dashboards/*.json")).sort
+  references = sources.flat_map do |source|
+    File.read(source).scan(JMX_METRIC_REFERENCE).map { |name, matchers| [source.sub("#{root}/", ""), name, matchers] }
+  end
+  reasons << "no rule or dashboard references a debezium_* or kafka_connect_* metric" if references.empty?
+  references.each do |source, name, matchers|
+    next reasons << "#{source} uses #{name}, which the canonical JMX rules do not produce" unless produced.key?(name)
+    matchers.to_s.scan(/([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:=~|!~|!=|=)/).flatten.each do |label|
+      next if produced[name].include?(label) || %w[job instance].include?(label)
+      reasons << "#{source} selects #{name} by label #{label}, which the canonical JMX rules do not produce"
+    end
+  end
+end
+
 if $failures.empty?
   puts "Static observability assertions passed."
 else
@@ -339,7 +553,7 @@ elif ! docker info >/dev/null 2>&1; then
   docker_evidence_unavailable "the Docker daemon is not reachable"
 else
   for image in "${PROMETHEUS_IMAGE}" "${ALERTMANAGER_IMAGE}" "${ALLOY_IMAGE}" "${DEBEZIUM_CONNECT_IMAGE}" \
-    "${POSTGRES_IMAGE}" "${POSTGRES_EXPORTER_IMAGE}"; do
+    "${POSTGRES_IMAGE}" "${POSTGRES_EXPORTER_IMAGE}" "${KAFKA_IMAGE}" "${JMX_EXPORTER_IMAGE}"; do
     if ! docker image inspect "${image}" >/dev/null 2>&1; then
       docker_evidence_unavailable "the pinned image ${image} is not present locally (the gate never pulls)"
       break
@@ -656,6 +870,203 @@ RUBY
   if [[ "${scrape_status}" -ne 0 ]]; then
     echo "D7: exporter scrape: the replication-slot metrics were not scraped as expected" >&2
     [[ -s "${scrape_log}" ]] && tail -n 20 "${scrape_log}" >&2
+    status=1
+  fi
+
+  echo "==> Connect JMX exporter scrape"
+  # D8: the pod model without a network. PostgreSQL, one KRaft broker, the
+  # Connect worker and the jmx-exporter sidecar share one network namespace, as
+  # the Connect containers share the pod's. The worker runs with the rendered
+  # JMXHOST and JMXPORT, the sidecar with the rendered image, args and
+  # config.yml. The connector uses the rendered name, topic.prefix and
+  # custom.metric.tags, and a built-in SMT rejects every outbox record, so one
+  # insert fails the task as an SMT policy violation does (HLD § 19.2). The
+  # namespace hostname is localhost because the JMX agent resolves it when it
+  # builds its service URL.
+  jmx_dir="${WORK_DIR}/connect-jmx"
+  jmx_status=0
+  mkdir -p "${jmx_dir}"
+  ruby - "${K8S_RENDER}" "${jmx_dir}" <<'RUBY' || jmx_status=1
+require "json"
+require "yaml"
+
+render_path, out_dir = ARGV
+documents = YAML.load_stream(File.read(render_path)).compact
+find = ->(kind, suffix) { documents.find { |doc| doc["kind"] == kind && doc.dig("metadata", "name").to_s.end_with?(suffix) } }
+connect = find.call("Deployment", "-connect")
+jmx = find.call("ConfigMap", "-connect-jmx")
+connector_map = find.call("ConfigMap", "-connector")
+job = find.call("Job", "-register-connector")
+abort "D8: Connect JMX scrape: the Connect Deployment, JMX ConfigMap, connector ConfigMap or Job is not rendered" unless
+  connect && jmx && connector_map && job
+containers = connect.dig("spec", "template", "spec", "containers")
+worker = containers.find { |entry| entry["name"] == "kafka-connect" }
+exporter = containers.find { |entry| entry["name"] == "jmx-exporter" }
+env = (worker["env"] || []).map { |entry| [entry["name"], entry["value"]] }.to_h
+connector = JSON.parse(connector_map.dig("data", "connector.json"))
+script = job.dig("spec", "template", "spec", "containers").flat_map { |entry| [entry["command"], entry["args"]] }.flatten.compact.join("\n")
+name = script[%r{/connectors/([A-Za-z0-9._-]+)/config}, 1]
+abort "D8: Connect JMX scrape: no connector name in the registration Job" unless name
+prefix = connector.fetch("topic.prefix")
+File.write(File.join(out_dir, "config.yml"), jmx.dig("data", "config.yml"))
+File.write(File.join(out_dir, "exporter-image"), exporter.fetch("image"))
+File.write(File.join(out_dir, "exporter-args"), exporter.fetch("args").join("\n") + "\n")
+File.write(File.join(out_dir, "worker-jmx"), "#{env.fetch('JMXHOST')}\n#{env.fetch('JMXPORT')}\n")
+File.write(File.join(out_dir, "connector-name"), name)
+File.write(File.join(out_dir, "topic-prefix"), prefix)
+File.write(File.join(out_dir, "connector.json"), JSON.generate(
+  "connector.class" => connector.fetch("connector.class"),
+  "tasks.max" => "1",
+  "database.hostname" => "127.0.0.1",
+  "database.port" => "5432",
+  "database.user" => "postgres",
+  "database.password" => "unused",
+  "database.dbname" => "postgres",
+  "topic.prefix" => prefix,
+  "plugin.name" => "pgoutput",
+  "slot.name" => connector.fetch("slot.name"),
+  "publication.name" => connector.fetch("publication.name"),
+  "publication.autocreate.mode" => "filtered",
+  "table.include.list" => "open_finance.event_outbox",
+  "custom.metric.tags" => connector.fetch("custom.metric.tags"),
+  "errors.tolerance" => "none",
+  "predicates" => "isOutbox",
+  "predicates.isOutbox.type" => "org.apache.kafka.connect.transforms.predicates.TopicNameMatches",
+  "predicates.isOutbox.pattern" => "#{Regexp.escape(prefix)}\\.open_finance\\.event_outbox",
+  "transforms" => "reject",
+  "transforms.reject.type" => "org.apache.kafka.connect.transforms.ValueToKey",
+  "transforms.reject.fields" => "open_finance_gate_missing_field",
+  "transforms.reject.predicate" => "isOutbox"
+))
+RUBY
+
+  jmx_postgres="open-finance-gate-jmx-postgres-$$-${RANDOM}"
+  jmx_kafka="open-finance-gate-jmx-kafka-$$-${RANDOM}"
+  jmx_connect="open-finance-gate-jmx-connect-$$-${RANDOM}"
+  jmx_exporter="open-finance-gate-jmx-exporter-$$-${RANDOM}"
+  GATE_CONTAINERS+=("${jmx_exporter}" "${jmx_connect}" "${jmx_kafka}" "${jmx_postgres}")
+  connect_rest() {
+    docker exec "${jmx_connect}" curl --silent --max-time 10 "$@"
+  }
+  task_state_is() {
+    local state
+    state="$(connect_rest "http://127.0.0.1:8083/connectors/${jmx_connector}/status" 2>/dev/null |
+      ruby -rjson -e 'puts((JSON.parse(STDIN.read)["tasks"] || []).map { |task| task["state"] }.join(","))' 2>/dev/null)" || true
+    [[ "${state}" == "$1" ]]
+  }
+  wait_for() {
+    local attempts="$1"
+    shift
+    for _ in $(seq 1 "${attempts}"); do
+      "$@" && return 0
+      sleep 2
+    done
+    return 1
+  }
+  scrape_until() {
+    local output="$1" pattern="$2"
+    connect_rest "http://127.0.0.1:${jmx_exporter_port}/metrics" >"${output}" 2>/dev/null && grep -Eq "${pattern}" "${output}"
+  }
+  if [[ "${jmx_status}" -eq 0 ]]; then
+    jmx_connector="$(cat "${jmx_dir}/connector-name")"
+    jmx_prefix="$(cat "${jmx_dir}/topic-prefix")"
+    jmx_exporter_image="$(cat "${jmx_dir}/exporter-image")"
+    jmx_exporter_args=()
+    while IFS= read -r arg; do jmx_exporter_args+=("${arg}"); done <"${jmx_dir}/exporter-args"
+    jmx_exporter_port="${jmx_exporter_args[0]}"
+    { read -r jmx_host; read -r jmx_port; } <"${jmx_dir}/worker-jmx"
+    (
+      docker run -d --pull never --network none --hostname localhost --name "${jmx_postgres}" \
+        -e POSTGRES_HOST_AUTH_METHOD=trust "${POSTGRES_IMAGE}" postgres -c wal_level=logical >/dev/null || exit 1
+      wait_for 30 docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -c 'SELECT 1' >/dev/null 2>&1 || exit 1
+      docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 \
+        -c 'CREATE SCHEMA open_finance' \
+        -c 'CREATE TABLE open_finance.event_outbox (id uuid PRIMARY KEY, payload text NOT NULL)' >/dev/null || exit 1
+      docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_kafka}" \
+        -e KAFKA_HEAP_OPTS='-Xmx512m -Xms256m' "${KAFKA_IMAGE}" >/dev/null || exit 1
+      wait_for 45 docker exec "${jmx_kafka}" /opt/kafka/bin/kafka-broker-api-versions.sh \
+        --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1 || exit 1
+      docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_connect}" \
+        -e BOOTSTRAP_SERVERS=127.0.0.1:9092 -e GROUP_ID=open-finance-gate -e HOST_NAME=127.0.0.1 \
+        -e ADVERTISED_HOST_NAME=127.0.0.1 -e CONFIG_STORAGE_TOPIC=open-finance-gate-configs \
+        -e OFFSET_STORAGE_TOPIC=open-finance-gate-offsets -e STATUS_STORAGE_TOPIC=open-finance-gate-status \
+        -e CONFIG_STORAGE_REPLICATION_FACTOR=1 -e OFFSET_STORAGE_REPLICATION_FACTOR=1 \
+        -e STATUS_STORAGE_REPLICATION_FACTOR=1 -e HEAP_OPTS='-Xmx768m -Xms256m' \
+        -e JMXHOST="${jmx_host}" -e JMXPORT="${jmx_port}" "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || exit 1
+      docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_exporter}" \
+        --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+        --mount "type=bind,source=${jmx_dir}/config.yml,target=/etc/jmx/config.yml,readonly" \
+        "${jmx_exporter_image}" "${jmx_exporter_args[@]}" >/dev/null || exit 1
+      wait_for 60 connect_rest --fail http://127.0.0.1:8083/connectors >/dev/null || exit 1
+      docker exec -i "${jmx_connect}" curl --silent --max-time 10 --fail -X PUT \
+        -H 'Content-Type: application/json' --data-binary @- \
+        "http://127.0.0.1:8083/connectors/${jmx_connector}/config" <"${jmx_dir}/connector.json" >/dev/null || exit 1
+      wait_for 30 task_state_is RUNNING || exit 1
+      wait_for 15 scrape_until "${jmx_dir}/running.txt" '^debezium_milliseconds_behind_source\{' || exit 1
+      docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 \
+        -c "INSERT INTO open_finance.event_outbox VALUES (gen_random_uuid(), 'rejected by the gate SMT')" >/dev/null || exit 1
+      wait_for 30 task_state_is FAILED || exit 1
+      wait_for 15 scrape_until "${jmx_dir}/failed.txt" '^kafka_connect_task_status\{.*status="failed"' || exit 1
+    ) || jmx_status=1
+  fi
+  if [[ "${jmx_status}" -eq 0 ]]; then
+    ruby - "${ROOT_DIR}" "${jmx_dir}/running.txt" "${jmx_dir}/failed.txt" "${jmx_connector}" "${jmx_prefix}" <<'RUBY' || jmx_status=1
+root, running_path, failed_path, connector, prefix = ARGV
+
+def series(path)
+  File.readlines(path).map(&:strip).reject { |line| line.empty? || line.start_with?("#") }.map do |line|
+    match = /\A([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})? (\S+)\z/.match(line)
+    next unless match
+    labels = match[2].to_s.scan(/([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"/).to_h
+    [match[1], labels, match[3]]
+  end.compact
+end
+
+RUNNING = series(running_path).freeze
+FAILED = series(failed_path).freeze
+failures = []
+expect = lambda do |state, samples, name, labels, value = nil|
+  found = samples.any? { |sample| sample[0] == name && labels.all? { |key, v| sample[1][key] == v } && (value.nil? || sample[2] == value) }
+  failures << "#{state}: no #{name}#{labels.inspect}#{value ? " #{value}" : ''} series" unless found
+end
+%w[debezium_milliseconds_behind_source debezium_erroneous_events_total debezium_queue_remaining_capacity].each do |name|
+  expect.call("running", RUNNING, name, { "server" => prefix })
+end
+expect.call("running", RUNNING, "kafka_connect_connector_status", { "connector" => connector, "status" => "running" }, "1.0")
+expect.call("running", RUNNING, "kafka_connect_task_status", { "connector" => connector, "task" => "0", "status" => "running" }, "1.0")
+expect.call("failed", FAILED, "kafka_connect_task_status", { "connector" => connector, "task" => "0", "status" => "failed" }, "1.0")
+expect.call("failed", FAILED, "kafka_connect_worker_connector_failed_task_count", { "connector" => connector }, "1.0")
+# Two attributes exported as one series carry the exporter's _objectname label.
+(RUNNING + FAILED).select { |sample| sample[1].key?("_objectname") }.map(&:first).uniq.each do |name|
+  failures << "#{name} is exported by more than one MBean attribute"
+end
+scraped = (RUNNING + FAILED).map(&:first).uniq
+sources = Dir.glob(File.join(root, "monitoring/prometheus/rules/*.yml")).sort +
+          Dir.glob(File.join(root, "monitoring/grafana/dashboards/*.json")).sort
+sources.each do |source|
+  File.read(source).scan(/\b(?:debezium|kafka_connect)_[a-z0-9_]+/).uniq.each do |name|
+    failures << "#{source.sub("#{root}/", '')} uses #{name}, which the live scrape does not expose" unless scraped.include?(name)
+  end
+end
+if FAILED.any? { |sample| sample[0] == "debezium_milliseconds_behind_source" }
+  puts "note: the failed task still exports debezium_milliseconds_behind_source"
+else
+  puts "note: the failed task no longer exports debezium_milliseconds_behind_source; the state alerts cover it"
+end
+
+if failures.empty?
+  puts "Connect JMX exporter scrape assertions passed."
+else
+  failures.each { |failure| warn "D8: Connect JMX scrape: #{failure}" }
+  exit 1
+end
+RUBY
+  fi
+  if [[ "${jmx_status}" -ne 0 ]]; then
+    echo "D8: Connect JMX scrape: the exporter did not expose the expected Connect metrics" >&2
+    for container in "${jmx_connect}" "${jmx_exporter}"; do
+      docker logs "${container}" 2>&1 | tail -n 15 >&2 || true
+    done
     status=1
   fi
 fi

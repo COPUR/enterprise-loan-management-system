@@ -994,6 +994,97 @@ assertion("D10", "dlt audit group env present") do |reasons|
   end
 end
 
+# D8 (JMX): the exporter sidecar reads the Connect worker's remote JMX on the
+# pod loopback (JMXHOST=127.0.0.1, hostPort 127.0.0.1:<JMXPORT>) with the
+# chart-configured, digest-pinned image, and no NetworkPolicy admits the
+# unauthenticated JMX port (HLD § 18.4, § 21.1 and § 21.5; DDD § 7 item 7).
+JMX_CONFIG_MAP = "#{FULLNAME}-connect-jmx".freeze
+JMX_EXPORTER_PORT = "9404".freeze
+
+def platform_values(platform)
+  PLATFORM_VALUES.fetch(platform).reduce(CHART_VALUES) do |merged, path|
+    deep_merge(merged, YAML.safe_load(File.read(path)) || {})
+  end
+end
+
+def rendered_jmx_port(documents)
+  env_entries(connect_worker(documents)).dig("JMXPORT", "value")
+end
+
+assertion("D8", "jmx target") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    values = platform_values(platform)
+    deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
+    worker = connect_worker(documents)
+    exporter = deployment && container(deployment, "jmx-exporter")
+    next reasons << "#{platform}: the Connect worker or its jmx-exporter container is not rendered" unless worker && exporter
+    env = env_entries(worker)
+    jmx_host = env.dig("JMXHOST", "value")
+    jmx_port = rendered_jmx_port(documents)
+    expected_port = values.dig("kafkaConnect", "jmx", "port").to_s
+    reasons << "#{platform}: JMXHOST is #{jmx_host.inspect}, expected \"127.0.0.1\"" unless jmx_host == "127.0.0.1"
+    unless !expected_port.empty? && jmx_port == expected_port
+      reasons << "#{platform}: JMXPORT is #{jmx_port.inspect}, expected kafkaConnect.jmx.port #{expected_port.inspect}"
+    end
+    config_map = resource(documents, "ConfigMap", JMX_CONFIG_MAP)
+    next reasons << "#{platform}: ConfigMap #{JMX_CONFIG_MAP} is not rendered" unless config_map
+    config = begin
+      YAML.safe_load(config_map.dig("data", "config.yml").to_s)
+    rescue Psych::Exception => error
+      reasons << "#{platform}: #{JMX_CONFIG_MAP} config.yml is not YAML: #{error.message}"
+      nil
+    end
+    next reasons << "#{platform}: #{JMX_CONFIG_MAP} config.yml is not a mapping" unless config.is_a?(Hash)
+    unless config["hostPort"] == "127.0.0.1:#{jmx_port}"
+      reasons << "#{platform}: hostPort is #{config['hostPort'].inspect}, expected \"127.0.0.1:#{jmx_port}\""
+    end
+    reasons << "#{platform}: #{JMX_CONFIG_MAP} config.yml has no rules" if Array(config["rules"]).empty?
+    image = values.dig("kafkaConnect", "jmxExporter", "image")
+    unless exporter["image"] == image && image.to_s.match?(DIGEST_IMAGE)
+      reasons << "#{platform}: jmx-exporter image is #{exporter['image'].inspect}, expected the digest-pinned kafkaConnect.jmxExporter.image #{image.inspect}"
+    end
+    unless exporter["args"] == [JMX_EXPORTER_PORT, "/etc/jmx/config.yml"]
+      reasons << "#{platform}: jmx-exporter args are #{exporter['args'].inspect}, expected [#{JMX_EXPORTER_PORT}, /etc/jmx/config.yml]"
+    end
+    unless (exporter["volumeMounts"] || []).any? { |mount| mount["name"] == "jmx-config" && mount["mountPath"] == "/etc/jmx" }
+      reasons << "#{platform}: jmx-exporter does not mount jmx-config at /etc/jmx"
+    end
+    volumes = deployment.dig("spec", "template", "spec", "volumes") || []
+    unless volumes.any? { |volume| volume["name"] == "jmx-config" && volume.dig("configMap", "name") == JMX_CONFIG_MAP }
+      reasons << "#{platform}: volume jmx-config does not use ConfigMap #{JMX_CONFIG_MAP}"
+    end
+    annotations = deployment.dig("spec", "template", "metadata", "annotations") || {}
+    unless annotations["prometheus.io/port"] == JMX_EXPORTER_PORT
+      reasons << "#{platform}: prometheus.io/port is #{annotations['prometheus.io/port'].inspect}, expected #{JMX_EXPORTER_PORT}"
+    end
+    # A rule change must roll the pod: the standalone exporter reads its config once.
+    unless annotations["checksum/jmx-config"].to_s.match?(/\A[0-9a-f]{64}\z/)
+      reasons << "#{platform}: the Connect pod template has no checksum/jmx-config annotation"
+    end
+  end
+end
+
+assertion("D8", "ports present and no 9998") do |reasons|
+  jmx_ports = PROVIDER_RENDERS.values.map { |documents| rendered_jmx_port(documents) }.compact.map(&:to_i)
+  forbidden = ([9998, "jmx"] | jmx_ports).freeze
+  PROVIDER_RENDERS.each do |platform, documents|
+    policy = resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: NetworkPolicy #{FULLNAME}-connect is not rendered" unless policy
+    (policy.dig("spec", "ingress") || []).each do |rule|
+      reasons << "#{platform}: a Connect ingress rule has no ports, which admits every port including JMX: #{rule.inspect}" if rule_ports(rule).empty?
+    end
+  end
+  ALL_RENDERS.each do |render, documents|
+    resources(documents, "NetworkPolicy").each do |policy|
+      (policy.dig("spec", "ingress") || []).each do |rule|
+        admitted = rule_ports(rule).map(&:last) & forbidden
+        next if admitted.empty?
+        reasons << "#{render}: NetworkPolicy #{policy.dig('metadata', 'name')} admits the JMX port #{admitted.inspect}"
+      end
+    end
+  end
+end
+
 # D8: Route and Ingress are presentation adapters around the ClusterIP Service
 # that publish only the public API prefix. The root, Actuator, internal and
 # OAuth 2.0 paths are never routed (DDD § 8 item 9; HLD § 5; ADR-006
