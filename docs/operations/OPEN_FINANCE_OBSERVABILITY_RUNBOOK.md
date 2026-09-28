@@ -186,6 +186,23 @@ In the local stack, `docker-compose.yml` registers only the provider connector, 
 2. Correlate pending connections with command concurrency and slow PostgreSQL queries.
 3. Reduce listener concurrency or repair slow queries before increasing the pool.
 
+### Redis Cache Fallback Surge
+
+`OpenFinanceReadCacheFallbackSurge` reads `openfinance_cache_fallback_total`. The account information services (personal financial data, business financial data and banking metadata) increment it whenever a Redis cache read, write or evict fails and the request continues against the authoritative MongoDB read model (HLD ADR-007). Its labels are `cache`, `operation`, `reason` (`redis_error`, `timeout`, `deserialization` or `serialization`) and `service`, never a key, consent or account value. Under a ServiceMonitor, `service` is the Kubernetes Service and the application's `management.metrics.tags.service` value moves to `exported_service`. A static or annotation-based scrape keeps the application tag as `service`.
+
+| Severity | Condition | Meaning |
+|---|---|---|
+| critical | `redis_error` or `timeout` fallbacks above 0.1 per second for one service and cache, for 10 minutes | Redis outage or latency surge: reads land on the read model |
+| warning | any sustained `deserialization` or `serialization` failure, for 10 minutes | Defect: cached entries do not match the service's DTOs |
+
+Responses stay correct while Redis fails: a failed or unreadable entry is a cache miss, and an ETag cache failure returns a full `200` without an ETag. The risk is read-model load and latency.
+
+1. Read the service, cache and reason from the alert, and confirm the rate with `sum by (service, cache, reason) (rate(openfinance_cache_fallback_total[5m]))`.
+2. `redis_error` or `timeout`: check Redis health (availability, latency, memory, evictions and client connections), TLS (certificate validity and trust store) and authentication (credential rotation and ACLs) for that service's Redis connection. Timeouts point to Redis or network latency above the service's bounded Redis timeout.
+3. `deserialization` or `serialization`: check the latest deployment of that service for a change to a cached DTO or to its Jackson configuration. During a rolling update, old and new pods may read each other's entries. Unreadable entries are evicted on read, so drift from a rollout settles as entries are rewritten. A persisting rate is a defect: open a ticket with the service, cache and reason only, never a cached payload or key.
+4. In every case, confirm MongoDB read-model capacity, because the fallback traffic lands there: query latency, connection pool use and CPU of the read-model cluster, and the service's read latency against its NFR. Scale the read model or shed load before it saturates.
+5. Flushing Redis is safe for correctness (ADR-007), but it moves every read onto the read model. Check read-model capacity before a flush.
+
 ### DLT Triage
 
 1. Query `open_finance.event_dlt_audit` by `event_id` or time range.

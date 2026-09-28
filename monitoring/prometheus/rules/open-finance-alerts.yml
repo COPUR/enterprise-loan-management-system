@@ -164,3 +164,38 @@ groups:
         annotations:
           summary: Database connection pool has pending callers
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#database-pool
+
+  # Read-cache fallback of the AIS services' Redis caches (HLD § 21.1, § 21.3
+  # and ADR-007; XD-18; UAE-C39). openfinance_cache_fallback_total counts every
+  # cache read, write or evict that failed and fell back to the authoritative
+  # MongoDB read model, by cache, operation and reason, with no key, consent or
+  # account label. No job matcher: under a ServiceMonitor, job and service are
+  # the Kubernetes Service and the application's service tag becomes
+  # exported_service; a static scrape keeps the tag. No static service label,
+  # so the alert names the affected service.
+  - name: open-finance-read-cache
+    rules:
+      # A Redis outage or latency surge moves reads onto the read model (page).
+      # 0.1/s keeps isolated timeouts under the bounded Redis timeout below the
+      # page; tune it against the read-model capacity of the environment.
+      - alert: OpenFinanceReadCacheFallbackSurge
+        expr: |
+          sum by (service, cache) (rate(openfinance_cache_fallback_total{reason=~"redis_error|timeout"}[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Read-cache fallback surge on {{ $labels.service }} cache {{ $labels.cache }}: Redis errors or timeouts above 0.1 per second"
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+
+      # Unreadable or unwritable cache entries are a defect, not an outage: a
+      # warning (defect ticket) for any sustained rate.
+      - alert: OpenFinanceReadCacheFallbackSurge
+        expr: |
+          sum by (service, cache, reason) (rate(openfinance_cache_fallback_total{reason=~"deserialization|serialization"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Read-cache {{ $labels.reason }} failures on {{ $labels.service }} cache {{ $labels.cache }}; entries fall back to the read model"
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
