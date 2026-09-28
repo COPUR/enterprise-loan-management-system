@@ -8,12 +8,15 @@ import com.enterprise.openfinance.personalfinancialdata.infrastructure.cache.Red
 import com.enterprise.openfinance.personalfinancialdata.infrastructure.persistence.MongoAisConsentAdapter;
 import com.enterprise.openfinance.personalfinancialdata.infrastructure.persistence.mongo.document.AisConsentDocument;
 import com.enterprise.openfinance.personalfinancialdata.infrastructure.persistence.mongo.repository.AisConsentMongoRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -23,6 +26,7 @@ import org.testcontainers.containers.MongoDBContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -33,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
         classes = Application.class,
-        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = {
                 "openfinance.personalfinancialdata.persistence.mode=mongodb",
                 "openfinance.personalfinancialdata.cache.mode=redis",
@@ -52,7 +56,8 @@ class RealAdapterContainerIntegrationTest {
 
     @DynamicPropertySource
     static void registerContainerProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.data.mongodb.uri", MONGO::getReplicaSetUrl);
+        // Spring Boot 4 reads spring.mongodb.uri; spring.data.mongodb.uri is no longer bound.
+        registry.add("spring.mongodb.uri", MONGO::getReplicaSetUrl);
         registry.add("spring.data.redis.url",
                 () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
     }
@@ -68,6 +73,9 @@ class RealAdapterContainerIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     @AfterEach
     void clean() {
@@ -119,5 +127,25 @@ class RealAdapterContainerIntegrationTest {
         Set<String> keys = redisTemplate.keys("openfinance:personalfinancialdata:accounts:*");
         assertThat(keys).isNotNull();
         assertThat(keys).isNotEmpty();
+    }
+
+    @Test
+    void shouldTreatCorruptRedisEntryAsMissAndEvictIt() {
+        String corruptKey = "openfinance:personalfinancialdata:accounts:TC-CORRUPT";
+        redisTemplate.opsForValue().set(corruptKey, "{not-json");
+
+        assertThat(cachePort.getAccounts("TC-CORRUPT", Instant.now())).isEmpty();
+        assertThat(redisTemplate.hasKey(corruptKey)).isFalse();
+        assertThat(meterRegistry.get("openfinance_cache_fallback_total")
+                .tags("cache", "accounts", "operation", "read", "reason", "deserialization")
+                .counter()
+                .count()).isEqualTo(1.0);
+
+        LettuceClientConfiguration clientConfiguration =
+                ((LettuceConnectionFactory) redisTemplate.getConnectionFactory()).getClientConfiguration();
+        assertThat(clientConfiguration.getCommandTimeout()).isEqualTo(Duration.ofMillis(100));
+        assertThat(clientConfiguration.getClientOptions())
+                .hasValueSatisfying(options -> assertThat(options.getSocketOptions().getConnectTimeout())
+                        .isEqualTo(Duration.ofMillis(500)));
     }
 }
