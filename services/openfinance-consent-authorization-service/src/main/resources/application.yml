@@ -16,6 +16,8 @@ spring:
         jwt:
           issuer-uri: ${OPENFINANCE_CA_OAUTH2_ISSUER_URI}
           audiences: ${OPENFINANCE_CA_OAUTH2_AUDIENCE}
+          # FAPI 2.0 asymmetric algorithms; override only for a controlled issuer migration.
+          jws-algorithms: ${OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS:PS256,ES256}
 
 openfinance:
   tenancy:
@@ -28,6 +30,8 @@ openfinance:
   security:
     resource-server:
       required-scope: ${OPENFINANCE_CA_REQUIRED_SCOPE}
+      customer-id-claim: ${OPENFINANCE_CA_CUSTOMER_ID_CLAIM:sub}
+      participant-id-claim: ${OPENFINANCE_CA_PARTICIPANT_ID_CLAIM:azp}
       first-party-client-ids: ${OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS}
       authorize-required-acr: ${OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR}
     oauth2:

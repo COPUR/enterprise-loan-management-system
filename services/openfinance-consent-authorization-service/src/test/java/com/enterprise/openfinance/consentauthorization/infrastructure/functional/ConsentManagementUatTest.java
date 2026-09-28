@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.functional;
 
+import com.enterprise.openfinance.consentauthorization.infrastructure.config.OpenFinanceSecurityConfiguration;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
@@ -15,10 +16,12 @@ import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfigur
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
 import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.OAuth2ResourceServerAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Primary;
 
 import java.nio.charset.StandardCharsets;
@@ -267,11 +270,15 @@ class ConsentManagementUatTest {
             DataSourceAutoConfiguration.class,
             DataSourceTransactionManagerAutoConfiguration.class,
             HibernateJpaAutoConfiguration.class,
+            OAuth2ResourceServerAutoConfiguration.class,
     })
+    // Security stays off in this legacy slice until C-P11 moves it onto the real filter chain.
     @ComponentScan(basePackages = {
             "com.enterprise.openfinance.consentauthorization.application",
             "com.enterprise.openfinance.consentauthorization.infrastructure"
-    })
+    }, excludeFilters = @ComponentScan.Filter(
+            type = FilterType.ASSIGNABLE_TYPE,
+            classes = OpenFinanceSecurityConfiguration.class))
     static class TestApplication {
 
         @Bean

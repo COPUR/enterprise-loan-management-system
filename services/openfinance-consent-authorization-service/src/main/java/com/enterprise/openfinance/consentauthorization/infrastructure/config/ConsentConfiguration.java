@@ -10,7 +10,12 @@ import java.security.SecureRandom;
 import java.time.Clock;
 
 @Configuration
-@EnableConfigurationProperties({OAuth2PkceProperties.class, SoftHsmProperties.class, InternalSecurityProperties.class})
+@EnableConfigurationProperties({
+        OAuth2PkceProperties.class,
+        SoftHsmProperties.class,
+        InternalSecurityProperties.class,
+        ResourceServerAccessProperties.class
+})
 public class ConsentConfiguration {
 
     @Bean

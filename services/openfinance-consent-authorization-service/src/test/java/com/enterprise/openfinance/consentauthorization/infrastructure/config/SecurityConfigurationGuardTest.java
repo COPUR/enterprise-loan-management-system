@@ -17,6 +17,7 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.mock.env.MockEnvironment;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -27,6 +28,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SecurityConfigurationGuardTest {
 
     private static final Map<String, String> VALID = validConfiguration();
+
+    /**
+     * Every guarded key except jws-algorithms, whose base default is the FAPI 2.0 set PS256,ES256.
+     */
+    private static final List<String> KEYS_WITHOUT_DEFAULT = SecurityConfigurationGuard.REQUIRED_KEYS.stream()
+            .filter(key -> !key.endsWith("jws-algorithms"))
+            .toList();
 
     /**
      * Removes the OS environment so the base application.yml is evaluated exactly as a pod
@@ -57,7 +65,8 @@ class SecurityConfigurationGuardTest {
                 .run(context -> {
                     assertThat(context).hasFailed();
                     String messages = causeChainMessages(context.getStartupFailure());
-                    assertThat(messages).contains(SecurityConfigurationGuard.REQUIRED_KEYS).contains("H2");
+                    assertThat(messages).contains(KEYS_WITHOUT_DEFAULT).contains("H2");
+                    assertThat(messages).doesNotContain("jws-algorithms");
                 });
     }
 
@@ -143,6 +152,7 @@ class SecurityConfigurationGuardTest {
         values.put("openfinance.internal.security.internal-password", "externally-supplied-password");
         values.put("spring.security.oauth2.resourceserver.jwt.issuer-uri", "https://keycloak.example.test/realms/fapi");
         values.put("spring.security.oauth2.resourceserver.jwt.audiences", "consent-api");
+        values.put("spring.security.oauth2.resourceserver.jwt.jws-algorithms", "PS256,ES256");
         values.put("openfinance.security.resource-server.required-scope", "consents");
         values.put("openfinance.security.resource-server.first-party-client-ids", "consent-portal");
         values.put("openfinance.security.resource-server.authorize-required-acr", "urn:openfinance:acr:sca");

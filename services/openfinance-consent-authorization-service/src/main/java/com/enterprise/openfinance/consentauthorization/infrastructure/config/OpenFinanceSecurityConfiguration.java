@@ -1,0 +1,122 @@
+package com.enterprise.openfinance.consentauthorization.infrastructure.config;
+
+import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAccessDeniedHandler;
+import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAuthenticationEntryPoint;
+import jakarta.servlet.DispatcherType;
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.JwkSetUriJwtDecoderBuilderCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.web.SecurityFilterChain;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
+
+/**
+ * Security filter chains for the consent service, ordered from the most specific path to a deny-by-default
+ * fallback. The internal API chain ({@code /internal/**}, order 1) lives in
+ * {@code InternalSecurityConfiguration}.
+ * <p>
+ * {@code /open-finance/**} is a stateless OAuth 2.0 resource server that accepts only DPoP-bound JWTs
+ * (RFC 9449) from the configured issuer and audience and requires the configured scope. The bearer token
+ * resolver is disabled, so a token presented with the {@code Bearer} scheme is never resolved; Spring
+ * Security 7 applies its DPoP authentication automatically for the {@code DPoP} scheme and validates the proof
+ * ({@code typ}, {@code jwk}, {@code htm}, {@code htu}, {@code iat}, {@code jti}, {@code ath}) and the
+ * {@code cnf.jkt} binding.
+ * <p>
+ * Residual risk (ADR-015 exception, XD-24): Spring's DPoP {@code jti} replay cache is per JVM and bounded to
+ * 1000 entries, and no DPoP nonce is issued. Cross-pod replay protection relies on the gateway's DPoP
+ * validation until a shared jti store exists.
+ */
+@Configuration(proxyBeanMethods = false)
+public class OpenFinanceSecurityConfiguration {
+
+    static final String OPEN_FINANCE_API = "/open-finance/**";
+
+    @Bean
+    @Order(2)
+    public SecurityFilterChain openFinanceApiSecurityFilterChain(
+            HttpSecurity http,
+            ResourceServerAccessProperties access,
+            ObjectMapper objectMapper
+    ) throws Exception {
+        OpenFinanceAuthenticationEntryPoint entryPoint = new OpenFinanceAuthenticationEntryPoint(objectMapper);
+        http
+                .securityMatcher(OPEN_FINANCE_API)
+                .csrf(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().hasAuthority(access.requiredAuthority()))
+                .oauth2ResourceServer(resourceServer -> resourceServer
+                        .bearerTokenResolver(request -> null)
+                        .jwt(Customizer.withDefaults())
+                        .authenticationEntryPoint(entryPoint))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(entryPoint)
+                        .accessDeniedHandler(new OpenFinanceAccessDeniedHandler(objectMapper)))
+                .headers(Customizer.withDefaults());
+        return http.build();
+    }
+
+    /**
+     * Denies every request no other chain claims. ERROR dispatches stay permitted so a status the container
+     * already chose (for example 400 for a rejected request) is rendered instead of being rewritten to 401.
+     */
+    @Bean
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    public SecurityFilterChain defaultDenySecurityFilterChain(HttpSecurity http, ObjectMapper objectMapper)
+            throws Exception {
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .anyRequest().denyAll())
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(new OpenFinanceAuthenticationEntryPoint(objectMapper)))
+                .headers(Customizer.withDefaults());
+        return http.build();
+    }
+
+    /**
+     * Spring Boot applies {@code spring.security.oauth2.resourceserver.jwt.jws-algorithms} only to a
+     * {@code jwk-set-uri} decoder; its {@code issuer-uri} decoder would otherwise accept every algorithm of the
+     * published key type (RS256 included for an RSA key). This customizer applies the configured algorithms to
+     * both and fails startup on an unknown algorithm name.
+     */
+    @Bean
+    public JwkSetUriJwtDecoderBuilderCustomizer configuredJwsAlgorithms(OAuth2ResourceServerProperties properties) {
+        List<SignatureAlgorithm> algorithms = properties.getJwt().getJwsAlgorithms().stream()
+                .map(OpenFinanceSecurityConfiguration::signatureAlgorithm)
+                .toList();
+        if (algorithms.isEmpty()) {
+            throw new IllegalStateException(
+                    "spring.security.oauth2.resourceserver.jwt.jws-algorithms must name at least one algorithm");
+        }
+        return builder -> builder.jwsAlgorithms(configured -> {
+            configured.clear();
+            configured.addAll(algorithms);
+        });
+    }
+
+    private static SignatureAlgorithm signatureAlgorithm(String name) {
+        SignatureAlgorithm algorithm = SignatureAlgorithm.from(name.strip());
+        if (algorithm == null) {
+            throw new IllegalStateException(
+                    "spring.security.oauth2.resourceserver.jwt.jws-algorithms contains an unsupported algorithm");
+        }
+        return algorithm;
+    }
+}

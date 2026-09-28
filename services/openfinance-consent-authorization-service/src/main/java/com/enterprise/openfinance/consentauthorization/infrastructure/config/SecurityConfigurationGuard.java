@@ -36,6 +36,7 @@ public class SecurityConfigurationGuard implements InitializingBean {
 
     static final List<String> REQUIRED_LISTS = List.of(
             "spring.security.oauth2.resourceserver.jwt.audiences",
+            "spring.security.oauth2.resourceserver.jwt.jws-algorithms",
             "openfinance.security.resource-server.first-party-client-ids",
             "openfinance.security.resource-server.authorize-required-acr"
     );
