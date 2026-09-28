@@ -12,12 +12,15 @@ import org.apache.kafka.connect.data.Struct;
 import org.apache.kafka.connect.errors.DataException;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.transforms.Transformation;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +32,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class OpenFinanceContractPiiTransformTest {
 
@@ -38,6 +42,12 @@ class OpenFinanceContractPiiTransformTest {
     private static final String PAYMENT_CONTRACT = "openfinance.payment-submitted";
     private static final String UNKNOWN_CONTRACT = "openfinance.unknown";
     private static final String APPROVER_EMAIL = "approver@example.com";
+    // Distinctive payload values that must never reach an exception message or stack trace (HLD 11.5).
+    private static final String GUARD_IBAN = "AE070331234567890123456";
+    private static final String GUARD_CUSTOMER_ID = "CUST-7781-GUARD";
+    private static final String GUARD_AMOUNT = "123456789012345.6789";
+    private static final String GUARD_PAYLOAD = "{\"paymentId\":\"PAY-1\",\"customerId\":\"" + GUARD_CUSTOMER_ID
+            + "\",\"amount\":" + GUARD_AMOUNT + ",\"debtorAccountId\":\"" + GUARD_IBAN + "\"}";
 
     private final OpenFinanceContractPiiTransform<SourceRecord> transform =
             new OpenFinanceContractPiiTransform<>();
@@ -429,6 +439,94 @@ class OpenFinanceContractPiiTransformTest {
         configureQuarantine(EVENT_ID + "|42|CHG-1001");
 
         assertThat(transform.apply(outboxRecord(EVENT_ID, 42L, 42L, UNKNOWN_CONTRACT, "{}"))).isNull();
+    }
+
+    static Stream<Arguments> throwSites() {
+        Map<String, Object> contract = Map.of(
+                "allowed.contracts", "openfinance.payment-submitted:1",
+                "required.fields", "paymentId",
+                "masked.fields", "debtorAccountId");
+        Map<String, Object> requiresStatus = Map.of(
+                "allowed.contracts", "openfinance.payment-submitted:1",
+                "required.fields", "paymentId,status");
+        String context = " [eventId=" + EVENT_ID + ", lsn=42]";
+        Schema afterAsText = SchemaBuilder.struct().field("after", Schema.STRING_SCHEMA).build();
+
+        return Stream.of(
+                dataSite("schemaless envelope", contract, new SourceRecord(Map.of("server", "opf"), Map.of("lsn", 42L),
+                                "opf.open_finance.event_outbox", null, Map.of("after", Map.of("payload", GUARD_PAYLOAD))),
+                        "Open Finance ACL requires a schema-based Debezium record [lsn=42]"),
+                dataSite("after column that is not a struct", contract,
+                        sourceRecord(afterAsText, new Struct(afterAsText).put("after", GUARD_PAYLOAD)),
+                        "Open Finance ACL requires a Debezium after struct [lsn=1]"),
+                dataSite("blank contract name", contract, outboxRecord(EVENT_ID, 42L, 42L, " ", GUARD_PAYLOAD),
+                        "Required outbox field is missing: contract_name" + context),
+                dataSite("unknown contract", contract, outboxRecord(EVENT_ID, 42L, 42L, UNKNOWN_CONTRACT, GUARD_PAYLOAD),
+                        "Contract is not allowed: " + UNKNOWN_CONTRACT + ":1" + context),
+                dataSite("blank payload", contract, outboxRecord(EVENT_ID, 42L, 42L, PAYMENT_CONTRACT, " "),
+                        "Required outbox field is missing: payload" + context),
+                dataSite("malformed JSON with an unquoted payload value", contract, outboxRecord(EVENT_ID, 42L, 42L,
+                                PAYMENT_CONTRACT, GUARD_PAYLOAD.replace("\"" + GUARD_IBAN + "\"", GUARD_IBAN)),
+                        "Open Finance event payload is not valid JSON" + context),
+                dataSite("non-object payload", contract, outboxRecord(EVENT_ID, 42L, 42L, PAYMENT_CONTRACT,
+                                "[\"" + GUARD_CUSTOMER_ID + "\"," + GUARD_AMOUNT + ",\"" + GUARD_IBAN + "\"]"),
+                        "Open Finance event payload must be a JSON object" + context),
+                dataSite("missing required field", requiresStatus,
+                        outboxRecord(EVENT_ID, 42L, 42L, PAYMENT_CONTRACT, GUARD_PAYLOAD),
+                        "Contract " + PAYMENT_CONTRACT + ":1 is missing required field: status" + context),
+                dataSite("unserializable sanitized payload", contract, outboxRecord(EVENT_ID, 42L, 42L, PAYMENT_CONTRACT,
+                                GUARD_PAYLOAD.replace("{", "{\"fee\":1e999999,")),
+                        "Unable to serialize sanitized Open Finance payload" + context),
+                dataSite("outbox id holding a payload value", contract,
+                        outboxRecord(GUARD_IBAN, 42L, 42L, UNKNOWN_CONTRACT, GUARD_PAYLOAD),
+                        "Contract is not allowed: " + UNKNOWN_CONTRACT + ":1 [lsn=42]"),
+                configSite("quarantine entry with a payload value as event id", GUARD_IBAN + "|42|CHG-1001"),
+                configSite("quarantine entry with a payload value as lsn", EVENT_ID + "|" + GUARD_AMOUNT + "|CHG-1001"),
+                configSite("quarantine entry with a payload value in the approval", EVENT_ID + "|42|" + GUARD_CUSTOMER_ID + "@bank")
+        );
+    }
+
+    /**
+     * No exception from any throw site carries a payload value, anywhere in the rendered stack trace
+     * that Connect logs and returns in the task status, including causes (HLD 11.5; Principles 7
+     * item 6). Each case first proves it reached the intended throw site.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("throwSites")
+    void noExceptionMessageContainsPayloadValues(
+            String site, ThrowingCallable action, Class<? extends Throwable> type, String expected) {
+        Throwable thrown = catchThrowable(action);
+
+        assertThat(thrown).as(site).isInstanceOf(type);
+        if (type == DataException.class) {
+            assertThat(thrown).as(site).hasMessage(expected);
+        } else {
+            assertThat(thrown).as(site).hasMessageContaining(expected);
+        }
+        StringWriter trace = new StringWriter();
+        thrown.printStackTrace(new PrintWriter(trace));
+        assertThat(trace.toString()).as(site)
+                .doesNotContain(GUARD_IBAN, GUARD_CUSTOMER_ID, GUARD_AMOUNT, "123456789012345");
+    }
+
+    private static Arguments dataSite(String site, Map<String, Object> config, SourceRecord record, String message) {
+        ThrowingCallable action = () -> {
+            OpenFinanceContractPiiTransform<SourceRecord> guarded = new OpenFinanceContractPiiTransform<>();
+            try {
+                guarded.configure(config);
+                guarded.apply(record);
+            } finally {
+                guarded.close();
+            }
+        };
+        return Arguments.of(site, action, DataException.class, message);
+    }
+
+    private static Arguments configSite(String site, String quarantineEntries) {
+        ThrowingCallable action = () -> new OpenFinanceContractPiiTransform<SourceRecord>().configure(Map.of(
+                "allowed.contracts", "openfinance.payment-submitted:1",
+                "quarantine.entries", quarantineEntries));
+        return Arguments.of(site, action, ConfigException.class, "quarantine.entries");
     }
 
     private void configureQuarantine(String entries) {

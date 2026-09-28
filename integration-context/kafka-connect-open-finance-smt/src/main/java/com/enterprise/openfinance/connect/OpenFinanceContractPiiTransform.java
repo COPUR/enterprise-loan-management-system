@@ -335,7 +335,8 @@ public final class OpenFinanceContractPiiTransform<R extends ConnectRecord<R>>
             }
             throw new DataException("Open Finance event payload must be a JSON object");
         } catch (JsonProcessingException exception) {
-            throw new DataException("Open Finance event payload is not valid JSON", exception);
+            // Not chained: Jackson's message quotes the offending token, which is payload (HLD 11.5).
+            throw new DataException("Open Finance event payload is not valid JSON");
         }
     }
 

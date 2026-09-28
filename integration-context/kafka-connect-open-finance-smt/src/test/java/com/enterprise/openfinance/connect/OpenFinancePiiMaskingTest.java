@@ -19,11 +19,16 @@ import org.apache.kafka.connect.sink.SinkRecord;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.transforms.Transformation;
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -32,10 +37,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class OpenFinancePiiMaskingTest {
 
@@ -79,6 +86,16 @@ class OpenFinancePiiMaskingTest {
     private static final long TIMESTAMP_MILLIS = 1_785_726_000_123L;
     private static final int EPOCH_DAY = 20_669;
     private static final int MILLIS_OF_DAY = 10_800_123;
+    // Distinctive values that must never reach an exception message or stack trace (HLD 11.3, 11.5).
+    private static final String GUARD_SALT = "guard-salt-7f3e9c1d-never-logged";
+    private static final String GUARD_SHORT_SALT = "short-7f3e9c1d";
+    private static final String GUARD_IBAN = "AE070331234567890123456";
+    private static final String GUARD_CUSTOMER_ID = "CUST-7781-GUARD";
+    private static final String GUARD_AMOUNT = "123456789012345.6789";
+    private static final String GUARD_PAYLOAD = "{\"customerId\":\"" + GUARD_CUSTOMER_ID + "\",\"amount\":" + GUARD_AMOUNT
+            + ",\"debtor\":{\"iban\":\"" + GUARD_IBAN + "\"}}";
+    private static final String OPEN_CONTRACT = "{\"type\":\"object\"}";
+    private static final long GUARD_LSN = 24_023_128L;
 
     private final OpenFinancePiiMasking<SourceRecord> transform = new OpenFinancePiiMasking<>();
 
@@ -801,6 +818,180 @@ class OpenFinancePiiMaskingTest {
                 .isInstanceOf(DataException.class)
                 .hasMessage("Required data-classification header is missing");
         sinkTransform.close();
+    }
+
+    static Stream<Arguments> throwSites() {
+        String guardContract = """
+                {"type":"object","additionalProperties":false,
+                 "properties":{
+                   "customerId":{"type":"string","maxLength":20},
+                   "amount":{"type":"number","maximum":1000},
+                   "debtor":{"type":"object","additionalProperties":false,
+                             "properties":{"iban":{"type":"string","pattern":"^AE[0-9]+$"}}}}}
+                """;
+        Map<String, Object> hashing = guardConfig(OPEN_CONTRACT, "RESTRICTED|HASH|**.customerId", "RESTRICTED|MASK|**.iban");
+        Map<String, Object> ibanPattern = guardConfig(guardContract.replace("\"maximum\":1000", "\"maximum\":1e20"),
+                "RESTRICTED|MASK|**.iban");
+        Map<String, Object> hashedTooLong = guardConfig(guardContract.replace("\"maximum\":1000", "\"maximum\":1e20")
+                .replace("\"pattern\":\"^AE[0-9]+$\"", "\"minLength\":1"), "RESTRICTED|HASH|**.customerId");
+        Map<String, Object> hashedAmount = guardConfig(OPEN_CONTRACT, "RESTRICTED|HASH|amount");
+        Map<String, Object> conflicting = guardConfig(OPEN_CONTRACT, "RESTRICTED|MASK|**.iban", "RESTRICTED|HASH|debtor.iban");
+        String context = " [eventId=" + EVENT_ID + ", lsn=" + GUARD_LSN + "]";
+
+        Map<String, Object> shapeDrift = new LinkedHashMap<>();
+        shapeDrift.put("customerId", GUARD_CUSTOMER_ID);
+        shapeDrift.put("debtor", Map.of("iban", new StringBuilder(GUARD_IBAN)));
+        Map<Object, Object> integerKey = new LinkedHashMap<>();
+        integerKey.put(7, GUARD_IBAN);
+
+        return Stream.of(
+                dataSite("missing classification", hashing, guardRecord(GUARD_PAYLOAD, null, EVENT_ID),
+                        "Required data-classification header is missing" + context),
+                dataSite("unapproved classification", hashing, guardRecord(GUARD_PAYLOAD, "PUBLIC", EVENT_ID),
+                        "Data classification is not approved: PUBLIC" + context),
+                dataSite("malformed JSON text", hashing,
+                        guardRecord(GUARD_PAYLOAD.replace("\"" + GUARD_IBAN + "\"", GUARD_IBAN), "RESTRICTED", EVENT_ID),
+                        "Open Finance payload is not valid JSON" + context),
+                dataSite("malformed JSON bytes", hashing, guardRecord(GUARD_PAYLOAD.replace("\"" + GUARD_IBAN + "\"",
+                        GUARD_IBAN).getBytes(StandardCharsets.UTF_8), "RESTRICTED", EVENT_ID),
+                        "Open Finance payload is not valid JSON" + context),
+                dataSite("non-object payload", hashing, guardRecord(
+                        "[\"" + GUARD_CUSTOMER_ID + "\"," + GUARD_AMOUNT + ",\"" + GUARD_IBAN + "\"]", "RESTRICTED", EVENT_ID),
+                        "Open Finance payload must be a JSON object" + context),
+                dataSite("unsupported representation", hashing,
+                        guardRecord(java.util.Set.of(GUARD_IBAN, GUARD_CUSTOMER_ID), "RESTRICTED", EVENT_ID),
+                        "Unsupported Open Finance JSON payload representation" + context),
+                dataSite("pre-validation violation of a payload value", guardConfig(guardContract, "RESTRICTED|MASK|**.iban"),
+                        guardRecord(GUARD_PAYLOAD, "RESTRICTED", EVENT_ID),
+                        "Open Finance schema contract violation at /amount (keyword=maximum)" + context),
+                dataSite("pre-validation violation of a property named by a payload value",
+                        guardConfig(guardContract, "RESTRICTED|MASK|**.iban"),
+                        guardRecord("{\"" + GUARD_IBAN + "\":\"" + GUARD_CUSTOMER_ID + "\"}", "RESTRICTED", EVENT_ID),
+                        "Open Finance schema contract violation at  (keyword=additionalProperties)" + context),
+                dataSite("post-sanitize violation of a masked value", ibanPattern,
+                        guardRecord(GUARD_PAYLOAD, "RESTRICTED", EVENT_ID),
+                        "Open Finance schema contract violation at /debtor/iban (keyword=pattern)" + context),
+                dataSite("post-sanitize violation of a hashed value", hashedTooLong,
+                        guardRecord(GUARD_PAYLOAD, "RESTRICTED", EVENT_ID),
+                        "Open Finance schema contract violation at /customerId (keyword=maxLength)" + context),
+                dataSite("textual-value rule", hashedAmount, guardRecord(GUARD_PAYLOAD, "RESTRICTED", EVENT_ID),
+                        "PII policy requires a textual value at amount" + context),
+                dataSite("conflicting policy", conflicting, guardRecord(GUARD_PAYLOAD, "RESTRICTED", EVENT_ID),
+                        "Conflicting PII policy at debtor.iban" + context),
+                dataSite("overlay shape drift", hashing, guardRecord(shapeDrift, "RESTRICTED", EVENT_ID),
+                        "Sanitized value no longer matches the source shape at debtor.iban" + context),
+                dataSite("non-string map key", hashing, guardRecord(integerKey, "RESTRICTED", EVENT_ID),
+                        "JSON object keys must be strings" + context),
+                dataSite("unserializable sanitized payload", hashing, guardRecord(
+                        GUARD_PAYLOAD.replace("{", "{\"fee\":1e999999,"), "RESTRICTED", EVENT_ID),
+                        "Unable to serialize sanitized Open Finance payload" + context),
+                dataSite("unconfigured transform", null, guardRecord(GUARD_PAYLOAD, "RESTRICTED", EVENT_ID),
+                        "OpenFinancePiiMasking is not configured" + context),
+                dataSite("event id header holding a payload value", hashing, guardRecord(GUARD_PAYLOAD, null, GUARD_IBAN),
+                        "Required data-classification header is missing [lsn=" + GUARD_LSN + "]"),
+                configSite("salt shorter than 16 bytes",
+                        withEntry(hashing, "hash.salt", GUARD_SHORT_SALT), "must contain at least 16 UTF-8 bytes"),
+                configSite("malformed policy rule",
+                        withEntry(hashing, "policy.rules", "RESTRICTED|HASH"), "expected CLASSIFICATION|ACTION|path"),
+                configSite("policy rule for an unapproved classification",
+                        withEntry(hashing, "policy.rules", "PUBLIC|HASH|**.customerId"), "classification is not allowed"),
+                configSite("unknown policy action",
+                        withEntry(hashing, "policy.rules", "RESTRICTED|REMOVE|**.customerId"), "action must be MASK or HASH"),
+                configSite("invalid policy path",
+                        withEntry(hashing, "policy.rules", "RESTRICTED|HASH|customer..id"), "path contains an invalid segment"),
+                configSite("blank policy path",
+                        withEntry(hashing, "policy.rules", "RESTRICTED|HASH| "), "path must not be blank"),
+                configSite("no allowed classification",
+                        withEntry(hashing, "allowed.classifications", " "), "at least one value is required"),
+                configSite("blank classification header",
+                        withEntry(hashing, "classification.header", " "), "must not be blank"),
+                configSite("blank mask replacement",
+                        withEntry(hashing, "mask.replacement", " "), "must not be blank"),
+                configSite("inline and resource contracts",
+                        withEntry(hashing, "contract.schema.resource", PAYMENT_SCHEMA), "Exactly one of contract.schema"),
+                configSite("missing contract resource", withEntry(withEntry(hashing, "contract.schema", ""),
+                        "contract.schema.resource", "missing-schema.json"), "resource was not found"),
+                configSite("unreadable inline contract",
+                        withEntry(hashing, "contract.schema", "{not-a-schema"), "Unable to load the Open Finance schema contract")
+        );
+    }
+
+    /**
+     * No exception from any throw site carries the salt, a payload value or a salted hash, anywhere in
+     * the rendered stack trace that Connect logs and returns in the task status (HLD 11.3, 11.5;
+     * Principles 7 item 6). Each case first proves it reached the intended throw site.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("throwSites")
+    void noExceptionMessageContainsSaltOrPayloadValues(
+            String site, ThrowingCallable action, Class<? extends Throwable> type, String expected) {
+        Throwable thrown = catchThrowable(action);
+
+        assertThat(thrown).as(site).isInstanceOf(type);
+        if (type == DataException.class) {
+            assertThat(thrown).as(site).hasMessage(expected);
+        } else {
+            assertThat(thrown).as(site).hasMessageContaining(expected);
+        }
+        StringWriter trace = new StringWriter();
+        thrown.printStackTrace(new PrintWriter(trace));
+        assertThat(trace.toString()).as(site).doesNotContain(
+                GUARD_SALT, GUARD_SHORT_SALT, GUARD_IBAN, GUARD_CUSTOMER_ID, GUARD_AMOUNT, "123456789012345", "sha256:");
+    }
+
+    private static Arguments dataSite(String site, Map<String, Object> config, SourceRecord record, String message) {
+        ThrowingCallable action = () -> {
+            OpenFinancePiiMasking<SourceRecord> guarded = new OpenFinancePiiMasking<>();
+            try {
+                if (config != null) {
+                    guarded.configure(config);
+                }
+                guarded.apply(record);
+            } finally {
+                guarded.close();
+            }
+        };
+        return Arguments.of(site, action, DataException.class, message);
+    }
+
+    private static Arguments configSite(String site, Map<String, Object> config, String fragment) {
+        ThrowingCallable action = () -> {
+            OpenFinancePiiMasking<SourceRecord> guarded = new OpenFinancePiiMasking<>();
+            try {
+                guarded.configure(config);
+            } finally {
+                guarded.close();
+            }
+        };
+        return Arguments.of(site, action, ConfigException.class, fragment);
+    }
+
+    private static Map<String, Object> guardConfig(String contract, String... rules) {
+        Map<String, Object> config = new HashMap<>();
+        config.put("allowed.classifications", "CONFIDENTIAL,RESTRICTED");
+        config.put("policy.rules", List.of(rules));
+        config.put("contract.schema", contract);
+        config.put("hash.salt", GUARD_SALT);
+        return config;
+    }
+
+    private static Map<String, Object> withEntry(Map<String, Object> config, String key, Object value) {
+        Map<String, Object> copy = new HashMap<>(config);
+        copy.put(key, value);
+        return copy;
+    }
+
+    /** A provider record carrying the EventRouter {@code id} header and a source-offset LSN. */
+    private static SourceRecord guardRecord(Object value, String classification, String eventId) {
+        ConnectHeaders headers = new ConnectHeaders();
+        headers.addString("id", eventId);
+        if (classification != null) {
+            headers.addString("dataClassification", classification);
+        }
+        Schema valueSchema = value instanceof String ? Schema.STRING_SCHEMA
+                : value instanceof byte[] ? Schema.BYTES_SCHEMA : null;
+        return new SourceRecord(Map.of("server", "opf"), Map.of("lsn", GUARD_LSN), "openfinance.provider.payment.v1",
+                0, Schema.STRING_SCHEMA, "PAY-1", valueSchema, value, 1L, headers);
     }
 
     private void configure(List<String> rules) {
