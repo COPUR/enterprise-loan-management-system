@@ -70,6 +70,9 @@ test {
     inputs.files(topicDefinitions)
             .withPropertyName('openFinanceTopicDefinitions')
             .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file('Dockerfile')
+            .withPropertyName('connectImageDefinition')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Replays realistic Debezium records through the committed connector definitions with the real
