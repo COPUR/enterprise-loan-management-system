@@ -213,6 +213,15 @@ class ConsentTest {
     }
 
     @Test
+    void storedExpiredConsentReadsAsExpired() {
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
+        consent.expireIfDue(NOW.plusSeconds(10));
+
+        assertThat(consent.statusAt(NOW.plusSeconds(10))).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(consent.isActiveAt(NOW.plusSeconds(10))).isFalse();
+    }
+
+    @Test
     void createTruncatesExpiryToMicros() {
         Instant expiresAtWithNanos = NOW.plusSeconds(3600).plusNanos(123_456_789);
 

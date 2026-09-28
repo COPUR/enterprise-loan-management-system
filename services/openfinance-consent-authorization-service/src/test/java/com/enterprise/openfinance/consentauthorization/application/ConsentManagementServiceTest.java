@@ -188,6 +188,25 @@ class ConsentManagementServiceTest {
     }
 
     @Test
+    void authorizeOnRevokedConsentWritesAndPublishesNothing() {
+        InMemoryStore store = new InMemoryStore();
+        List<ConsentLifecycleEvent> events = new ArrayList<>();
+        ConsentManagementService service = new ConsentManagementService(store, events::add, FIXED_CLOCK);
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                "CUST-3010", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-01"));
+        service.revokeConsent(consent.getConsentId(), "Customer request", psu("CUST-3010"));
+        int savesBefore = store.saves();
+        int eventsBefore = events.size();
+
+        assertThatThrownBy(() -> service.authorizeConsent(consent.getConsentId(), psu("CUST-3010")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("revoked");
+
+        assertThat(store.saves()).isEqualTo(savesBefore);
+        assertThat(events).hasSize(eventsBefore);
+    }
+
+    @Test
     void mutatingCommandsUseLockingRead() {
         InMemoryStore store = new InMemoryStore();
         ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);

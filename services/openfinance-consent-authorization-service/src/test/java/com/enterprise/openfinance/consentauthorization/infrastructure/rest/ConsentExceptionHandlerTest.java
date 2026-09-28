@@ -159,6 +159,34 @@ class ConsentExceptionHandlerTest {
         assertThat(response.getBody().message()).isEqualTo("Unexpected error occurred");
     }
 
+    @Test
+    void integrityViolationWithoutNamedConstraintStaysServerError() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+
+        for (DataIntegrityViolationException violation : List.of(
+                new DataIntegrityViolationException("no driver detail"),
+                new DataIntegrityViolationException("unnamed constraint",
+                        new org.hibernate.exception.ConstraintViolationException(
+                                "violation", new SQLException("violation", "23505"), null)))) {
+            ResponseEntity<ErrorResponse> response = handler.handleDataIntegrityViolation(violation, request);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @Test
+    void blankFilterCorrelationIdFallsBackToRequestHeader() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+        Mockito.when(request.getHeader("X-FAPI-Interaction-ID")).thenReturn("ix-006");
+        MDC.put("correlationId", " ");
+
+        ResponseEntity<ErrorResponse> response = handler.handleConcurrentModification(
+                new OptimisticLockingFailureException("stale"), request);
+
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().interactionId()).isEqualTo("ix-006");
+    }
+
     private static DataIntegrityViolationException integrityViolation(String constraint) {
         return new DataIntegrityViolationException("could not execute statement",
                 new org.hibernate.exception.ConstraintViolationException(
