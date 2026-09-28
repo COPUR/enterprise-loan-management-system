@@ -21,8 +21,25 @@ dependencies {
     testImplementation 'org.assertj:assertj-core:3.27.7'
 }
 
+def repositoryRoot = isolated.rootProject.projectDirectory
+def eventContracts = repositoryRoot.dir('contracts/events/open-finance')
+
+// The canonical wire contracts are the single contract authority (HLD 10.2, 26). The jar carries
+// byte-identical copies under the resource names the connector definitions reference.
+processResources {
+    from(eventContracts) {
+        include '*.schema.json'
+        into 'open-finance/schemas'
+        rename { String name -> name.replace('.schema.json', '.json') }
+    }
+}
+
 test {
     useJUnitPlatform()
+    systemProperty 'openfinance.repositoryRoot', repositoryRoot.asFile.absolutePath
+    inputs.dir(eventContracts)
+            .withPropertyName('openFinanceEventContracts')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 jacoco {

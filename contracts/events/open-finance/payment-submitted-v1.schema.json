@@ -18,7 +18,11 @@
     "paymentId": {"type": "string", "minLength": 1, "maxLength": 80},
     "consentId": {"type": "string", "minLength": 1, "maxLength": 120},
     "status": {"type": "string", "minLength": 1, "maxLength": 64},
-    "amount": {"type": "number", "exclusiveMinimum": 0},
+    "amount": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Exact decimal amount. The CDC pipeline preserves the PostgreSQL NUMERIC literal; consumers must parse it as an arbitrary-precision decimal, never as binary floating point."
+    },
     "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
     "requestedExecutionDate": {"type": ["string", "null"], "format": "date"},
     "debtorAccountReference": {"type": "string", "const": "[REDACTED]"},

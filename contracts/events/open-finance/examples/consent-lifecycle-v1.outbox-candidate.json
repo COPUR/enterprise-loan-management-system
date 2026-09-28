@@ -1,0 +1,1 @@
+{"scopes": ["READACCOUNTS", "READBALANCES"], "status": "REVOKED", "eventId": "5b0c9a3e-2f6d-4c1a-9e7b-3d8f1a2b4c6e", "consentId": "CONSENT-7D4A2E91", "customerId": "CUST-000001", "occurredAt": "2026-08-03T03:00:00.123456Z", "participantId": "TPP-0001", "revocationReason": "customer request"}
