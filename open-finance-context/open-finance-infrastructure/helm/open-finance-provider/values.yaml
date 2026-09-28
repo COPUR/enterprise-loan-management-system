@@ -122,17 +122,20 @@ existingSecret:
   kafkaSaslJaasConfigKey: kafka-sasl-jaas-config
   kafkaTruststorePasswordKey: kafka-truststore-password
 
+# Route and Ingress publish only the public API prefix. The chart rejects /,
+# /actuator, /internal and /oauth2 (XD-14), whatever the overlay sets.
 ingress:
   enabled: false
   className: nginx
   annotations: {}
   host: open-finance.example.com
-  path: /
+  path: /open-finance/
   tlsSecretName: open-finance-provider-tls
 
 route:
   enabled: false
   host: open-finance.example.com
+  path: /open-finance/
   annotations: {}
   tls:
     termination: edge

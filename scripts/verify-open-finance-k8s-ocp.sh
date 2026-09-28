@@ -25,6 +25,7 @@ K8S_RENDER="${WORK_DIR}/kubernetes.yaml"
 OCP_RENDER="${WORK_DIR}/openshift.yaml"
 PULL_SECRET_RENDER="${WORK_DIR}/kubernetes-pull-secret.yaml"
 SERVICES_RENDER_DIR="${WORK_DIR}/services"
+EXPOSURE_RENDER_DIR="${WORK_DIR}/exposure"
 
 DEPLOYABLE_SERVICES=(
   openfinance-banking-metadata-service
@@ -96,6 +97,20 @@ for service in "${DEPLOYABLE_SERVICES[@]}"; do
     --api-versions monitoring.coreos.com/v1 >"${SERVICES_RENDER_DIR}/${service}-openshift.yaml"
 done
 
+# Kubernetes renders with the Ingress enabled; the OpenShift renders above carry
+# the Routes. Assertion "D8: public paths only" reads both.
+mkdir -p "${EXPOSURE_RENDER_DIR}"
+helm template open-finance-provider "${CHART}" \
+  --namespace open-finance \
+  --values "${VERIFY_VALUES}" \
+  --set ingress.enabled=true >"${EXPOSURE_RENDER_DIR}/provider-kubernetes-ingress.yaml"
+for service in "${DEPLOYABLE_SERVICES[@]}"; do
+  helm template "${service}" "${SERVICES_CHART}" \
+    --namespace open-finance \
+    -f "${ROOT_DIR}/services/${service}/deploy/values.yaml" \
+    --set ingress.enabled=true >"${EXPOSURE_RENDER_DIR}/services-${service}-kubernetes-ingress.yaml"
+done
+
 grep -q 'kind: Deployment' "${K8S_RENDER}"
 grep -q 'kind: NetworkPolicy' "${K8S_RENDER}"
 grep -q 'kind: Route' "${OCP_RENDER}"
@@ -158,13 +173,45 @@ for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
   done
 done
 
+# D8: Route and Ingress publish only the public API prefix in both charts. The
+# guard has no switch, so neither values-openshift.yaml nor a skipped schema
+# can relax it (XD-14; UAE-C25, UAE-C26, UAE-C33).
+public_path_rejected() {
+  printf '%s "%s" is not a public API path: Route and Ingress must not publish /, /actuator, /internal or /oauth2' "$1" "$2"
+}
+for exposure in route ingress; do
+  for bad_path in "/" "/actuator" "/actuator/prometheus" "/internal/v1" "/oauth2/authorize" ""; do
+    expected="$(public_path_rejected "${exposure}.path" "${bad_path}")"
+    expect_render_failure "D8" "guard: provider ${exposure}.path '${bad_path}'" "${expected}" \
+      --values "${CHART}/values-openshift.yaml" --values "${VERIFY_VALUES}" --skip-schema-validation \
+      --set "${exposure}.enabled=true" --set-string "${exposure}.path=${bad_path}"
+    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services ${exposure}.path '${bad_path}'" "${expected}" \
+      --values "${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml" \
+      --values "${SERVICES_CHART}/values-openshift.yaml" --skip-schema-validation \
+      --set "${exposure}.enabled=true" --set-string "${exposure}.path=${bad_path}"
+  done
+done
+# The same rejections with schema validation on.
+expect_render_failure "D8" "guard: provider route.path=/ with schema" "$(public_path_rejected route.path /)" \
+  --values "${CHART}/values-openshift.yaml" --values "${VERIFY_VALUES}" --set-string route.path=/
+expect_render_failure "D8" "guard: provider ingress.path=/actuator with schema" "$(public_path_rejected ingress.path /actuator)" \
+  --values "${VERIFY_VALUES}" --set ingress.enabled=true --set-string ingress.path=/actuator
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services route.path=/ with schema" \
+  "$(public_path_rejected route.path /)" \
+  --values "${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml" \
+  --values "${SERVICES_CHART}/values-openshift.yaml" --set-string route.path=/
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services ingress.path=/actuator with schema" \
+  "$(public_path_rejected ingress.path /actuator)" \
+  --values "${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml" \
+  --set ingress.enabled=true --set-string ingress.path=/actuator
+
 ruby_status=0
 ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
-  "${PULL_SECRET_RENDER}" "${CHART}" <<'RUBY' || ruby_status=$?
+  "${PULL_SECRET_RENDER}" "${CHART}" "${EXPOSURE_RENDER_DIR}" <<'RUBY' || ruby_status=$?
 require "json"
 require "yaml"
 
-kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir = ARGV
+kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir, exposure_dir = ARGV
 
 def load_render(path)
   documents = YAML.load_stream(File.read(path)).compact
@@ -803,6 +850,44 @@ assertion("D10", "no blanket egress") do |reasons|
         end
       end
     end
+  end
+end
+
+# D8: Route and Ingress are presentation adapters around the ClusterIP Service
+# that publish only the public API prefix. The root, Actuator, internal and
+# OAuth 2.0 paths are never routed (DDD § 8 item 9; HLD § 5; ADR-006
+# principles 1 and 2; XD-14; UAE-C25, UAE-C26, UAE-C33).
+PUBLIC_API_PATH = "/open-finance/".freeze
+EXPOSURE_RENDERS = ALL_RENDERS.merge(
+  Dir.glob(File.join(exposure_dir, "*.yaml")).sort.map { |path| [File.basename(path, ".yaml"), load_render(path)] }.to_h
+).freeze
+
+assertion("D8", "public paths only") do |reasons|
+  counts = Hash.new(0)
+  EXPOSURE_RENDERS.each do |render, documents|
+    resources(documents, "Route").each do |route|
+      counts["Route"] += 1
+      path = route.dig("spec", "path")
+      unless path == PUBLIC_API_PATH
+        reasons << "#{render}: Route #{route.dig('metadata', 'name')} path is #{path.inspect}, expected #{PUBLIC_API_PATH.inspect}"
+      end
+    end
+    resources(documents, "Ingress").each do |ingress|
+      counts["Ingress"] += 1
+      name = ingress.dig("metadata", "name")
+      reasons << "#{render}: Ingress #{name} has a defaultBackend, which routes every path" if ingress.dig("spec", "defaultBackend")
+      paths = (ingress.dig("spec", "rules") || []).flat_map { |rule| rule.dig("http", "paths") || [] }
+      reasons << "#{render}: Ingress #{name} has no HTTP paths" if paths.empty?
+      paths.each do |entry|
+        next if entry["path"] == PUBLIC_API_PATH && entry["pathType"] == "Prefix"
+        reasons << "#{render}: Ingress #{name} path is #{entry['path'].inspect} (#{entry['pathType']}), expected #{PUBLIC_API_PATH.inspect} (Prefix)"
+      end
+    end
+  end
+  # The provider and every deployable service: one Route (OpenShift) and one Ingress each.
+  expected = 1 + Integer(service_count)
+  %w[Route Ingress].each do |kind|
+    reasons << "expected #{expected} #{kind} resources across the renders, found #{counts[kind]}" unless counts[kind] == expected
   end
 end
 

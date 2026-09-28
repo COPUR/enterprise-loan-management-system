@@ -18,7 +18,7 @@ spec:
     - host: {{ .Values.ingress.host | quote }}
       http:
         paths:
-          - path: {{ .Values.ingress.path }}
+          - path: {{ include "open-finance-provider.publicPath" (dict "key" "ingress.path" "path" .Values.ingress.path) | quote }}
             pathType: Prefix
             backend:
               service:

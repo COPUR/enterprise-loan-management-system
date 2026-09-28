@@ -11,6 +11,7 @@ metadata:
   {{- end }}
 spec:
   host: {{ .Values.route.host | quote }}
+  path: {{ include "open-finance-service.publicPath" (dict "key" "route.path" "path" .Values.route.path) | quote }}
   to:
     kind: Service
     name: {{ include "open-finance-service.fullname" . }}

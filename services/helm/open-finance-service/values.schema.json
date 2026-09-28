@@ -46,6 +46,14 @@
         "monitoringNamespaces": {"type": "array", "items": {"type": "string", "minLength": 1}}
       }
     },
+    "ingress": {
+      "type": "object",
+      "properties": {"path": {"type": "string", "pattern": "^/"}}
+    },
+    "route": {
+      "type": "object",
+      "properties": {"path": {"type": "string", "pattern": "^/"}}
+    },
     "resources": {"type": "object"},
     "probes": {"type": "object"}
   }
