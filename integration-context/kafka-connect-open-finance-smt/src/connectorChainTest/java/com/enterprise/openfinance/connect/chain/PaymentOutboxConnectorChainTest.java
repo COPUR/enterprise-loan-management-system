@@ -1,0 +1,156 @@
+package com.enterprise.openfinance.connect.chain;
+
+import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
+import com.enterprise.openfinance.connect.chain.ConnectorChain.WireRecord;
+import com.enterprise.openfinance.connect.chain.DebeziumRecords.OutboxRow;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.apache.kafka.connect.errors.DataException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import static com.enterprise.openfinance.connect.chain.ChainFixtures.decimal;
+import static com.enterprise.openfinance.connect.chain.ChainFixtures.example;
+import static com.enterprise.openfinance.connect.chain.ChainFixtures.object;
+import static com.enterprise.openfinance.connect.chain.ChainFixtures.resolvedConfig;
+import static com.enterprise.openfinance.connect.chain.ChainFixtures.without;
+import static com.enterprise.openfinance.connect.chain.DebeziumRecords.PAYMENT_OUTBOX;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Wire-level proof for the payment outbox connector (HLD 9, 10.1, 23.2): a realistic Debezium
+ * insert goes through the committed connector definition, the real EventRouter and the configured
+ * converters, and the produced bytes are compared with the canonical wire fixtures.
+ */
+class PaymentOutboxConnectorChainTest {
+
+    private static final String PROVIDER_TOPIC = "openfinance.provider.payment.v1";
+    private static final String EVENT_ID = "3f1c2b7a-8d4e-4f6a-9b2c-1e5d7a9c3b40";
+    private static final long LSN = 24_023_128L;
+    private static final OutboxRow PAYMENT_ROW = new OutboxRow(
+            EVENT_ID,
+            EVENT_ID,
+            "payment",
+            "PAY-9F2C4D7E",
+            "PaymentSubmitted",
+            "openfinance.payment-submitted",
+            "1",
+            example("payment-submitted-v1.outbox-candidate.json"),
+            "TENANT-0001",
+            "CORR-5E8A1F3B",
+            "6d2f8e1a-4b7c-4d9e-8f3a-2c1b5e7d9a60",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "CONFIDENTIAL",
+            "2026-08-03T03:00:00.123456Z"
+    );
+
+    static Stream<Arguments> paymentCandidates() {
+        return Stream.of(Definition.PAYMENT_LOCAL, Definition.PAYMENT_HELM).flatMap(definition -> Stream.of(
+                Arguments.of(definition, "payment-submitted-v1.outbox-candidate.json",
+                        "payment-submitted-v1.wire.json", "123456789012345.6789"),
+                Arguments.of(definition, "payment-submitted-v1.outbox-candidate-scale.json",
+                        "payment-submitted-v1.wire-scale.json", "100.10")
+        ));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("paymentCandidates")
+    void realisticPaymentCandidateIsPublishedAsExactWireContract(
+            Definition definition,
+            String candidate,
+            String wireFixture,
+            String amountLiteral
+    ) throws Exception {
+        try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(definition))) {
+            WireRecord wire = chain.publish(
+                    DebeziumRecords.insert(PAYMENT_OUTBOX, PAYMENT_ROW.withPayload(example(candidate)), LSN));
+
+            assertThat(wire).as("published record").isNotNull();
+            assertThat(wire.topic()).isEqualTo(PROVIDER_TOPIC);
+            assertThat(wire.key()).as("key bytes: raw UTF-8 aggregate id without JSON quoting")
+                    .isEqualTo("PAY-9F2C4D7E".getBytes(StandardCharsets.UTF_8));
+
+            String valueText = wire.valueText();
+            assertThat(valueText).as("the exact NUMERIC literal is on the wire")
+                    .contains("\"amount\":" + amountLiteral);
+            assertThat(valueText).as("no raw account identifier or excluded field is on the wire")
+                    .doesNotContain("AE000000000000000000001", "AE000000000000000000002", "TPP-0001",
+                            "debtorAccountId", "creditorAccountIdentification", "tppId");
+
+            ObjectNode published = object(valueText);
+            ObjectNode expected = object(example(wireFixture));
+            BigDecimal publishedAmount = decimal(published, "amount");
+            BigDecimal expectedAmount = decimal(expected, "amount");
+            // DecimalNode equality ignores scale, so the amount is compared with BigDecimal.equals.
+            assertThat(publishedAmount.equals(expectedAmount))
+                    .as("amount %s must equal %s including scale", publishedAmount.toPlainString(),
+                            expectedAmount.toPlainString())
+                    .isTrue();
+            assertThat(without(published, "amount")).isEqualTo(without(expected, "amount"));
+
+            assertThat(Map.of(
+                    "id", wire.header("id"),
+                    "idempotencyKey", wire.header("idempotencyKey"),
+                    "eventType", wire.header("eventType"),
+                    "contractName", wire.header("contractName"),
+                    "contractVersion", wire.header("contractVersion"),
+                    "tenantId", wire.header("tenantId"),
+                    "correlationId", wire.header("correlationId"),
+                    "causationId", wire.header("causationId"),
+                    "traceparent", wire.header("traceparent"),
+                    "dataClassification", wire.header("dataClassification")
+            )).containsExactlyInAnyOrderEntriesOf(Map.of(
+                    "id", EVENT_ID,
+                    "idempotencyKey", EVENT_ID,
+                    "eventType", "PaymentSubmitted",
+                    "contractName", "openfinance.payment-submitted",
+                    "contractVersion", "1",
+                    "tenantId", "TENANT-0001",
+                    "correlationId", "CORR-5E8A1F3B",
+                    "causationId", "6d2f8e1a-4b7c-4d9e-8f3a-2c1b5e7d9a60",
+                    "traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                    "dataClassification", "CONFIDENTIAL"
+            ));
+        }
+    }
+
+    /**
+     * Characterizes the representation Jackson 2 writes by default (dates as arrays, instants as
+     * epoch decimals): the provider contract rejects it, so such a row would stop the task.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Definition.class, names = {"PAYMENT_LOCAL", "PAYMENT_HELM"})
+    void jackson2DefaultTemporalRepresentationFailsClosed(Definition definition) throws Exception {
+        ObjectNode payload = object(example("payment-submitted-v1.outbox-candidate.json"));
+        payload.putArray("requestedExecutionDate").add(2026).add(8).add(4);
+        payload.put("occurredAt", new BigDecimal("1785726000.123456000"));
+        OutboxRow row = PAYMENT_ROW.withPayload(ChainFixtures.EXACT.writeValueAsString(payload));
+
+        try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(definition))) {
+            assertThatThrownBy(() -> chain.publish(DebeziumRecords.insert(PAYMENT_OUTBOX, row, LSN)))
+                    .isInstanceOf(DataException.class)
+                    .hasMessageContaining("schema contract violation")
+                    .hasMessageNotContainingAny("2026", "1785726000", "123456789012345.6789",
+                            "AE000000000000000000001", "PAY-9F2C4D7E", "CONSENT-3B6E1A2C");
+        }
+    }
+
+    /** The outbox is append-only (HLD 7.2, 22.1): maintenance updates and deletes publish nothing. */
+    @Test
+    void outboxUpdatesAndDeletesAreNotPublished() throws Exception {
+        try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(Definition.PAYMENT_LOCAL))) {
+            assertThat(chain.publish(DebeziumRecords.update(PAYMENT_OUTBOX, PAYMENT_ROW, LSN)))
+                    .as("op u").isNull();
+            assertThat(chain.publish(DebeziumRecords.delete(PAYMENT_OUTBOX, PAYMENT_ROW, LSN)))
+                    .as("op d").isNull();
+        }
+    }
+}

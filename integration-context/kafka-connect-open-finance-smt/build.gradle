@@ -32,6 +32,12 @@ dependencies {
 
 def repositoryRoot = isolated.rootProject.projectDirectory
 def eventContracts = repositoryRoot.dir('contracts/events/open-finance')
+// Every committed definition of the two outbox connectors; the tests read them as the wire contract.
+def connectorDefinitions = [
+        repositoryRoot.file('infrastructure/kafka-connect/connectors/open-finance-outbox-postgres.json'),
+        repositoryRoot.file('services/openfinance-consent-authorization-service/deploy/debezium-connector.json'),
+        repositoryRoot.file('open-finance-context/open-finance-infrastructure/helm/open-finance-provider/templates/connector-config.yaml')
+]
 
 // The canonical wire contracts are the single contract authority (HLD 10.2, 26). The jar carries
 // byte-identical copies under the resource names the connector definitions reference.
@@ -49,6 +55,42 @@ test {
     inputs.dir(eventContracts)
             .withPropertyName('openFinanceEventContracts')
             .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(connectorDefinitions)
+            .withPropertyName('openFinanceConnectorDefinitions')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// Replays realistic Debezium records through the committed connector definitions with the real
+// EventRouter and converters. Isolated from the unit tests so that Debezium's dependencies never
+// change the Jackson version the unit tests and coverage run on. Debezium is pinned to the Connect
+// image tag in the Dockerfile.
+testing {
+    suites {
+        connectorChainTest(JvmTestSuite) {
+            useJUnitJupiter('5.10.5')
+            dependencies {
+                implementation project()
+                implementation sourceSets.test.output
+                implementation 'org.apache.kafka:connect-api:4.3.1'
+                implementation 'org.apache.kafka:connect-transforms:4.3.1'
+                implementation 'org.apache.kafka:connect-json:4.3.1'
+                implementation 'io.debezium:debezium-connect-plugins:3.6.0.Final'
+                implementation 'org.assertj:assertj-core:3.27.7'
+            }
+            targets.configureEach {
+                testTask.configure {
+                    systemProperty 'openfinance.repositoryRoot', repositoryRoot.asFile.absolutePath
+                    inputs.dir(eventContracts)
+                            .withPropertyName('openFinanceEventContracts')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    inputs.files(connectorDefinitions)
+                            .withPropertyName('openFinanceConnectorDefinitions')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    shouldRunAfter(test)
+                }
+            }
+        }
+    }
 }
 
 jacoco {
@@ -95,3 +137,4 @@ jar {
 }
 
 check.dependsOn jacocoTestCoverageVerification
+check.dependsOn testing.suites.connectorChainTest

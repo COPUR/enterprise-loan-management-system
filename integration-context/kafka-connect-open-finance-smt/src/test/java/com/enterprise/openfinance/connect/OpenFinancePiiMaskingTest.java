@@ -489,6 +489,20 @@ class OpenFinancePiiMaskingTest {
         }
     }
 
+    /** PostgreSQL keeps microseconds and java.time writes up to nanoseconds; both are RFC 3339 date-times. */
+    @Test
+    void shouldAcceptRfc3339FractionalSecondsUpToNanoseconds() {
+        configurePaymentContract();
+
+        for (String occurredAt : List.of("2026-08-03T03:00:00.123456Z", "2026-08-03T03:00:00.123456789Z")) {
+            String value = paymentWireValue("100.10").replace("2026-08-03T03:00:00.123456Z", occurredAt);
+
+            String output = (String) transform.apply(record(value, "CONFIDENTIAL")).value();
+
+            assertThat(output).as(occurredAt).contains("\"occurredAt\":\"" + occurredAt + "\"");
+        }
+    }
+
     @Test
     void shouldPreserveConnectLogicalTypesInStructPayloads() {
         transform.configure(Map.of(
