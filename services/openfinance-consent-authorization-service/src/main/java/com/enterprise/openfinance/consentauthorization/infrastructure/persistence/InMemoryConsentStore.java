@@ -29,6 +29,14 @@ public class InMemoryConsentStore implements ConsentStore {
         return Optional.ofNullable(store.get(consentId));
     }
 
+    /**
+     * No row lock in memory; this adapter serves single-instance local and test runs only.
+     */
+    @Override
+    public Optional<Consent> findByIdForUpdate(String consentId) {
+        return findById(consentId);
+    }
+
     @Override
     public List<Consent> findByCustomerId(String customerId) {
         List<Consent> result = new ArrayList<>();

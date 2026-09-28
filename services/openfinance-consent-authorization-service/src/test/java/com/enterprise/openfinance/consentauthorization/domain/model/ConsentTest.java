@@ -158,24 +158,69 @@ class ConsentTest {
         Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
         consent.authorize(NOW.plusSeconds(10));
 
-        assertThat(consent.isActive(NOW.plusSeconds(20))).isTrue();
+        assertThat(consent.isActiveAt(NOW.plusSeconds(20))).isTrue();
+        assertThat(consent.statusAt(NOW.plusSeconds(20))).isEqualTo(ConsentStatus.AUTHORIZED);
     }
 
     @Test
-    void shouldTransitionPendingConsentToExpiredWhenCheckingActive() {
-        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
+    void statusAtIsPureAndDerivesExpired() {
+        Consent authorized = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
+        authorized.authorize(NOW.plusSeconds(5));
+        Consent pending = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
 
-        assertThat(consent.isActive(NOW.plusSeconds(11))).isFalse();
+        assertThat(authorized.statusAt(NOW.plusSeconds(10))).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(authorized.isActiveAt(NOW.plusSeconds(10))).isFalse();
+        assertThat(authorized.getStatus()).as("reading never mutates the aggregate").isEqualTo(ConsentStatus.AUTHORIZED);
+        assertThat(pending.statusAt(NOW.plusSeconds(11))).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(pending.isActiveAt(NOW.plusSeconds(1))).isFalse();
+        assertThat(pending.getStatus()).isEqualTo(ConsentStatus.PENDING);
+    }
+
+    @Test
+    void expireIfDueTransitionsOnlyOnce() {
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
+        consent.authorize(NOW.plusSeconds(5));
+
+        assertThat(consent.expireIfDue(NOW.plusSeconds(9))).as("not yet due").isFalse();
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.AUTHORIZED);
+        assertThat(consent.expireIfDue(NOW.plusSeconds(10))).isTrue();
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(consent.expireIfDue(NOW.plusSeconds(20))).as("already expired").isFalse();
         assertThat(consent.getStatus()).isEqualTo(ConsentStatus.EXPIRED);
     }
 
     @Test
-    void shouldNotTransitionRevokedConsentToExpiredWhenCheckingActive() {
+    void revokedNeverBecomesExpired() {
         Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
         consent.revoke("Customer request", NOW.plusSeconds(5));
 
-        assertThat(consent.isActive(NOW.plusSeconds(11))).isFalse();
+        assertThat(consent.statusAt(NOW.plusSeconds(11))).isEqualTo(ConsentStatus.REVOKED);
+        assertThat(consent.isActiveAt(NOW.plusSeconds(11))).isFalse();
+        assertThat(consent.expireIfDue(NOW.plusSeconds(11))).isFalse();
         assertThat(consent.getStatus()).isEqualTo(ConsentStatus.REVOKED);
+    }
+
+    @Test
+    void authorizeRejectsConsentAlreadyStoredAsExpired() {
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(10)), TPP, CLOCK);
+        consent.expireIfDue(NOW.plusSeconds(10));
+
+        assertThatThrownBy(() -> consent.authorize(NOW.plusSeconds(10)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("expired");
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(consent.getAuthorizedAt()).isNull();
+    }
+
+    @Test
+    void createTruncatesExpiryToMicros() {
+        Instant expiresAtWithNanos = NOW.plusSeconds(3600).plusNanos(123_456_789);
+
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), expiresAtWithNanos), TPP, CLOCK);
+
+        assertThat(consent.getExpiresAt())
+                .as("PostgreSQL timestamptz keeps microseconds; the EXPIRED event id is derived from this value")
+                .isEqualTo(NOW.plusSeconds(3600).plusNanos(123_456_000));
     }
 
     @Test

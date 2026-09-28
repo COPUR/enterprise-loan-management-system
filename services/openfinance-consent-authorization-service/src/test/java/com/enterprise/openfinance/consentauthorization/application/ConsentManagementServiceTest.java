@@ -1,6 +1,8 @@
 package com.enterprise.openfinance.consentauthorization.application;
 
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
+import com.enterprise.openfinance.consentauthorization.domain.event.ConsentEventType;
+import com.enterprise.openfinance.consentauthorization.domain.event.ConsentLifecycleEvent;
 import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
@@ -114,26 +116,112 @@ class ConsentManagementServiceTest {
     }
 
     @Test
-    void shouldPersistExpiredStateWhenReadingConsent() {
+    void getConsentDoesNotPersistOrPublishExpiry() {
         MutableClock clock = new MutableClock(NOW);
         InMemoryStore store = new InMemoryStore();
-        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, clock);
-
+        List<ConsentLifecycleEvent> events = new ArrayList<>();
+        ConsentManagementService service = new ConsentManagementService(store, events::add, clock);
         Consent created = service.createConsent(new CreateConsentCommand(
-                "CUST-3003",
-                "TPP-01",
-                Set.of("ReadAccounts"),
-                "PFM",
-                NOW.plusSeconds(10)
-        ), tpp("TPP-01"));
+                "CUST-3003", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(10)), tpp("TPP-01"));
+        service.authorizeConsent(created.getConsentId(), psu("CUST-3003"));
+        int savesBefore = store.saves();
+        List<ConsentLifecycleEvent> eventsBefore = List.copyOf(events);
 
         clock.setInstant(NOW.plusSeconds(20));
-
         Optional<Consent> fetched = service.getConsent(created.getConsentId(), tpp("TPP-01"));
+
         assertThat(fetched).isPresent();
-        assertThat(fetched.orElseThrow().getStatus()).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(fetched.orElseThrow().statusAt(clock.instant())).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(store.saves()).as("a read never writes").isEqualTo(savesBefore);
+        assertThat(events).as("a read never publishes").isEqualTo(eventsBefore);
         assertThat(store.findById(created.getConsentId()).orElseThrow().getStatus())
-                .isEqualTo(ConsentStatus.EXPIRED);
+                .isEqualTo(ConsentStatus.AUTHORIZED);
+    }
+
+    @Test
+    void listDoesNotWrite() {
+        MutableClock clock = new MutableClock(NOW);
+        InMemoryStore store = new InMemoryStore();
+        List<ConsentLifecycleEvent> events = new ArrayList<>();
+        ConsentManagementService service = new ConsentManagementService(store, events::add, clock);
+        Consent created = service.createConsent(new CreateConsentCommand(
+                "CUST-3006", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(10)), tpp("TPP-01"));
+        int savesBefore = store.saves();
+        int eventsBefore = events.size();
+
+        clock.setInstant(NOW.plusSeconds(20));
+        List<Consent> listed = service.listConsentsByCustomer("CUST-3006", psu("CUST-3006"));
+
+        assertThat(listed).singleElement()
+                .satisfies(consent -> assertThat(consent.statusAt(clock.instant())).isEqualTo(ConsentStatus.EXPIRED));
+        assertThat(store.saves()).isEqualTo(savesBefore);
+        assertThat(events).hasSize(eventsBefore);
+        assertThat(store.findById(created.getConsentId()).orElseThrow().getStatus())
+                .isEqualTo(ConsentStatus.PENDING);
+    }
+
+    @Test
+    void authorizeOnExpiredPublishesDeterministicExpiredEvent() {
+        MutableClock clock = new MutableClock(NOW);
+        InMemoryStore store = new InMemoryStore();
+        List<ConsentLifecycleEvent> events = new ArrayList<>();
+        ConsentManagementService service = new ConsentManagementService(store, events::add, clock);
+        Consent created = service.createConsent(new CreateConsentCommand(
+                "CUST-3007", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(30)), tpp("TPP-01"));
+        events.clear();
+
+        clock.setInstant(NOW.plusSeconds(95));
+        assertThatThrownBy(() -> service.authorizeConsent(created.getConsentId(), psu("CUST-3007")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("expired");
+        clock.setInstant(NOW.plusSeconds(400));
+        assertThatThrownBy(() -> service.authorizeConsent(created.getConsentId(), psu("CUST-3007")))
+                .isInstanceOf(IllegalStateException.class);
+
+        Consent stored = store.findById(created.getConsentId()).orElseThrow();
+        assertThat(stored.getStatus()).isEqualTo(ConsentStatus.EXPIRED);
+        assertThat(events).as("the EXPIRED fact is recorded once").singleElement().satisfies(event -> {
+            assertThat(event.eventType()).isEqualTo(ConsentEventType.EXPIRED);
+            assertThat(event.eventId()).isEqualTo(ConsentLifecycleEvent.expired(stored).eventId());
+            assertThat(event.occurredAt()).isEqualTo(NOW.plusSeconds(30));
+        });
+    }
+
+    @Test
+    void mutatingCommandsUseLockingRead() {
+        InMemoryStore store = new InMemoryStore();
+        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                "CUST-3008", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-01"));
+
+        service.authorizeConsent(consent.getConsentId(), psu("CUST-3008"));
+        service.revokeConsent(consent.getConsentId(), "Customer request", psu("CUST-3008"));
+
+        assertThat(store.lockingReads()).isEqualTo(2);
+        assertThat(store.plainReads()).as("authorize and revoke never read without the row lock").isZero();
+
+        service.getConsent(consent.getConsentId(), psu("CUST-3008"));
+        assertThat(store.lockingReads()).as("reads take no lock").isEqualTo(2);
+    }
+
+    @Test
+    void canIssueAuthorizationCodeIsFalseAfterExpiryWithoutWriting() {
+        MutableClock clock = new MutableClock(NOW);
+        InMemoryStore store = new InMemoryStore();
+        AtomicInteger events = new AtomicInteger();
+        ConsentManagementService service = new ConsentManagementService(store, event -> events.incrementAndGet(), clock);
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                "CUST-3009", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(10)), tpp("TPP-01"));
+        service.authorizeConsent(consent.getConsentId(), psu("CUST-3009"));
+        int savesBefore = store.saves();
+        int eventsBefore = events.get();
+
+        clock.setInstant(NOW.plusSeconds(10));
+
+        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-01", Set.of("read_accounts")))
+                .isFalse();
+        assertThat(store.saves()).isEqualTo(savesBefore);
+        assertThat(events.get()).isEqualTo(eventsBefore);
     }
 
     @Test
@@ -292,6 +380,8 @@ class ConsentManagementServiceTest {
     private static final class InMemoryStore implements ConsentStore {
         private final ConcurrentHashMap<String, Consent> data = new ConcurrentHashMap<>();
         private final AtomicInteger saves = new AtomicInteger();
+        private final AtomicInteger plainReads = new AtomicInteger();
+        private final AtomicInteger lockingReads = new AtomicInteger();
 
         @Override
         public Consent save(Consent consent) {
@@ -304,8 +394,23 @@ class ConsentManagementServiceTest {
             return saves.get();
         }
 
+        int plainReads() {
+            return plainReads.get();
+        }
+
+        int lockingReads() {
+            return lockingReads.get();
+        }
+
         @Override
         public Optional<Consent> findById(String consentId) {
+            plainReads.incrementAndGet();
+            return Optional.ofNullable(data.get(consentId));
+        }
+
+        @Override
+        public Optional<Consent> findByIdForUpdate(String consentId) {
+            lockingReads.incrementAndGet();
             return Optional.ofNullable(data.get(consentId));
         }
 

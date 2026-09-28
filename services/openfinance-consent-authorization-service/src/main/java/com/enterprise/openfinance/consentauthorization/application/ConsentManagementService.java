@@ -41,27 +41,30 @@ public class ConsentManagementService implements ConsentManagementUseCase {
         return saved;
     }
 
+    /**
+     * A pure read: the stored consent is returned unchanged, and callers derive the current status with
+     * {@link Consent#statusAt(Instant)}. Persisting EXPIRED is left to commands (authorize, the expiry sweep).
+     */
     @Override
+    @Transactional(readOnly = true)
     public Optional<Consent> getConsent(String consentId, ConsentRequester requester) {
         return consentStore.findById(consentId)
-                .filter(consent -> consent.isVisibleTo(requester))
-                .map(this::refreshExpiryState);
+                .filter(consent -> consent.isVisibleTo(requester));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Consent> listConsentsByCustomer(String customerId, ConsentRequester requester) {
         if (requester == null || !requester.canListConsentsOf(customerId)) {
             throw new ConsentAccessDeniedException();
         }
-        return consentStore.findByCustomerId(customerId).stream()
-                .map(this::refreshExpiryState)
-                .toList();
+        return consentStore.findByCustomerId(customerId);
     }
 
     @Override
     @Transactional(noRollbackFor = IllegalStateException.class)
     public Optional<Consent> authorizeConsent(String consentId, ConsentRequester requester) {
-        return consentStore.findById(consentId)
+        return consentStore.findByIdForUpdate(consentId)
                 .filter(consent -> consent.isVisibleTo(requester))
                 .map(consent -> {
                     if (!consent.canBeAuthorizedBy(requester)) {
@@ -70,25 +73,26 @@ public class ConsentManagementService implements ConsentManagementUseCase {
                     ConsentStatus previousStatus = consent.getStatus();
                     try {
                         consent.authorize(Instant.now(clock));
-                        Consent saved = consentStore.save(consent);
-                        if (previousStatus != saved.getStatus()) {
-                            publish(saved, ConsentEventType.AUTHORIZED, saved.getAuthorizedAt());
+                    } catch (IllegalStateException rejected) {
+                        // An attempt past expiry persists the EXPIRED transition and its deterministic fact,
+                        // then the rejection is reported (noRollbackFor keeps both).
+                        if (previousStatus != consent.getStatus() && consent.getStatus() == ConsentStatus.EXPIRED) {
+                            Consent saved = consentStore.save(consent);
+                            consentEventPort.publish(ConsentLifecycleEvent.expired(saved));
                         }
-                        return saved;
-                    } catch (RuntimeException exception) {
-                        // Persist state transitions (for example AUTHORIZED -> EXPIRED) even when authorization fails.
-                        Consent saved = consentStore.save(consent);
-                        if (previousStatus != saved.getStatus() && saved.getStatus() == ConsentStatus.EXPIRED) {
-                            publish(saved, ConsentEventType.EXPIRED, Instant.now(clock));
-                        }
-                        throw exception;
+                        throw rejected;
                     }
+                    Consent saved = consentStore.save(consent);
+                    if (previousStatus != saved.getStatus()) {
+                        publish(saved, ConsentEventType.AUTHORIZED, saved.getAuthorizedAt());
+                    }
+                    return saved;
                 });
     }
 
     @Override
     public Optional<Consent> revokeConsent(String consentId, String reason, ConsentRequester requester) {
-        return consentStore.findById(consentId)
+        return consentStore.findByIdForUpdate(consentId)
                 .filter(consent -> consent.canBeRevokedBy(requester))
                 .map(consent -> {
                     ConsentStatus previousStatus = consent.getStatus();
@@ -106,23 +110,12 @@ public class ConsentManagementService implements ConsentManagementUseCase {
         if (consentId == null || consentId.isBlank() || participantId == null || participantId.isBlank()) {
             return false;
         }
+        Instant now = Instant.now(clock);
         return consentStore.findById(consentId)
-                .map(this::refreshExpiryState)
-                .filter(consent -> consent.getStatus() == ConsentStatus.AUTHORIZED)
+                .filter(consent -> consent.isActiveAt(now))
                 .filter(consent -> consent.getParticipantId().equals(participantId))
                 .map(consent -> consent.coversScopes(requiredScopes))
                 .orElse(false);
-    }
-
-    private Consent refreshExpiryState(Consent consent) {
-        ConsentStatus previousStatus = consent.getStatus();
-        consent.isActive(Instant.now(clock));
-        if (previousStatus != consent.getStatus()) {
-            Consent saved = consentStore.save(consent);
-            publish(saved, ConsentEventType.EXPIRED, Instant.now(clock));
-            return saved;
-        }
-        return consent;
     }
 
     private void publish(Consent consent, ConsentEventType eventType, Instant occurredAt) {

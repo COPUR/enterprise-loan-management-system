@@ -5,6 +5,7 @@ import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentA
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -88,6 +89,8 @@ public final class Consent {
             normalizedScopes.add(normalizedScope);
         }
 
+        // PostgreSQL timestamptz keeps microseconds; truncating here keeps the expiry, and so the deterministic
+        // EXPIRED event id derived from it, identical before and after a database round trip.
         return new Consent(
                 "CONSENT-" + UUID.randomUUID().toString().toUpperCase(),
                 command.customerId().trim(),
@@ -95,7 +98,7 @@ public final class Consent {
                 normalizedScopes,
                 command.purpose().trim(),
                 now,
-                command.expiresAt());
+                command.expiresAt().truncatedTo(ChronoUnit.MICROS));
     }
 
     public static Consent restore(
@@ -159,12 +162,15 @@ public final class Consent {
         return isVisibleTo(requester);
     }
 
+    /**
+     * Authorizes a pending consent; idempotent for an authorized one. An attempt past expiry first records the
+     * EXPIRED transition (see {@link #expireIfDue(Instant)}) and is then rejected.
+     */
     public void authorize(Instant at) {
         if (status == ConsentStatus.REVOKED) {
             throw new IllegalStateException("cannot authorize a revoked consent");
         }
-        if (isExpired(at)) {
-            status = ConsentStatus.EXPIRED;
+        if (expireIfDue(at) || status == ConsentStatus.EXPIRED) {
             throw new IllegalStateException("cannot authorize an expired consent");
         }
         if (status == ConsentStatus.AUTHORIZED) {
@@ -172,6 +178,19 @@ public final class Consent {
         }
         status = ConsentStatus.AUTHORIZED;
         authorizedAt = at;
+    }
+
+    /**
+     * Command: moves a pending or authorized consent whose expiry has passed to EXPIRED.
+     *
+     * @return {@code true} only when this call made the transition, so the caller records the fact once
+     */
+    public boolean expireIfDue(Instant now) {
+        if ((status == ConsentStatus.PENDING || status == ConsentStatus.AUTHORIZED) && isExpired(now)) {
+            status = ConsentStatus.EXPIRED;
+            return true;
+        }
+        return false;
     }
 
     public void revoke(String reason, Instant at) {
@@ -190,14 +209,19 @@ public final class Consent {
         return !expiresAt.isAfter(now);
     }
 
-    public boolean isActive(Instant now) {
-        if (status != ConsentStatus.REVOKED && isExpired(now)) {
-            status = ConsentStatus.EXPIRED;
+    /**
+     * The status as of {@code now}, without changing the aggregate: a pending or authorized consent past its expiry
+     * reads as EXPIRED even before the transition is persisted.
+     */
+    public ConsentStatus statusAt(Instant now) {
+        if ((status == ConsentStatus.PENDING || status == ConsentStatus.AUTHORIZED) && isExpired(now)) {
+            return ConsentStatus.EXPIRED;
         }
-        if (status != ConsentStatus.AUTHORIZED) {
-            return false;
-        }
-        return true;
+        return status;
+    }
+
+    public boolean isActiveAt(Instant now) {
+        return statusAt(now) == ConsentStatus.AUTHORIZED;
     }
 
     public boolean coversScopes(Set<String> requiredScopes) {

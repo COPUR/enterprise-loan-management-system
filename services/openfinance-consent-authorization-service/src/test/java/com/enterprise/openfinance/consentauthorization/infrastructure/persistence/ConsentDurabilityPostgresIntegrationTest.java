@@ -12,7 +12,9 @@ import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentMan
 import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthorizationUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
+import com.enterprise.openfinance.consentauthorization.infrastructure.rest.ConsentExceptionHandler;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.OAuthException;
+import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.model.InternalTokenSession;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.port.out.InternalTokenSessionPort;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +22,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -33,14 +39,22 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -200,6 +214,179 @@ class ConsentDurabilityPostgresIntegrationTest {
                 "select consumed from consent_authorization.authorization_code_grants where code = ?",
                 Boolean.class,
                 code)).isTrue();
+    }
+
+    @Test
+    void concurrentReadsAtExpiryReturn200AndWriteNothing() throws Exception {
+        Consent consent = consentManagement.createConsent(command("CUST-READ-EXPIRY"), REGULATED_TPP);
+        consentManagement.authorizeConsent(consent.getConsentId(), psu("CUST-READ-EXPIRY"));
+        moveExpiryIntoThePast(consent.getConsentId());
+        long versionBefore = version(consent.getConsentId());
+        int readers = 8;
+        CyclicBarrier startTogether = new CyclicBarrier(readers);
+
+        List<Future<Optional<Consent>>> reads = new ArrayList<>();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int reader = 0; reader < readers; reader++) {
+                reads.add(executor.submit(() -> {
+                    startTogether.await();
+                    return consentManagement.getConsent(consent.getConsentId(), REGULATED_TPP);
+                }));
+            }
+            for (Future<Optional<Consent>> read : reads) {
+                assertThat(read.get(30, TimeUnit.SECONDS)).isPresent();
+            }
+        }
+
+        assertThat(count("event_outbox")).as("only the CREATED and AUTHORIZED facts").isEqualTo(2);
+        assertThat(storedStatus(consent.getConsentId())).isEqualTo("AUTHORIZED");
+        assertThat(version(consent.getConsentId())).as("reads never update the row").isEqualTo(versionBefore);
+    }
+
+    @Test
+    void expiredEventIdSurvivesPostgresRoundTrip() {
+        Instant expiresAtWithNanos = Instant.now().plus(1, ChronoUnit.HOURS)
+                .truncatedTo(ChronoUnit.SECONDS)
+                .plusNanos(123_456_789);
+        Consent created = consentManagement.createConsent(new CreateConsentCommand(
+                "CUST-ROUND-TRIP",
+                "TPP-REGULATED",
+                Set.of("ReadAccounts"),
+                "Round trip",
+                expiresAtWithNanos), REGULATED_TPP);
+
+        Consent reloaded = consentStore.findById(created.getConsentId()).orElseThrow();
+
+        assertThat(reloaded.getExpiresAt()).isEqualTo(created.getExpiresAt());
+        assertThat(expiredEventId(reloaded)).isEqualTo(expiredEventId(created));
+    }
+
+    @Test
+    void authorizeAndSweepRaceNeverReturns5xx() throws Exception {
+        Consent consent = consentManagement.createConsent(command("CUST-SWEEP-RACE"), REGULATED_TPP);
+        consentManagement.authorizeConsent(consent.getConsentId(), psu("CUST-SWEEP-RACE"));
+        moveExpiryIntoThePast(consent.getConsentId());
+        CountDownLatch sweeperFlushed = new CountDownLatch(1);
+        CountDownLatch releaseSweeper = new CountDownLatch(1);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> sweeper = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                // The expiry sweep (XD-16): claim the row FOR UPDATE SKIP LOCKED, persist EXPIRED and its
+                // deterministic fact, and keep the transaction open while authorize arrives.
+                List<String> claimed = jdbc.queryForList(
+                        "select consent_id from consent_authorization.consents where consent_id = ? "
+                                + "for update skip locked",
+                        String.class,
+                        consent.getConsentId());
+                assertThat(claimed).containsExactly(consent.getConsentId());
+                Consent expired = expiredCopy(consentStore.findById(consent.getConsentId()).orElseThrow());
+                consentStore.save(expired);
+                consentEventPort.publish(ConsentLifecycleEvent.from(
+                        expired, ConsentEventType.EXPIRED, expired.getExpiresAt()));
+                sweeperFlushed.countDown();
+                await(releaseSweeper);
+            }));
+            await(sweeperFlushed);
+
+            Future<?> authorize = executor.submit(() ->
+                    consentManagement.authorizeConsent(consent.getConsentId(), psu("CUST-SWEEP-RACE")));
+            Thread.sleep(500);
+            assertThat(authorize).as("authorize waits for the sweeper's row lock").isNotDone();
+            releaseSweeper.countDown();
+            sweeper.get(30, TimeUnit.SECONDS);
+
+            Throwable failure = catchThrowable(() -> authorize.get(30, TimeUnit.SECONDS));
+            assertThat(failure).isInstanceOf(ExecutionException.class);
+            assertThat(failure.getCause())
+                    .as("an expired consent is a 409 conflict, never a lock or constraint failure (500)")
+                    .isExactlyInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("expired");
+        }
+
+        assertThat(storedStatus(consent.getConsentId())).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from consent_authorization.event_outbox where event_type = 'ConsentExpired'",
+                Long.class)).isOne();
+    }
+
+    @Test
+    void duplicateOutboxEventFromConcurrentTransactionMapsToConflict() throws Exception {
+        Consent expired = expiredCopy(Consent.create(command("CUST-DUPLICATE"), REGULATED_TPP, java.time.Clock.systemUTC()));
+        ConsentLifecycleEvent event = ConsentLifecycleEvent.expired(expired);
+        CountDownLatch firstInserted = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+
+        Throwable failure;
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> first = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                consentEventPort.publish(event);
+                firstInserted.countDown();
+                await(releaseFirst);
+            }));
+            await(firstInserted);
+            Future<?> second = executor.submit(() -> transactions.executeWithoutResult(status ->
+                    consentEventPort.publish(event)));
+            Thread.sleep(300);
+            releaseFirst.countDown();
+            first.get(30, TimeUnit.SECONDS);
+            failure = catchThrowable(() -> second.get(30, TimeUnit.SECONDS));
+        }
+
+        assertThat(failure).isInstanceOf(ExecutionException.class);
+        assertThat(failure.getCause()).isInstanceOf(DataIntegrityViolationException.class);
+        ResponseEntity<ErrorResponse> response = new ConsentExceptionHandler().handleDataIntegrityViolation(
+                (DataIntegrityViolationException) failure.getCause(), new MockHttpServletRequest());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("CONCURRENT_MODIFICATION");
+        assertThat(count("event_outbox")).isOne();
+    }
+
+    private void moveExpiryIntoThePast(String consentId) {
+        Instant now = Instant.now();
+        jdbc.update("update consent_authorization.consents set created_at = ?, expires_at = ? where consent_id = ?",
+                Timestamp.from(now.minus(2, ChronoUnit.HOURS)),
+                Timestamp.from(now.minusSeconds(1)),
+                consentId);
+    }
+
+    private static Consent expiredCopy(Consent consent) {
+        return Consent.restore(
+                consent.getConsentId(),
+                consent.getCustomerId(),
+                consent.getParticipantId(),
+                consent.getScopes(),
+                consent.getPurpose(),
+                consent.getCreatedAt(),
+                consent.getExpiresAt(),
+                ConsentStatus.EXPIRED,
+                consent.getAuthorizedAt(),
+                consent.getRevokedAt(),
+                consent.getRevocationReason());
+    }
+
+    private static java.util.UUID expiredEventId(Consent consent) {
+        return ConsentLifecycleEvent.from(consent, ConsentEventType.EXPIRED, consent.getExpiresAt()).eventId();
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
+    private String storedStatus(String consentId) {
+        return jdbc.queryForObject(
+                "select status from consent_authorization.consents where consent_id = ?", String.class, consentId);
+    }
+
+    private long version(String consentId) {
+        Long version = jdbc.queryForObject(
+                "select version from consent_authorization.consents where consent_id = ?", Long.class, consentId);
+        return version == null ? -1 : version;
     }
 
     private boolean exchange(CyclicBarrier barrier, ExchangeAuthorizationCodeCommand command) throws Exception {

@@ -38,6 +38,15 @@ class InMemoryConsentStoreTest {
         InMemoryConsentStore store = new InMemoryConsentStore();
 
         assertThat(store.findById("CONSENT-UNKNOWN")).isEmpty();
+        assertThat(store.findByIdForUpdate("CONSENT-UNKNOWN")).isEmpty();
+    }
+
+    @Test
+    void lockingReadFindsTheSameConsent() {
+        InMemoryConsentStore store = new InMemoryConsentStore();
+        Consent consent = store.save(consent("CUST-4", "TPP-4"));
+
+        assertThat(store.findByIdForUpdate(consent.getConsentId())).containsSame(consent);
     }
 
     @Test

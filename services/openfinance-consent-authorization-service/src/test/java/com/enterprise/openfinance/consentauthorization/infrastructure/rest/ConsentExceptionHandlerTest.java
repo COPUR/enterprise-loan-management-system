@@ -8,8 +8,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+
+import java.sql.SQLException;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -104,5 +111,59 @@ class ConsentExceptionHandlerTest {
         assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
         assertThat(response.getBody().message()).isEqualTo("Unexpected error occurred");
         assertThat(response.getBody().interactionId()).isEqualTo("ix-003");
+    }
+
+    @Test
+    void mapsOptimisticLockFailureToConflict() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+        Mockito.when(request.getHeader("X-FAPI-Interaction-ID")).thenReturn("ix-005");
+
+        for (RuntimeException lockFailure : List.of(
+                new ObjectOptimisticLockingFailureException("ConsentJpaEntity", "CONSENT-1"),
+                new OptimisticLockingFailureException("row was updated by another transaction"),
+                new PessimisticLockingFailureException("could not obtain lock"))) {
+            ResponseEntity<ErrorResponse> response = handler.handleConcurrentModification(lockFailure, request);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody()).isNotNull();
+            assertThat(response.getBody().code()).isEqualTo("CONCURRENT_MODIFICATION");
+            assertThat(response.getBody().message()).isEqualTo("Consent was modified concurrently; retry the request");
+            assertThat(response.getBody().interactionId()).isEqualTo("ix-005");
+        }
+    }
+
+    @Test
+    void mapsOutboxDuplicateToConflict() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+
+        for (String constraint : List.of("event_outbox_pkey", "event_outbox_idempotency_key_key")) {
+            ResponseEntity<ErrorResponse> response = handler.handleDataIntegrityViolation(
+                    integrityViolation(constraint), request);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody()).isNotNull();
+            assertThat(response.getBody().code()).isEqualTo("CONCURRENT_MODIFICATION");
+        }
+    }
+
+    @Test
+    void otherIntegrityViolationsStayServerErrorsWithoutDetails() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+
+        ResponseEntity<ErrorResponse> response = handler.handleDataIntegrityViolation(
+                integrityViolation("chk_consent_expiry"), request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
+        assertThat(response.getBody().message()).isEqualTo("Unexpected error occurred");
+    }
+
+    private static DataIntegrityViolationException integrityViolation(String constraint) {
+        return new DataIntegrityViolationException("could not execute statement",
+                new org.hibernate.exception.ConstraintViolationException(
+                        "duplicate key value violates unique constraint",
+                        new SQLException("duplicate key", "23505"),
+                        constraint));
     }
 }

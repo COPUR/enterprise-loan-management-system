@@ -8,14 +8,28 @@ import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.O
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.exception.InternalAuthenticationException;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.exception.InternalTokenUnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.Locale;
+import java.util.Set;
+
 @RestControllerAdvice
 public class ConsentExceptionHandler {
+
+    /**
+     * PostgreSQL names of the outbox primary key and idempotency-key constraints: a violation means another
+     * transaction already recorded the same deterministic event.
+     */
+    private static final Set<String> OUTBOX_IDENTITY_CONSTRAINTS =
+            Set.of("event_outbox_pkey", "event_outbox_idempotency_key_key");
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleBadRequest(IllegalArgumentException exception,
@@ -29,6 +43,24 @@ public class ConsentExceptionHandler {
                                                         HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ErrorResponse.of("CONFLICT", exception.getMessage(), interactionId(request)));
+    }
+
+    /**
+     * A concurrent change to the same consent is the caller's to retry (409), never a server fault (500).
+     */
+    @ExceptionHandler({OptimisticLockingFailureException.class, PessimisticLockingFailureException.class})
+    public ResponseEntity<ErrorResponse> handleConcurrentModification(RuntimeException exception,
+                                                                      HttpServletRequest request) {
+        return concurrentModification(request);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException exception,
+                                                                      HttpServletRequest request) {
+        if (violatesOutboxIdentity(exception)) {
+            return concurrentModification(request);
+        }
+        return handleUnexpected(exception, request);
     }
 
     @ExceptionHandler(ConsentAccessDeniedException.class)
@@ -65,6 +97,21 @@ public class ConsentExceptionHandler {
                                                           HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ErrorResponse.of("INTERNAL_ERROR", "Unexpected error occurred", interactionId(request)));
+    }
+
+    private static ResponseEntity<ErrorResponse> concurrentModification(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of("CONCURRENT_MODIFICATION",
+                        "Consent was modified concurrently; retry the request", interactionId(request)));
+    }
+
+    private static boolean violatesOutboxIdentity(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
+                return OUTBOX_IDENTITY_CONSTRAINTS.contains(violation.getConstraintName().toLowerCase(Locale.ROOT));
+            }
+        }
+        return false;
     }
 
     /**
