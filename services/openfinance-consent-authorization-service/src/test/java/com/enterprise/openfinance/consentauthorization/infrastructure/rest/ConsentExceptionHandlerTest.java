@@ -3,9 +3,11 @@ package com.enterprise.openfinance.consentauthorization.infrastructure.rest;
 import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -15,6 +17,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ConsentExceptionHandlerTest {
 
     private final ConsentExceptionHandler handler = new ConsentExceptionHandler();
+
+    @AfterEach
+    void clearMdc() {
+        MDC.clear();
+    }
+
+    @Test
+    void errorBodyCarriesFilterCorrelationIdBeforeRequestHeader() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+        Mockito.when(request.getHeader("X-FAPI-Interaction-ID")).thenReturn(null);
+        MDC.put("correlationId", "0b8f5a3c-2d4e-4f6a-8b9c-1d2e3f4a5b6c");
+
+        ResponseEntity<ErrorResponse> response = handler.handleBadRequest(
+                new IllegalArgumentException("invalid request payload"),
+                request
+        );
+
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().interactionId()).isEqualTo("0b8f5a3c-2d4e-4f6a-8b9c-1d2e3f4a5b6c");
+    }
 
     @Test
     void shouldMapIllegalArgumentExceptionToBadRequest() {

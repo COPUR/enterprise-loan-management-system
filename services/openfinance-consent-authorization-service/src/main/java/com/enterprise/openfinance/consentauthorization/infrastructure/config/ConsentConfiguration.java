@@ -14,7 +14,8 @@ import java.time.Clock;
         OAuth2PkceProperties.class,
         SoftHsmProperties.class,
         InternalSecurityProperties.class,
-        ResourceServerAccessProperties.class
+        ResourceServerAccessProperties.class,
+        TenancyProperties.class
 })
 public class ConsentConfiguration {
 
