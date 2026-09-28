@@ -1,12 +1,15 @@
 package com.enterprise.openfinance.connect;
 
 import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -23,6 +26,8 @@ class ConnectorConfigContractTest {
     private static final String TOPIC_NAME_MATCHES = "org.apache.kafka.connect.transforms.predicates.TopicNameMatches";
     private static final String DEBEZIUM_CONTROL_PREDICATE = "isDebeziumControl";
     private static final String HEARTBEAT_PREFIX = "open-finance-connect-heartbeat";
+    private static final Pattern CLIENT_OVERRIDE = Pattern.compile("^(producer|consumer|admin)\\.override\\.");
+    private static final Set<String> HELM_ONLY_DIFFERENCES = Set.of("database.sslrootcert", "custom.metric.tags");
 
     /**
      * The key is the raw UTF-8 aggregate id, the value is the sanitized contract JSON exactly as the
@@ -138,6 +143,35 @@ class ConnectorConfigContractTest {
                             .as("%s RESTRICTED protection of %s", definition.name(), path)
                             .isGreaterThanOrEqualTo(strength));
         }
+    }
+
+    /**
+     * The worker owns every Kafka client setting: the HLD 20 producer settings and the transport
+     * identity (HLD 18.1, 18.2) are worker configuration, and the worker's client override policy is
+     * None (XD-05). A connector definition therefore carries no client override, which would also be
+     * rejected at registration.
+     */
+    @ParameterizedTest
+    @EnumSource(Definition.class)
+    void connectorConfigsCarryNoClientOverrides(Definition definition) {
+        assertThat(definition.load().keySet())
+                .as("%s client overrides", definition.name())
+                .noneMatch(key -> CLIENT_OVERRIDE.matcher(key).find());
+    }
+
+    /**
+     * The Helm ConfigMap and the local reference JSON define the same payment connector. They may
+     * differ only in the database CA certificate path, which only the TLS deployment mounts, and the
+     * environment metric tag.
+     */
+    @Test
+    void helmConnectorConfigMatchesLocalReferenceConfig() {
+        Map<String, String> local = new TreeMap<>(Definition.PAYMENT_LOCAL.load());
+        Map<String, String> helm = new TreeMap<>(Definition.PAYMENT_HELM.load());
+        local.keySet().removeAll(HELM_ONLY_DIFFERENCES);
+        helm.keySet().removeAll(HELM_ONLY_DIFFERENCES);
+
+        assertThat(helm).as("rendered Helm connector.json without %s", HELM_ONLY_DIFFERENCES).isEqualTo(local);
     }
 
     /** Protection strength per classification and path: MASK 2, HASH 1, none 0. */
