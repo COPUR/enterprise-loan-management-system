@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("unit")
 class InMemoryPaymentIdempotencyAdapterTest {
@@ -31,16 +32,39 @@ class InMemoryPaymentIdempotencyAdapterTest {
     }
 
     @Test
-    void shouldEvictExpiredRecord() {
+    void shouldKeepBindingAfterTtl() {
         InMemoryPaymentIdempotencyAdapter adapter = new InMemoryPaymentIdempotencyAdapter(properties(10));
-        adapter.save(record(
+        IdempotencyRecord record = record(
                 "IDEMP-001",
                 "TPP-001",
                 Instant.parse("2026-02-09T10:00:00Z"),
-                Instant.parse("2026-02-09T10:10:00Z")
-        ));
+                Instant.parse("2026-02-10T10:00:00Z")
+        );
+        adapter.save(record);
 
-        assertThat(adapter.find("IDEMP-001", "TPP-001", Instant.parse("2026-02-09T10:20:00Z"))).isEmpty();
+        assertThat(adapter.find("IDEMP-001", "TPP-001", Instant.parse("2026-02-11T10:00:00Z"))).contains(record);
+    }
+
+    @Test
+    void shouldNeverRebindAnExistingKey() {
+        InMemoryPaymentIdempotencyAdapter adapter = new InMemoryPaymentIdempotencyAdapter(properties(10));
+        IdempotencyRecord original = record(
+                "IDEMP-001",
+                "TPP-001",
+                Instant.parse("2026-02-09T10:00:00Z"),
+                Instant.parse("2026-02-10T10:00:00Z")
+        );
+        adapter.save(original);
+
+        assertThatThrownBy(() -> adapter.save(record(
+                "IDEMP-001",
+                "TPP-001",
+                Instant.parse("2026-02-11T10:00:00Z"),
+                Instant.parse("2026-02-12T10:00:00Z")
+        )))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Idempotency conflict");
+        assertThat(adapter.find("IDEMP-001", "TPP-001", Instant.parse("2026-02-11T10:00:00Z"))).contains(original);
     }
 
     @Test

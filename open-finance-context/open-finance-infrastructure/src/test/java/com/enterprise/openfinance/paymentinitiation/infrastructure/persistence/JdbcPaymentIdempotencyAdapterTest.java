@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +40,30 @@ class JdbcPaymentIdempotencyAdapterTest {
         jdbc.resultSet = null;
         assertThat(adapter.find("MISSING", "TPP-1", Instant.parse("2026-08-02T10:00:00Z")))
                 .isEmpty();
+    }
+
+    @Test
+    void shouldReturnExpiredBindingSoReplayOrConflictIsDeterministic() throws Exception {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(resultSet());
+        JdbcPaymentIdempotencyAdapter adapter = new JdbcPaymentIdempotencyAdapter(jdbc);
+        IdempotencyRecord record = record();
+        Instant afterRetentionFloor = record.expiresAt().plusSeconds(3_600);
+
+        assertThat(adapter.find("KEY-1", "TPP-1", afterRetentionFloor)).contains(record);
+        assertThat(jdbc.queryArgs)
+                .as("the durable binding is looked up by (idempotency_key, tpp_id) only, never by expiry")
+                .containsExactly("KEY-1", "TPP-1");
+    }
+
+    @Test
+    void shouldFailClosedWhenInsertDoesNotBindTheKey() throws Exception {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(resultSet());
+        jdbc.updateCount = 0;
+        JdbcPaymentIdempotencyAdapter adapter = new JdbcPaymentIdempotencyAdapter(jdbc);
+
+        assertThatThrownBy(() -> adapter.save(record()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Idempotency conflict");
     }
 
     private static ResultSet resultSet() throws Exception {
@@ -74,6 +99,8 @@ class JdbcPaymentIdempotencyAdapterTest {
         private ResultSet resultSet;
         private boolean locked;
         private boolean updated;
+        private int updateCount = 1;
+        private List<Object> queryArgs = List.of();
 
         private MappingJdbcTemplate(ResultSet resultSet) {
             this.resultSet = resultSet;
@@ -87,11 +114,12 @@ class JdbcPaymentIdempotencyAdapterTest {
         @Override
         public int update(String sql, Object... args) {
             updated = true;
-            return 1;
+            return updateCount;
         }
 
         @Override
         public <T> List<T> query(String sql, RowMapper<T> rowMapper, Object... args) {
+            queryArgs = List.of(args);
             if (resultSet == null) {
                 return List.of();
             }

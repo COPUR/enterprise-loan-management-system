@@ -26,4 +26,14 @@ class PaymentSettingsTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("idempotencyTtl must be positive");
     }
+
+    @Test
+    void shouldRejectWindowShorterThan24Hours() {
+        assertThatThrownBy(() -> new PaymentSettings(Duration.ofHours(23)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("idempotencyTtl must be at least 24 hours");
+
+        assertThat(new PaymentSettings(Duration.ofHours(24).plusMinutes(1)).idempotencyTtl())
+                .isEqualTo(Duration.ofMinutes(1441));
+    }
 }

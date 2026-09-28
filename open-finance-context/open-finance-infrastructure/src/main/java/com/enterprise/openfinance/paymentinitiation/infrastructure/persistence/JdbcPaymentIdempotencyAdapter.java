@@ -29,13 +29,17 @@ public class JdbcPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", resultSet -> { }, lockKey);
     }
 
+    /**
+     * The (idempotency_key, tpp_id) binding is permanent: {@code expires_at} is only the minimum
+     * retention floor, so an expired row still decides replay or conflict and is never reused.
+     */
     @Override
     public Optional<IdempotencyRecord> find(String idempotencyKey, String tppId, Instant now) {
         return jdbc.query("""
                         SELECT idempotency_key, tpp_id, request_hash, payment_id, consent_id,
                                payment_status, interaction_id, payment_created_at, created_at, expires_at
                         FROM open_finance.payment_idempotency
-                        WHERE idempotency_key = ? AND tpp_id = ? AND expires_at > ?
+                        WHERE idempotency_key = ? AND tpp_id = ?
                         """,
                 (resultSet, rowNumber) -> new IdempotencyRecord(
                         resultSet.getString("idempotency_key"),
@@ -53,29 +57,23 @@ public class JdbcPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
                         resultSet.getTimestamp("expires_at").toInstant()
                 ),
                 idempotencyKey,
-                tppId,
-                Timestamp.from(now)
+                tppId
         ).stream().findFirst();
     }
 
+    /**
+     * Binds the key once and never updates an existing binding, which is idempotency evidence.
+     * A key that is already bound fails closed so the payment transaction rolls back (409).
+     */
     @Override
     public void save(IdempotencyRecord record) {
         PaymentResult result = record.result();
-        jdbc.update("""
+        int bound = jdbc.update("""
                 INSERT INTO open_finance.payment_idempotency (
                     idempotency_key, tpp_id, request_hash, payment_id, consent_id,
                     payment_status, interaction_id, payment_created_at, created_at, expires_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (idempotency_key, tpp_id) DO UPDATE SET
-                    request_hash = EXCLUDED.request_hash,
-                    payment_id = EXCLUDED.payment_id,
-                    consent_id = EXCLUDED.consent_id,
-                    payment_status = EXCLUDED.payment_status,
-                    interaction_id = EXCLUDED.interaction_id,
-                    payment_created_at = EXCLUDED.payment_created_at,
-                    created_at = EXCLUDED.created_at,
-                    expires_at = EXCLUDED.expires_at
-                WHERE open_finance.payment_idempotency.expires_at <= EXCLUDED.created_at
+                ON CONFLICT (idempotency_key, tpp_id) DO NOTHING
                 """,
                 record.idempotencyKey(),
                 record.tppId(),
@@ -88,5 +86,8 @@ public class JdbcPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
                 Timestamp.from(record.createdAt()),
                 Timestamp.from(record.expiresAt())
         );
+        if (bound != 1) {
+            throw new IllegalStateException("Idempotency conflict");
+        }
     }
 }

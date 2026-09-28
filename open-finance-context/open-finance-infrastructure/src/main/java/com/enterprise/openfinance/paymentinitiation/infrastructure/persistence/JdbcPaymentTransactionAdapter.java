@@ -4,6 +4,7 @@ import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -23,6 +24,15 @@ public class JdbcPaymentTransactionAdapter implements PaymentTransactionPort {
 
     @Override
     public PaymentTransaction save(PaymentTransaction transaction) {
+        try {
+            insertOrUpdateStatus(transaction);
+        } catch (DuplicateKeyException exception) {
+            throw IdempotencyBindingConflict.translate(exception);
+        }
+        return transaction;
+    }
+
+    private void insertOrUpdateStatus(PaymentTransaction transaction) {
         jdbc.update("""
                 INSERT INTO open_finance.payment_transaction (
                     payment_id, consent_id, tpp_id, idempotency_key, status,
@@ -46,7 +56,6 @@ public class JdbcPaymentTransactionAdapter implements PaymentTransactionPort {
                 Timestamp.from(transaction.createdAt()),
                 Timestamp.from(transaction.updatedAt())
         );
-        return transaction;
     }
 
     @Override
