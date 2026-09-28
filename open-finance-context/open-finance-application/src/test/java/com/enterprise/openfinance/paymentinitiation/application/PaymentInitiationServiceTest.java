@@ -4,6 +4,7 @@ import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPayment
 import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
+import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsent;
@@ -234,7 +235,7 @@ class PaymentInitiationServiceTest {
     void shouldReleaseReservationWhenPersistenceFailsAfterReserve() {
         TestFundsReservation funds = new TestFundsReservation(true);
         TestTransactionPort transactionPort = new TestTransactionPort();
-        transactionPort.saveFailure = new IdempotencyConflictException();
+        transactionPort.saveFailure = new RuntimeException("payment store unavailable");
         PaymentInitiationService service = service(
                 new TestConsentPort(authorizedConsent()),
                 new TestIdempotencyPort(),
@@ -250,6 +251,33 @@ class PaymentInitiationServiceTest {
                 .isSameAs(transactionPort.saveFailure);
         assertThat(funds.releasedReferences).containsExactlyElementsOf(funds.reservedReferences).hasSize(1);
         assertThat(funds.calls).containsExactly("reserve", "release");
+        assertThat(funds.heldReferences).isEmpty();
+    }
+
+    /**
+     * The mixed-version race: the binding goes to a writer that never used this reference, so
+     * the hold this attempt created is its own and is released (IdempotencyLockMixedVersionRace).
+     */
+    @Test
+    void shouldReleaseItsOwnNewHoldWhenAnotherWriterWinsTheBinding() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        TestTransactionPort transactionPort = new TestTransactionPort();
+        transactionPort.saveFailure = new IdempotencyConflictException();
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                new TestIdempotencyPort(),
+                transactionPort,
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+
+        assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
+                .isSameAs(transactionPort.saveFailure);
+        assertThat(funds.calls).containsExactly("reserve", "release");
+        assertThat(funds.heldReferences).isEmpty();
     }
 
     @Test
@@ -274,7 +302,54 @@ class PaymentInitiationServiceTest {
     }
 
     @Test
-    void shouldReleaseWhenReserveThrows() {
+    void shouldNotReleaseAnEarlierAttemptsHoldWhenTheResubmissionConflicts() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        TestIdempotencyPort idempotencyPort = new TestIdempotencyPort();
+        TestTransactionPort transactionPort = new TestTransactionPort();
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                idempotencyPort,
+                transactionPort,
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+        service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null));
+        idempotencyPort.records.clear();
+        transactionPort.saveFailure = new IdempotencyConflictException();
+
+        assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
+                .isSameAs(transactionPort.saveFailure);
+        assertThat(funds.calls)
+                .as("the committed payment owns the shared-reference hold, so the refused attempt never releases it")
+                .containsExactly("reserve", "reserve");
+        assertThat(funds.heldReferences).containsExactly(new IdempotencyScope("TPP-001", "IDEMP-001").sha256Hex());
+    }
+
+    @Test
+    void shouldNotReleaseWhenReserveRejectsAReferenceHeldWithOtherParameters() {
+        TestFundsReservation funds = new TestFundsReservation(true);
+        funds.reserveFailure = new IllegalStateException("Funds reservation reference conflict");
+        PaymentInitiationService service = service(
+                new TestConsentPort(authorizedConsent()),
+                new TestIdempotencyPort(),
+                new TestTransactionPort(),
+                funds,
+                new TestRisk(RiskAssessmentDecision.PASS),
+                new TestSignatureValidation(true),
+                new TestPayloadHash(),
+                new TestEventPublisher()
+        );
+
+        assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
+                .isSameAs(funds.reserveFailure);
+        assertThat(funds.calls).containsExactly("reserve");
+    }
+
+    @Test
+    void shouldNotReleaseWhenReserveThrows() {
         TestFundsReservation funds = new TestFundsReservation(true);
         funds.reserveFailure = new FundsReservationUnavailableException("Funds reservation is not configured");
         TestTransactionPort transactionPort = new TestTransactionPort();
@@ -291,8 +366,9 @@ class PaymentInitiationServiceTest {
 
         assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null)))
                 .isSameAs(funds.reserveFailure);
-        assertThat(funds.releasedReferences)
-                .containsExactly(new IdempotencyScope("TPP-001", "IDEMP-001").sha256Hex());
+        assertThat(funds.calls)
+                .as("a reserve that throws placed no hold, so there is nothing of this attempt's to release")
+                .containsExactly("reserve");
         assertThat(transactionPort.saveCount.get()).isZero();
     }
 
@@ -571,6 +647,7 @@ class PaymentInitiationServiceTest {
         private final AtomicInteger reserveCount = new AtomicInteger();
         private final List<String> reservedReferences = new ArrayList<>();
         private final List<String> releasedReferences = new ArrayList<>();
+        private final List<String> heldReferences = new ArrayList<>();
         private final List<String> calls = new ArrayList<>();
         private RuntimeException reserveFailure;
         private RuntimeException releaseFailure;
@@ -579,26 +656,38 @@ class PaymentInitiationServiceTest {
             this.allowed = allowed;
         }
 
+        /** Idempotent per reference, like the port contract: a held reference is reported, not re-held. */
         @Override
-        public boolean reserve(String debtorAccountId, BigDecimal amount, String currency, String reservationReference) {
+        public FundsReservationOutcome reserve(
+                String debtorAccountId,
+                BigDecimal amount,
+                String currency,
+                String reservationReference
+        ) {
             calls.add("reserve");
             reserveCount.incrementAndGet();
             if (reserveFailure != null) {
                 throw reserveFailure;
             }
-            if (allowed) {
-                reservedReferences.add(reservationReference);
+            if (heldReferences.contains(reservationReference)) {
+                return FundsReservationOutcome.EXISTING_HOLD;
             }
-            return allowed;
+            if (!allowed) {
+                return FundsReservationOutcome.INSUFFICIENT;
+            }
+            reservedReferences.add(reservationReference);
+            heldReferences.add(reservationReference);
+            return FundsReservationOutcome.NEW_HOLD;
         }
 
         @Override
-        public void release(String reservationReference) {
+        public boolean release(String reservationReference) {
             calls.add("release");
             releasedReferences.add(reservationReference);
             if (releaseFailure != null) {
                 throw releaseFailure;
             }
+            return heldReferences.remove(reservationReference);
         }
     }
 

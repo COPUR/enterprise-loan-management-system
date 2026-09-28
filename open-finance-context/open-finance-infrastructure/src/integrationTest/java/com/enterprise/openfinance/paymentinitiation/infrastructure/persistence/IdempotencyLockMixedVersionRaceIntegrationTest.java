@@ -2,6 +2,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
 import com.enterprise.openfinance.paymentinitiation.application.PaymentInitiationService;
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
+import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsent;
@@ -54,7 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * The two locks do not serialize each other, so PostgreSQL's permanent
  * UNIQUE (tpp_id, idempotency_key) must decide: exactly one payment row, and the losing request
  * fails closed with an idempotency conflict (409) instead of a second payment or a 500, and
- * releases the funds it reserved.
+ * releases the new hold it created (the legacy writer never used its reservation reference).
  */
 @ExtendWith(RequireDockerInCi.class)
 @Testcontainers
@@ -140,8 +141,8 @@ class IdempotencyLockMixedVersionRaceIntegrationTest {
                     WHERE tpp_id = ? AND idempotency_key = ?
                     """, String.class, TPP, KEY)).isEqualTo(legacyPaymentId);
             assertThat(currentReleaseFunds.reserve(DEBTOR, SIMULATOR_BALANCE, "AED", "PROBE-FULL-BALANCE"))
-                    .as("the losing request released its hold, so the whole simulator balance is available again")
-                    .isTrue();
+                    .as("the losing request released the new hold it created, so the whole balance is free again")
+                    .isEqualTo(FundsReservationOutcome.NEW_HOLD);
         } finally {
             legacyMayCommit.countDown();
             pods.shutdownNow();

@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.funds;
 
+import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
 
 import java.math.BigDecimal;
@@ -23,7 +24,7 @@ public class InMemoryFundsReservationAdapter implements FundsReservationPort {
     }
 
     @Override
-    public synchronized boolean reserve(
+    public synchronized FundsReservationOutcome reserve(
             String debtorAccountId,
             BigDecimal amount,
             String currency,
@@ -33,30 +34,32 @@ public class InMemoryFundsReservationAdapter implements FundsReservationPort {
             throw new IllegalArgumentException("reservationReference is required");
         }
         if (debtorAccountId == null || amount == null) {
-            return false;
+            return FundsReservationOutcome.INSUFFICIENT;
         }
         Hold existing = holds.get(reservationReference);
         if (existing != null) {
             if (!existing.matches(debtorAccountId, amount, currency)) {
                 throw new IllegalStateException("Funds reservation reference conflict");
             }
-            return true;
+            return FundsReservationOutcome.EXISTING_HOLD;
         }
         BigDecimal current = balances.getOrDefault(debtorAccountId, BigDecimal.ZERO);
         if (current.compareTo(amount) < 0) {
-            return false;
+            return FundsReservationOutcome.INSUFFICIENT;
         }
         balances.put(debtorAccountId, current.subtract(amount));
         holds.put(reservationReference, new Hold(debtorAccountId, amount, currency));
-        return true;
+        return FundsReservationOutcome.NEW_HOLD;
     }
 
     @Override
-    public synchronized void release(String reservationReference) {
+    public synchronized boolean release(String reservationReference) {
         Hold hold = holds.remove(reservationReference);
-        if (hold != null) {
-            balances.merge(hold.debtorAccountId(), hold.amount(), BigDecimal::add);
+        if (hold == null) {
+            return false;
         }
+        balances.merge(hold.debtorAccountId(), hold.amount(), BigDecimal::add);
+        return true;
     }
 
     private record Hold(String debtorAccountId, BigDecimal amount, String currency) {

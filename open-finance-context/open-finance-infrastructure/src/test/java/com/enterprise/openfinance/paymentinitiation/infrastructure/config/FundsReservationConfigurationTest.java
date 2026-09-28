@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.config;
 
 import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
+import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -65,8 +66,9 @@ class FundsReservationConfigurationTest {
 
             assertThatThrownBy(() -> port.reserve("ACC-DEBTOR-001", BigDecimal.TEN, "AED", "R1"))
                     .isInstanceOf(FundsReservationUnavailableException.class);
-            port.release("R1");
+            assertThat(port.release("R1")).as("nothing was held, so nothing is released").isFalse();
             assertThat(outcome(context, "unavailable")).isOne();
+            assertThat(outcome(context, "released")).isZero();
         });
     }
 
@@ -100,8 +102,10 @@ class FundsReservationConfigurationTest {
         assertThat(context).hasNotFailed().hasSingleBean(FundsReservationPort.class);
         FundsReservationPort port = context.getBean(FundsReservationPort.class);
 
-        assertThat(port.reserve("ACC-LOW-001", new BigDecimal("50.00"), "AED", "R1")).isTrue();
-        assertThat(port.reserve("ACC-LOW-001", new BigDecimal("0.01"), "AED", "R2")).isFalse();
+        assertThat(port.reserve("ACC-LOW-001", new BigDecimal("50.00"), "AED", "R1"))
+                .isEqualTo(FundsReservationOutcome.NEW_HOLD);
+        assertThat(port.reserve("ACC-LOW-001", new BigDecimal("0.01"), "AED", "R2"))
+                .isEqualTo(FundsReservationOutcome.INSUFFICIENT);
         assertThat(outcome(context, "reserved")).isOne();
         assertThat(outcome(context, "insufficient")).isOne();
     }

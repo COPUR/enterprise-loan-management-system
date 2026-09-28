@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.funds;
 
 import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
+import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
 
 import java.math.BigDecimal;
@@ -12,12 +13,17 @@ import java.math.BigDecimal;
 public class UnavailableFundsReservationAdapter implements FundsReservationPort {
 
     @Override
-    public boolean reserve(String debtorAccountId, BigDecimal amount, String currency, String reservationReference) {
+    public FundsReservationOutcome reserve(
+            String debtorAccountId,
+            BigDecimal amount,
+            String currency,
+            String reservationReference
+    ) {
         throw new FundsReservationUnavailableException("Funds reservation is not configured");
     }
 
     @Override
-    public void release(String reservationReference) {
-        // Nothing was reserved.
+    public boolean release(String reservationReference) {
+        return false; // Nothing was reserved.
     }
 }

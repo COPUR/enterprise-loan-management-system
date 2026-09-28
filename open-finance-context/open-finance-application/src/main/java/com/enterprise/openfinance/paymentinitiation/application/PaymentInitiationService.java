@@ -2,6 +2,7 @@ package com.enterprise.openfinance.paymentinitiation.application;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
+import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
@@ -113,8 +114,11 @@ public class PaymentInitiationService implements PaymentInitiationUseCase {
     }
 
     /**
-     * Saga step with compensation: the hold is keyed by the TPP-scoped command key, so a retry
-     * never places a second hold, and it is released if reserve itself or any later step fails.
+     * Saga step with compensation. The hold is keyed by the TPP-scoped command key, so a retry
+     * never places a second hold. Compensation undoes only this attempt's own action: a new hold
+     * is released if any later step fails. An existing hold belongs to an earlier attempt of the
+     * same command, possibly a committed payment whose binding this attempt then collides with,
+     * and a reserve that throws placed no hold, so neither is ever released here.
      */
     private PaymentResult reserveAndPersist(
             PaymentTransaction transaction,
@@ -124,20 +128,24 @@ public class PaymentInitiationService implements PaymentInitiationUseCase {
             Instant now
     ) {
         String reservationReference = scope.sha256Hex();
+        FundsReservationOutcome outcome = fundsReservationPort.reserve(
+                transaction.debtorAccountId(),
+                transaction.amount(),
+                transaction.currency(),
+                reservationReference
+        );
+        if (!outcome.isHeld()) {
+            throw new IllegalStateException("Insufficient funds");
+        }
+        if (outcome != FundsReservationOutcome.NEW_HOLD) {
+            return persist(transaction, scope, requestHash, interactionId, now);
+        }
         try {
-            if (fundsReservationPort.reserve(
-                    transaction.debtorAccountId(),
-                    transaction.amount(),
-                    transaction.currency(),
-                    reservationReference
-            )) {
-                return persist(transaction, scope, requestHash, interactionId, now);
-            }
+            return persist(transaction, scope, requestHash, interactionId, now);
         } catch (RuntimeException failure) {
             release(reservationReference, failure);
             throw failure;
         }
-        throw new IllegalStateException("Insufficient funds");
     }
 
     private PaymentResult persist(
