@@ -1,6 +1,10 @@
 global:
   environment: production
   imagePullSecrets: []
+  # Controlled environments set requireDigest=true: every image must then be a
+  # signed, immutable @sha256 digest reference (deployment doc § 3 and § 5).
+  imagePolicy:
+    requireDigest: false
 
 nameOverride: ""
 fullnameOverride: ""

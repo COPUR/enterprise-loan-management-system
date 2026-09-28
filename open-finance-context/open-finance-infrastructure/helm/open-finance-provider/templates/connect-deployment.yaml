@@ -168,7 +168,7 @@ spec:
               mountPath: /etc/open-finance/kafka-tls
               readOnly: true
         - name: jmx-exporter
-          image: {{ required "kafkaConnect.jmxExporter.image is required" .Values.kafkaConnect.jmxExporter.image | quote }}
+          image: {{ include "open-finance-provider.jmxExporterImage" . | quote }}
           args: ["9404", "/etc/jmx/config.yml"]
           securityContext:
             allowPrivilegeEscalation: false

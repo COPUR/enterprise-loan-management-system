@@ -155,20 +155,64 @@ values-openshift.yaml cannot relax it. Call with
 {{- end -}}
 {{- end -}}
 
-{{- define "open-finance-provider.image" -}}
-{{- if .Values.image.digest -}}
-{{- printf "%s@%s" .Values.image.repository .Values.image.digest -}}
+{{/*
+Image digest policy (deployment doc § 3 and § 5; HLD § 18.4). Controlled
+environments set global.imagePolicy.requireDigest=true, and every rendered image
+is then an immutable digest reference: image.digest and
+kafkaConnect.image.digest are required, and each configured image string must
+end in @sha256:<64 hex>. The default (false) keeps tag-based local renders.
+Checked here as well as in the schema, because schema validation can be skipped.
+*/}}
+{{- define "open-finance-provider.requireDigest" -}}
+{{- if dig "imagePolicy" "requireDigest" false (.Values.global | default dict) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+A repository/tag/digest image block. Call with
+(dict "root" $ "key" "<values key>" "image" <image values>).
+*/}}
+{{- define "open-finance-provider.imageReference" -}}
+{{- $digest := .image.digest | default "" | toString -}}
+{{- $required := include "open-finance-provider.requireDigest" .root -}}
+{{- if $digest -}}
+{{- if and $required (not (regexMatch "^sha256:[a-f0-9]{64}$" $digest)) -}}
+{{- fail (printf "%s.digest %q must be sha256:<64 hex> when global.imagePolicy.requireDigest=true (deployment doc section 3)" .key $digest) -}}
+{{- end -}}
+{{- printf "%s@%s" .image.repository $digest -}}
+{{- else if $required -}}
+{{- fail (printf "%s.digest is required when global.imagePolicy.requireDigest=true (deployment doc section 3)" .key) -}}
 {{- else -}}
-{{- printf "%s:%s" .Values.image.repository .Values.image.tag -}}
+{{- printf "%s:%s" .image.repository .image.tag -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "open-finance-provider.connectImage" -}}
-{{- if .Values.kafkaConnect.image.digest -}}
-{{- printf "%s@%s" .Values.kafkaConnect.image.repository .Values.kafkaConnect.image.digest -}}
-{{- else -}}
-{{- printf "%s:%s" .Values.kafkaConnect.image.repository .Values.kafkaConnect.image.tag -}}
+{{/*
+A configured image string. Call with
+(dict "root" $ "key" "<values key>" "image" <reference>); it returns the reference.
+*/}}
+{{- define "open-finance-provider.pinnedImage" -}}
+{{- $reference := .image | toString -}}
+{{- if and (include "open-finance-provider.requireDigest" .root) (not (regexMatch "@sha256:[a-f0-9]{64}$" $reference)) -}}
+{{- fail (printf "%s %q must be pinned by digest (<repository>@sha256:<64 hex>) when global.imagePolicy.requireDigest=true (deployment doc section 3)" .key $reference) -}}
 {{- end -}}
+{{- $reference -}}
+{{- end -}}
+
+{{- define "open-finance-provider.image" -}}
+{{- include "open-finance-provider.imageReference" (dict "root" . "key" "image" "image" .Values.image) -}}
+{{- end -}}
+
+{{- define "open-finance-provider.connectImage" -}}
+{{- include "open-finance-provider.imageReference" (dict "root" . "key" "kafkaConnect.image" "image" .Values.kafkaConnect.image) -}}
+{{- end -}}
+
+{{/*
+The jmx-exporter sidecar image: a third-party image, mirrored, scanned and
+signed like the first-party images (HLD § 18.4).
+*/}}
+{{- define "open-finance-provider.jmxExporterImage" -}}
+{{- $image := required "kafkaConnect.jmxExporter.image is required" .Values.kafkaConnect.jmxExporter.image -}}
+{{- include "open-finance-provider.pinnedImage" (dict "root" . "key" "kafkaConnect.jmxExporter.image" "image" $image) -}}
 {{- end -}}
 
 {{/*
@@ -178,12 +222,20 @@ numeric non-root USER, so no manifest fixes runAsUser, runAsGroup or fsGroup
 (DDD principles § 8 items 2 and 3; XD-20).
 */}}
 {{- define "open-finance-provider.registrationImage" -}}
-{{- default (include "open-finance-provider.connectImage" .) .Values.kafkaConnect.connector.registrationImage -}}
+{{- with .Values.kafkaConnect.connector.registrationImage -}}
+{{- include "open-finance-provider.pinnedImage" (dict "root" $ "key" "kafkaConnect.connector.registrationImage" "image" .) -}}
+{{- else -}}
+{{- include "open-finance-provider.connectImage" . -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "open-finance-provider.testImage" -}}
 {{- $tests := .Values.tests | default dict -}}
-{{- default (include "open-finance-provider.connectImage" .) $tests.image -}}
+{{- with $tests.image -}}
+{{- include "open-finance-provider.pinnedImage" (dict "root" $ "key" "tests.image" "image" .) -}}
+{{- else -}}
+{{- include "open-finance-provider.connectImage" . -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

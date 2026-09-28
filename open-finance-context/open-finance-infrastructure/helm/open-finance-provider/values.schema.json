@@ -8,15 +8,35 @@
       "type": "string",
       "pattern": "^[0-9A-Fa-f:.]+/[0-9]{1,3}$",
       "not": {"pattern": "/0+$"}
+    },
+    "imageDigest": {
+      "description": "Empty, or an immutable OCI image digest sha256:<64 lowercase hex> (deployment doc section 3).",
+      "type": "string",
+      "pattern": "^$|^sha256:[a-f0-9]{64}$"
     }
   },
   "properties": {
+    "global": {
+      "type": "object",
+      "properties": {
+        "imagePolicy": {
+          "type": "object",
+          "properties": {
+            "requireDigest": {
+              "description": "true in controlled environments: every rendered image must be an @sha256 digest reference.",
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
     "image": {
       "type": "object",
       "required": ["repository", "tag"],
       "properties": {
         "repository": {"type": "string", "minLength": 1},
-        "tag": {"type": "string", "minLength": 1}
+        "tag": {"type": "string", "minLength": 1},
+        "digest": {"$ref": "#/$defs/imageDigest"}
       }
     },
     "database": {
@@ -88,6 +108,12 @@
     "kafkaConnect": {
       "type": "object",
       "properties": {
+        "image": {
+          "type": "object",
+          "properties": {
+            "digest": {"$ref": "#/$defs/imageDigest"}
+          }
+        },
         "producer": {
           "type": "object",
           "required": ["acks", "enableIdempotence", "compressionType", "batchSize", "lingerMs"],

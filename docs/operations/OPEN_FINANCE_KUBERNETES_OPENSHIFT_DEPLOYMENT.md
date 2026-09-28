@@ -39,6 +39,11 @@ docker build \
 ```
 
 CI must scan both images, generate an SBOM, sign the immutable digest, and deploy by digest in controlled environments.
+
+Digest policy (HLD § 18.4). Controlled-environment values set `global.imagePolicy.requireDigest: true` together with `image.digest` and `kafkaConnect.image.digest` (`sha256:<64 hex>`, the signed digests). The chart then renders every container image as an `@sha256:` reference and fails closed on a missing or malformed digest: `helm template` and `helm upgrade --install` stop before anything is applied. The default `false` keeps tag-based local renders, and the values schema rejects a malformed digest in every environment.
+
+- The connector registration hook and the Helm test run in the Connect image. If `kafkaConnect.connector.registrationImage` or `tests.image` is set instead, it must end in `@sha256:<64 hex>`. No separate curl image is used.
+- The jmx-exporter sidecar (`kafkaConnect.jmxExporter.image`, jmx_prometheus_standalone 1.6.0) is a third-party image. Mirror it to the approved registry, scan and sign it like the first-party images, and set the mirrored `@sha256:` reference.
 The provider runtime uses the Java 25 LTS JRE and executes the existing Java 21+ virtual-thread consumer model.
 
 ## 4. Required Secrets
@@ -67,6 +72,23 @@ Do not place secret values in Helm values, Git, command history, logs, or CI out
 ## 5. Platform Values
 
 Create an environment-owned values file containing immutable image references, DNS endpoints, issuer URI, OTLP endpoint, secret names, approved external egress CIDRs, resource limits, and route/ingress host. Keep data-service lifecycle settings in their owning operator configuration.
+
+Immutable image references (§ 3 digest policy), with placeholders for the signed digests:
+
+```yaml
+global:
+  imagePolicy:
+    requireDigest: true
+image:
+  repository: registry.example.com/open-finance/open-finance-provider
+  digest: sha256:<64 hex>         # signed provider image digest
+kafkaConnect:
+  image:
+    repository: registry.example.com/open-finance/kafka-connect-open-finance
+    digest: sha256:<64 hex>       # signed Connect image digest
+  jmxExporter:
+    image: registry.example.com/mirror/jmx-exporter@sha256:<64 hex>
+```
 
 Production PostgreSQL must use `sslmode=verify-full`. Kafka defaults to `SASL_SSL`, `SCRAM-SHA-512`, hostname verification, and a mounted PKCS12 truststore.
 

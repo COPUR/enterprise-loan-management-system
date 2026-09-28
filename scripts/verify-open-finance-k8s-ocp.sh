@@ -262,15 +262,97 @@ RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services ing
   --values "${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml" \
   --set ingress.enabled=true --set-string ingress.path=/actuator
 
+# D12: global.imagePolicy.requireDigest=true makes every rendered image an
+# immutable digest reference (deployment doc § 3 and § 5; HLD § 18.4). Each
+# negative render pins every other image, so one guard's exact message is
+# asserted; "): " anchors the key at the start of Helm's message. The schema
+# rejects a malformed digest, and the template rejects it again because schema
+# validation can be skipped. Documentation-only digests, never real images.
+PROVIDER_DIGEST="sha256:$(printf '1%.0s' $(seq 64))"
+CONNECT_DIGEST="sha256:$(printf '2%.0s' $(seq 64))"
+MIRROR_DIGEST="sha256:$(printf '3%.0s' $(seq 64))"
+REQUIRE_DIGEST=(--set global.imagePolicy.requireDigest=true)
+PROVIDER_PINNED=(--set-string "image.digest=${PROVIDER_DIGEST}")
+CONNECT_PINNED=(--set-string "kafkaConnect.image.digest=${CONNECT_DIGEST}")
+MIRRORED_TOOLING=(
+  --set-string "kafkaConnect.jmxExporter.image=registry.example.com/mirror/jmx-exporter@${MIRROR_DIGEST}"
+  --set-string "tests.image=registry.example.com/mirror/kafka-connect-open-finance@${MIRROR_DIGEST}"
+  --set-string "kafkaConnect.connector.registrationImage=registry.example.com/mirror/kafka-connect-open-finance@${MIRROR_DIGEST}"
+)
+digest_required() {
+  printf '): %s.digest is required when global.imagePolicy.requireDigest=true (deployment doc section 3)' "$1"
+}
+digest_malformed() {
+  printf '): %s.digest "%s" must be sha256:<64 hex> when global.imagePolicy.requireDigest=true (deployment doc section 3)' "$1" "$2"
+}
+image_unpinned() {
+  printf '): %s "%s" must be pinned by digest (<repository>@sha256:<64 hex>) when global.imagePolicy.requireDigest=true (deployment doc section 3)' "$1" "$2"
+}
+expect_render_failure "D12" "digest policy: CI values without digests" \
+  "is required when global.imagePolicy.requireDigest=true (deployment doc section 3)" \
+  --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}"
+expect_render_failure "D12" "digest policy: image.digest required" "$(digest_required image)" \
+  --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}" "${CONNECT_PINNED[@]}"
+expect_render_failure "D12" "digest policy: kafkaConnect.image.digest required" "$(digest_required kafkaConnect.image)" \
+  --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}"
+for malformed in "sha256:abc" "sha256:$(printf 'A%.0s' $(seq 64))" "md5:$(printf '1%.0s' $(seq 32))"; do
+  expect_render_failure "D12" "digest policy: template rejects image.digest '${malformed}'" \
+    "$(digest_malformed image "${malformed}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation "${REQUIRE_DIGEST[@]}" "${CONNECT_PINNED[@]}" \
+    --set-string "image.digest=${malformed}"
+  expect_render_failure "D12" "digest policy: template rejects kafkaConnect.image.digest '${malformed}'" \
+    "$(digest_malformed kafkaConnect.image "${malformed}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" \
+    --set-string "kafkaConnect.image.digest=${malformed}"
+done
+for image_key in kafkaConnect.jmxExporter.image tests.image kafkaConnect.connector.registrationImage; do
+  for unpinned in "registry.example.com/mirror/tool:1.0" "registry.example.com/mirror/tool@sha256:abc"; do
+    expect_render_failure "D12" "digest policy: ${image_key} '${unpinned}'" "$(image_unpinned "${image_key}" "${unpinned}")" \
+      --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}" \
+      --set-string "${image_key}=${unpinned}"
+  done
+done
+for digest_key in image kafkaConnect.image; do
+  expect_render_failure "D12" "digest policy: schema rejects ${digest_key}.digest sha256:abc" \
+    "at '/${digest_key//./\/}/digest'" \
+    --values "${VERIFY_VALUES}" --set-string "${digest_key}.digest=sha256:abc"
+done
+expect_render_failure "D12" "digest policy: schema requires a boolean requireDigest" \
+  "at '/global/imagePolicy/requireDigest'" \
+  --values "${VERIFY_VALUES}" --set-string global.imagePolicy.requireDigest=yes
+if helm lint "${CHART}" --strict --values "${VERIFY_VALUES}" --set-string image.digest=sha256:abc >/dev/null 2>&1; then
+  GATE_FAILURES+=("D12: digest policy: helm lint --strict accepts the malformed digest sha256:abc")
+fi
+# Positive renders: the two digests alone (the tooling images default to the
+# Connect image and the jmx-exporter default is digest-pinned), on both
+# platforms, and every configured image mirrored by digest.
+DIGEST_RENDER_DIR="${WORK_DIR}/digest"
+mkdir -p "${DIGEST_RENDER_DIR}"
+render_pinned() {
+  local name="$1"
+  shift
+  if ! helm template open-finance-provider "${CHART}" --namespace open-finance "$@" \
+    >"${DIGEST_RENDER_DIR}/${name}.yaml" 2>"${DIGEST_RENDER_DIR}/${name}.err"; then
+    GATE_FAILURES+=("D12: digest policy: the pinned ${name} render failed: $(head -n 1 "${DIGEST_RENDER_DIR}/${name}.err")")
+  fi
+}
+render_pinned kubernetes-digests --values "${VERIFY_VALUES}" \
+  "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}"
+render_pinned openshift-digests --values "${CHART}/values-openshift.yaml" --values "${VERIFY_VALUES}" \
+  --api-versions route.openshift.io/v1 --api-versions monitoring.coreos.com/v1 \
+  "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}"
+render_pinned kubernetes-mirrored --values "${VERIFY_VALUES}" \
+  "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}" "${MIRRORED_TOOLING[@]}"
+
 ruby_status=0
 ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
   "${PULL_SECRET_RENDER}" "${CHART}" "${EXPOSURE_RENDER_DIR}" "${MONITORING_RENDER_DIR}" \
-  "${SERVICES_CHART}" <<'RUBY' || ruby_status=$?
+  "${SERVICES_CHART}" "${DIGEST_RENDER_DIR}" "${PROVIDER_DIGEST}" "${CONNECT_DIGEST}" "${MIRROR_DIGEST}" <<'RUBY' || ruby_status=$?
 require "json"
 require "yaml"
 
 kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir, exposure_dir,
-  monitoring_dir, services_chart_dir = ARGV
+  monitoring_dir, services_chart_dir, digest_dir, provider_digest, connect_digest, mirror_digest = ARGV
 
 def load_render(path)
   documents = YAML.load_stream(File.read(path)).compact
@@ -1256,6 +1338,45 @@ assertion("D9", "services without management port") do |reasons|
               end
       next unless ports.any? { |port| port["name"] == "management" }
       reasons << "#{render}: #{document['kind']} #{document.dig('metadata', 'name')} renders a management port"
+    end
+  end
+end
+
+# D12: with global.imagePolicy.requireDigest=true and every image pinned, every
+# rendered container image is a digest reference, and each workload uses the
+# digest configured for it (deployment doc § 3; HLD § 18.4).
+assertion("D12", "digest policy") do |reasons|
+  provider_image = "registry.example.com/open-finance/open-finance-provider@#{provider_digest}"
+  connect_image = "registry.example.com/open-finance/kafka-connect-open-finance@#{connect_digest}"
+  mirrored_tool = "registry.example.com/mirror/kafka-connect-open-finance@#{mirror_digest}"
+  jmx_default = CHART_VALUES.dig("kafkaConnect", "jmxExporter", "image")
+  {
+    "kubernetes-digests" => [jmx_default, connect_image, connect_image],
+    "openshift-digests" => [jmx_default, connect_image, connect_image],
+    "kubernetes-mirrored" => ["registry.example.com/mirror/jmx-exporter@#{mirror_digest}", mirrored_tool, mirrored_tool]
+  }.each do |render, (jmx_image, test_image, registration_image)|
+    path = File.join(digest_dir, "#{render}.yaml")
+    next reasons << "#{render}: nothing rendered" unless File.file?(path) && !File.zero?(path)
+    documents = YAML.load_stream(File.read(path)).compact
+    specs = pod_specs(documents)
+    reasons << "#{render}: no pod specs rendered" if specs.empty?
+    specs.each do |workload, spec|
+      pod_images(spec).each do |name, image|
+        reasons << "#{render}: #{workload} container #{name} uses #{image.inspect}, not a digest reference" unless image.to_s.match?(DIGEST_IMAGE)
+      end
+    end
+    {
+      ["Deployment", FULLNAME, "provider"] => provider_image,
+      ["Deployment", "#{FULLNAME}-connect", "kafka-connect"] => connect_image,
+      ["Deployment", "#{FULLNAME}-connect", "jmx-exporter"] => jmx_image,
+      ["Job", REGISTRATION_JOB, "register"] => registration_image,
+      ["Pod", "#{FULLNAME}-health-test", "health"] => test_image
+    }.each do |(kind, name, container_name), expected|
+      workload = resource(documents, kind, name)
+      next reasons << "#{render}: #{kind} #{name} is not rendered" unless workload
+      spec = kind == "Pod" ? workload["spec"] : workload.dig("spec", "template", "spec")
+      actual = pod_images(spec).to_h[container_name]
+      reasons << "#{render}: #{kind} #{name} container #{container_name} uses #{actual.inspect}, expected #{expected}" unless actual == expected
     end
   end
 end
