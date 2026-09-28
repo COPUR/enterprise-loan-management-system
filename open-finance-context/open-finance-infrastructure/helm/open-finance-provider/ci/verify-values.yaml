@@ -9,3 +9,10 @@
 # Never place credentials, secret values or real environment endpoints here.
 global:
   environment: production
+
+networkPolicy:
+  # Stands in for the approved identity provider CIDR that serves OIDC
+  # discovery and the JWKS for identity.issuerUri (RFC 5737, render only).
+  identityEgress:
+    cidrs:
+      - 192.0.2.10/32

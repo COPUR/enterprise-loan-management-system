@@ -155,6 +155,18 @@ networkPolicy:
     - monitoring
     - openshift-monitoring
     - openshift-user-workload-monitoring
+  # OIDC discovery and JWKS for identity.issuerUri: the in-cluster identity
+  # provider namespace(s) or the approved identity provider CIDRs. The
+  # environment values file must set one of them, or the render fails closed
+  # (deployment doc § 5). additionalEgressCidrs does not satisfy it.
+  identityEgress:
+    namespaces: []
+    cidrs: []
+    ports:
+      - 443
+  # Approved managed-dependency CIDRs outside this namespace. Every CIDR here
+  # and in identityEgress.cidrs must be specific: a /0 (0.0.0.0/0 or ::/0)
+  # fails the schema and the render.
   additionalEgressCidrs: []
 
 topologySpreadConstraints:

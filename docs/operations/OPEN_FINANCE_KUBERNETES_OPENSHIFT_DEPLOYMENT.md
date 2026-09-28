@@ -68,10 +68,33 @@ Create an environment-owned values file containing immutable image references, D
 
 Production PostgreSQL must use `sslmode=verify-full`. Kafka defaults to `SASL_SSL`, `SCRAM-SHA-512`, hostname verification, and a mounted PKCS12 truststore.
 
+Identity and external egress (DDD principles § 7 item 1 and § 8 item 8):
+
+- `networkPolicy.identityEgress` is required. The provider fetches OIDC discovery and the JWKS for `identity.issuerUri` at runtime, so list the identity provider namespace(s) in `namespaces` or the approved identity provider CIDRs in `cidrs`, on `ports` (default TCP 443). A release with neither fails closed: `helm template` and `helm upgrade --install` stop before anything is applied (`helm lint` only logs the message). `networkPolicy.additionalEgressCidrs` does not satisfy this requirement. An identity provider in the release namespace must also be listed by namespace.
+- `networkPolicy.additionalEgressCidrs` admits approved managed dependencies outside the namespace: TCP 443, 4318, 5432, 6379 and 9093 for the provider, and TCP 5432 and 9093 for Connect.
+- Every CIDR must be an approved, specific range. Never use `0.0.0.0/0` or `::/0`: the values schema and the templates reject any `/0` prefix.
+
+Example environment values, with documentation addresses (RFC 5737) standing in for the approved ranges:
+
+```yaml
+identity:
+  issuerUri: https://identity.example.com/realms/open-finance
+networkPolicy:
+  identityEgress:
+    namespaces: []          # for example [keycloak] for an in-cluster identity provider
+    cidrs:
+      - 192.0.2.10/32       # approved identity provider: OIDC discovery and JWKS
+    ports:
+      - 443
+  additionalEgressCidrs:
+    - 198.51.100.0/28       # approved managed PostgreSQL, Redis and Kafka endpoints
+```
+
 ## 6. Kubernetes Deployment
 
 ```bash
-helm lint open-finance-context/open-finance-infrastructure/helm/open-finance-provider --strict
+helm lint open-finance-context/open-finance-infrastructure/helm/open-finance-provider --strict \
+  --values environments/production/open-finance-provider-values.yaml
 
 helm upgrade --install open-finance-provider \
   open-finance-context/open-finance-infrastructure/helm/open-finance-provider \
@@ -107,6 +130,10 @@ Connect REST has no TLS or authentication yet. This is an ADR-015 Compliance exc
 
 ```bash
 oc new-project open-finance
+
+helm lint open-finance-context/open-finance-infrastructure/helm/open-finance-provider --strict \
+  --values open-finance-context/open-finance-infrastructure/helm/open-finance-provider/values-openshift.yaml \
+  --values environments/production/open-finance-provider-values.yaml
 
 helm upgrade --install open-finance-provider \
   open-finance-context/open-finance-infrastructure/helm/open-finance-provider \

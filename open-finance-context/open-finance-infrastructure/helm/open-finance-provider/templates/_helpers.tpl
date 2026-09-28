@@ -61,6 +61,36 @@ it fails the render.
 {{- end -}}
 
 {{/*
+Identity egress guard (DDD principles § 7 item 1 and § 8 item 8; deployment
+doc § 5). The provider fetches OIDC discovery and the JWKS for
+identity.issuerUri, so a NetworkPolicy without an identity provider peer would
+reject every bearer token. It fails closed; additionalEgressCidrs does not
+satisfy it, and an empty port list would admit every port.
+*/}}
+{{- define "open-finance-provider.validateIdentityEgress" -}}
+{{- $identity := .Values.networkPolicy.identityEgress | default dict -}}
+{{- if and (not $identity.namespaces) (not $identity.cidrs) -}}
+{{- fail "networkPolicy.identityEgress needs namespaces or cidrs: identity.issuerUri requires egress for OIDC discovery and JWKS (deployment doc section 5)" -}}
+{{- end -}}
+{{- if not $identity.ports -}}
+{{- fail "networkPolicy.identityEgress.ports must not be empty" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+One approved egress CIDR, quoted. A /0 prefix (0.0.0.0/0, ::/0) admits every
+address, so it fails the render even when schema validation is skipped
+(UAE-C36).
+*/}}
+{{- define "open-finance-provider.approvedCidr" -}}
+{{- $cidr := toString . -}}
+{{- if regexMatch "/0+$" $cidr -}}
+{{- fail (printf "networkPolicy egress CIDR %s admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" $cidr) -}}
+{{- end -}}
+{{- $cidr | quote -}}
+{{- end -}}
+
+{{/*
 Ingress peers for the monitoring namespaces, including the OpenShift
 user-workload Prometheus that scrapes ServiceMonitors in user namespaces.
 */}}

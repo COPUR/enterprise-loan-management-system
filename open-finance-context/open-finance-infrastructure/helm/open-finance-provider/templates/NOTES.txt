@@ -5,7 +5,8 @@ Required before rollout:
   2. Provision PostgreSQL with logical replication and the open_finance.event_outbox migrations.
   3. Provision Kafka topics with replication.factor >= 3 and min.insync.replicas >= 2.
   4. Build and push both the provider and Kafka Connect SMT images referenced by this release.
-  5. Set networkPolicy.additionalEgressCidrs when managed dependencies are outside this namespace.
+  5. Set networkPolicy.identityEgress (required) to the identity provider namespace(s) or approved CIDRs serving OIDC discovery and JWKS for identity.issuerUri,
+     and networkPolicy.additionalEgressCidrs when managed dependencies are outside this namespace. Never use 0.0.0.0/0 or ::/0.
 
 Validate after installation:
   helm test {{ .Release.Name }} -n {{ .Release.Namespace }}

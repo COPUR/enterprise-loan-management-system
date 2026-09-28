@@ -127,6 +127,37 @@ for dns_field in namespaces ports; do
     --set-json "networkPolicy.dns.${dns_field}=[]"
 done
 
+# D10: the provider fetches OIDC discovery and the JWKS for identity.issuerUri,
+# so a render without identity egress fails closed, and additionalEgressCidrs
+# does not satisfy it. A /0 CIDR is rejected by the schema and again by the
+# template, because schema validation can be skipped (DDD § 7 item 1, § 8
+# item 8; deployment doc § 5; UAE-C36).
+if helm template open-finance-under-test "${CHART}" --namespace open-finance >/dev/null 2>&1; then
+  GATE_FAILURES+=("D10: defaults fail closed: the render with chart defaults unexpectedly succeeded")
+fi
+IDENTITY_EGRESS_REQUIRED="networkPolicy.identityEgress needs namespaces or cidrs: identity.issuerUri requires egress for OIDC discovery and JWKS (deployment doc section 5)"
+expect_render_failure "D10" "identity egress fail-closed" "${IDENTITY_EGRESS_REQUIRED}" \
+  --values "${VERIFY_VALUES}" \
+  --set-json 'networkPolicy.identityEgress.namespaces=[]' \
+  --set-json 'networkPolicy.identityEgress.cidrs=[]' \
+  --set-json 'networkPolicy.additionalEgressCidrs=["198.51.100.0/28"]'
+expect_render_failure "D10" "identity egress ports required" \
+  "networkPolicy.identityEgress.ports must not be empty" \
+  --values "${VERIFY_VALUES}" --skip-schema-validation \
+  --set-json 'networkPolicy.identityEgress.ports=[]'
+for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
+  for blanket_cidr in 0.0.0.0/0 ::/0; do
+    expect_render_failure "D10" "no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
+      "at '/networkPolicy/${cidr_field//./\/}/0'" \
+      --values "${VERIFY_VALUES}" \
+      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+    expect_render_failure "D10" "no /0: template rejects ${cidr_field} ${blanket_cidr}" \
+      "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
+      --values "${VERIFY_VALUES}" --skip-schema-validation \
+      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+  done
+done
+
 ruby_status=0
 ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
   "${PULL_SECRET_RENDER}" "${CHART}" <<'RUBY' || ruby_status=$?
@@ -736,6 +767,41 @@ assertion("D9", "provider allowlist") do |reasons|
     end
     (%w[CONNECT_SASL_JAAS_CONFIG CONNECT_SSL_TRUSTSTORE_PASSWORD] | env.keys.reject { |name| name.start_with?("OPF_") }).each do |name|
       reasons << "#{platform}: the allowlist admits the worker variable #{name}" if allowlisted?(pattern, name)
+    end
+  end
+end
+
+# D10: the provider reaches the identity provider for OIDC discovery and JWKS
+# only through the approved identity egress, and no NetworkPolicy in any render
+# opens a blanket route (DDD § 7 item 1 and § 8 item 8; deployment doc § 5;
+# UAE-C36). ci/verify-values.yaml uses the RFC 5737 address 192.0.2.10/32.
+IDENTITY_EGRESS_RULE = {
+  "to" => [{ "ipBlock" => { "cidr" => "192.0.2.10/32" } }],
+  "ports" => [{ "protocol" => "TCP", "port" => 443 }]
+}.freeze
+
+assertion("D10", "identity egress rendered") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    policy = resource(documents, "NetworkPolicy", FULLNAME)
+    next reasons << "#{platform}: NetworkPolicy #{FULLNAME} is not rendered" unless policy
+    unless (policy.dig("spec", "egress") || []).include?(IDENTITY_EGRESS_RULE)
+      reasons << "#{platform}: NetworkPolicy #{FULLNAME} has no egress rule #{IDENTITY_EGRESS_RULE.inspect}"
+    end
+  end
+end
+
+assertion("D10", "no blanket egress") do |reasons|
+  ALL_RENDERS.each do |render, documents|
+    resources(documents, "NetworkPolicy").each do |policy|
+      name = policy.dig("metadata", "name")
+      (policy.dig("spec", "egress") || []).each do |rule|
+        peers = rule["to"] || []
+        next reasons << "#{render}: NetworkPolicy #{name} has an egress rule without peers, which admits every destination" if peers.empty?
+        peers.each do |peer|
+          cidr = peer.dig("ipBlock", "cidr").to_s
+          reasons << "#{render}: NetworkPolicy #{name} opens #{cidr}" if cidr.match?(%r{/0+\z})
+        end
+      end
     end
   end
 end
