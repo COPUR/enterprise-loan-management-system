@@ -2,6 +2,7 @@ package com.enterprise.openfinance.consentauthorization.infrastructure.rest;
 
 import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentAccessDeniedException;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
+import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.exception.InternalAuthenticationException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
@@ -276,6 +277,23 @@ class ConsentExceptionHandlerTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
                 .andExpect(jsonPath("$.message").value("Unexpected error occurred"));
+    }
+
+    @Test
+    void mapsInternalAuthenticationFailureTo401AndThrottlingTo429() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+
+        ResponseEntity<ErrorResponse> invalid = handler.handleInternalAuthentication(
+                new InternalAuthenticationException("Invalid credentials"), request);
+        ResponseEntity<ErrorResponse> throttled = handler.handleInternalAuthentication(
+                new InternalAuthenticationException("Too many attempts", true), request);
+
+        assertThat(invalid.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(invalid.getBody()).isNotNull();
+        assertThat(invalid.getBody().code()).isEqualTo("INVALID_CREDENTIALS");
+        assertThat(throttled.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(throttled.getBody()).isNotNull();
+        assertThat(throttled.getBody().code()).isEqualTo("AUTH_RATE_LIMITED");
     }
 
     private static DataIntegrityViolationException integrityViolation(String constraint) {

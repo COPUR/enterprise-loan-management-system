@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Set;
 
@@ -90,6 +91,17 @@ class OAuthExceptionHandlerTest {
                 .andExpect(jsonPath("$.error").value("server_error"))
                 .andExpect(jsonPath("$.code").doesNotExist())
                 .andExpect(content().string(not(containsString("db-primary"))));
+    }
+
+    @Test
+    void frameworkServerErrorIsServerError() throws Exception {
+        Mockito.when(useCase.exchange(Mockito.any(ExchangeAuthorizationCodeCommand.class)))
+                .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "token store unavailable"));
+
+        mockMvc.perform(token(VERIFIER))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error").value("server_error"))
+                .andExpect(content().string(not(containsString("token store"))));
     }
 
     private static MockHttpServletRequestBuilder token(String verifier) {
