@@ -36,6 +36,42 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: connector-registration
 {{- end -}}
 
+{{/*
+DNS egress rule shared by every NetworkPolicy. One rule set serves Kubernetes
+(CoreDNS in kube-system, pod port 53) and OpenShift (dns-default in
+openshift-dns, pod port 5353); NetworkPolicy applies after Service DNAT, so the
+pod ports are listed. An empty list would admit every destination or port, so
+it fails the render.
+*/}}
+{{- define "open-finance-provider.dnsEgressRule" -}}
+{{- $dns := .Values.networkPolicy.dns -}}
+{{- if not $dns.namespaces }}{{ fail "networkPolicy.dns.namespaces must not be empty" }}{{ end -}}
+{{- if not $dns.ports }}{{ fail "networkPolicy.dns.ports must not be empty" }}{{ end -}}
+- to:
+{{- range $dns.namespaces }}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ . | quote }}
+{{- end }}
+  ports:
+{{- range $dns.ports }}
+    - {protocol: UDP, port: {{ . }}}
+    - {protocol: TCP, port: {{ . }}}
+{{- end }}
+{{- end -}}
+
+{{/*
+Ingress peers for the monitoring namespaces, including the OpenShift
+user-workload Prometheus that scrapes ServiceMonitors in user namespaces.
+*/}}
+{{- define "open-finance-provider.monitoringPeers" -}}
+{{- $peers := list -}}
+{{- range .Values.networkPolicy.monitoringNamespaces -}}
+{{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) -}}
+{{- end -}}
+{{- toYaml $peers -}}
+{{- end -}}
+
 {{- define "open-finance-provider.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
 {{- default (include "open-finance-provider.fullname" .) .Values.serviceAccount.name -}}

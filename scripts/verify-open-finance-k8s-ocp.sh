@@ -53,11 +53,12 @@ test -f "${VERIFY_VALUES}" || {
 
 # expect_render_failure <finding> <assertion> <exact fail message> <helm template args...>
 # A fail-closed guard must reject the render with its documented message.
+# RENDER_CHART selects another chart (default: the provider chart).
 expect_render_failure() {
   local finding="$1" assertion="$2" expected="$3"
   shift 3
   local output
-  if output="$(helm template open-finance-provider "${CHART}" --namespace open-finance "$@" 2>&1)"; then
+  if output="$(helm template open-finance-under-test "${RENDER_CHART:-${CHART}}" --namespace open-finance "$@" 2>&1)"; then
     GATE_FAILURES+=("${finding}: ${assertion}: render unexpectedly succeeded")
   elif ! grep -Fq -- "${expected}" <<<"${output}"; then
     GATE_FAILURES+=("${finding}: ${assertion}: render failed without the message '${expected}'")
@@ -108,6 +109,19 @@ expect_render_failure "D9" "provider allowlist required" \
   "kafkaConnect.configProviderAllowlistPattern is required" \
   --values "${VERIFY_VALUES}" \
   --set kafkaConnect.configProviderAllowlistPattern=
+
+# An empty DNS peer or port list would render an egress rule that admits every
+# destination or every port. The template guard holds even without the schema.
+for dns_field in namespaces ports; do
+  expect_render_failure "D3" "provider DNS ${dns_field} required" \
+    "networkPolicy.dns.${dns_field} must not be empty" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation \
+    --set-json "networkPolicy.dns.${dns_field}=[]"
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D3" "services DNS ${dns_field} required" \
+    "networkPolicy.dns.${dns_field} must not be empty" \
+    --values "${ROOT_DIR}/services/${DEPLOYABLE_SERVICES[0]}/deploy/values.yaml" --skip-schema-validation \
+    --set-json "networkPolicy.dns.${dns_field}=[]"
+done
 
 ruby_status=0
 ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" <<'RUBY' || ruby_status=$?
@@ -449,6 +463,73 @@ assertion("D2", "bounded hook") do |reasons|
     calls.reject { |call| call.match?(/--max-time\s+10\b/) }.each do |call|
       reasons << "#{platform}: curl call without --max-time 10: #{call.split.first(4).join(' ')} ..."
     end
+  end
+end
+
+# D3: one NetworkPolicy rule set serves Kubernetes and OpenShift (ADR-015
+# Consequences and Rejected alternatives; DDD § 8 item 8). DNS egress admits
+# CoreDNS in kube-system and dns-default in openshift-dns on the pod ports 53
+# and 5353 (NetworkPolicy applies after Service DNAT), and every monitoring
+# ingress rule admits the OpenShift user-workload Prometheus.
+ALL_RENDERS = PROVIDER_RENDERS.merge(SERVICE_RENDERS.map { |name, documents| ["services/#{name}", documents] }.to_h).freeze
+DNS_NAMESPACES = %w[kube-system openshift-dns].freeze
+DNS_PORTS = [53, 5353].product(%w[UDP TCP]).map { |port, protocol| [protocol, port] }.freeze
+MONITORING_NAMESPACES = %w[monitoring openshift-monitoring].freeze
+USER_WORKLOAD_MONITORING = "openshift-user-workload-monitoring".freeze
+
+def peer_namespace(peer)
+  return nil unless peer.keys == ["namespaceSelector"] && peer["namespaceSelector"].keys == ["matchLabels"]
+  labels = peer.dig("namespaceSelector", "matchLabels")
+  labels.keys == ["kubernetes.io/metadata.name"] ? labels["kubernetes.io/metadata.name"] : nil
+end
+
+assertion("D3", "DNS portability") do |reasons|
+  ALL_RENDERS.each do |render, documents|
+    policies = resources(documents, "NetworkPolicy")
+    reasons << "#{render}: no NetworkPolicy rendered" if policies.empty?
+    policies.each do |policy|
+      name = policy.dig("metadata", "name")
+      egress = policy.dig("spec", "egress") || []
+      portable = egress.any? do |rule|
+        namespaces = (rule["to"] || []).map { |peer| peer_namespace(peer) }
+        ports = rule_ports(rule)
+        (DNS_NAMESPACES - namespaces).empty? && (DNS_PORTS - ports).empty?
+      end
+      unless portable
+        reasons << "#{render}: NetworkPolicy #{name} has no egress rule to #{DNS_NAMESPACES.join(' and ')} on UDP and TCP 53 and 5353"
+      end
+      egress.each do |rule|
+        namespaces = (rule["to"] || []).map { |peer| peer_namespace(peer) }
+        next if (namespaces & DNS_NAMESPACES).empty?
+        extra = rule_ports(rule) - DNS_PORTS
+        reasons << "#{render}: NetworkPolicy #{name} opens #{extra.inspect} to a DNS namespace" unless extra.empty? && !rule_ports(rule).empty?
+      end
+    end
+  end
+end
+
+assertion("D3", "user-workload monitoring") do |reasons|
+  expected_policies = {
+    "kubernetes" => [FULLNAME, "#{FULLNAME}-connect"],
+    "openshift" => [FULLNAME, "#{FULLNAME}-connect"]
+  }
+  ALL_RENDERS.each do |render, documents|
+    policies = resources(documents, "NetworkPolicy")
+    monitored = []
+    policies.each do |policy|
+      name = policy.dig("metadata", "name")
+      (policy.dig("spec", "ingress") || []).each do |rule|
+        namespaces = (rule["from"] || []).map { |peer| peer_namespace(peer) }
+        next if (namespaces & MONITORING_NAMESPACES).empty?
+        monitored << name
+        ports = rule_ports(rule).map(&:last)
+        unless namespaces.include?(USER_WORKLOAD_MONITORING)
+          reasons << "#{render}: NetworkPolicy #{name} admits monitoring on #{ports.inspect} without #{USER_WORKLOAD_MONITORING}"
+        end
+      end
+    end
+    required = expected_policies.fetch(render) { policies.map { |policy| policy.dig("metadata", "name") } }
+    (required - monitored).each { |name| reasons << "#{render}: NetworkPolicy #{name} admits no monitoring namespace" }
   end
 end
 

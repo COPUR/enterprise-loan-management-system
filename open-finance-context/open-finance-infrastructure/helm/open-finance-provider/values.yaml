@@ -140,6 +140,21 @@ route:
 
 networkPolicy:
   enabled: true
+  # One rule set for Kubernetes and OpenShift (ADR-015): CoreDNS in kube-system
+  # serves on pod port 53, OpenShift dns-default in openshift-dns on 5353.
+  dns:
+    namespaces:
+      - kube-system
+      - openshift-dns
+    ports:
+      - 53
+      - 5353
+  # openshift-user-workload-monitoring scrapes the ServiceMonitors enabled by
+  # values-openshift.yaml.
+  monitoringNamespaces:
+    - monitoring
+    - openshift-monitoring
+    - openshift-user-workload-monitoring
   additionalEgressCidrs: []
 
 topologySpreadConstraints:

@@ -25,25 +25,12 @@ spec:
         - protocol: TCP
           port: 8080
     - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: openshift-monitoring
+        {{- include "open-finance-provider.monitoringPeers" . | nindent 8 }}
       ports:
         - protocol: TCP
           port: 8080
   egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
+    {{- include "open-finance-provider.dnsEgressRule" . | nindent 4 }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -99,22 +86,11 @@ spec:
       ports:
         - {protocol: TCP, port: 8083}
     - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: openshift-monitoring
+        {{- include "open-finance-provider.monitoringPeers" . | nindent 8 }}
       ports:
         - {protocol: TCP, port: 9404}
   egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - {protocol: UDP, port: 53}
-        - {protocol: TCP, port: 53}
+    {{- include "open-finance-provider.dnsEgressRule" . | nindent 4 }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -155,13 +131,7 @@ spec:
       {{- include "open-finance-provider.registrationSelectorLabels" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
   egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - {protocol: UDP, port: 53}
-        - {protocol: TCP, port: 53}
+    {{- include "open-finance-provider.dnsEgressRule" . | nindent 4 }}
     - to:
         - podSelector:
             matchLabels:
