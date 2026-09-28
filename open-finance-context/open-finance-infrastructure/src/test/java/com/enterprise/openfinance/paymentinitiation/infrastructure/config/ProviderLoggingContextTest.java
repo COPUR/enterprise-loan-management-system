@@ -32,6 +32,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProviderLoggingContextTest {
 
     @Test
+    void shouldAttachNoFileAppenderByDefault() {
+        List<Appender<ILoggingEvent>> appenders = rootAppendersWith(Map.of());
+
+        assertThat(appenders).noneMatch(FileAppender.class::isInstance);
+        assertThat(appenders).anyMatch(ConsoleAppender.class::isInstance);
+    }
+
+    @Test
     void shouldAttachNoFileAppenderWhenTheDeploymentClearsTheLogFile() {
         List<Appender<ILoggingEvent>> appenders = rootAppendersWith(Map.of("OPF_LOG_FILE", ""));
 

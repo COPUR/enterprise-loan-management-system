@@ -120,7 +120,8 @@ management:
 
 logging:
   file:
-    name: ${OPF_LOG_FILE:logs/open-finance-provider.json}
+    # Containers log to stdout only (shipped by the platform collector). A file is a local opt-in.
+    name: ${OPF_LOG_FILE:}
   structured:
     format:
       console: ecs
@@ -140,10 +141,12 @@ logging:
         include-common-frames: false
         include-hashes: true
   logback:
+    # Opt-in file worst case (cap + active file) stays inside the pod's bounded /tmp emptyDir.
     rollingpolicy:
-      max-file-size: 100MB
-      max-history: 14
-      total-size-cap: 5GB
+      max-file-size: ${OPF_LOG_MAX_FILE_SIZE:50MB}
+      max-history: ${OPF_LOG_MAX_HISTORY:3}
+      total-size-cap: ${OPF_LOG_TOTAL_SIZE_CAP:256MB}
+      clean-history-on-start: true
 
 server:
   shutdown: graceful
