@@ -102,13 +102,18 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
     @Test
     void shouldCommitAggregateOutboxAndIdempotencyTogetherUnderTheBoundTenant() {
         double reservedBefore = reserved();
+        String interactionId = UUID.randomUUID().toString();
 
         PaymentResult result;
         MDC.put("tenantId", "attacker");
+        MDC.put("correlationId", interactionId);
         try {
-            result = paymentInitiationUseCase.submitPayment(command("KEY-HAPPY", "{\"amount\":\"100.00\"}", null));
+            result = paymentInitiationUseCase.submitPayment(command(
+                    "KEY-HAPPY", "{\"amount\":\"100.00\"}", null, DEBTOR, AMOUNT, interactionId
+            ));
         } finally {
             MDC.remove("tenantId");
+            MDC.remove("correlationId");
         }
 
         String paymentId = result.paymentId();
@@ -120,6 +125,9 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
         assertThat(outboxText("tenant_id", paymentId))
                 .as("the outbox tenant is the deployment binding, never the request MDC")
                 .isEqualTo("tenant-it");
+        assertThat(outboxText("correlation_id", paymentId))
+                .as("the validated X-FAPI-Interaction-ID the filter put in MDC is the outbox correlation id")
+                .isEqualTo(interactionId);
         assertThat(outboxText("jsonb_typeof(payload -> 'occurredAt')", paymentId)).isEqualTo("string");
         assertThat(outboxText("jsonb_typeof(payload -> 'requestedExecutionDate')", paymentId)).isEqualTo("null");
         assertThat(outboxText("jsonb_typeof(payload -> 'amount')", paymentId)).isEqualTo("number");
