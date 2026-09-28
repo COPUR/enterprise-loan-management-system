@@ -90,13 +90,14 @@ public class ConsentManagementService implements ConsentManagementUseCase {
     }
 
     @Override
-    public boolean hasActiveConsentForScopes(String consentId, Set<String> requiredScopes) {
-        if (consentId == null || consentId.isBlank()) {
+    public boolean canIssueAuthorizationCode(String consentId, String participantId, Set<String> requiredScopes) {
+        if (consentId == null || consentId.isBlank() || participantId == null || participantId.isBlank()) {
             return false;
         }
         return consentStore.findById(consentId)
                 .map(this::refreshExpiryState)
                 .filter(consent -> consent.getStatus() == ConsentStatus.AUTHORIZED)
+                .filter(consent -> consent.getParticipantId().equals(participantId))
                 .map(consent -> consent.coversScopes(requiredScopes))
                 .orElse(false);
     }

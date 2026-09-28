@@ -46,7 +46,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "openfinance.consent.persistence.mode=inmemory",
                 "openfinance.outbox.enabled=false",
                 "openfinance.internal.tokens.storage=memory",
-                "openfinance.internal.secrets.storage=memory"
+                "openfinance.internal.secrets.storage=memory",
+                "openfinance.security.oauth2.embedded-authorization-server-enabled=true",
+                "openfinance.security.oauth2.clients[0].client-id=mobile-app",
+                "openfinance.security.oauth2.clients[0].participant-id=TPP-PKCE-01",
+                "openfinance.security.oauth2.clients[0].redirect-uris[0]=https://tpp.example/callback"
         }
 )
 @AutoConfigureMockMvc(addFilters = false)
@@ -126,6 +130,22 @@ class PkceAuthorizationApiIntegrationTest {
                         .param("redirect_uri", "https://tpp.example/callback"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("invalid_grant"));
+    }
+
+    @Test
+    void oauthErrorUsesErrorDescriptionField() throws Exception {
+        mockMvc.perform(get("/oauth2/authorize")
+                        .queryParam("response_type", "code")
+                        .queryParam("client_id", "mobile-app")
+                        .queryParam("redirect_uri", "https://tpp.example/callback")
+                        .queryParam("scope", "ReadAccounts")
+                        .queryParam("consent_id", "CONSENT-UNKNOWN")
+                        .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                        .queryParam("code_challenge_method", "plain"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_request"))
+                .andExpect(jsonPath("$.error_description").isString())
+                .andExpect(jsonPath("$.errorDescription").doesNotExist());
     }
 
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder withSecurityHeaders(

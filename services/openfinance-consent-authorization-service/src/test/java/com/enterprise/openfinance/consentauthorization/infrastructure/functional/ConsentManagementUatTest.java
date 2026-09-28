@@ -51,7 +51,11 @@ import static org.hamcrest.Matchers.notNullValue;
                 "openfinance.consent.persistence.mode=inmemory",
                 "openfinance.outbox.enabled=false",
                 "openfinance.internal.tokens.storage=memory",
-                "openfinance.internal.secrets.storage=memory"
+                "openfinance.internal.secrets.storage=memory",
+                "openfinance.security.oauth2.embedded-authorization-server-enabled=true",
+                "openfinance.security.oauth2.clients[0].client-id=uat-mobile-client",
+                "openfinance.security.oauth2.clients[0].participant-id=TPP-UAT-PKCE",
+                "openfinance.security.oauth2.clients[0].redirect-uris[0]=https://tpp.example/callback"
         }
 )
 class ConsentManagementUatTest {

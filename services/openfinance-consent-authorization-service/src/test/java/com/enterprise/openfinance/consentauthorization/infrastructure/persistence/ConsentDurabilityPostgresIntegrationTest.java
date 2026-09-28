@@ -62,7 +62,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.security.oauth2.resourceserver.jwt.audiences=consent-api-test",
         "openfinance.security.resource-server.required-scope=consents",
         "openfinance.security.resource-server.first-party-client-ids=consent-portal-test",
-        "openfinance.security.resource-server.authorize-required-acr=urn:test:acr:sca"
+        "openfinance.security.resource-server.authorize-required-acr=urn:test:acr:sca",
+        "openfinance.security.oauth2.embedded-authorization-server-enabled=true",
+        "openfinance.security.oauth2.clients[0].client-id=regulated-tpp",
+        "openfinance.security.oauth2.clients[0].participant-id=TPP-REGULATED",
+        "openfinance.security.oauth2.clients[0].redirect-uris[0]=https://tpp.example/callback"
 })
 class ConsentDurabilityPostgresIntegrationTest {
 

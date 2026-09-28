@@ -148,13 +148,29 @@ class ConsentManagementServiceTest {
 
         service.authorizeConsent(consent.getConsentId());
 
-        assertThat(service.hasActiveConsentForScopes(consent.getConsentId(), Set.of("read_accounts")))
+        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_accounts")))
                 .isTrue();
-        assertThat(service.hasActiveConsentForScopes(consent.getConsentId(), Set.of("read_transactions")))
+        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_transactions")))
                 .isFalse();
 
         service.revokeConsent(consent.getConsentId(), "Customer requested revocation");
-        assertThat(service.hasActiveConsentForScopes(consent.getConsentId(), Set.of("read_accounts")))
+        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_accounts")))
+                .isFalse();
+    }
+
+    @Test
+    void shouldDenyAuthorizationCodeForConsentHeldByAnotherParticipant() {
+        InMemoryStore store = new InMemoryStore();
+        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                "CUST-3005", "TPP-02", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)));
+        service.authorizeConsent(consent.getConsentId());
+
+        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-OTHER", Set.of("read_accounts")))
+                .isFalse();
+        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), " ", Set.of("read_accounts")))
+                .isFalse();
+        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), null, Set.of("read_accounts")))
                 .isFalse();
     }
 
@@ -163,8 +179,9 @@ class ConsentManagementServiceTest {
         ConsentStore store = new InMemoryStore();
         ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
 
-        assertThatCode(() -> assertThat(service.hasActiveConsentForScopes(
+        assertThatCode(() -> assertThat(service.canIssueAuthorizationCode(
                 "CONSENT-UNKNOWN",
+                "TPP-01",
                 Set.of("read_accounts")
         )).isFalse()).doesNotThrowAnyException();
     }
@@ -174,7 +191,7 @@ class ConsentManagementServiceTest {
         ConsentStore store = new InMemoryStore();
         ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
 
-        assertThat(service.hasActiveConsentForScopes(" ", Set.of("read_accounts"))).isFalse();
+        assertThat(service.canIssueAuthorizationCode(" ", "TPP-01", Set.of("read_accounts"))).isFalse();
     }
 
     private static final class InMemoryStore implements ConsentStore {

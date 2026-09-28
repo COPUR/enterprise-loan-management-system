@@ -3,6 +3,7 @@ package com.enterprise.openfinance.consentauthorization.infrastructure.config;
 import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAccessDeniedHandler;
 import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAuthenticationEntryPoint;
 import jakarta.servlet.DispatcherType;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.JwkSetUriJwtDecoderBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -22,7 +23,8 @@ import java.util.List;
 /**
  * Security filter chains for the consent service, ordered from the most specific path to a deny-by-default
  * fallback. The internal API chain ({@code /internal/**}, order 1) lives in
- * {@code InternalSecurityConfiguration}.
+ * {@code InternalSecurityConfiguration}. The embedded authorization-server chain (order 3) exists only when that
+ * server is enabled; otherwise {@code /oauth2/**} is denied like any other unmapped path.
  * <p>
  * {@code /open-finance/**} is a stateless OAuth 2.0 resource server that accepts only DPoP-bound JWTs
  * (RFC 9449) from the configured issuer and audience and requires the configured scope. The bearer token
@@ -63,6 +65,30 @@ public class OpenFinanceSecurityConfiguration {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(entryPoint)
                         .accessDeniedHandler(new OpenFinanceAccessDeniedHandler(objectMapper)))
+                .headers(Customizer.withDefaults());
+        return http.build();
+    }
+
+    /**
+     * OAuth protocol endpoints of the embedded authorization server (non-production, ADR-015 exception only).
+     * They carry no access token, so the chain permits them; the controls are the client registry, exact
+     * redirect matching, PKCE and the consent binding in the authorization-code service.
+     */
+    @Bean
+    @Order(3)
+    @ConditionalOnProperty(
+            prefix = "openfinance.security.oauth2",
+            name = "embedded-authorization-server-enabled",
+            havingValue = "true")
+    public SecurityFilterChain embeddedAuthorizationServerFilterChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher("/oauth2/authorize", "/oauth2/token")
+                .csrf(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                 .headers(Customizer.withDefaults());
         return http.build();
     }

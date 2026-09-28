@@ -19,5 +19,9 @@ public interface ConsentManagementUseCase {
 
     Optional<Consent> revokeConsent(String consentId, String reason);
 
-    boolean hasActiveConsentForScopes(String consentId, Set<String> requiredScopes);
+    /**
+     * Whether an authorization code may be issued to the given participant's client: the consent must be
+     * authorized, still active, held by that participant and cover the requested scopes.
+     */
+    boolean canIssueAuthorizationCode(String consentId, String participantId, Set<String> requiredScopes);
 }
