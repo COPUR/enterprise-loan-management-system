@@ -140,10 +140,18 @@ jacocoTestCoverageVerification {
     }
 }
 
+// networknt declares slf4j-api at compile scope, but Connect loads org.slf4j parent-first, so the
+// whole artifact (classes, pom metadata, licence) stays out of the plugin.
+def pluginClasspath = configurations.runtimeClasspath.incoming.artifactView {
+    componentFilter { component ->
+        !(component instanceof ModuleComponentIdentifier && component.group == 'org.slf4j')
+    }
+}.files
+
 jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from {
-        configurations.runtimeClasspath.collect { dependency ->
+        pluginClasspath.collect { dependency ->
             dependency.isDirectory() ? dependency : zipTree(dependency)
         }
     }
@@ -153,5 +161,24 @@ jar {
     }
 }
 
+// The Connect runtime provides org.apache.kafka and org.slf4j; a copy in the plugin is dead weight
+// and would misstate the plugin's SBOM (HLD 18.4).
+def verifyPluginJar = tasks.register('verifyPluginJar') {
+    description = 'Fails when the plugin jar bundles classes or metadata of runtime-provided libraries.'
+    group = 'verification'
+    def pluginJar = tasks.named('jar').flatMap { it.archiveFile }
+    inputs.file(pluginJar).withPropertyName('pluginJar').withPathSensitivity(PathSensitivity.NONE)
+    doLast {
+        def providedPrefixes = ['org/apache/kafka/', 'org/slf4j/', 'META-INF/maven/org.apache.kafka/', 'META-INF/maven/org.slf4j/']
+        def bundled = new java.util.zip.ZipFile(pluginJar.get().asFile).withCloseable { zip ->
+            zip.entries().collect { it.name }.findAll { name -> providedPrefixes.any { name.startsWith(it) } }
+        }
+        if (!bundled.isEmpty()) {
+            throw new GradleException("Plugin jar bundles ${bundled.size()} runtime-provided entries, e.g. ${bundled.take(3)}")
+        }
+    }
+}
+
 check.dependsOn jacocoTestCoverageVerification
 check.dependsOn testing.suites.connectorChainTest
+check.dependsOn verifyPluginJar
