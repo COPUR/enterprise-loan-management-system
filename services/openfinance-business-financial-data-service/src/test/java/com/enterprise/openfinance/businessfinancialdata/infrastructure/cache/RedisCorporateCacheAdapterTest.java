@@ -10,6 +10,7 @@ import com.enterprise.openfinance.businessfinancialdata.domain.model.CorporateTr
 import com.enterprise.openfinance.businessfinancialdata.infrastructure.config.CorporateCacheProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -34,7 +36,9 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -280,6 +284,66 @@ class RedisCorporateCacheAdapterTest {
         assertThat(warnings()).hasSize(2);
     }
 
+    @Test
+    void shouldTreatRedisReadFailureAsCacheMiss() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+
+        assertThat(adapter(redisTemplate, FIXED_CLOCK).getAccounts("key-1", Instant.now(FIXED_CLOCK))).isEmpty();
+        assertThat(fallbackCount("accounts", "read", "redis_error")).isEqualTo(1.0);
+        verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    void shouldTreatRedisTimeoutAsCacheMissWithTimeoutReason() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TRANSACTIONS_KEY)).thenThrow(new QueryTimeoutException("simulated"));
+
+        assertThat(adapter(redisTemplate, FIXED_CLOCK).getTransactions("tx-key", Instant.now(FIXED_CLOCK))).isEmpty();
+        assertThat(fallbackCount("transactions", "read", "timeout")).isEqualTo(1.0);
+        verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    void shouldSkipCacheWriteWhenRedisWriteFails() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        doThrow(new RedisConnectionFailureException("simulated outage"))
+                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+        RedisCorporateCacheAdapter adapter = adapter(redisTemplate, FIXED_CLOCK);
+        CorporateAccountListResult payload = new CorporateAccountListResult(List.of(), false);
+
+        assertThatCode(() -> adapter.putAccounts("key-1", payload, Instant.now(FIXED_CLOCK).plusSeconds(30)))
+                .doesNotThrowAnyException();
+        assertThat(fallbackCount("accounts", "write", "redis_error")).isEqualTo(1.0);
+    }
+
+    /**
+     * The stubbed mapper is a fault-injection seam: the default Jackson 3 mapper serializes these records without
+     * failing, so a serialization failure cannot be produced with real values.
+     */
+    @Test
+    void shouldSkipCacheWriteWhenPayloadCannotBeSerialized() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        ObjectMapper failingMapper = mock(ObjectMapper.class);
+        when(failingMapper.writeValueAsString(any())).thenThrow(new SimulatedJacksonException());
+        RedisCorporateCacheAdapter adapter =
+                new RedisCorporateCacheAdapter(redisTemplate, failingMapper, properties(), FIXED_CLOCK, registry);
+        CorporateAccountListResult payload = new CorporateAccountListResult(List.of(), false);
+
+        assertThatCode(() -> adapter.putAccounts("key-1", payload, Instant.now(FIXED_CLOCK).plusSeconds(30)))
+                .doesNotThrowAnyException();
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(fallbackCount("accounts", "write", "serialization")).isEqualTo(1.0);
+    }
+
     private RedisCorporateCacheAdapter adapter(StringRedisTemplate redisTemplate, Clock clock) {
         return new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties(), clock, registry);
     }
@@ -316,6 +380,13 @@ class RedisCorporateCacheAdapterTest {
                 .findAndAddModules()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .build();
+    }
+
+    private static final class SimulatedJacksonException extends JacksonException {
+
+        private SimulatedJacksonException() {
+            super("simulated");
+        }
     }
 
     private static final class MutableClock extends Clock {

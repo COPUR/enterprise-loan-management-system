@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,9 +37,13 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -126,6 +131,20 @@ class RedisAisCacheFallbackTest {
         assertThat(result.cacheHit()).isFalse();
         assertThat(result.balances()).hasSize(1);
         verify(redisTemplate).delete(BALANCES_KEY);
+    }
+
+    @Test
+    void shouldServeFromReadModelWhenRedisIsUnavailable() {
+        when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        doThrow(new RedisConnectionFailureException("simulated outage"))
+                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+        when(accountReadPort.findByPsuId("PSU-001")).thenReturn(List.of(account("ACC-001"), account("ACC-002")));
+
+        AccountListResult result = service.listAccounts(new ListAccountsQuery("CONS-AIS-001", "TPP-001", "ix-3"));
+
+        assertThat(result.cacheHit()).isFalse();
+        assertThat(result.accounts()).extracting(AccountSnapshot::accountId).containsExactly("ACC-001", "ACC-002");
+        verify(redisTemplate, never()).delete(anyString());
     }
 
     private static AisConsentContext fullConsent() {

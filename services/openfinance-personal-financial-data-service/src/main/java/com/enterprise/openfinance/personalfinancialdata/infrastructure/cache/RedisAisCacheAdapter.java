@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -34,9 +35,12 @@ public class RedisAisCacheAdapter implements AisCachePort {
     private static final String ACCOUNTS_NAMESPACE = "accounts";
     private static final String BALANCES_NAMESPACE = "balances";
     private static final String OPERATION_READ = "read";
+    private static final String OPERATION_WRITE = "write";
     private static final String OPERATION_EVICT = "evict";
     private static final String REASON_DESERIALIZATION = "deserialization";
+    private static final String REASON_SERIALIZATION = "serialization";
     private static final String REASON_REDIS_ERROR = "redis_error";
+    private static final String REASON_TIMEOUT = "timeout";
     private static final String NULL_PAYLOAD_ERROR_TYPE = "NullPayload";
     private static final long WARNING_INTERVAL_MILLIS = Duration.ofSeconds(60).toMillis();
     private static final long NEVER_WARNED = Long.MIN_VALUE;
@@ -84,7 +88,14 @@ public class RedisAisCacheAdapter implements AisCachePort {
 
     private <T> Optional<T> get(String namespace, String key, JavaType targetType) {
         String cacheKey = composeKey(namespace, key);
-        String payload = redisTemplate.opsForValue().get(cacheKey);
+        String payload;
+        try {
+            payload = redisTemplate.opsForValue().get(cacheKey);
+        } catch (DataAccessException exception) {
+            // Redis unavailable or slow: a miss without eviction, answered by the read model (HLD 15.3, 19.2).
+            recordFallback(namespace, OPERATION_READ, reasonFor(exception), exception.getClass().getSimpleName());
+            return Optional.empty();
+        }
         if (payload == null || payload.isBlank()) {
             return Optional.empty();
         }
@@ -111,13 +122,17 @@ public class RedisAisCacheAdapter implements AisCachePort {
         try {
             redisTemplate.delete(cacheKey);
         } catch (DataAccessException exception) {
-            recordFallback(namespace, OPERATION_EVICT, REASON_REDIS_ERROR, exception.getClass().getSimpleName());
+            recordFallback(namespace, OPERATION_EVICT, reasonFor(exception), exception.getClass().getSimpleName());
         }
+    }
+
+    private static String reasonFor(DataAccessException exception) {
+        return exception instanceof QueryTimeoutException ? REASON_TIMEOUT : REASON_REDIS_ERROR;
     }
 
     private void recordFallback(String namespace, String operation, String reason, String errorType) {
         meterRegistry.counter(FALLBACK_METRIC, "cache", namespace, "operation", operation, "reason", reason).increment();
-        if (REASON_REDIS_ERROR.equals(reason)) {
+        if (REASON_REDIS_ERROR.equals(reason) || REASON_TIMEOUT.equals(reason)) {
             LOGGER.debug("Redis cache {} failed; continuing without cache [cache={}, errorType={}]",
                     operation, namespace, errorType);
         } else if (isWarningDue(namespace)) {
@@ -139,19 +154,22 @@ public class RedisAisCacheAdapter implements AisCachePort {
         if (ttl.isNegative() || ttl.isZero()) {
             return;
         }
-        String payload = serialize(value);
-        redisTemplate.opsForValue().set(composeKey(namespace, key), payload, ttl);
+        String payload;
+        try {
+            payload = objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            recordFallback(namespace, OPERATION_WRITE, REASON_SERIALIZATION, exception.getClass().getSimpleName());
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(composeKey(namespace, key), payload, ttl);
+        } catch (DataAccessException exception) {
+            // Cache writes are best-effort: count the failure and continue (HLD 15.3).
+            recordFallback(namespace, OPERATION_WRITE, reasonFor(exception), exception.getClass().getSimpleName());
+        }
     }
 
     private String composeKey(String namespace, String key) {
         return properties.getKeyPrefix() + ':' + namespace + ':' + key;
-    }
-
-    private String serialize(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JacksonException exception) {
-            throw new IllegalStateException("Unable to serialize cache payload", exception);
-        }
     }
 }

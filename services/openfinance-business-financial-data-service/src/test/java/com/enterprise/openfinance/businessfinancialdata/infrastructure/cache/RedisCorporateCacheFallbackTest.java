@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.json.JsonMapper;
@@ -39,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -129,6 +131,24 @@ class RedisCorporateCacheFallbackTest {
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(redisTemplate).delete(BALANCES_KEY);
         verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+    }
+
+    @Test
+    void shouldServeFromReadModelWhenRedisIsUnavailable() {
+        when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        doThrow(new RedisConnectionFailureException("simulated outage"))
+                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+        when(accountReadPort.findByCorporateId("CORP-001")).thenReturn(List.of(
+                account("ACC-M-001", null, false),
+                account("ACC-V-101", "ACC-M-001", true)
+        ));
+
+        CorporateAccountListResult result =
+                service.listAccounts(new ListCorporateAccountsQuery("CONS-TRSY-001", "TPP-001", "ix-3", true, null));
+
+        assertThat(result.cacheHit()).isFalse();
+        assertThat(result.accounts()).extracting(CorporateAccountSnapshot::accountId).containsExactly("ACC-M-001", "ACC-V-101");
+        verify(redisTemplate, never()).delete(anyString());
     }
 
     private static CorporateConsentContext fullConsent() {

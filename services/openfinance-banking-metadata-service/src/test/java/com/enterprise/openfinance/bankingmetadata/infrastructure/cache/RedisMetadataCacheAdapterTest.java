@@ -7,17 +7,21 @@ import ch.qos.logback.core.read.ListAppender;
 import com.enterprise.openfinance.bankingmetadata.domain.model.AccountSchemeMetadata;
 import com.enterprise.openfinance.bankingmetadata.domain.model.GeoLocation;
 import com.enterprise.openfinance.bankingmetadata.domain.model.MetadataItemResult;
+import com.enterprise.openfinance.bankingmetadata.domain.model.MetadataListResult;
+import com.enterprise.openfinance.bankingmetadata.domain.model.PartyMetadata;
 import com.enterprise.openfinance.bankingmetadata.domain.model.MetadataQueryResult;
 import com.enterprise.openfinance.bankingmetadata.domain.model.TransactionMetadata;
 import com.enterprise.openfinance.bankingmetadata.infrastructure.config.MetadataCacheProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -37,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -268,6 +273,60 @@ class RedisMetadataCacheAdapterTest {
         assertThat(warnings()).hasSize(2);
     }
 
+    @Test
+    void shouldTreatRedisReadFailureAsCacheMiss() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(PARTIES_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+
+        assertThat(adapter(FIXED_CLOCK).getParties("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        assertThat(fallbackCount("parties", "read", "redis_error")).isEqualTo(1.0);
+        verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    void shouldTreatRedisTimeoutAsCacheMissWithTimeoutReason() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNT_KEY)).thenThrow(new QueryTimeoutException("simulated"));
+
+        assertThat(adapter(FIXED_CLOCK).getAccount("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        assertThat(fallbackCount("account", "read", "timeout")).isEqualTo(1.0);
+        verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    void shouldSkipCacheWriteWhenRedisWriteFails() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        doThrow(new RedisConnectionFailureException("simulated outage"))
+                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+        RedisMetadataCacheAdapter adapter = adapter(FIXED_CLOCK);
+        MetadataListResult<PartyMetadata> parties = new MetadataListResult<>(List.of(), false);
+
+        assertThatCode(() -> adapter.putParties("consent:1", parties, Instant.now(FIXED_CLOCK).plusSeconds(30)))
+                .doesNotThrowAnyException();
+        assertThat(fallbackCount("parties", "write", "redis_error")).isEqualTo(1.0);
+    }
+
+    /**
+     * The stubbed mapper is a fault-injection seam: the default Jackson 3 mapper serializes these records without
+     * failing, so a serialization failure cannot be produced with real values.
+     */
+    @Test
+    void shouldSkipCacheWriteWhenPayloadCannotBeSerialized() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        ObjectMapper failingMapper = mock(ObjectMapper.class);
+        when(failingMapper.writeValueAsString(any())).thenThrow(new SimulatedJacksonException());
+        MetadataCacheProperties properties = new MetadataCacheProperties();
+        properties.setKeyPrefix("test:metadata");
+        RedisMetadataCacheAdapter adapter = new RedisMetadataCacheAdapter(redisTemplate, failingMapper, properties, FIXED_CLOCK, registry);
+        MetadataItemResult<AccountSchemeMetadata> account =
+                new MetadataItemResult<>(new AccountSchemeMetadata("ACC-1", "IBAN", null), false);
+
+        assertThatCode(() -> adapter.putAccount("consent:1", account, Instant.now(FIXED_CLOCK).plusSeconds(30)))
+                .doesNotThrowAnyException();
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(fallbackCount("account", "write", "serialization")).isEqualTo(1.0);
+    }
+
     private RedisMetadataCacheAdapter adapter(Clock clock) {
         MetadataCacheProperties properties = new MetadataCacheProperties();
         properties.setKeyPrefix("test:metadata");
@@ -297,6 +356,13 @@ class RedisMetadataCacheAdapterTest {
             assertThat(event.getFormattedMessage()).doesNotContain(forbidden);
             assertThat(Arrays.toString(event.getArgumentArray())).doesNotContain(forbidden);
         });
+    }
+
+    private static final class SimulatedJacksonException extends JacksonException {
+
+        private SimulatedJacksonException() {
+            super("simulated");
+        }
     }
 
     private static final class MutableClock extends Clock {

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -132,6 +134,21 @@ class RedisMetadataCacheFallbackTest {
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(redisTemplate).delete(PARTIES_KEY);
         verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+    }
+
+    @Test
+    void shouldServeFromReadModelWhenRedisIsUnavailable() {
+        when(valueOperations.get(ACCOUNT_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        doThrow(new RedisConnectionFailureException("simulated outage"))
+                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+        when(accountReadPort.findByAccountId("ACC-001")).thenReturn(Optional.of(new AccountSchemeMetadata("ACC-001", "IBAN", null)));
+
+        MetadataItemResult<AccountSchemeMetadata> result =
+                service.getAccountMetadata(new GetAccountMetadataQuery("CONS-META-001", "TPP-001", "ACC-001", "ix-3"));
+
+        assertThat(result.cacheHit()).isFalse();
+        assertThat(result.item().schemeName()).isEqualTo("IBAN");
+        verify(redisTemplate, never()).delete(anyString());
     }
 
     private static MetadataConsentContext consent() {
