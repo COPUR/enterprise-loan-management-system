@@ -1,0 +1,167 @@
+# promtool unit tests for open-finance-alerts.yml, run by
+# scripts/verify-open-finance-observability.sh:
+#   promtool test rules rules/tests/open-finance-alerts.test.yml
+# This folder is not matched by the Prometheus rule_files glob
+# (/etc/prometheus/rules/*.yml).
+#
+# Logical-slot WAL retention (HLD § 21.1 and § 21.3; UAE-C04): 512 MiB warning,
+# 1 GiB critical, per slot, for both Open Finance slots; invalidation and a
+# missing slot series page as well.
+rule_files:
+  - ../open-finance-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 400 MiB on both slots: no alert. A slot outside the Open Finance naming
+  # scope retaining 2 GiB does not page either.
+  - name: WAL retention below the warning threshold
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="reporting_replica", slot_type="physical"}'
+        values: '2147483648x20'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotWalRetentionHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotInvalidatedOrUnreserved
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+
+  # 700 MiB on the consent slot: the warning only, after 10 minutes.
+  - name: WAL retention above the warning threshold
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '734003200x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: postgres
+              slot_name: open_finance_consent_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_consent_outbox_v1 retains more than 512 MiB WAL
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionHigh
+        exp_alerts: []
+
+  # 2 GiB on the outbox slot: warning and critical.
+  - name: WAL retention above the critical threshold
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '2147483648x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: postgres
+              slot_name: open_finance_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_outbox_v1 retains more than 512 MiB WAL
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_outbox_v1 retains more than 1 GiB WAL
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+  # An invalidated slot (wal_status lost, restart_lsn NULL, so the exporter
+  # reports -1 retained bytes) and an unreserved slot page; the series stays
+  # present, so the retention alerts cannot resolve as a false recovery.
+  - name: slot invalidated or unreserved
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '-1x10'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '1x10'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '0x10'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x10'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '0x10'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PostgreSQLLogicalSlotInvalidatedOrUnreserved
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_consent_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_consent_outbox_v1 is lost or unreserved; its WAL is no longer guaranteed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_outbox_v1 is lost or unreserved; its WAL is no longer guaranteed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+      - eval_time: 2m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts: []
+
+  # The consent slot series is missing: absent() pages after 10 minutes.
+  - name: consent slot series missing
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_consent_outbox_v1
+            exp_annotations:
+              summary: No WAL retention metric for Open Finance logical slot open_finance_consent_outbox_v1
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention

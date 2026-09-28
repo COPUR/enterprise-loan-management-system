@@ -79,14 +79,53 @@ groups:
           summary: Debezium CDC source lag exceeds 30 seconds
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#debezium-lag
 
+      # Logical-slot WAL retention for open_finance_outbox_v1 and
+      # open_finance_consent_outbox_v1, from monitoring/postgres-exporter/queries.yml
+      # (HLD § 21.3; UAE-C04). The thresholds stay well below max_slot_wal_keep_size.
+      - alert: PostgreSQLLogicalSlotWalRetentionWarning
+        expr: max by (slot_name) (pg_replication_slots_retained_wal_bytes{slot_name=~"open_finance_.*_v1"}) > 536870912
+        for: 10m
+        labels:
+          severity: warning
+          service: postgres
+        annotations:
+          summary: Open Finance logical slot {{ $labels.slot_name }} retains more than 512 MiB WAL
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
       - alert: PostgreSQLLogicalSlotWalRetentionHigh
-        expr: max(pg_replication_slots_retained_wal_bytes{slot_name="open_finance_outbox_v1"}) > 1073741824
+        expr: max by (slot_name) (pg_replication_slots_retained_wal_bytes{slot_name=~"open_finance_.*_v1"}) > 1073741824
         for: 10m
         labels:
           severity: critical
           service: postgres
         annotations:
-          summary: Open Finance logical slot retains more than 1 GiB WAL
+          summary: Open Finance logical slot {{ $labels.slot_name }} retains more than 1 GiB WAL
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+      - alert: PostgreSQLLogicalSlotInvalidatedOrUnreserved
+        expr: |
+          max by (slot_name) (pg_replication_slots_wal_status_lost{slot_name=~"open_finance_.*_v1"}) == 1
+          or
+          max by (slot_name) (pg_replication_slots_wal_status_unreserved{slot_name=~"open_finance_.*_v1"}) == 1
+        for: 1m
+        labels:
+          severity: critical
+          service: postgres
+        annotations:
+          summary: Open Finance logical slot {{ $labels.slot_name }} is lost or unreserved; its WAL is no longer guaranteed
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+      - alert: PostgreSQLLogicalSlotMissing
+        expr: |
+          absent(pg_replication_slots_retained_wal_bytes{slot_name="open_finance_outbox_v1"})
+          or
+          absent(pg_replication_slots_retained_wal_bytes{slot_name="open_finance_consent_outbox_v1"})
+        for: 10m
+        labels:
+          severity: critical
+          service: postgres
+        annotations:
+          summary: No WAL retention metric for Open Finance logical slot {{ $labels.slot_name }}
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
 
       - alert: HikariPoolPendingConnections

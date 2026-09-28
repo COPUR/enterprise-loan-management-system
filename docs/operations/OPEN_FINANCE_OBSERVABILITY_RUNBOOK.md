@@ -95,10 +95,31 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
 ### WAL Retention
 
-1. Check whether `open_finance_outbox_v1` is active and whether `confirmed_flush_lsn` advances.
+The provider slot `open_finance_outbox_v1` and the consent slot `open_finance_consent_outbox_v1` are both monitored. `monitoring/postgres-exporter/queries.yml` emits, per `slot_name`:
+
+| Metric | Meaning |
+|---|---|
+| `pg_replication_slots_retained_wal_bytes` | Current LSN minus `restart_lsn`; `-1` when `restart_lsn` is NULL (an invalidated slot) |
+| `pg_replication_slots_confirmed_flush_lag_bytes` | Current LSN minus `confirmed_flush_lsn` (confirmed LSN progress); `-1` when NULL |
+| `pg_replication_slots_safe_wal_size` | WAL bytes that can still be written before `max_slot_wal_keep_size` invalidates the slot; NaN when lost |
+| `pg_replication_slots_wal_status_{reserved,extended,unreserved,lost}` | 1 for the current `wal_status` |
+| `pg_replication_slots_active` | 1 while a connector task reads the slot |
+
+| Alert | Condition | Severity |
+|---|---|---|
+| `PostgreSQLLogicalSlotWalRetentionWarning` | Retained WAL above 512 MiB for 10 minutes | warning |
+| `PostgreSQLLogicalSlotWalRetentionHigh` | Retained WAL above 1 GiB for 10 minutes | critical |
+| `PostgreSQLLogicalSlotInvalidatedOrUnreserved` | `wal_status` is `lost` or `unreserved` for 1 minute | critical |
+| `PostgreSQLLogicalSlotMissing` | No series for one of the two slots for 10 minutes | critical |
+
+In the local stack, `docker-compose.yml` registers only the provider connector, so `PostgreSQLLogicalSlotMissing` fires for `open_finance_consent_outbox_v1` until the consent connector is registered.
+
+1. Check whether the slot is active, whether `confirmed_flush_lag_bytes` shrinks, and how much `safe_wal_size` remains.
 2. Correlate retained WAL growth with Debezium source lag and connector task state.
 3. Restore CDC before pruning any outbox data. Table cleanup does not release WAL retained by a stalled slot.
-4. Never drop the production replication slot without an approved recovery and resnapshot plan.
+4. `unreserved` means the next checkpoint may invalidate the slot. Restore the connector at once and prepare the incident plan.
+5. A `lost` (invalidated) slot has stopped guaranteeing its WAL. Invoke the approved resnapshot and reconciliation procedure: reconcile outbox event IDs against Kafka and inbox evidence (deployment guide § 11). Never drop, recreate, or rewind a production slot or connector offsets ad hoc.
+6. A missing slot series means the slot, the connector registration, or the exporter is gone. Check the exporter scrape before assuming the slot was dropped. Do not recreate a slot without the approved recovery and resnapshot plan.
 
 ### Database Pool
 

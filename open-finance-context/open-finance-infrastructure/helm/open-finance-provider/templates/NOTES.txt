@@ -2,7 +2,8 @@ Open Finance provider resources have been rendered for {{ .Release.Namespace }}.
 
 Required before rollout:
   1. Create Secret {{ .Values.existingSecret.name }} with database credentials, optional Redis password, and PII hash salt.
-  2. Provision PostgreSQL with logical replication and the open_finance.event_outbox migrations.
+  2. Provision PostgreSQL with logical replication, a bounded approved max_slot_wal_keep_size, and the open_finance.event_outbox migrations.
+     Deploy monitoring/postgres-exporter/queries.yml and the WAL retention rules; this chart ships no PrometheusRule.
   3. Provision Kafka topics with replication.factor >= 3 and min.insync.replicas >= 2.
   4. Build and push both the provider and Kafka Connect SMT images referenced by this release.
   5. Set networkPolicy.identityEgress (required) to the identity provider namespace(s) or approved CIDRs serving OIDC discovery and JWKS for identity.issuerUri,

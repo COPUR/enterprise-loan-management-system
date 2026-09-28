@@ -1,0 +1,60 @@
+# postgres_exporter extended query, loaded through PG_EXPORTER_EXTEND_QUERY_PATH
+# (docker-compose.yml postgres-exporter). Metric names are
+# pg_replication_slots_<column>; the WAL retention alerts in
+# monitoring/prometheus/rules/open-finance-alerts.yml use them (HLD § 21.1 and
+# § 21.3; UAE-C04). Production monitoring deploys the same query.
+#
+# Every slot is reported, including an invalidated one: when wal_status is lost,
+# restart_lsn is NULL, so retained_wal_bytes is -1 and wal_status_lost is 1
+# instead of the series disappearing. confirmed_flush_lag_bytes is -1 when
+# confirmed_flush_lsn is NULL (physical or lost slots). safe_wal_size is NULL
+# (scraped as NaN) for a lost slot or when max_slot_wal_keep_size is -1.
+# The exporter role needs pg_monitor visibility of pg_replication_slots.
+pg_replication_slots:
+  master: true
+  query: |
+    SELECT slot_name,
+           slot_type,
+           CASE WHEN active THEN 1 ELSE 0 END AS active,
+           COALESCE(pg_wal_lsn_diff(current_lsn, restart_lsn), -1)::bigint AS retained_wal_bytes,
+           COALESCE(pg_wal_lsn_diff(current_lsn, confirmed_flush_lsn), -1)::bigint AS confirmed_flush_lag_bytes,
+           safe_wal_size,
+           CASE WHEN wal_status = 'reserved' THEN 1 ELSE 0 END AS wal_status_reserved,
+           CASE WHEN wal_status = 'extended' THEN 1 ELSE 0 END AS wal_status_extended,
+           CASE WHEN wal_status = 'unreserved' THEN 1 ELSE 0 END AS wal_status_unreserved,
+           CASE WHEN wal_status = 'lost' THEN 1 ELSE 0 END AS wal_status_lost
+    FROM pg_replication_slots
+    CROSS JOIN (
+      SELECT CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END AS current_lsn
+    ) AS wal
+  metrics:
+    - slot_name:
+        usage: LABEL
+        description: Replication slot name.
+    - slot_type:
+        usage: LABEL
+        description: Replication slot type (logical or physical).
+    - active:
+        usage: GAUGE
+        description: 1 when a consumer is connected to the slot.
+    - retained_wal_bytes:
+        usage: GAUGE
+        description: WAL bytes retained for the slot (current LSN minus restart_lsn); -1 when restart_lsn is NULL.
+    - confirmed_flush_lag_bytes:
+        usage: GAUGE
+        description: Bytes between the current LSN and confirmed_flush_lsn; -1 when confirmed_flush_lsn is NULL.
+    - safe_wal_size:
+        usage: GAUGE
+        description: Bytes of WAL that can still be written before the slot is invalidated; NaN when unbounded or lost.
+    - wal_status_reserved:
+        usage: GAUGE
+        description: 1 when wal_status is reserved.
+    - wal_status_extended:
+        usage: GAUGE
+        description: 1 when wal_status is extended.
+    - wal_status_unreserved:
+        usage: GAUGE
+        description: 1 when wal_status is unreserved (the slot will be invalidated at the next checkpoint).
+    - wal_status_lost:
+        usage: GAUGE
+        description: 1 when wal_status is lost (the slot is invalidated).

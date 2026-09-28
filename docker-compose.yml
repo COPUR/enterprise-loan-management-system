@@ -515,6 +515,10 @@ services:
     container_name: banking-postgres-exporter
     environment:
       DATA_SOURCE_NAME: postgresql://${DATABASE_USER:-banking_user}:${DATABASE_PASSWORD:-banking_secure_pass}@postgres:5432/${DATABASE_NAME:-banking_system}?sslmode=disable
+      # Replication-slot WAL metrics used by the WAL retention alerts (UAE-C04).
+      PG_EXPORTER_EXTEND_QUERY_PATH: /etc/postgres-exporter/queries.yml
+    volumes:
+      - ./monitoring/postgres-exporter/queries.yml:/etc/postgres-exporter/queries.yml:ro
     depends_on:
       postgres:
         condition: service_healthy

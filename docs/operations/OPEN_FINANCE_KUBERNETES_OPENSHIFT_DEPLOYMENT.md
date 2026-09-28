@@ -14,6 +14,8 @@ Chart: `open-finance-context/open-finance-infrastructure/helm/open-finance-provi
 - Helm 3.
 - A registry reachable by the cluster.
 - PostgreSQL with TLS, `wal_level=logical`, replication slots, WAL senders, PITR, and the Open Finance Flyway migrations.
+- PostgreSQL `max_slot_wal_keep_size` set to a bounded, approved value. Size it to at least the approved maximum connector-outage objective times the peak WAL rate, and below the WAL volume that would halt the primary (HLD § 3.1 and ADR-002). Exceeding it invalidates the slot (`wal_status=lost`), which requires the approved resnapshot and reconciliation procedure. The WAL retention alerts (512 MiB warning, 1 GiB critical) must stay well below it.
+- Production monitoring that deploys `monitoring/postgres-exporter/queries.yml` with its PostgreSQL exporter and the WAL retention rules from `monitoring/prometheus/rules/open-finance-alerts.yml` for both slots, `open_finance_outbox_v1` and `open_finance_consent_outbox_v1`. The chart ships no PrometheusRule. The exporter role needs `pg_monitor` visibility of `pg_replication_slots`.
 - Kafka with TLS/SASL, three or more brokers across failure domains, replication factor 3, and `min.insync.replicas=2`.
 - Redis with TLS/authentication when enabled. Loss of Redis must not affect transaction correctness.
 - OAuth/OIDC issuer, OTLP collector, and Prometheus Operator when ServiceMonitor is enabled.
@@ -193,7 +195,7 @@ Application rollback is safe only while database and event contracts remain back
 
 Do not roll back a destructive migration. Restore or forward-fix under the database recovery procedure. Do not delete DLT records, inbox claims, outbox records, topics, or replication slots to make dashboards green.
 
-During Kafka or Connect outage, keep the provider API available, monitor retained WAL bytes, restore the event pipeline, and reconcile outbox event IDs against Kafka and inbox evidence before incident closure.
+During Kafka or Connect outage, keep the provider API available, monitor retained WAL bytes (`pg_replication_slots_retained_wal_bytes` and `pg_replication_slots_safe_wal_size` for both slots), restore the event pipeline, and reconcile outbox event IDs against Kafka and inbox evidence before incident closure.
 
 ## 12. Production Gate
 
