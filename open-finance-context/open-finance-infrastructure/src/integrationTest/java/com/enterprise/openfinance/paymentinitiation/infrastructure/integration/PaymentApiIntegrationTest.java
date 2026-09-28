@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.integration;
 
+import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventContextFilter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,18 +21,20 @@ import org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.OAuth2ResourceServerAutoConfiguration;
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDate;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,11 +49,28 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "open-finance.persistence.mode=memory"
         }
 )
-@AutoConfigureMockMvc(addFilters = false)
 class PaymentApiIntegrationTest {
 
+    private static final String INTERACTION_ID = "0f6c1d2e-3b4a-4c5d-8e9f-a0b1c2d3e4f5";
+
     @Autowired
+    private WebApplicationContext context;
+
+    @Autowired
+    private OpenFinanceEventContextFilter eventContextFilter;
+
     private MockMvc mockMvc;
+
+    /**
+     * Registers only the event-context filter: the provider has no FAPI SecurityFilterChain yet,
+     * so the API test through the real security chain belongs to the Wave 0 security story.
+     */
+    @BeforeEach
+    void registerEventContextFilter() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(eventContextFilter)
+                .build();
+    }
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -147,6 +168,53 @@ class PaymentApiIntegrationTest {
     }
 
     @Test
+    void shouldRejectMismatchedTenantBeforeAnyStateMutation() throws Exception {
+        mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-TENANT")
+                        .header("X-Tenant-ID", "other")
+                        .contentType("application/json")
+                        .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.message").value("Tenant context mismatch"))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("other"))));
+
+        mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-TENANT")
+                        .header("X-Tenant-ID", "default")
+                        .contentType("application/json")
+                        .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("X-OF-Idempotency", "MISS"));
+    }
+
+    @Test
+    void shouldRejectEmailShapedInteractionIdBeforeAnyUseCaseCall() throws Exception {
+        mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-INTERACTION", "psu.name@example.com")
+                        .contentType("application/json")
+                        .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("psu.name"))));
+
+        mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-INTERACTION")
+                        .contentType("application/json")
+                        .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("X-OF-Idempotency", "MISS"));
+    }
+
+    @Test
+    void shouldEchoTheInteractionIdExactlyOnce() throws Exception {
+        MvcResult result = mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-ECHO")
+                        .contentType("application/json")
+                        .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        org.assertj.core.api.Assertions.assertThat(result.getResponse().getHeaders("X-FAPI-Interaction-ID"))
+                .containsExactly(INTERACTION_ID);
+    }
+
+    @Test
     void shouldRejectInvalidSignature() throws Exception {
         mockMvc.perform(withBaseHeaders(post("/open-finance/v1/payments"))
                         .header("X-Idempotency-Key", "IDEMP-SIGN")
@@ -159,16 +227,28 @@ class PaymentApiIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder withPaymentHeaders(MockHttpServletRequestBuilder builder, String idempotencyKey) {
-        return withBaseHeaders(builder)
+        return withPaymentHeaders(builder, idempotencyKey, INTERACTION_ID);
+    }
+
+    private MockHttpServletRequestBuilder withPaymentHeaders(
+            MockHttpServletRequestBuilder builder,
+            String idempotencyKey,
+            String interactionId
+    ) {
+        return withBaseHeaders(builder, interactionId)
                 .header("X-Idempotency-Key", idempotencyKey)
                 .header("x-jws-signature", "detached-signature");
     }
 
     private MockHttpServletRequestBuilder withBaseHeaders(MockHttpServletRequestBuilder builder) {
+        return withBaseHeaders(builder, INTERACTION_ID);
+    }
+
+    private MockHttpServletRequestBuilder withBaseHeaders(MockHttpServletRequestBuilder builder, String interactionId) {
         return builder
                 .header("Authorization", "DPoP integration-token")
                 .header("DPoP", "proof-jwt")
-                .header("X-FAPI-Interaction-ID", "ix-payment-initiation-integration")
+                .header("X-FAPI-Interaction-ID", interactionId)
                 .header("x-fapi-financial-id", "TPP-INTEGRATION")
                 .accept("application/json");
     }

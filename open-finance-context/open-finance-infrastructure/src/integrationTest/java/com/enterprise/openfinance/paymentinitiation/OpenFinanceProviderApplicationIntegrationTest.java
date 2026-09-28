@@ -9,6 +9,7 @@ import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTrans
 import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentIdempotencyAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         properties = {
                 "spring.profiles.active=open-finance-provider",
                 "open-finance.cache.idempotency-enabled=false",
+                "open-finance.tenant.id=tenant-it",
                 "open-finance.funds.reservation.mode=unavailable",
                 "open-finance.kafka.payment-execution.enabled=false",
                 "management.opentelemetry.tracing.export.otlp.enabled=false",
@@ -72,12 +74,18 @@ class OpenFinanceProviderApplicationIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private TenantBinding tenantBinding;
+
     @Test
     void shouldBootTheDeployableProviderWithAuthoritativeAdaptersAndMigrations() {
         assertThat(paymentInitiationUseCase).isNotNull();
         assertThat(paymentTransactionPort).isInstanceOf(JpaPaymentTransactionAdapter.class);
         assertThat(paymentIdempotencyPort).isInstanceOf(JdbcPaymentIdempotencyAdapter.class);
         assertThat(paymentEventPort).isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);
+        assertThat(tenantBinding.tenantId())
+                .as("durable modes stamp events with the configured tenant, never 'default'")
+                .isEqualTo("tenant-it");
         assertThatThrownBy(() -> fundsReservationPort.reserve("ACC-DEBTOR-001", BigDecimal.ONE, "AED", "BOOT-PROBE"))
                 .as("the durable profile never falls back to the seeded in-memory balances")
                 .isInstanceOf(FundsReservationUnavailableException.class);

@@ -1,6 +1,10 @@
 open-finance:
   persistence:
     mode: jpa
+  tenant:
+    # Required in durable modes: the deployment-bound tenant stamped on every outbox event.
+    # A request X-Tenant-ID is only checked against it (403 on mismatch), never promoted.
+    id: ${OPF_TENANT_ID:}
   outbox:
     retry:
       max-retries: ${OPF_OUTBOX_RETRY_MAX_RETRIES:2}
