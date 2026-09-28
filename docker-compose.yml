@@ -660,6 +660,9 @@ services:
     volumes:
       - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager_data:/alertmanager
+    # The local receiver posts notifications to Alloy (loki.source.api on 3500).
+    depends_on:
+      - alloy
     restart: unless-stopped
     networks:
       - banking-backend

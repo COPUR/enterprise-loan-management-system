@@ -45,6 +45,23 @@ loki.process "container_logs" {
 	forward_to = [loki.write.local.receiver]
 }
 
+// Local only: Alertmanager posts each notification as one JSON line to
+// /loki/api/v1/raw (monitoring/alertmanager/alertmanager.yml). The payload
+// carries alert labels and annotations only.
+loki.source.api "alert_notifications" {
+	http {
+		listen_address = "0.0.0.0"
+		listen_port    = 3500
+	}
+
+	labels = {
+		service_name = "alertmanager",
+		source       = "alert-notification",
+	}
+
+	forward_to = [loki.write.local.receiver]
+}
+
 loki.write "local" {
 	endpoint {
 		url = "http://loki:3100/loki/api/v1/push"

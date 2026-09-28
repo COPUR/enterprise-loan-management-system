@@ -231,7 +231,7 @@ Do not compare the three row counts as if they represented the same event popula
 
 ## Production Controls
 
-- Replace the empty local Alertmanager receiver with the approved on-call integration and load its secret from the platform secret store.
+- The local receiver forwards notifications to Loki through Alloy for drill evidence; query `{service_name="alertmanager", source="alert-notification"}` for the alert and incident timeline. Production replaces it with the approved on-call integration whose secret comes from the platform secret store.
 - Run Grafana, Prometheus, Tempo, Loki, and Alertmanager behind SSO, RBAC, TLS, encrypted storage, immutable retention, and access auditing.
 - The local Alloy container reads the Docker socket and is for developer use only. Production collectors must use restricted service accounts and platform-native discovery.
 - Keep telemetry in a separate security zone from statutory audit storage. Access to one must not imply access to the other.

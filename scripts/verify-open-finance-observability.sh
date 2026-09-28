@@ -516,6 +516,59 @@ assertion("D8", "metric provenance") do |reasons|
   end
 end
 
+# D11: every local Alertmanager receiver delivers, and the local receiver posts
+# to the Alloy loki.source.api endpoint, so drill alerts reach Loki as an alert
+# and incident timeline (ST-039 Drill B, Expected Results 1 and Evidence 2; HLD
+# § 21.5). The webhook stays inside the compose network.
+ALERTMANAGER_CONFIG = YAML.safe_load(read(root, "monitoring/alertmanager/alertmanager.yml")) || {}
+ALLOY_CONFIG = read(root, "monitoring/alloy/config.alloy")
+
+def route_receivers(route)
+  return [] unless route.is_a?(Hash)
+  [route["receiver"]].compact + (route["routes"] || []).flat_map { |child| route_receivers(child) }
+end
+
+def alloy_blocks(text, component)
+  text.scan(/^#{Regexp.escape(component)}\s+"([^"]+)"\s*\{(.*?)^\}/m)
+end
+
+assertion("D11", "receivers deliver") do |reasons|
+  defined = (ALERTMANAGER_CONFIG["receivers"] || []).map { |receiver| [receiver["name"], receiver] }.to_h
+  used = route_receivers(ALERTMANAGER_CONFIG["route"]).uniq
+  reasons << "the route tree names no receiver" if used.empty?
+  used.each do |name|
+    receiver = defined[name]
+    next reasons << "route receiver #{name} is not defined" unless receiver
+    integrations = receiver.select { |key, value| key.end_with?("_configs") && value.is_a?(Array) && !value.empty? }
+    reasons << "receiver #{name} has no *_configs integration, so its notifications are never delivered" if integrations.empty?
+  end
+end
+
+assertion("D11", "sink wired") do |reasons|
+  urls = (ALERTMANAGER_CONFIG["receivers"] || []).flat_map { |receiver| receiver["webhook_configs"] || [] }.map { |hook| hook["url"] }
+  next reasons << "no receiver has a webhook_configs url" if urls.empty?
+  api_ports = alloy_blocks(ALLOY_CONFIG, "loki.source.api").map do |label, body|
+    forwards = body.match?(/forward_to\s*=\s*\[\s*loki\.(write|process)\.[a-z_]+\.receiver/)
+    reasons << "loki.source.api \"#{label}\" does not forward to a Loki pipeline" unless forwards
+    body[/listen_port\s*=\s*(\d+)/, 1]
+  end.compact
+  alertmanager = compose_service(COMPOSE, "alertmanager")
+  urls.each do |url|
+    match = %r{\Ahttp://([a-z0-9-]+):(\d+)(/\S*)\z}.match(url.to_s)
+    next reasons << "webhook #{url.inspect} is not a local http://<service>:<port>/<path> URL" unless match
+    host, port, path = match.captures
+    service = COMPOSE.fetch("services")[host]
+    next reasons << "webhook #{url} targets #{host}, which is not a docker-compose.yml service" unless service
+    shared = Array(service["networks"]) & Array(alertmanager["networks"])
+    reasons << "alertmanager and #{host} share no compose network" if shared.empty?
+    reasons << "webhook #{url} port #{port} matches no loki.source.api listen_port in config.alloy" unless api_ports.include?(port)
+    reasons << "webhook #{url} does not post to the raw push path /loki/api/v1/raw" unless path == "/loki/api/v1/raw"
+    depends = alertmanager["depends_on"]
+    depends = depends.keys if depends.is_a?(Hash)
+    reasons << "docker-compose.yml alertmanager does not depend on #{host}" unless Array(depends).include?(host)
+  end
+end
+
 # Cross-workstream rollout prerequisites and production posture are documented
 # in docs/operations as numbered steps with their command or SQL (HLD § 12.2,
 # § 14.2, § 18.2, § 22.1 and § 22.3; deployment guide § 5, § 8, § 11, § 12
