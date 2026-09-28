@@ -54,7 +54,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "openfinance.internal.tokens.storage=database",
         "openfinance.internal.secrets.storage=database",
         "openfinance.security.softhsm.enabled=false",
-        "openfinance.internal.security.jwt-hmac-secret=0123456789abcdef0123456789abcdef"
+        "openfinance.internal.security.jwt-hmac-secret=${random.value}${random.value}",
+        "openfinance.internal.security.internal-username=durability-internal-client",
+        "openfinance.internal.security.internal-password=${random.uuid}",
+        "openfinance.tenancy.tenant-id=TEST-LFI",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test.invalid",
+        "spring.security.oauth2.resourceserver.jwt.audiences=consent-api-test",
+        "openfinance.security.resource-server.required-scope=consents",
+        "openfinance.security.resource-server.first-party-client-ids=consent-portal-test",
+        "openfinance.security.resource-server.authorize-required-acr=urn:test:acr:sca"
 })
 class ConsentDurabilityPostgresIntegrationTest {
 

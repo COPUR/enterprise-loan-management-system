@@ -29,7 +29,7 @@ dependencies {
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springframework.security:spring-security-oauth2-jose'
     runtimeOnly 'org.postgresql:postgresql'
-    runtimeOnly 'com.h2database:h2'
+    developmentOnly 'com.h2database:h2'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
@@ -39,6 +39,7 @@ dependencies {
     testImplementation 'org.testcontainers:postgresql:1.21.4'
     testImplementation 'org.mockito:mockito-core:5.11.0'
     testImplementation 'io.rest-assured:rest-assured:6.0.0'
+    testRuntimeOnly 'com.h2database:h2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

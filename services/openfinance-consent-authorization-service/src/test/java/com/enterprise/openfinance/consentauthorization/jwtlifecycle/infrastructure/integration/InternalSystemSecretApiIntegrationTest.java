@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
@@ -21,11 +22,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = {
                 "openfinance.internal.secrets.storage=database",
-                "openfinance.internal.security.jwt-hmac-secret=0123456789abcdef0123456789abcdef",
+                "openfinance.internal.security.jwt-hmac-secret=${random.value}${random.value}",
                 "openfinance.internal.security.internal-username=test-service",
-                "openfinance.internal.security.internal-password=test-service-password"
+                "openfinance.internal.security.internal-password=${random.uuid}"
         }
 )
+@ActiveProfiles("test")
 @AutoConfigureMockMvc(addFilters = false)
 class InternalSystemSecretApiIntegrationTest {
 
