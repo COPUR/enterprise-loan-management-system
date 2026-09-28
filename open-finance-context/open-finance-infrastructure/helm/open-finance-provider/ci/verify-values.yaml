@@ -1,0 +1,11 @@
+# Render values for the production gates:
+#   scripts/verify-open-finance-k8s-ocp.sh
+#   scripts/verify-open-finance-observability.sh
+#   helm lint --strict --values ci/verify-values.yaml
+#
+# They model an environment-owned production values file
+# (docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md § 5) using
+# documentation-only placeholders: example.com hosts and RFC 5737 addresses.
+# Never place credentials, secret values or real environment endpoints here.
+global:
+  environment: production

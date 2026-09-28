@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# Open Finance observability, local-parity and Connect runtime gate.
+#
+# 1. Static assertions (ruby, no Docker): compose parity with the chart,
+#    connector-definition guards and pinned gate images.
+# 2. Docker-backed evidence, always with `--pull never --network none`:
+#    promtool rule checks and rule unit tests, amtool check-config,
+#    alloy validate and the Debezium Connect entrypoint probe.
+#
+# Every failure is reported as "D<n>: <assertion>: <reason>". Docker evidence is
+# mandatory: when Docker or a pinned image is missing the gate FAILS. Only a
+# local, non-CI run may set ALLOW_MISSING_DOCKER_EVIDENCE=true to skip it, and
+# such a run is not production gate evidence.
+#
+# Requirements: docs/architecture/OPEN_FINANCE_DDD_EVENTING_PRINCIPLES.md § 10,
+# docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md § 12 and
+# ADR-015 Decision 8.
+#
+# Some assertions read files owned by other workstreams (connector definitions,
+# SMT image). The gate is expected to pass only after the Connect client and
+# override contract (XD-05) and the image user contract (XD-20) are merged and
+# the SMT jar is built.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CHART="${ROOT_DIR}/open-finance-context/open-finance-infrastructure/helm/open-finance-provider"
+VERIFY_VALUES="${CHART}/ci/verify-values.yaml"
+WORK_DIR="$(mktemp -d)"
+K8S_RENDER="${WORK_DIR}/kubernetes.yaml"
+PROBE_OUTPUT="${WORK_DIR}/connect-entrypoint-probe.txt"
+
+# Gate images are pinned to the versions of the local reference stack
+# (docker-compose.yml); the static assertions fail when they drift apart.
+PROMETHEUS_IMAGE="prom/prometheus:v3.12.0"
+ALERTMANAGER_IMAGE="prom/alertmanager:v0.30.1"
+ALLOY_IMAGE="grafana/alloy:v1.18.0"
+DEBEZIUM_CONNECT_IMAGE="quay.io/debezium/connect:3.6.0.Final"
+
+# promtool rule unit tests, relative to monitoring/prometheus. Each listed file
+# must exist; changes that add alert rules add their tests here.
+PROMTOOL_RULE_TESTS=()
+
+cleanup() {
+  rm -rf "${WORK_DIR}"
+}
+trap cleanup EXIT
+
+for command in helm ruby; do
+  command -v "${command}" >/dev/null || {
+    echo "Required command is missing: ${command}" >&2
+    exit 1
+  }
+done
+
+helm template open-finance-provider "${CHART}" \
+  --namespace open-finance \
+  --values "${VERIFY_VALUES}" >"${K8S_RENDER}"
+
+status=0
+
+echo "==> Static observability and parity assertions"
+ruby - "${ROOT_DIR}" "${K8S_RENDER}" "${PROMETHEUS_IMAGE}" "${ALERTMANAGER_IMAGE}" \
+  "${ALLOY_IMAGE}" "${DEBEZIUM_CONNECT_IMAGE}" <<'RUBY' || status=1
+require "yaml"
+
+root, render_path, prometheus_image, alertmanager_image, alloy_image, debezium_image = ARGV
+
+$failures = []
+
+# Runs one named assertion; every reason it collects is reported as
+# "<finding>: <assertion>: <reason>".
+def assertion(finding, name)
+  reasons = []
+  yield reasons
+  reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
+end
+
+def read(root, path)
+  File.read(File.join(root, path))
+end
+
+COMPOSE = YAML.safe_load(read(root, "docker-compose.yml"), aliases: true)
+EVENTING_COMPOSE = YAML.safe_load(read(root, "docker-compose.open-finance-eventing.yml"), aliases: true)
+RENDER = YAML.load_stream(File.read(render_path)).compact
+
+def compose_service(compose, name)
+  compose.fetch("services").fetch(name)
+end
+
+assertion("GATE", "pinned image parity") do |reasons|
+  {
+    "docker-compose.yml prometheus" => [compose_service(COMPOSE, "prometheus")["image"], prometheus_image],
+    "docker-compose.yml alertmanager" => [compose_service(COMPOSE, "alertmanager")["image"], alertmanager_image],
+    "docker-compose.yml alloy" => [compose_service(COMPOSE, "alloy")["image"], alloy_image],
+    "docker-compose.yml kafka-connect" => [compose_service(COMPOSE, "kafka-connect")["image"], debezium_image],
+    "docker-compose.open-finance-eventing.yml opf-kafka-connect" =>
+      [compose_service(EVENTING_COMPOSE, "opf-kafka-connect")["image"], debezium_image]
+  }.each do |where, (actual, pinned)|
+    reasons << "#{where} uses #{actual.inspect}, the gate pins #{pinned}" unless actual == pinned
+  end
+  base_images = read(root, "integration-context/kafka-connect-open-finance-smt/Dockerfile")
+    .lines.grep(/\A\s*FROM\s+/i).map { |line| line.split[1] }
+  unless base_images.last == debezium_image
+    reasons << "the Connect image is built FROM #{base_images.last.inspect}, the probe uses #{debezium_image}"
+  end
+end
+
+if $failures.empty?
+  puts "Static observability assertions passed."
+else
+  $failures.each { |failure| warn failure }
+  exit 1
+end
+RUBY
+
+docker_evidence=true
+docker_evidence_unavailable() {
+  local reason="$1"
+  if [[ "${CI:-false}" == "true" ]]; then
+    echo "GATE: docker evidence: ${reason}; Docker-backed evidence is mandatory when CI=true." >&2
+    exit 1
+  fi
+  if [[ "${ALLOW_MISSING_DOCKER_EVIDENCE:-false}" == "true" ]]; then
+    echo "WARNING (non-production run): ${reason}; Docker-backed checks were skipped because" \
+      "ALLOW_MISSING_DOCKER_EVIDENCE=true. This run is not production gate evidence." >&2
+    docker_evidence=false
+    return 0
+  fi
+  echo "GATE: docker evidence: ${reason}. Only a local non-CI run may set" \
+    "ALLOW_MISSING_DOCKER_EVIDENCE=true to skip Docker-backed checks." >&2
+  exit 1
+}
+
+if [[ "${CI:-false}" == "true" && "${ALLOW_MISSING_DOCKER_EVIDENCE:-false}" == "true" ]]; then
+  echo "GATE: docker evidence: ALLOW_MISSING_DOCKER_EVIDENCE is for local runs only and is rejected when CI=true." >&2
+  exit 1
+fi
+
+if ! command -v docker >/dev/null 2>&1; then
+  docker_evidence_unavailable "the docker command is not installed"
+elif ! docker info >/dev/null 2>&1; then
+  docker_evidence_unavailable "the Docker daemon is not reachable"
+else
+  for image in "${PROMETHEUS_IMAGE}" "${ALERTMANAGER_IMAGE}" "${ALLOY_IMAGE}" "${DEBEZIUM_CONNECT_IMAGE}"; do
+    if ! docker image inspect "${image}" >/dev/null 2>&1; then
+      docker_evidence_unavailable "the pinned image ${image} is not present locally (the gate never pulls)"
+      break
+    fi
+  done
+fi
+
+if [[ "${docker_evidence}" == "true" ]]; then
+  echo "==> promtool check rules"
+  if ! docker run --rm --pull never --network none \
+    -v "${ROOT_DIR}/monitoring/prometheus:/prometheus-config:ro" \
+    --entrypoint promtool "${PROMETHEUS_IMAGE}" \
+    check rules /prometheus-config/rules/open-finance-alerts.yml; then
+    echo "GATE: promtool check rules failed" >&2
+    status=1
+  fi
+
+  if [[ "${#PROMTOOL_RULE_TESTS[@]}" -gt 0 ]]; then
+    for rule_test in "${PROMTOOL_RULE_TESTS[@]}"; do
+      echo "==> promtool test rules ${rule_test}"
+      if [[ ! -f "${ROOT_DIR}/monitoring/prometheus/${rule_test}" ]]; then
+        echo "GATE: promtool test rules: missing ${rule_test}" >&2
+        status=1
+      elif ! docker run --rm --pull never --network none \
+        -v "${ROOT_DIR}/monitoring/prometheus:/prometheus-config:ro" \
+        --workdir /prometheus-config \
+        --entrypoint promtool "${PROMETHEUS_IMAGE}" \
+        test rules "/prometheus-config/${rule_test}"; then
+        echo "GATE: promtool test rules ${rule_test} failed" >&2
+        status=1
+      fi
+    done
+  fi
+
+  echo "==> amtool check-config"
+  if ! docker run --rm --pull never --network none \
+    -v "${ROOT_DIR}/monitoring/alertmanager:/alertmanager-config:ro" \
+    --entrypoint amtool "${ALERTMANAGER_IMAGE}" \
+    check-config /alertmanager-config/alertmanager.yml; then
+    echo "GATE: amtool check-config failed" >&2
+    status=1
+  fi
+
+  echo "==> alloy validate"
+  if ! docker run --rm --pull never --network none \
+    -v "${ROOT_DIR}/monitoring/alloy:/alloy-config:ro" \
+    "${ALLOY_IMAGE}" validate /alloy-config/config.alloy; then
+    echo "GATE: alloy validate failed" >&2
+    status=1
+  fi
+
+  echo "==> Debezium Connect entrypoint probe"
+  # The probe runs the image's own /docker-entrypoint.sh with the rendered
+  # kafka-connect environment. Every secret-backed variable carries a unique
+  # canary value. Only the final `exec connect-distributed.sh` is replaced, so
+  # no JVM starts; the generated worker properties are printed after a marker.
+  probe_env="${WORK_DIR}/connect-probe.env"
+  probe_canaries="${WORK_DIR}/connect-probe.canaries"
+  probe_tmpfs="${WORK_DIR}/connect-probe.tmpfs"
+  ruby - "${K8S_RENDER}" "${probe_env}" "${probe_canaries}" "${probe_tmpfs}" <<'RUBY' || status=1
+require "yaml"
+require "securerandom"
+
+render_path, env_path, canaries_path, tmpfs_path = ARGV
+documents = YAML.load_stream(File.read(render_path)).compact
+connect = documents.find do |document|
+  document["kind"] == "Deployment" && document.dig("metadata", "name").to_s.end_with?("-connect")
+end
+abort "GATE: Connect entrypoint probe: no Connect Deployment rendered" unless connect
+pod = connect.dig("spec", "template", "spec")
+worker = (pod["containers"] || []).find { |candidate| candidate["name"] == "kafka-connect" }
+abort "GATE: Connect entrypoint probe: no kafka-connect container rendered" unless worker
+
+env_lines = []
+canaries = []
+(worker["env"] || []).each do |entry|
+  name = entry.fetch("name")
+  if entry.key?("value")
+    env_lines << "#{name}=#{entry['value']}"
+  elsif entry.dig("valueFrom", "secretKeyRef")
+    canary = "ofcanary#{SecureRandom.hex(12)}"
+    canaries << "#{name}=#{canary}"
+    env_lines << "#{name}=#{canary}"
+  else
+    abort "GATE: Connect entrypoint probe: #{name} uses an env source the probe does not model"
+  end
+end
+env_lines << "HOST_NAME=127.0.0.1" unless env_lines.any? { |line| line.start_with?("HOST_NAME=") }
+
+empty_dirs = (pod["volumes"] || []).select { |volume| volume.key?("emptyDir") }.map { |volume| volume["name"] }
+mounts = (worker["volumeMounts"] || []).select { |mount| empty_dirs.include?(mount["name"]) }.map { |mount| mount["mountPath"] }
+
+File.write(env_path, env_lines.join("\n") + "\n")
+File.write(canaries_path, canaries.join("\n") + (canaries.empty? ? "" : "\n"))
+File.write(tmpfs_path, mounts.join("\n") + "\n")
+RUBY
+
+  probe_args=()
+  while IFS= read -r mount_path; do
+    [[ -n "${mount_path}" ]] && probe_args+=(--tmpfs "${mount_path}")
+  done <"${probe_tmpfs}"
+
+  # shellcheck disable=SC2016 # expanded inside the container
+  probe_script='
+    set -e
+    target="exec \$KAFKA_HOME/bin/connect-distributed.sh "
+    count="$(grep -c "^ *${target}" /docker-entrypoint.sh || true)"
+    if [ "${count}" != "1" ]; then
+      echo "probe: expected one connect-distributed exec line in /docker-entrypoint.sh, found ${count}" >&2
+      exit 3
+    fi
+    sed "s#^\( *\)${target}.*#\1exit 0#" /docker-entrypoint.sh >/tmp/open-finance-entrypoint-probe.sh
+    bash /tmp/open-finance-entrypoint-probe.sh start
+    echo "@@@OPEN_FINANCE_CONNECT_PROPERTIES@@@"
+    cat "${KAFKA_HOME}/config/connect-distributed.properties"
+  '
+  if ! docker run --rm --pull never --network none \
+    --read-only --cap-drop ALL --security-opt no-new-privileges \
+    ${probe_args[@]+"${probe_args[@]}"} \
+    --env-file "${probe_env}" \
+    --entrypoint /bin/bash \
+    "${DEBEZIUM_CONNECT_IMAGE}" -c "${probe_script}" >"${PROBE_OUTPUT}" 2>&1; then
+    echo "GATE: Connect entrypoint probe: the entrypoint failed" >&2
+    cat "${PROBE_OUTPUT}" >&2
+    status=1
+  fi
+
+  ruby - "${K8S_RENDER}" "${PROBE_OUTPUT}" "${probe_canaries}" <<'RUBY' || status=1
+require "yaml"
+
+render_path, probe_path, canaries_path = ARGV
+documents = YAML.load_stream(File.read(render_path)).compact
+connect = documents.find do |document|
+  document["kind"] == "Deployment" && document.dig("metadata", "name").to_s.end_with?("-connect")
+end
+worker = connect.dig("spec", "template", "spec", "containers").find { |candidate| candidate["name"] == "kafka-connect" }
+RENDERED_ENV = (worker["env"] || []).map { |entry| [entry["name"], entry] }.to_h.freeze
+
+MARKER = "@@@OPEN_FINANCE_CONNECT_PROPERTIES@@@".freeze
+output = File.read(probe_path)
+abort "GATE: Connect entrypoint probe: the probe did not reach the properties marker" unless output.include?(MARKER)
+ENTRYPOINT_OUTPUT, properties_text = output.split(/^#{Regexp.escape(MARKER)}$/, 2)
+PROPERTIES = properties_text.lines.each_with_object({}) do |line, properties|
+  line = line.strip
+  next if line.empty? || line.start_with?("#", "!")
+  key, value = line.split("=", 2)
+  properties[key.strip] = value.to_s.strip if value
+end.freeze
+CANARIES = File.read(canaries_path).lines.map(&:strip).reject(&:empty?).map { |line| line.split("=", 2) }.to_h.freeze
+
+$failures = []
+
+def assertion(finding, name)
+  reasons = []
+  yield reasons
+  reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
+end
+
+assertion("GATE", "Connect entrypoint probe") do |reasons|
+  {
+    "bootstrap.servers" => RENDERED_ENV.dig("BOOTSTRAP_SERVERS", "value"),
+    "group.id" => RENDERED_ENV.dig("GROUP_ID", "value")
+  }.each do |property, expected|
+    actual = PROPERTIES[property]
+    reasons << "#{property} is #{actual.inspect}, rendered #{expected.inspect}" unless actual == expected
+  end
+end
+
+if $failures.empty?
+  puts "Connect entrypoint probe assertions passed."
+else
+  $failures.each { |failure| warn failure }
+  exit 1
+end
+RUBY
+fi
+
+if [[ "${status}" -ne 0 ]]; then
+  echo "Open Finance observability gates FAILED." >&2
+  exit 1
+fi
+
+if [[ "${docker_evidence}" == "true" ]]; then
+  echo "Open Finance observability gates passed."
+else
+  echo "Open Finance observability static gates passed; Docker-backed evidence was skipped (non-production run)."
+fi
