@@ -19,12 +19,31 @@ services:
       - "${OPF_DB_HOST_PORT:-55432}:5432"
     volumes:
       - opf_postgres_data:/var/lib/postgresql/data
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${OPF_DB_USER:-openfinance} -d ${OPF_DB_NAME:-openfinance}"]
       interval: 5s
       timeout: 3s
       retries: 20
+    networks: [opf-eventing]
+
+  # One-shot Open Finance schema migration (deployment doc § 8 step 1): the
+  # provider's Flyway version and default history table, so the provider later
+  # finds the schema up to date. New migrations in the directory apply automatically.
+  opf-flyway:
+    image: flyway/flyway:11.14.1
+    command: migrate
+    depends_on:
+      opf-postgres:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://opf-postgres:5432/${OPF_DB_NAME:-openfinance}
+      FLYWAY_USER: ${OPF_DB_USER:-openfinance}
+      FLYWAY_PASSWORD: ${OPF_DB_PASSWORD:-openfinance-local-only}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CONNECT_RETRIES: 30
+    volumes:
+      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance:/flyway/sql:ro
+    restart: "no"
     networks: [opf-eventing]
 
   opf-redis:
@@ -94,6 +113,8 @@ services:
     depends_on:
       opf-postgres:
         condition: service_healthy
+      opf-flyway:
+        condition: service_completed_successfully
       opf-kafka:
         condition: service_healthy
       opf-topic-init:

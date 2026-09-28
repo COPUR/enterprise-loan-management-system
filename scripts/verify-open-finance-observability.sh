@@ -2,10 +2,12 @@
 # Open Finance observability, local-parity and Connect runtime gate.
 #
 # 1. Static assertions (ruby, no Docker): compose parity with the chart,
-#    connector-definition guards and pinned gate images.
+#    connector-definition guards, pinned gate images and the Flyway migration
+#    order of both compose stacks.
 # 2. Docker-backed evidence, always with `--pull never --network none`:
 #    promtool rule checks and rule unit tests, amtool check-config,
-#    alloy validate, the Connect image tooling probe (sh and curl for the
+#    alloy validate, `docker compose config` for both compose files (reads
+#    the files only), the Connect image tooling probe (sh and curl for the
 #    registration hook and the Helm test), the Debezium Connect entrypoint
 #    probe, the replication-slot exporter scrape and the Connect JMX exporter
 #    scrape.
@@ -43,6 +45,10 @@ POSTGRES_EXPORTER_IMAGE="prometheuscommunity/postgres-exporter:v0.17.1"
 KAFKA_IMAGE="apache/kafka:4.3.1"
 # The chart's kafkaConnect.jmxExporter.image default (jmx_prometheus_standalone 1.6.0).
 JMX_EXPORTER_IMAGE="bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd"
+# The one-shot migration service of both compose files: the Flyway version the
+# provider's Boot 4.0.7 BOM manages (flyway.version 11.14.1). Static parity only;
+# no Docker-backed check runs this image.
+FLYWAY_IMAGE="flyway/flyway:11.14.1"
 
 # promtool rule unit tests, relative to monitoring/prometheus. Each listed file
 # must exist; changes that add alert rules add their tests here.
@@ -77,13 +83,13 @@ status=0
 echo "==> Static observability and parity assertions"
 ruby - "${ROOT_DIR}" "${K8S_RENDER}" "${PROMETHEUS_IMAGE}" "${ALERTMANAGER_IMAGE}" \
   "${ALLOY_IMAGE}" "${DEBEZIUM_CONNECT_IMAGE}" "${POSTGRES_IMAGE}" "${POSTGRES_EXPORTER_IMAGE}" \
-  "${PROMTOOL_RULE_TESTS[*]}" "${KAFKA_IMAGE}" "${JMX_EXPORTER_IMAGE}" <<'RUBY' || status=1
+  "${PROMTOOL_RULE_TESTS[*]}" "${KAFKA_IMAGE}" "${JMX_EXPORTER_IMAGE}" "${FLYWAY_IMAGE}" <<'RUBY' || status=1
 require "json"
 require "set"
 require "yaml"
 
 root, render_path, prometheus_image, alertmanager_image, alloy_image, debezium_image, postgres_image,
-  postgres_exporter_image, promtool_rule_tests, kafka_image, jmx_exporter_image = ARGV
+  postgres_exporter_image, promtool_rule_tests, kafka_image, jmx_exporter_image, flyway_image = ARGV
 
 $failures = []
 
@@ -216,6 +222,133 @@ assertion("D5", "compose stdout and B env") do |reasons|
   }.each do |name, expected|
     actual = environment[name]
     reasons << "docker-compose.yml banking-app: #{name} is #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+  end
+end
+
+# D12 (XD-10; deployment doc § 8 step 1; HLD § 27): both local stacks apply the
+# Open Finance migrations with a one-shot Flyway service that mounts the
+# migration directory, never through PostgreSQL initdb, so the provider's Flyway
+# later finds them in its default history table. Kafka Connect and the local
+# provider start only after that migration completed.
+COMPOSE_FILES = {
+  "docker-compose.yml" => COMPOSE,
+  "docker-compose.open-finance-eventing.yml" => EVENTING_COMPOSE
+}.freeze
+OPEN_FINANCE_MIGRATIONS = "open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance".freeze
+OPEN_FINANCE_SOURCES = %r{\A(open-finance-context|services|infrastructure/kafka-connect)/}.freeze
+# Tracked Open Finance bind sources. Build outputs (the SMT jar) are a
+# precondition of starting the stack, checked after the jar is built; the
+# pre-existing ./config/* mounts are outside Open Finance.
+SCOPED_BIND_ROOTS = %w[open-finance-context/ infrastructure/kafka-connect/ monitoring/].freeze
+FLYWAY_STACKS = {
+  "docker-compose.yml" => { "flyway" => "open-finance-flyway", "postgres" => "postgres",
+                            "dependents" => %w[kafka-connect banking-app] },
+  "docker-compose.open-finance-eventing.yml" => { "flyway" => "opf-flyway", "postgres" => "opf-postgres",
+                                                  "dependents" => %w[opf-kafka-connect] }
+}.freeze
+
+# Short ("source:target[:mode]") and long volume syntax as { type, source, target, read_only }.
+def compose_volumes(service)
+  (service["volumes"] || []).map do |volume|
+    if volume.is_a?(Hash)
+      { "type" => volume["type"].to_s, "source" => volume["source"].to_s, "target" => volume["target"].to_s,
+        "read_only" => volume["read_only"] == true }
+    else
+      parts = volume.to_s.split(":")
+      next { "type" => "volume", "source" => "", "target" => parts[0], "read_only" => false } if parts.size == 1
+      bind = parts[0].start_with?(".", "/", "~")
+      { "type" => bind ? "bind" : "volume", "source" => parts[0], "target" => parts[1].to_s,
+        "read_only" => parts[2].to_s.split(",").include?("ro") }
+    end
+  end
+end
+
+def relative_source(source)
+  source.sub(%r{\A\./}, "")
+end
+
+def compose_environment(service)
+  environment = service["environment"] || {}
+  return environment.transform_values(&:to_s) if environment.is_a?(Hash)
+  environment.map { |entry| entry.to_s.split("=", 2) }.to_h
+end
+
+# depends_on as { service => condition }; the short list form means service_started.
+def depends_conditions(service)
+  depends = service["depends_on"] || {}
+  return depends.map { |name| [name, "service_started"] }.to_h if depends.is_a?(Array)
+  depends.map { |name, options| [name, (options || {})["condition"] || "service_started"] }.to_h
+end
+
+TRACKED_PATHS = IO.popen(["git", "-C", root, "ls-files", "-z"], &:read).split("\0").freeze
+
+assertion("D12", "no initdb migrations") do |reasons|
+  COMPOSE_FILES.each do |file, compose|
+    compose.fetch("services").each do |name, service|
+      compose_volumes(service).each do |volume|
+        next unless volume["target"].start_with?("/docker-entrypoint-initdb.d")
+        next unless relative_source(volume["source"]).match?(OPEN_FINANCE_SOURCES)
+        reasons << "#{file} #{name} mounts #{volume['source']} into #{volume['target']}; Open Finance migrations run through Flyway"
+      end
+    end
+  end
+end
+
+assertion("D12", "bind sources exist (scoped)") do |reasons|
+  reasons << "git ls-files returned no tracked paths" if TRACKED_PATHS.empty?
+  COMPOSE_FILES.each do |file, compose|
+    compose.fetch("services").each do |name, service|
+      compose_volumes(service).select { |volume| volume["type"] == "bind" }.each do |volume|
+        source = relative_source(volume["source"])
+        next unless SCOPED_BIND_ROOTS.any? { |prefix| source.start_with?(prefix) }
+        tracked = TRACKED_PATHS.include?(source) || TRACKED_PATHS.any? { |path| path.start_with?("#{source.chomp('/')}/") }
+        next if tracked && File.exist?(File.join(root, source))
+        reasons << "#{file} #{name}: bind source #{volume['source']} is not a tracked file or directory " \
+                   "(Docker would create an empty directory there)"
+      end
+    end
+  end
+end
+
+assertion("D12", "flyway ordering") do |reasons|
+  FLYWAY_STACKS.each do |file, stack|
+    services = COMPOSE_FILES.fetch(file).fetch("services")
+    flyway_name = stack["flyway"]
+    flyway = services[flyway_name]
+    next reasons << "#{file} has no #{flyway_name} service" unless flyway
+    where = "#{file} #{flyway_name}"
+    reasons << "#{where}: image is #{flyway['image'].inspect}, the gate pins #{flyway_image}" unless flyway["image"] == flyway_image
+    command = Array(flyway["command"]).join(" ")
+    reasons << "#{where}: command is #{command.inspect}, expected \"migrate\"" unless command == "migrate"
+    reasons << "#{where}: restart is #{flyway['restart'].inspect}, expected \"no\" (one-shot)" unless flyway["restart"].to_s == "no"
+    mount = compose_volumes(flyway).find { |volume| volume["target"] == "/flyway/sql" }
+    unless mount && relative_source(mount["source"]) == OPEN_FINANCE_MIGRATIONS && mount["read_only"]
+      reasons << "#{where}: does not mount ./#{OPEN_FINANCE_MIGRATIONS} read-only at /flyway/sql"
+    end
+    environment = compose_environment(flyway)
+    postgres = compose_environment(services.fetch(stack["postgres"]))
+    {
+      "FLYWAY_URL" => "jdbc:postgresql://#{stack['postgres']}:5432/#{postgres['POSTGRES_DB']}",
+      "FLYWAY_USER" => postgres["POSTGRES_USER"],
+      "FLYWAY_PASSWORD" => postgres["POSTGRES_PASSWORD"],
+      "FLYWAY_LOCATIONS" => "filesystem:/flyway/sql"
+    }.each do |key, expected|
+      reasons << "#{where}: #{key} is #{environment[key].inspect}, expected #{expected.inspect}" unless environment[key] == expected
+    end
+    # The provider's Flyway sets only spring.flyway.locations, so the default
+    # history table and schema must stay in effect here.
+    %w[FLYWAY_TABLE FLYWAY_SCHEMAS FLYWAY_DEFAULT_SCHEMA FLYWAY_BASELINE_ON_MIGRATE].each do |key|
+      reasons << "#{where}: sets #{key}; the provider's Flyway uses the defaults" if environment.key?(key)
+    end
+    unless depends_conditions(flyway)[stack["postgres"]] == "service_healthy"
+      reasons << "#{where}: does not depend on #{stack['postgres']} with condition service_healthy"
+    end
+    stack["dependents"].each do |dependent|
+      next reasons << "#{file} has no #{dependent} service" unless services[dependent]
+      condition = depends_conditions(services[dependent])[flyway_name]
+      next if condition == "service_completed_successfully"
+      reasons << "#{file} #{dependent}: depends on #{flyway_name} with #{condition.inspect}, expected service_completed_successfully"
+    end
   end
 end
 
@@ -725,6 +858,16 @@ if [[ "${docker_evidence}" == "true" ]]; then
     echo "GATE: alloy validate failed" >&2
     status=1
   fi
+
+  echo "==> docker compose config"
+  # D12: both local stacks stay valid Compose files after the Flyway services
+  # were added. The command reads the files only; it pulls and starts nothing.
+  for compose_file in docker-compose.yml docker-compose.open-finance-eventing.yml; do
+    if ! docker compose --project-directory "${ROOT_DIR}" -f "${ROOT_DIR}/${compose_file}" config --quiet; then
+      echo "D12: compose config: ${compose_file} is not a valid Compose file" >&2
+      status=1
+    fi
+  done
 
   echo "==> Connect image tooling probe"
   # The registration hook and the Helm test run in the Connect image (XD-20).

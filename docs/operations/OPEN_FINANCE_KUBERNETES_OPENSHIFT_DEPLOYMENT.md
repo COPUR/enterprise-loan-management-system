@@ -179,6 +179,19 @@ The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monit
 
 Never drop the Debezium replication slot during a normal rollout. A slot recreation requires reconciliation and approved replay handling.
 
+The local reference stacks (`docker-compose.yml` and `docker-compose.open-finance-eventing.yml`, HLD § 27) follow step 1 the same way. A one-shot `flyway/flyway:11.14.1` service (`open-finance-flyway`, `opf-flyway`) applies the mounted `db/migration/openfinance` directory, so new migrations are picked up automatically. It uses the provider's Flyway version and default history table, so the provider's Flyway later reports the schema as up to date. Kafka Connect, and the local provider in `docker-compose.yml`, start only after that service completes successfully. PostgreSQL initdb no longer loads Open Finance migrations. Build the SMT jar before `docker compose up` (HLD § 27): the Connect plugin mount is its build output.
+
+Local volumes created by the former initdb mounts hold the Open Finance tables but no Flyway history, so Flyway stops with `relation "event_outbox" already exists`. Reset them once, and remove the empty directory that Docker created where the missing V3 migration file used to be mounted:
+
+```bash
+docker compose -f docker-compose.open-finance-eventing.yml down -v
+docker compose -f docker-compose.yml down -v
+stray=open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V3__create_event_dlt_audit.sql
+if [ -d "$stray" ]; then rmdir "$stray"; fi
+```
+
+`down -v` deletes the local stack's volumes only; never run it against a shared environment. `rmdir` removes only an empty directory.
+
 ### 8.1 Kafka ACL Prerequisites
 
 Topic and group ACLs deny by default, and Connect and each consumer use their own principal (HLD § 18.2). Before step 4, the platform grants at least these, in addition to the ACLs of the provider, consumer and Connect internal topics. `admin.properties` is the client configuration of the approved ACL administrator.

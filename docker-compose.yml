@@ -27,9 +27,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./src/main/resources/db/migration:/docker-entrypoint-initdb.d
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V1__create_outbox.sql:/docker-entrypoint-initdb.d/900-open-finance-outbox.sql:ro
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V2__create_payment_eventing_support.sql:/docker-entrypoint-initdb.d/901-open-finance-payment-support.sql:ro
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V3__create_event_dlt_audit.sql:/docker-entrypoint-initdb.d/902-open-finance-dlt-audit.sql:ro
+      # Open Finance migrations are applied by open-finance-flyway, not initdb.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-banking_user} -d ${DATABASE_NAME:-banking_system}"]
       interval: 30s
@@ -43,6 +41,32 @@ services:
       - "com.banking.service=database"
       - "com.banking.tier=data"
       - "com.banking.compliance=pci"
+
+  # One-shot Open Finance schema migration (deployment doc § 8 step 1). It uses
+  # the Flyway version the provider's Boot BOM manages and the default history
+  # table, so the provider's Flyway later reports the schema as up to date. New
+  # migrations in the mounted directory are applied automatically.
+  open-finance-flyway:
+    image: flyway/flyway:11.14.1
+    container_name: banking-open-finance-flyway
+    command: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-banking_system}
+      FLYWAY_USER: ${DATABASE_USER:-banking_user}
+      FLYWAY_PASSWORD: ${DATABASE_PASSWORD:-banking_secure_pass}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CONNECT_RETRIES: 30
+    volumes:
+      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance:/flyway/sql:ro
+    restart: "no"
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=open-finance-flyway"
+      - "com.banking.tier=data"
 
   # === CACHE TIER (12-Factor: Backing Services) ===
   
@@ -161,6 +185,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      open-finance-flyway:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
       kafka-topic-init:
@@ -396,6 +422,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      open-finance-flyway:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       kafka:
