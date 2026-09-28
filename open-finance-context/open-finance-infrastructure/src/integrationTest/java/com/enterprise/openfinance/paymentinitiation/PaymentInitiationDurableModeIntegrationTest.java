@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentInitiation;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
@@ -168,7 +169,7 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
         assertThat(replay.paymentId()).isEqualTo(first.paymentId());
         assertThat(replay.idempotencyReplay()).isTrue();
         assertThatThrownBy(() -> paymentInitiationUseCase.submitPayment(command("KEY-AGED", "{\"n\":3}", null)))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict");
         assertThat(rows("open_finance.payment_transaction", "idempotency_key", "KEY-AGED")).isOne();
         assertThat(rows("open_finance.payment_idempotency", "idempotency_key", "KEY-AGED")).isOne();

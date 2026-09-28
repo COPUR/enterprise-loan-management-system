@@ -2,6 +2,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
 import com.enterprise.openfinance.paymentinitiation.application.PaymentInitiationService;
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsent;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsentStatus;
@@ -130,7 +131,7 @@ class IdempotencyLockMixedVersionRaceIntegrationTest {
             assertThatThrownBy(() -> currentPod.get(30, TimeUnit.SECONDS))
                     .isInstanceOf(ExecutionException.class)
                     .cause()
-                    .isInstanceOf(IllegalStateException.class)
+                    .isInstanceOf(IdempotencyConflictException.class)
                     .hasMessage("Idempotency conflict");
 
             assertThat(paymentIdsForBinding()).containsExactly(legacyPaymentId);

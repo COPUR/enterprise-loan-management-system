@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
@@ -91,7 +92,7 @@ public class JdbcPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
                 Timestamp.from(record.expiresAt())
         );
         if (bound != 1) {
-            throw new IllegalStateException("Idempotency conflict");
+            throw new IdempotencyConflictException();
         }
     }
 }

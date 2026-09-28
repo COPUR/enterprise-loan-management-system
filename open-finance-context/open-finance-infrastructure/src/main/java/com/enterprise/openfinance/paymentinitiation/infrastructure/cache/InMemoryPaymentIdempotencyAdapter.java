@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.cache;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
@@ -36,7 +37,7 @@ public class InMemoryPaymentIdempotencyAdapter implements PaymentIdempotencyPort
             evictOne();
         }
         if (data.putIfAbsent(key, record) != null) {
-            throw new IllegalStateException("Idempotency conflict");
+            throw new IdempotencyConflictException();
         }
     }
 

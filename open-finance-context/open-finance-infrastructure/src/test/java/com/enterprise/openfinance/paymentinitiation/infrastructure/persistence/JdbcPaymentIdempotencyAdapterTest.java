@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
@@ -62,7 +63,7 @@ class JdbcPaymentIdempotencyAdapterTest {
         JdbcPaymentIdempotencyAdapter adapter = new JdbcPaymentIdempotencyAdapter(jdbc);
 
         assertThatThrownBy(() -> adapter.save(record()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict");
     }
 

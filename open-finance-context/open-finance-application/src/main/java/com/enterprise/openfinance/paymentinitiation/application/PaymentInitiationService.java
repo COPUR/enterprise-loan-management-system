@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.application;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
@@ -82,7 +83,7 @@ public class PaymentInitiationService implements PaymentInitiationUseCase {
         if (existingRecord.isPresent()) {
             IdempotencyRecord record = existingRecord.orElseThrow();
             if (!record.requestHash().equals(requestHash)) {
-                throw new IllegalStateException("Idempotency conflict");
+                throw new IdempotencyConflictException();
             }
             return record.result().asReplay();
         }

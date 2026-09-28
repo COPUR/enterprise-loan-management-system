@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.rest;
 
 import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.rest.dto.PaymentErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Tag;
@@ -38,6 +39,20 @@ class PaymentExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("CONFLICT");
+    }
+
+    @Test
+    void shouldMapTypedIdempotencyConflictTo409() {
+        ResponseEntity<PaymentErrorResponse> response = handler.handleIdempotencyConflict(
+                new IdempotencyConflictException(),
+                request("ix-006")
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("CONFLICT");
+        assertThat(response.getBody().message()).isEqualTo("Idempotency conflict");
+        assertThat(response.getBody().interactionId()).isEqualTo("ix-006");
     }
 
     @Test

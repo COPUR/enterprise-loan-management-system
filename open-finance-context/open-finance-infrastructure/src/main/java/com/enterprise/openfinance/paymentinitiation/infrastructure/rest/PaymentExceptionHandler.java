@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.rest;
 
 import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.rest.dto.PaymentErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -18,13 +19,17 @@ public class PaymentExceptionHandler {
                 .body(PaymentErrorResponse.of("INVALID_REQUEST", exception.getMessage(), interactionId(request)));
     }
 
+    /** The key is bound to another request or payment (XD-11): a deterministic 409, never a 500. */
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<PaymentErrorResponse> handleIdempotencyConflict(IdempotencyConflictException exception,
+                                                                          HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(PaymentErrorResponse.of("CONFLICT", exception.getMessage(), interactionId(request)));
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<PaymentErrorResponse> handleIllegalState(IllegalStateException exception,
                                                                    HttpServletRequest request) {
-        if ("Idempotency conflict".equals(exception.getMessage())) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(PaymentErrorResponse.of("CONFLICT", exception.getMessage(), interactionId(request)));
-        }
         if ("Insufficient funds".equals(exception.getMessage())
                 || "Consent binding validation failed".equals(exception.getMessage())) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)

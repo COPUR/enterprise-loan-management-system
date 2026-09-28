@@ -1,9 +1,11 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import com.enterprise.openfinance.paymentinitiation.support.RequireDockerInCi;
 import org.junit.jupiter.api.Tag;
@@ -18,6 +20,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.boot.persistence.autoconfigure.PersistenceExceptionTranslationAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
 import org.springframework.context.annotation.Import;
@@ -41,7 +44,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * PostgreSQL proof that the (tpp_id, idempotency_key) binding is permanent: an expired
  * retention floor neither hides nor rebinds it, and a second payment row for the same key is
- * reported as an idempotency conflict instead of an unexpected integrity error.
+ * reported as an idempotency conflict instead of an unexpected integrity error. The adapters are
+ * the Spring beans, behind the same repository exception translation as the provider, so a
+ * conflict must survive that translation as the typed 409 exception.
  */
 @ExtendWith(RequireDockerInCi.class)
 @Testcontainers
@@ -81,12 +86,14 @@ class PaymentIdempotencyBindingIntegrationTest {
     private PaymentTransactionPort jpaPayments;
 
     @Autowired
+    private PaymentIdempotencyPort idempotency;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
     void shouldKeepExpiredBindingAndRefuseToRebindIt() {
         JdbcPaymentTransactionAdapter payments = new JdbcPaymentTransactionAdapter(jdbc);
-        JdbcPaymentIdempotencyAdapter idempotency = new JdbcPaymentIdempotencyAdapter(jdbc);
         PaymentTransaction original = payment("PAY-BIND-1", "KEY-EXPIRED");
         IdempotencyRecord binding = binding(original, "HASH-ORIGINAL", CREATED_AT);
         transactions.executeWithoutResult(status -> {
@@ -109,7 +116,7 @@ class PaymentIdempotencyBindingIntegrationTest {
                     afterRetentionFloor.plus(Duration.ofHours(24))
             ));
         }))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict");
 
         assertThat(jdbc.queryForMap("""
@@ -128,7 +135,7 @@ class PaymentIdempotencyBindingIntegrationTest {
         assertThatThrownBy(() -> transactions.executeWithoutResult(
                 status -> jpaPayments.save(payment("PAY-JPA-2", "KEY-JPA"))
         ))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict");
 
         assertThat(paymentRows("PAY-JPA-1")).isOne();
@@ -143,7 +150,7 @@ class PaymentIdempotencyBindingIntegrationTest {
         assertThatThrownBy(() -> transactions.executeWithoutResult(
                 status -> jdbcPayments.save(payment("PAY-JDBC-2", "KEY-JDBC"))
         ))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict");
 
         assertThat(paymentRows("PAY-JDBC-1")).isOne();
@@ -183,11 +190,12 @@ class PaymentIdempotencyBindingIntegrationTest {
             FlywayAutoConfiguration.class,
             HibernateJpaAutoConfiguration.class,
             JdbcTemplateAutoConfiguration.class,
+            PersistenceExceptionTranslationAutoConfiguration.class,
             TransactionAutoConfiguration.class
     })
     @EntityScan(basePackageClasses = PaymentTransactionJpaEntity.class)
     @EnableJpaRepositories(basePackageClasses = PaymentTransactionJpaRepository.class)
-    @Import(JpaPaymentTransactionAdapter.class)
+    @Import({JpaPaymentTransactionAdapter.class, JdbcPaymentIdempotencyAdapter.class})
     static class TestApplication {
     }
 }

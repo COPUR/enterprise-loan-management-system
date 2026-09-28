@@ -3,6 +3,7 @@ package com.enterprise.openfinance.paymentinitiation.application;
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
 import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsent;
@@ -121,7 +122,7 @@ class PaymentInitiationServiceTest {
         service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"100.00\"}", null));
 
         assertThatThrownBy(() -> service.submitPayment(validCommand("IDEMP-001", "{\"amount\":\"101.00\"}", null)))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict");
     }
 
@@ -233,7 +234,7 @@ class PaymentInitiationServiceTest {
     void shouldReleaseReservationWhenPersistenceFailsAfterReserve() {
         TestFundsReservation funds = new TestFundsReservation(true);
         TestTransactionPort transactionPort = new TestTransactionPort();
-        transactionPort.saveFailure = new IllegalStateException("Idempotency conflict");
+        transactionPort.saveFailure = new IdempotencyConflictException();
         PaymentInitiationService service = service(
                 new TestConsentPort(authorizedConsent()),
                 new TestIdempotencyPort(),
@@ -255,7 +256,7 @@ class PaymentInitiationServiceTest {
     void shouldReleaseReservationWhenIdempotencyBindingFails() {
         TestFundsReservation funds = new TestFundsReservation(true);
         TestIdempotencyPort idempotencyPort = new TestIdempotencyPort();
-        idempotencyPort.saveFailure = new IllegalStateException("Idempotency conflict");
+        idempotencyPort.saveFailure = new IdempotencyConflictException();
         PaymentInitiationService service = service(
                 new TestConsentPort(authorizedConsent()),
                 idempotencyPort,

@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.cache;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
@@ -62,7 +63,7 @@ class InMemoryPaymentIdempotencyAdapterTest {
                 Instant.parse("2026-02-11T10:00:00Z"),
                 Instant.parse("2026-02-12T10:00:00Z")
         )))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict");
         assertThat(adapter.find("IDEMP-001", "TPP-001", Instant.parse("2026-02-11T10:00:00Z"))).contains(original);
     }

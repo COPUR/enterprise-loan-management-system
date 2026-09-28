@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
@@ -17,7 +18,7 @@ final class IdempotencyBindingConflict {
 
     static RuntimeException translate(DataIntegrityViolationException exception) {
         if (violatesBinding(exception)) {
-            return new IllegalStateException("Idempotency conflict", exception);
+            return new IdempotencyConflictException(exception);
         }
         return exception;
     }

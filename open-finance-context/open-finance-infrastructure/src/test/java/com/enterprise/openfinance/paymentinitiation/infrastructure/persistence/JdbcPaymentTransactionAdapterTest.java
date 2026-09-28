@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import org.junit.jupiter.api.Tag;
@@ -47,7 +48,7 @@ class JdbcPaymentTransactionAdapterTest {
         JdbcPaymentTransactionAdapter adapter = new JdbcPaymentTransactionAdapter(jdbc);
 
         assertThatThrownBy(() -> adapter.save(payment()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessage("Idempotency conflict")
                 .hasCause(jdbc.failure);
     }
