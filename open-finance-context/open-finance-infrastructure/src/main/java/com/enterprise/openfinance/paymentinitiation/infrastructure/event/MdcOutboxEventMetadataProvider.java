@@ -1,16 +1,16 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.event;
 
 import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnDurablePersistence;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
 import org.slf4j.MDC;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "jpa")
+@ConditionalOnDurablePersistence
 public class MdcOutboxEventMetadataProvider implements OutboxEventMetadataProvider {
 
     private final Tracer tracer;

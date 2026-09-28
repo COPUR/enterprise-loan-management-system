@@ -5,7 +5,7 @@ import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScop
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnDurablePersistence;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -14,8 +14,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 @Repository
-@ConditionalOnExpression("'${open-finance.persistence.mode:memory}' == 'jdbc' || "
-        + "'${open-finance.persistence.mode:memory}' == 'jpa'")
+@ConditionalOnDurablePersistence
 public class JdbcPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
 
     private final JdbcTemplate jdbc;

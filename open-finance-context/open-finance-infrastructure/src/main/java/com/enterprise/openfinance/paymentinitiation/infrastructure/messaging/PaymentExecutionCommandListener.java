@@ -2,11 +2,13 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.messaging;
 
 import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentExecutionContractException;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentExecutionUseCase;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PaymentExecutionKafkaConfiguration;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.kafka.annotation.BackOff;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Component;
         name = "enabled",
         havingValue = "true"
 )
+@DependsOn(PaymentExecutionKafkaConfiguration.PERSISTENCE_GUARD)
 public class PaymentExecutionCommandListener {
 
     static final String LISTENER_ID = "payment-execution-command-listener";

@@ -7,6 +7,7 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -52,6 +53,27 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
 
     static final long ONE_MINUTE_MILLIS = 60_000L;
     static final long FIFTEEN_MINUTES_MILLIS = 900_000L;
+
+    /** Referenced by the listeners' @DependsOn, so this check runs before they resolve their adapters. */
+    public static final String PERSISTENCE_GUARD = "paymentExecutionPersistenceGuard";
+
+    /**
+     * A consumer must claim the durable PostgreSQL inbox in its business transaction (HLD § 13), so
+     * the listeners refuse to start without a durable persistence mode instead of failing later on
+     * a missing inbox bean.
+     */
+    @Bean(PERSISTENCE_GUARD)
+    InitializingBean paymentExecutionPersistenceGuard(
+            @Value("${open-finance.persistence.mode:memory}") String persistenceMode
+    ) {
+        return () -> {
+            if (!"jdbc".equals(persistenceMode) && !"jpa".equals(persistenceMode)) {
+                throw new IllegalStateException(
+                        "open-finance.kafka.payment-execution.enabled=true requires open-finance.persistence.mode="
+                                + "jdbc or jpa (durable inbox, HLD 13)");
+            }
+        };
+    }
 
     @Bean(destroyMethod = "close")
     SimpleAsyncTaskExecutor paymentExecutionVirtualThreadExecutor(OpenFinanceEventingMetrics metrics) {

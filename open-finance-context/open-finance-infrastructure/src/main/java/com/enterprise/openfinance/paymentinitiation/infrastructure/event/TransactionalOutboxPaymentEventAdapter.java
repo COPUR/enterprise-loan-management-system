@@ -2,9 +2,9 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.event;
 
 import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnDurablePersistence;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxEntity;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxJpaRepository;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 
 @Repository
-@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "jpa")
+@ConditionalOnDurablePersistence
 public class TransactionalOutboxPaymentEventAdapter implements PaymentEventPort {
 
     private static final String CONTRACT_NAME = "openfinance.payment-submitted";

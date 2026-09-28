@@ -76,6 +76,7 @@ import static org.mockito.Mockito.withSettings;
         bootstrapServersProperty = "spring.kafka.bootstrap-servers"
 )
 @TestPropertySource(properties = {
+        "open-finance.persistence.mode=jpa",
         "open-finance.kafka.payment-execution.enabled=true",
         "open-finance.kafka.payment-execution.group-id=" + PaymentExecutionRetryRoutingIntegrationTest.GROUP,
         "open-finance.kafka.payment-execution.concurrency=1",
@@ -224,6 +225,12 @@ class PaymentExecutionRetryRoutingIntegrationTest {
                     invocation.getMethod().getReturnType() == boolean.class
                             ? Boolean.TRUE
                             : Answers.RETURNS_DEFAULTS.answer(invocation)));
+        }
+
+        /** The consumers run only against the durable inbox; the executor stub stands in for its claim. */
+        @Bean
+        JdbcEventInbox jdbcEventInbox() {
+            return mock(JdbcEventInbox.class);
         }
 
         @Bean
