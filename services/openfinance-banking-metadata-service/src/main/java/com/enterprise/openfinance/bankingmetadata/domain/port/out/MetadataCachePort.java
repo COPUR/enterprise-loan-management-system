@@ -11,6 +11,13 @@ import com.enterprise.openfinance.bankingmetadata.domain.model.TransactionMetada
 import java.time.Instant;
 import java.util.Optional;
 
+/**
+ * Output port for the disposable banking-metadata read cache (cache-aside).
+ * <p>
+ * Contract: the cache never decides the outcome of a read. {@code get*} returns {@link Optional#empty()} (a miss)
+ * when an entry is absent (including expired) or when the stored entry cannot be read back; the caller then reads
+ * the authoritative read model and repopulates the cache.
+ */
 public interface MetadataCachePort {
 
     Optional<MetadataQueryResult<TransactionMetadata>> getTransactions(String key, Instant now);
