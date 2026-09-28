@@ -5,6 +5,7 @@ import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentSt
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -43,6 +44,16 @@ public class JpaConsentStore implements ConsentStore {
     @Override
     public Optional<Consent> findByIdForShare(String consentId) {
         return repository.findByIdForShare(consentId).map(ConsentJpaEntity::toDomain);
+    }
+
+    /**
+     * Loads the claimed row in the same transaction; it is already locked by the claim.
+     */
+    @Override
+    public Optional<Consent> claimNextDueForExpiry(Instant now) {
+        return repository.claimNextDueConsentId(now)
+                .flatMap(repository::findById)
+                .map(ConsentJpaEntity::toDomain);
     }
 
     @Override

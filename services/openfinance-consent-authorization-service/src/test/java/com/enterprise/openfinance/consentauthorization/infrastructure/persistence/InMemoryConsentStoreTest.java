@@ -67,6 +67,33 @@ class InMemoryConsentStoreTest {
         assertThat(customerConsents).doesNotContain(third);
     }
 
+    @Test
+    void claimsTheEarliestDuePendingOrAuthorizedConsent() {
+        InMemoryConsentStore store = new InMemoryConsentStore();
+        Consent later = store.save(consent("CUST-5", "TPP-5", NOW.plusSeconds(20)));
+        Consent earliest = store.save(consent("CUST-6", "TPP-6", NOW.plusSeconds(10)));
+        earliest.authorize(NOW.plusSeconds(1));
+        Consent revoked = consent("CUST-7", "TPP-7", NOW.plusSeconds(5));
+        revoked.revoke("Customer request", NOW.plusSeconds(1));
+        store.save(revoked);
+        Consent alreadyExpired = consent("CUST-8", "TPP-8", NOW.plusSeconds(5));
+        alreadyExpired.expireIfDue(NOW.plusSeconds(5));
+        store.save(alreadyExpired);
+        store.save(consent("CUST-9", "TPP-9", NOW.plusSeconds(3600)));
+
+        assertThat(store.claimNextDueForExpiry(NOW.plusSeconds(9))).as("nothing pending or authorized is due").isEmpty();
+        assertThat(store.claimNextDueForExpiry(NOW.plusSeconds(30))).containsSame(earliest);
+        earliest.expireIfDue(NOW.plusSeconds(30));
+        assertThat(store.claimNextDueForExpiry(NOW.plusSeconds(30))).containsSame(later);
+    }
+
+    private static Consent consent(String customerId, String participantId, Instant expiresAt) {
+        return Consent.create(
+                new CreateConsentCommand(customerId, participantId, Set.of("ReadAccounts"), "PFM", expiresAt),
+                new ConsentRequester(null, participantId, false, false),
+                CLOCK);
+    }
+
     private static Consent consent(String customerId, String participantId) {
         return Consent.create(
                 new CreateConsentCommand(

@@ -9,6 +9,7 @@ import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
 import com.enterprise.openfinance.consentauthorization.domain.model.TokenResult;
+import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentExpiryUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentManagementUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthorizationUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
@@ -24,6 +25,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -39,7 +44,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -53,6 +62,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -83,8 +93,11 @@ import static org.assertj.core.api.Assertions.catchThrowable;
         "openfinance.security.oauth2.embedded-authorization-server-enabled=true",
         "openfinance.security.oauth2.clients[0].client-id=regulated-tpp",
         "openfinance.security.oauth2.clients[0].participant-id=TPP-REGULATED",
-        "openfinance.security.oauth2.clients[0].redirect-uris[0]=https://tpp.example/callback"
+        "openfinance.security.oauth2.clients[0].redirect-uris[0]=https://tpp.example/callback",
+        // The tests drive the sweep themselves; a background run would race their assertions.
+        "openfinance.consent.expiry-sweep.enabled=false"
 })
+@Import(ConsentDurabilityPostgresIntegrationTest.ClockConfiguration.class)
 class ConsentDurabilityPostgresIntegrationTest {
 
     private static final ConsentRequester REGULATED_TPP = new ConsentRequester(null, "TPP-REGULATED", false, false);
@@ -112,6 +125,12 @@ class ConsentDurabilityPostgresIntegrationTest {
     private PkceAuthorizationUseCase pkceAuthorization;
 
     @Autowired
+    private ConsentExpiryUseCase consentExpiry;
+
+    @Autowired
+    private OffsetClock clock;
+
+    @Autowired
     private ConsentStore consentStore;
 
     @Autowired
@@ -131,6 +150,7 @@ class ConsentDurabilityPostgresIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        clock.reset();
         jdbc.execute("TRUNCATE TABLE consent_authorization.event_outbox, "
                 + "consent_authorization.authorization_code_grants, "
                 + "consent_authorization.consent_scopes, "
@@ -432,6 +452,68 @@ class ConsentDurabilityPostgresIntegrationTest {
         assertThat(storedStatus(consent.getConsentId())).isEqualTo("REVOKED");
     }
 
+    @Test
+    void twoConcurrentSweepersExpireEachConsentOnceWithOneOutboxRow() throws Exception {
+        List<String> due = new ArrayList<>();
+        for (int index = 0; index < 20; index++) {
+            String customerId = "CUST-SWEEP-" + index;
+            Consent consent = consentManagement.createConsent(command(customerId), REGULATED_TPP);
+            if (index % 2 == 0) {
+                consentManagement.authorizeConsent(consent.getConsentId(), psu(customerId));
+            }
+            due.add(consent.getConsentId());
+        }
+        Consent revoked = authorizedConsent("CUST-SWEEP-REVOKED");
+        consentManagement.revokeConsent(revoked.getConsentId(), "Customer request", psu("CUST-SWEEP-REVOKED"));
+        Consent future = consentManagement.createConsent(new CreateConsentCommand(
+                "CUST-SWEEP-FUTURE",
+                "TPP-REGULATED",
+                Set.of("ReadAccounts"),
+                "Regulated account access",
+                clock.instant().plus(3, ChronoUnit.HOURS)), REGULATED_TPP);
+        clock.advance(Duration.ofHours(2));
+        CyclicBarrier startTogether = new CyclicBarrier(2);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Integer> first = executor.submit(() -> sweepUntilNothingDue(startTogether));
+            Future<Integer> second = executor.submit(() -> sweepUntilNothingDue(startTogether));
+
+            assertThat(first.get(60, TimeUnit.SECONDS) + second.get(60, TimeUnit.SECONDS)).isEqualTo(20);
+        }
+
+        assertThat(jdbc.queryForList(
+                "select consent_id from consent_authorization.consents where status = 'EXPIRED'", String.class))
+                .containsExactlyInAnyOrderElementsOf(due);
+        assertThat(jdbc.queryForList(
+                "select aggregate_id from consent_authorization.event_outbox where event_type = 'ConsentExpired'",
+                String.class))
+                .as("exactly one ConsentExpired fact per consent")
+                .containsExactlyInAnyOrderElementsOf(due);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from consent_authorization.event_outbox o "
+                        + "join consent_authorization.consents c on c.consent_id = o.aggregate_id "
+                        + "where o.event_type = 'ConsentExpired' and o.occurred_at = c.expires_at",
+                Long.class))
+                .as("occurredAt is the expiry instant")
+                .isEqualTo(20);
+        assertThat(storedStatus(revoked.getConsentId())).isEqualTo("REVOKED");
+        assertThat(storedStatus(future.getConsentId())).isEqualTo("PENDING");
+        assertThat(consentExpiry.expireNextDueConsent()).as("a later run finds nothing due").isFalse();
+    }
+
+    @Test
+    void flywayV2IndexExists() {
+        String definition = jdbc.queryForObject(
+                "select indexdef from pg_indexes "
+                        + "where schemaname = 'consent_authorization' and indexname = 'idx_consents_due_expiry'",
+                String.class);
+
+        assertThat(definition).contains("(expires_at)", "WHERE", "PENDING", "AUTHORIZED");
+        assertThat(jdbc.queryForObject(
+                "select success from consent_authorization.flyway_schema_history where version = '2'",
+                Boolean.class)).isTrue();
+    }
+
     private void moveExpiryIntoThePast(String consentId) {
         Instant now = Instant.now();
         jdbc.update("update consent_authorization.consents set created_at = ?, expires_at = ? where consent_id = ?",
@@ -488,6 +570,15 @@ class ConsentDurabilityPostgresIntegrationTest {
             assertThat(exception.getMessage()).contains("already been consumed");
             return false;
         }
+    }
+
+    private int sweepUntilNothingDue(CyclicBarrier startTogether) throws Exception {
+        startTogether.await();
+        int expired = 0;
+        while (consentExpiry.expireNextDueConsent()) {
+            expired++;
+        }
+        return expired;
     }
 
     private Consent authorizedConsent(String customerId) {
@@ -563,5 +654,46 @@ class ConsentDurabilityPostgresIntegrationTest {
                 "select count(*) from consent_authorization." + table,
                 Long.class);
         return count == null ? 0 : count;
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ClockConfiguration {
+
+        @Bean
+        @Primary
+        OffsetClock offsetClock() {
+            return new OffsetClock();
+        }
+    }
+
+    /**
+     * System time plus an offset the test can move forward, so consents are created at T and swept after T + 2h
+     * without sleeping (the V1 check constraint requires expires_at after created_at).
+     */
+    static final class OffsetClock extends Clock {
+        private final AtomicReference<Duration> offset = new AtomicReference<>(Duration.ZERO);
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return Instant.now().plus(offset.get());
+        }
+
+        void advance(Duration duration) {
+            offset.updateAndGet(current -> current.plus(duration));
+        }
+
+        void reset() {
+            offset.set(Duration.ZERO);
+        }
     }
 }

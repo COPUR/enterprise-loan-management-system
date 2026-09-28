@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,4 +29,14 @@ interface ConsentJpaRepository extends JpaRepository<ConsentJpaEntity, String> {
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select consent from ConsentJpaEntity consent where consent.consentId = :consentId")
     Optional<ConsentJpaEntity> findByIdForShare(@Param("consentId") String consentId);
+
+    /**
+     * The expiry sweep's claim: {@code SKIP LOCKED} lets several instances sweep at once without waiting for, or
+     * claiming, each other's rows. Served by the partial index {@code idx_consents_due_expiry} (Flyway V2); the
+     * status literals are the {@code @Enumerated(STRING)} values checked by {@code chk_consent_status}.
+     */
+    @Query(value = "SELECT consent_id FROM consent_authorization.consents "
+            + "WHERE status IN ('PENDING', 'AUTHORIZED') AND expires_at <= :now "
+            + "ORDER BY expires_at LIMIT 1 FOR UPDATE SKIP LOCKED", nativeQuery = true)
+    Optional<String> claimNextDueConsentId(@Param("now") Instant now);
 }

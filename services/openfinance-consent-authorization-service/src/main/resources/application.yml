@@ -25,6 +25,12 @@ openfinance:
   consent:
     persistence:
       mode: ${OPENFINANCE_CA_PERSISTENCE_MODE:database}
+    # Persists EXPIRED and its ConsentExpired fact for consents past expiry (XD-16). Every pod sweeps; the claim
+    # skips rows another pod holds, and each run stops after max-per-run expiries.
+    expiry-sweep:
+      enabled: ${OPENFINANCE_CA_EXPIRY_SWEEP_ENABLED:true}
+      interval: ${OPENFINANCE_CA_EXPIRY_SWEEP_INTERVAL:PT1M}
+      max-per-run: ${OPENFINANCE_CA_EXPIRY_SWEEP_MAX_PER_RUN:500}
   outbox:
     enabled: ${OPENFINANCE_CA_OUTBOX_ENABLED:true}
   security:

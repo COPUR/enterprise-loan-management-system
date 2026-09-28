@@ -444,6 +444,11 @@ class ConsentManagementServiceTest {
         }
 
         @Override
+        public Optional<Consent> claimNextDueForExpiry(Instant now) {
+            throw new UnsupportedOperationException("the expiry sweep is covered by ConsentExpiryServiceTest");
+        }
+
+        @Override
         public List<Consent> findByCustomerId(String customerId) {
             List<Consent> consents = new ArrayList<>();
             for (Consent consent : data.values()) {
