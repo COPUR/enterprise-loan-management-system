@@ -5,7 +5,9 @@
 #    connector-definition guards and pinned gate images.
 # 2. Docker-backed evidence, always with `--pull never --network none`:
 #    promtool rule checks and rule unit tests, amtool check-config,
-#    alloy validate and the Debezium Connect entrypoint probe.
+#    alloy validate, the Connect image tooling probe (sh and curl for the
+#    registration hook and the Helm test) and the Debezium Connect
+#    entrypoint probe.
 #
 # Every failure is reported as "D<n>: <assertion>: <reason>". Docker evidence is
 # mandatory: when Docker or a pinned image is missing the gate FAILS. Only a
@@ -248,6 +250,19 @@ if [[ "${docker_evidence}" == "true" ]]; then
     -v "${ROOT_DIR}/monitoring/alloy:/alloy-config:ro" \
     "${ALLOY_IMAGE}" validate /alloy-config/config.alloy; then
     echo "GATE: alloy validate failed" >&2
+    status=1
+  fi
+
+  echo "==> Connect image tooling probe"
+  # The registration hook and the Helm test run in the Connect image (XD-20).
+  # As under OpenShift restricted-v2: an arbitrary UID with GID 0, a read-only
+  # root filesystem and no capabilities. /bin/sh and curl must work.
+  if ! docker run --rm --pull never --network none \
+    --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --user 1000680000:0 --tmpfs /tmp \
+    --entrypoint /bin/sh "${DEBEZIUM_CONNECT_IMAGE}" \
+    -ec 'command -v curl; curl --version | head -n 1'; then
+    echo "D4: tooling image: /bin/sh or curl is not usable in ${DEBEZIUM_CONNECT_IMAGE}" >&2
     status=1
   fi
 

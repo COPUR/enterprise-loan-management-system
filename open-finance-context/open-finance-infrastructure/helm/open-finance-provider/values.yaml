@@ -204,7 +204,12 @@ kafkaConnect:
   connector:
     register: true
     name: open-finance-outbox-postgres
-    registrationImage: curlimages/curl:8.17.0
+    # Empty uses the Connect image (/bin/sh and curl, numeric non-root USER).
+    registrationImage: ""
+
+tests:
+  # Image for `helm test`; empty uses the Connect image, which ships curl.
+  image: ""
 
 strimziTopics:
   enabled: false

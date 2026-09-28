@@ -36,9 +36,13 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: register
-          image: {{ .Values.kafkaConnect.connector.registrationImage }}
+          image: {{ include "open-finance-provider.registrationImage" . | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -53,6 +57,7 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.annotations['checksum/connector']
+          # Overrides the Connect image entrypoint; no worker starts here.
           command: ["/bin/sh", "-ec"]
           args:
             - >-

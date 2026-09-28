@@ -97,6 +97,21 @@ user-workload Prometheus that scrapes ServiceMonitors in user namespaces.
 {{- end -}}
 
 {{/*
+Tooling images for the connector registration hook and the Helm test. Both
+default to the Connect image, which ships /bin/sh and curl and runs as a
+numeric non-root USER, so no manifest fixes runAsUser, runAsGroup or fsGroup
+(DDD principles § 8 items 2 and 3; XD-20).
+*/}}
+{{- define "open-finance-provider.registrationImage" -}}
+{{- default (include "open-finance-provider.connectImage" .) .Values.kafkaConnect.connector.registrationImage -}}
+{{- end -}}
+
+{{- define "open-finance-provider.testImage" -}}
+{{- $tests := .Values.tests | default dict -}}
+{{- default (include "open-finance-provider.connectImage" .) $tests.image -}}
+{{- end -}}
+
+{{/*
 Kafka clients configured on the Connect worker: the worker itself and the
 producer, consumer and admin clients it creates for connectors. The Debezium
 image entrypoint maps CONNECT_<PREFIX>X_Y to <prefix>x.y.

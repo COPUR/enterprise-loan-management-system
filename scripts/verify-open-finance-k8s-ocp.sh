@@ -23,6 +23,7 @@ SERVICES_CHART="${ROOT_DIR}/services/helm/open-finance-service"
 WORK_DIR="$(mktemp -d)"
 K8S_RENDER="${WORK_DIR}/kubernetes.yaml"
 OCP_RENDER="${WORK_DIR}/openshift.yaml"
+PULL_SECRET_RENDER="${WORK_DIR}/kubernetes-pull-secret.yaml"
 SERVICES_RENDER_DIR="${WORK_DIR}/services"
 
 DEPLOYABLE_SERVICES=(
@@ -75,6 +76,11 @@ helm template open-finance-provider "${CHART}" \
   --values "${VERIFY_VALUES}" \
   --api-versions route.openshift.io/v1 \
   --api-versions monitoring.coreos.com/v1 >"${OCP_RENDER}"
+# Documentation-only pull secret name: every pod the chart renders must carry it.
+helm template open-finance-provider "${CHART}" \
+  --namespace open-finance \
+  --values "${VERIFY_VALUES}" \
+  --set-json 'global.imagePullSecrets=[{"name":"open-finance-registry"}]' >"${PULL_SECRET_RENDER}"
 
 mkdir -p "${SERVICES_RENDER_DIR}"
 for service in "${DEPLOYABLE_SERVICES[@]}"; do
@@ -96,10 +102,8 @@ grep -q 'kind: Route' "${OCP_RENDER}"
 grep -q 'runAsNonRoot: true' "${K8S_RENDER}"
 grep -q 'readOnlyRootFilesystem: true' "${K8S_RENDER}"
 grep -q 'drop: \["ALL"\]' "${K8S_RENDER}"
-if grep -q 'runAsUser:' "${K8S_RENDER}"; then
-  echo "Fixed runAsUser is forbidden because OpenShift assigns an arbitrary UID." >&2
-  exit 1
-fi
+# Fixed runAsUser, runAsGroup and fsGroup are rejected in every render by the
+# named assertion "D4: no fixed UID".
 if grep -q '^kind: Secret$' "${K8S_RENDER}"; then
   echo "The chart must reference externally managed secrets, not render credentials." >&2
   exit 1
@@ -124,11 +128,12 @@ for dns_field in namespaces ports; do
 done
 
 ruby_status=0
-ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" <<'RUBY' || ruby_status=$?
+ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
+  "${PULL_SECRET_RENDER}" "${CHART}" <<'RUBY' || ruby_status=$?
 require "json"
 require "yaml"
 
-kubernetes_path, openshift_path, services_dir, service_count, root_dir = ARGV
+kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir = ARGV
 
 def load_render(path)
   documents = YAML.load_stream(File.read(path)).compact
@@ -530,6 +535,142 @@ assertion("D3", "user-workload monitoring") do |reasons|
     end
     required = expected_policies.fetch(render) { policies.map { |policy| policy.dig("metadata", "name") } }
     (required - monitored).each { |name| reasons << "#{render}: NetworkPolicy #{name} admits no monitoring namespace" }
+  end
+end
+
+# D4 and D12: images run as a numeric non-root USER and no manifest fixes a
+# UID or GID, so kubelet can verify runAsNonRoot and OpenShift restricted-v2 can
+# assign an arbitrary UID (DDD § 8 items 2 and 3; HLD § 28; deployment doc § 7).
+# Tooling pods use the Connect image (/bin/sh and curl) instead of an unpinned
+# third-party image (HLD § 18.4; XD-20).
+FORBIDDEN_IDENTITY_KEYS = %w[runAsUser runAsGroup fsGroup].freeze
+DIGEST_IMAGE = /@sha256:[0-9a-f]{64}\z/.freeze
+
+def forbidden_identity_paths(node, path = [])
+  case node
+  when Hash
+    node.flat_map do |key, value|
+      here = path + [key]
+      (FORBIDDEN_IDENTITY_KEYS.include?(key) ? [here.join(".")] : []) + forbidden_identity_paths(value, here)
+    end
+  when Array
+    node.each_with_index.flat_map { |value, index| forbidden_identity_paths(value, path + [index]) }
+  else
+    []
+  end
+end
+
+def deep_merge(base, overlay)
+  base.merge(overlay) { |_, left, right| left.is_a?(Hash) && right.is_a?(Hash) ? deep_merge(left, right) : right }
+end
+
+def image_reference(image)
+  digest = image["digest"].to_s
+  digest.empty? ? "#{image['repository']}:#{image['tag']}" : "#{image['repository']}@#{digest}"
+end
+
+def pod_specs(documents)
+  documents.map do |document|
+    spec = case document["kind"]
+           when "Deployment", "StatefulSet", "DaemonSet", "Job" then document.dig("spec", "template", "spec")
+           when "Pod" then document["spec"]
+           end
+    spec && ["#{document['kind']} #{document.dig('metadata', 'name')}", spec]
+  end.compact
+end
+
+def pod_images(spec)
+  ((spec["initContainers"] || []) + (spec["containers"] || [])).map { |entry| [entry["name"], entry["image"]] }
+end
+
+CHART_VALUES = YAML.safe_load(File.read(File.join(chart_dir, "values.yaml")))
+PLATFORM_VALUES = {
+  "kubernetes" => [File.join(chart_dir, "ci/verify-values.yaml")],
+  "openshift" => [File.join(chart_dir, "values-openshift.yaml"), File.join(chart_dir, "ci/verify-values.yaml")]
+}.freeze
+
+assertion("D4", "no fixed UID") do |reasons|
+  ALL_RENDERS.each do |render, documents|
+    documents.each do |document|
+      forbidden_identity_paths(document).each do |path|
+        reasons << "#{render}: #{document['kind']} #{document.dig('metadata', 'name')} sets #{path}"
+      end
+    end
+  end
+end
+
+assertion("D4", "image provenance") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    values = PLATFORM_VALUES.fetch(platform).reduce(CHART_VALUES) do |merged, path|
+      deep_merge(merged, YAML.safe_load(File.read(path)) || {})
+    end
+    provider_image = image_reference(values.fetch("image"))
+    connect_image = image_reference(values.fetch("kafkaConnect").fetch("image"))
+    reasons << "#{platform}: the render references curlimages/curl" if documents.to_yaml.include?("curlimages/curl")
+    pod_specs(documents).each do |workload, spec|
+      pod_images(spec).each do |name, image|
+        next if [provider_image, connect_image].include?(image) || image.to_s.match?(DIGEST_IMAGE)
+        reasons << "#{platform}: #{workload} container #{name} uses #{image.inspect}, which is neither the provider image, the Connect image nor a digest"
+      end
+    end
+    {
+      ["Job", REGISTRATION_JOB, "register"] => connect_image,
+      ["Pod", "#{FULLNAME}-health-test", "health"] => connect_image
+    }.each do |(kind, name, container_name), expected|
+      workload = resource(documents, kind, name)
+      next reasons << "#{platform}: #{kind} #{name} is not rendered" unless workload
+      spec = kind == "Pod" ? workload["spec"] : workload.dig("spec", "template", "spec")
+      actual = pod_images(spec).to_h[container_name]
+      reasons << "#{platform}: #{kind} #{name} uses #{actual.inspect}, expected the Connect image #{expected}" unless actual == expected
+    end
+  end
+end
+
+assertion("D4", "image pull secrets") do |reasons|
+  expected = [{ "name" => "open-finance-registry" }]
+  pod_specs(load_render(pull_secret_path)).each do |workload, spec|
+    reasons << "#{workload} does not use global.imagePullSecrets" unless spec["imagePullSecrets"] == expected
+  end
+end
+
+# The kubelet verifies runAsNonRoot only for a numeric USER; the last USER of
+# the final stage counts, and a final stage without USER fails. The SMT image
+# is owned by the connector workstream (XD-20).
+USER_DOCKERFILES = [
+  "open-finance-context/open-finance-infrastructure/Dockerfile",
+  *Dir.glob(File.join(root_dir, "services/*/Dockerfile")).sort.map { |path| path.sub("#{root_dir}/", "") },
+  "integration-context/kafka-connect-open-finance-smt/Dockerfile"
+].freeze
+
+def dockerfile_instructions(path)
+  instructions = []
+  buffer = +""
+  File.readlines(path).each do |line|
+    stripped = line.strip
+    next if stripped.start_with?("#") || (buffer.empty? && stripped.empty?)
+    if stripped.end_with?("\\")
+      buffer << stripped.chomp("\\") << " "
+    else
+      instructions << (buffer << stripped).strip
+      buffer = +""
+    end
+  end
+  instructions << buffer.strip unless buffer.strip.empty?
+  instructions
+end
+
+assertion("D4", "numeric USER") do |reasons|
+  USER_DOCKERFILES.each do |path|
+    full_path = File.join(root_dir, path)
+    next reasons << "#{path} is missing" unless File.file?(full_path)
+    instructions = dockerfile_instructions(full_path)
+    last_from = instructions.rindex { |instruction| instruction.match?(/\AFROM\s/i) }
+    next reasons << "#{path} has no FROM instruction" unless last_from
+    user = instructions[(last_from + 1)..-1].select { |instruction| instruction.match?(/\AUSER\s/i) }.last
+    next reasons << "#{path}: the final stage declares no USER" unless user
+    unless user.match?(/\AUSER\s+[1-9][0-9]*(:[0-9]+)?\z/i)
+      reasons << "#{path}: the final stage ends with #{user.inspect}, not a numeric non-root USER"
+    end
   end
 end
 

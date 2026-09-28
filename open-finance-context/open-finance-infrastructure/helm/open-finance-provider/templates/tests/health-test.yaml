@@ -15,12 +15,20 @@ spec:
     runAsNonRoot: true
     seccompProfile:
       type: RuntimeDefault
+  {{- with .Values.global.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   containers:
     - name: health
-      image: curlimages/curl:8.17.0
+      image: {{ include "open-finance-provider.testImage" . | quote }}
+      command: ["curl"]
       args:
         - --fail
         - --silent
+        - --show-error
+        - --max-time
+        - "10"
         - http://{{ include "open-finance-provider.fullname" . }}:{{ .Values.service.port }}/actuator/health/readiness
       securityContext:
         allowPrivilegeEscalation: false
