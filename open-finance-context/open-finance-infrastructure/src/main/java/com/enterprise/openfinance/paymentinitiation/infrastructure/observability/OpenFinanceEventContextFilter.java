@@ -35,7 +35,8 @@ public class OpenFinanceEventContextFilter extends OncePerRequestFilter {
 
     private static final String INTERACTION_ID_HEADER = "X-FAPI-Interaction-ID";
 
-    private static final Pattern TRACEPARENT = Pattern.compile(
+    /** W3C trace-context traceparent, the only form promoted to MDC, outbox and audit rows. */
+    public static final Pattern W3C_TRACEPARENT = Pattern.compile(
             "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$");
     private static final ObjectMapper ERROR_MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule())
@@ -83,7 +84,7 @@ public class OpenFinanceEventContextFilter extends OncePerRequestFilter {
                 MDC.put("causationId", causationId);
             }
             String traceparent = request.getHeader("traceparent");
-            if (traceparent != null && TRACEPARENT.matcher(traceparent).matches()) {
+            if (traceparent != null && W3C_TRACEPARENT.matcher(traceparent).matches()) {
                 MDC.put("traceparent", traceparent);
             }
             filterChain.doFilter(request, response);

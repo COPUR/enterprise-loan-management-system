@@ -32,6 +32,8 @@ open-finance:
       enabled: ${OPF_PAYMENT_EXECUTION_CONSUMER_ENABLED:true}
       topic: ${OPF_PAYMENT_EXECUTION_TOPIC:openfinance.command.payment-execution.v1}
       group-id: ${OPF_PAYMENT_EXECUTION_GROUP_ID:open-finance-payment-execution-v1}
+      # Separate group (and ACL: READ on the .dlt topic) for the byte-level DLT audit consumer.
+      dlt-audit-group-id: ${OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID:open-finance-payment-execution-v1-dlt-audit}
       concurrency: ${OPF_PAYMENT_EXECUTION_CONCURRENCY:8}
       partitions: ${OPF_TOPIC_PARTITIONS:12}
 

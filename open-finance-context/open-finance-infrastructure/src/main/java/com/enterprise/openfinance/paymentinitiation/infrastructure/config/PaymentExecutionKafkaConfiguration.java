@@ -3,6 +3,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.config;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.PaymentExecutionCommandMessage;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
@@ -20,6 +21,9 @@ import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.retrytopic.DeadLetterPublishingRecovererFactory;
 import org.springframework.kafka.retrytopic.DestinationTopic;
 import org.springframework.kafka.retrytopic.RetryTopicComponentFactory;
 import org.springframework.kafka.retrytopic.RetryTopicConfigurationSupport;
@@ -29,10 +33,12 @@ import org.springframework.kafka.support.serializer.DelegatingByTypeSerializer;
 import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
 import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
+import org.springframework.util.backoff.ExponentialBackOff;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 @Configuration(proxyBeanMethods = false)
 @EnableKafka
@@ -82,6 +88,64 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
                 new ErrorHandlingDeserializer<>(new StringDeserializer()),
                 new ErrorHandlingDeserializer<>(commandDeserializer)
         );
+    }
+
+    /**
+     * The DLT audit consumer reads raw bytes under its own group, so DLT access can be granted
+     * separately from the command consumer and a poison pill can never fail deserialization here.
+     */
+    @Bean
+    ConsumerFactory<String, byte[]> paymentExecutionDltAuditConsumerFactory(
+            @Value("${spring.kafka.bootstrap-servers:localhost:9092}") String bootstrapServers,
+            @Value("${open-finance.kafka.payment-execution.dlt-audit-group-id:open-finance-payment-execution-v1-dlt-audit}")
+            String auditGroup,
+            KafkaClientSecurityProperties security
+    ) {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, auditGroup);
+        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        properties.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
+        properties.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, false);
+        properties.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 50);
+        security.applyTo(properties);
+        return new DefaultKafkaConsumerFactory<>(properties, new StringDeserializer(), new ByteArrayDeserializer());
+    }
+
+    @Bean
+    ConcurrentKafkaListenerContainerFactory<String, byte[]> paymentExecutionDltAuditContainerFactory(
+            ConsumerFactory<String, byte[]> paymentExecutionDltAuditConsumerFactory
+    ) {
+        ConcurrentKafkaListenerContainerFactory<String, byte[]> factory = new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(paymentExecutionDltAuditConsumerFactory);
+        factory.setConcurrency(1);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
+        factory.getContainerProperties().setObservationEnabled(true);
+        factory.setCommonErrorHandler(new DefaultErrorHandler(dltAuditBackOff()));
+        return factory;
+    }
+
+    /**
+     * Retries an audit insert until the database is back, so DLT evidence is never skipped; the
+     * 60s cap keeps each pause well below max.poll.interval.ms.
+     */
+    static ExponentialBackOff dltAuditBackOff() {
+        ExponentialBackOff backOff = new ExponentialBackOff(1_000L, 2.0);
+        backOff.setMaxInterval(60_000L);
+        return backOff;
+    }
+
+    /**
+     * Retry and DLT records keep the exception class, cause class and transport coordinates, but not
+     * the exception message or stack trace, which can quote payload values (HLD 14.2).
+     */
+    @Override
+    protected Consumer<DeadLetterPublishingRecovererFactory> configureDeadLetterPublishingContainerFactory() {
+        return factory -> factory.setDeadLetterPublishingRecovererCustomizer(recoverer -> recoverer.excludeHeader(
+                DeadLetterPublishingRecoverer.HeaderNames.HeadersToAdd.EX_MSG,
+                DeadLetterPublishingRecoverer.HeaderNames.HeadersToAdd.EX_STACKTRACE
+        ));
     }
 
     @Bean

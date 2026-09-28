@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.BackOff;
-import org.springframework.kafka.annotation.DltHandler;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.kafka.retrytopic.DltStrategy;
@@ -31,25 +30,26 @@ public class PaymentExecutionCommandListener {
 
     private final IdempotentKafkaMessageExecutor messages;
     private final PaymentExecutionUseCase paymentExecution;
-    private final JdbcDltAuditTrail dltAuditTrail;
     private final OpenFinanceEventingMetrics metrics;
     private final String consumerGroup;
 
     public PaymentExecutionCommandListener(
             IdempotentKafkaMessageExecutor messages,
             PaymentExecutionUseCase paymentExecution,
-            JdbcDltAuditTrail dltAuditTrail,
             OpenFinanceEventingMetrics metrics,
             @Value("${open-finance.kafka.payment-execution.group-id:open-finance-payment-execution-v1}")
             String consumerGroup
     ) {
         this.messages = messages;
         this.paymentExecution = paymentExecution;
-        this.dltAuditTrail = dltAuditTrail;
         this.metrics = metrics;
         this.consumerGroup = consumerGroup;
     }
 
+    /**
+     * The framework DLT handler is not started: it would reuse the command deserializer and fail
+     * again on poison bytes. PaymentExecutionDltAuditListener audits the DLT at byte level instead.
+     */
     @RetryableTopic(
             attempts = "3",
             backOff = @BackOff(delay = 60_000, multiplier = 15.0, maxDelay = 900_000),
@@ -61,7 +61,7 @@ public class PaymentExecutionCommandListener {
             exclude = {PaymentExecutionContractException.class, DeserializationException.class},
             traversingCauses = "true",
             dltStrategy = DltStrategy.FAIL_ON_ERROR,
-            autoStartDltHandler = "true"
+            autoStartDltHandler = "false"
     )
     @KafkaListener(
             id = LISTENER_ID,
@@ -99,27 +99,5 @@ public class PaymentExecutionCommandListener {
         } finally {
             metrics.finishProcessing(startedNanos);
         }
-    }
-
-    @DltHandler
-    public void handleDlt(
-            PaymentExecutionCommandMessage command,
-            @Header(name = KafkaHeaders.ORIGINAL_TOPIC, required = false) String originalTopic,
-            @Header(name = KafkaHeaders.ORIGINAL_PARTITION, required = false) Integer originalPartition,
-            @Header(name = KafkaHeaders.ORIGINAL_OFFSET, required = false) Long originalOffset,
-            @Header(name = KafkaHeaders.EXCEPTION_FQCN, required = false) String exceptionType
-    ) {
-        dltAuditTrail.record(
-                command.eventId(), consumerGroup, originalTopic, originalPartition,
-                originalOffset, exceptionType, command.traceparent()
-        );
-        metrics.recordOutcome("dlt");
-        LOGGER.atError()
-                .addKeyValue("event_id", command.eventId())
-                .addKeyValue("kafka_original_topic", originalTopic)
-                .addKeyValue("kafka_original_partition", originalPartition)
-                .addKeyValue("kafka_original_offset", originalOffset)
-                .addKeyValue("exception_type", exceptionType)
-                .log("Payment execution command moved to DLT");
     }
 }

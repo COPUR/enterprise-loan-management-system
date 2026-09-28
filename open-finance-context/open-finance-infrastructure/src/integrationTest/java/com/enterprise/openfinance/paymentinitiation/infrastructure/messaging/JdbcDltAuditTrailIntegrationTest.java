@@ -67,10 +67,12 @@ class JdbcDltAuditTrailIntegrationTest {
     void shouldPersistOneRowPerEventAndConsumerGroup() {
         UUID eventId = UUID.fromString("87396a5c-3acf-41bf-a82c-c5b01a3f7d15");
 
-        audit.record(eventId, "payment-worker", TOPIC, 2, 42L,
-                IllegalStateException.class.getName(), TRACEPARENT);
-        audit.record(eventId, "payment-worker", TOPIC, 2, 42L,
-                IllegalStateException.class.getName(), TRACEPARENT);
+        assertThat(audit.record(eventId, "payment-worker", TOPIC, 2, 42L,
+                IllegalStateException.class.getName(), TRACEPARENT))
+                .as("first observation of the dead letter").isTrue();
+        assertThat(audit.record(eventId, "payment-worker", TOPIC, 2, 42L,
+                IllegalStateException.class.getName(), TRACEPARENT))
+                .as("a redelivery is deduplicated and must not be counted again").isFalse();
 
         assertThat(rows(eventId)).isOne();
         Map<String, Object> row = jdbc.queryForMap(

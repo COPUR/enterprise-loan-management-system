@@ -10,10 +10,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @Tag("unit")
 class JdbcDltAuditTrailTest {
@@ -27,12 +31,13 @@ class JdbcDltAuditTrailTest {
         );
         UUID eventId = UUID.fromString("87396a5c-3acf-41bf-a82c-c5b01a3f7d15");
 
-        audit.record(
+        boolean recorded = audit.record(
                 eventId, "payment-worker", "openfinance.command.payment-execution.v1",
                 2, 42L, IllegalStateException.class.getName(),
                 "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
         );
 
+        assertThat(recorded).as("ON CONFLICT DO NOTHING inserted nothing").isFalse();
         verify(jdbc).update(
                 contains("INSERT INTO open_finance.event_dlt_audit"),
                 eq(eventId),
@@ -44,5 +49,16 @@ class JdbcDltAuditTrailTest {
                 eq("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
                 eq(Timestamp.from(now))
         );
+    }
+
+    @Test
+    void shouldReportOnlyTheFirstInsertOfAnEventAndConsumerGroupAsRecorded() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1, 0);
+        JdbcDltAuditTrail audit = new JdbcDltAuditTrail(jdbc, Clock.systemUTC());
+        UUID eventId = UUID.fromString("87396a5c-3acf-41bf-a82c-c5b01a3f7d15");
+
+        assertThat(audit.record(eventId, "payment-worker", null, null, null, null, null)).isTrue();
+        assertThat(audit.record(eventId, "payment-worker", null, null, null, null, null)).isFalse();
     }
 }

@@ -6,14 +6,15 @@ import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentExecut
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.kafka.annotation.DltHandler;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.kafka.support.serializer.DeserializationException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,7 +41,7 @@ class PaymentExecutionCommandListenerTest {
                 });
         OpenFinanceEventingMetrics metrics = mock(OpenFinanceEventingMetrics.class);
         PaymentExecutionCommandListener listener = new PaymentExecutionCommandListener(
-                messages, useCase, mock(JdbcDltAuditTrail.class), metrics, GROUP
+                messages, useCase, metrics, GROUP
         );
 
         listener.consume(command, command.paymentId());
@@ -59,7 +60,7 @@ class PaymentExecutionCommandListenerTest {
         when(messages.execute(eq(command.eventId().toString()), eq(GROUP), any())).thenReturn(false);
         OpenFinanceEventingMetrics metrics = mock(OpenFinanceEventingMetrics.class);
         PaymentExecutionCommandListener listener = new PaymentExecutionCommandListener(
-                messages, useCase, mock(JdbcDltAuditTrail.class), metrics, GROUP
+                messages, useCase, metrics, GROUP
         );
 
         listener.consume(command, command.paymentId());
@@ -69,26 +70,32 @@ class PaymentExecutionCommandListenerTest {
     }
 
     @Test
-    void shouldRejectMismatchedKafkaKeyAndHandleDltAudit() {
-        JdbcDltAuditTrail dltAuditTrail = mock(JdbcDltAuditTrail.class);
+    void shouldRejectMismatchedKafkaKey() {
         OpenFinanceEventingMetrics metrics = mock(OpenFinanceEventingMetrics.class);
+        PaymentExecutionUseCase useCase = mock(PaymentExecutionUseCase.class);
         PaymentExecutionCommandListener listener = new PaymentExecutionCommandListener(
-                mock(IdempotentKafkaMessageExecutor.class), mock(PaymentExecutionUseCase.class),
-                dltAuditTrail, metrics, GROUP
+                mock(IdempotentKafkaMessageExecutor.class), useCase, metrics, GROUP
         );
         PaymentExecutionCommandMessage command = command();
 
         assertThatThrownBy(() -> listener.consume(command, "OTHER-PAYMENT"))
                 .isInstanceOf(PaymentExecutionContractException.class);
-        assertThatCode(() -> listener.handleDlt(
-                command, "openfinance.command.payment-execution.v1", 1, 42L,
-                IllegalStateException.class.getName()
-        )).doesNotThrowAnyException();
-        verify(dltAuditTrail).record(
-                command.eventId(), GROUP, "openfinance.command.payment-execution.v1", 1, 42L,
-                IllegalStateException.class.getName(), command.traceparent()
-        );
-        verify(metrics).recordOutcome("dlt");
+        verify(useCase, never()).execute(any());
+        verify(metrics).recordOutcome("failed");
+    }
+
+    @Test
+    void shouldLeaveDeadLettersToTheByteLevelAuditListener() throws Exception {
+        RetryableTopic policy = PaymentExecutionCommandListener.class
+                .getDeclaredMethod("consume", PaymentExecutionCommandMessage.class, String.class)
+                .getAnnotation(RetryableTopic.class);
+
+        assertThat(policy.autoStartDltHandler())
+                .as("the framework DLT container would re-run the JSON deserializer on poison bytes")
+                .isEqualTo("false");
+        assertThat(Arrays.stream(PaymentExecutionCommandListener.class.getDeclaredMethods())
+                .filter(method -> method.isAnnotationPresent(DltHandler.class)))
+                .isEmpty();
     }
 
     @Test
