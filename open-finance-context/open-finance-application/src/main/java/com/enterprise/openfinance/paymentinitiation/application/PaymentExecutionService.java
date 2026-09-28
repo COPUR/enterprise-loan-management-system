@@ -9,13 +9,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
+
 @Service
 public class PaymentExecutionService implements PaymentExecutionUseCase {
 
     private final PaymentTransactionPort paymentTransactions;
+    private final Clock clock;
 
-    public PaymentExecutionService(PaymentTransactionPort paymentTransactions) {
+    public PaymentExecutionService(PaymentTransactionPort paymentTransactions, Clock clock) {
         this.paymentTransactions = paymentTransactions;
+        this.clock = clock;
     }
 
     @Override
@@ -29,7 +34,8 @@ public class PaymentExecutionService implements PaymentExecutionUseCase {
             throw new PaymentExecutionContractException("Execution command does not match the payment");
         }
 
-        PaymentTransaction completed = payment.markExecutionCompleted(command.requestedAt());
+        // Completion is stamped by this service's clock (HLD 17); requestedAt is producer time.
+        PaymentTransaction completed = payment.markExecutionCompleted(Instant.now(clock));
         if (completed == payment) {
             return payment;
         }

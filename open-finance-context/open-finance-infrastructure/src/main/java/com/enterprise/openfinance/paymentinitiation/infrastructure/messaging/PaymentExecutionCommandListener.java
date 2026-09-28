@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.messaging;
 
 import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentExecutionContractException;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentNotExecutableException;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentExecutionUseCase;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PaymentExecutionKafkaConfiguration;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
@@ -52,6 +53,9 @@ public class PaymentExecutionCommandListener {
     /**
      * The framework DLT handler is not started: it would reuse the command deserializer and fail
      * again on poison bytes. PaymentExecutionDltAuditListener audits the DLT at byte level instead.
+     * Contract, deserialization and not-executable failures cannot succeed later, so they skip the
+     * retry tiers; the DLT audit row is their explicit outcome (HLD 14.1). Two tiers (1m, 15m) are
+     * used until the command carries an expiry (HLD 12.4, XD-06).
      */
     @RetryableTopic(
             attempts = "3",
@@ -61,7 +65,11 @@ public class PaymentExecutionCommandListener {
             autoCreateTopics = "false",
             retryTopicSuffix = ".retry",
             dltTopicSuffix = ".dlt",
-            exclude = {PaymentExecutionContractException.class, DeserializationException.class},
+            exclude = {
+                    PaymentExecutionContractException.class,
+                    PaymentNotExecutableException.class,
+                    DeserializationException.class
+            },
             traversingCauses = "true",
             dltStrategy = DltStrategy.FAIL_ON_ERROR,
             autoStartDltHandler = "false"

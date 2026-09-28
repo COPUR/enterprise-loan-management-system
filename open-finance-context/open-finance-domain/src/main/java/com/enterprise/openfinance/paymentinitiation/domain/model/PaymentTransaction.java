@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.domain.model;
 
 import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentNotExecutableException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -96,7 +97,8 @@ public record PaymentTransaction(
             return this;
         }
         if (status != PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS) {
-            throw new IllegalStateException("Payment is not ready for execution");
+            throw new PaymentNotExecutableException(
+                    "Payment is not ready for execution from status " + status.name());
         }
         if (completedAt.isBefore(createdAt)) {
             throw new IllegalArgumentException("completedAt cannot precede payment creation");

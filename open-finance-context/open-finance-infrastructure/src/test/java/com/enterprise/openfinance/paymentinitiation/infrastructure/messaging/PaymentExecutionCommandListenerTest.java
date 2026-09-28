@@ -2,6 +2,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.messaging;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.ExecutePaymentCommand;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentExecutionContractException;
+import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentNotExecutableException;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentExecutionUseCase;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
 import org.junit.jupiter.api.Tag;
@@ -109,6 +110,19 @@ class PaymentExecutionCommandListenerTest {
                 PaymentExecutionContractException.class,
                 DeserializationException.class
         );
+    }
+
+    /** HLD 14.1: a business rejection gets an explicit outcome (the DLT audit row), never a timed retry. */
+    @Test
+    void shouldSendNonExecutablePaymentsDirectlyToDlt() throws Exception {
+        RetryableTopic policy = PaymentExecutionCommandListener.class
+                .getDeclaredMethod("consume", PaymentExecutionCommandMessage.class, String.class)
+                .getAnnotation(RetryableTopic.class);
+
+        assertThat(policy.exclude()).contains(PaymentNotExecutableException.class);
+        assertThat(policy.traversingCauses())
+                .as("the listener failure arrives wrapped in ListenerExecutionFailedException")
+                .isEqualTo("true");
     }
 
     private static PaymentExecutionCommandMessage command() {

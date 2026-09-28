@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.messaging;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentNotExecutableException;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentExecutionUseCase;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PaymentExecutionKafkaConfiguration;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
@@ -100,6 +101,9 @@ class PaymentExecutionRetryRoutingIntegrationTest {
     @Autowired
     private MeterRegistry meterRegistry;
 
+    @Autowired
+    private PaymentExecutionUseCase paymentExecution;
+
     @Test
     @Order(1)
     void poisonPillReachesDltAndIsAudited() throws Exception {
@@ -146,6 +150,29 @@ class PaymentExecutionRetryRoutingIntegrationTest {
         }
     }
 
+    /**
+     * A pending or rejected payment cannot become executable by waiting (HLD 14.1): the command goes
+     * straight to the DLT, whose audit row is the persisted rejection outcome, and never to a retry tier.
+     */
+    @Test
+    @Order(3)
+    void nonExecutablePaymentSkipsRetryTopics() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        when(paymentExecution.execute(any()))
+                .thenThrow(new PaymentNotExecutableException("Payment is not ready for execution from status REJECTED"));
+
+        long offset = sendCommand(eventId, "PAY-REJECTED");
+
+        verify(auditTrail, timeout(DELIVERY.toMillis())).record(
+                eq(eventId), eq(GROUP), eq(MAIN), eq(0), eq(offset),
+                eq(PaymentNotExecutableException.class.getName()), eq(TRACEPARENT)
+        );
+        assertThat(endOffset(MAIN + ".retry.1m"))
+                .as("a business rejection is not retried blindly")
+                .isZero();
+        assertThat(endOffset(MAIN + ".retry.15m")).isZero();
+    }
+
     private static String utf8(Headers headers, String name) {
         var header = headers.lastHeader(name);
         return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
@@ -159,6 +186,20 @@ class PaymentExecutionRetryRoutingIntegrationTest {
             poison.headers().add("id", eventId.toString().getBytes(StandardCharsets.UTF_8));
             poison.headers().add("traceparent", TRACEPARENT.getBytes(StandardCharsets.UTF_8));
             return producer.send(poison).get().offset();
+        }
+    }
+
+    private long sendCommand(UUID eventId, String paymentId) throws Exception {
+        byte[] command = ("{\"eventId\":\"" + eventId + "\",\"paymentId\":\"" + paymentId + "\","
+                + "\"amount\":100.00,\"currency\":\"AED\",\"requestedAt\":\"2026-08-02T10:00:00Z\","
+                + "\"traceparent\":\"" + TRACEPARENT + "\"}").getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> properties = Map.of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString());
+        try (KafkaProducer<String, byte[]> producer =
+                     new KafkaProducer<>(properties, new StringSerializer(), new ByteArraySerializer())) {
+            ProducerRecord<String, byte[]> record = new ProducerRecord<>(MAIN, 0, paymentId, command);
+            record.headers().add("id", eventId.toString().getBytes(StandardCharsets.UTF_8));
+            record.headers().add("traceparent", TRACEPARENT.getBytes(StandardCharsets.UTF_8));
+            return producer.send(record).get().offset();
         }
     }
 
