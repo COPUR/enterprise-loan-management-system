@@ -163,6 +163,21 @@ class AuthorizationCodePkceServiceTest {
     }
 
     @Test
+    void exchangeFailsWhenConsentRevokedAfterCodeIssued() {
+        AuthorizationCodePkceService service = service(registry(client(REDIRECT_URI)));
+        String consentId = authorizedConsent(PARTICIPANT_ID);
+        String code = service.authorize(authorizeCommand(consentId, null)).code();
+
+        consentService.revokeConsent(consentId, "Customer request", tpp(PARTICIPANT_ID));
+
+        assertOAuthError(() -> service.exchange(exchangeCommand(code, CLIENT_ID)), "invalid_grant", 400);
+        assertThat(codeStore.findByCode(code))
+                .as("a code refused for its consent is not consumed")
+                .map(AuthorizationCodeGrant::isConsumed)
+                .contains(false);
+    }
+
+    @Test
     void shouldRejectCodeReplay() {
         AuthorizationCodePkceService service = service(registry(client(REDIRECT_URI)));
         String code = service.authorize(authorizeCommand(authorizedConsent(PARTICIPANT_ID), null)).code();

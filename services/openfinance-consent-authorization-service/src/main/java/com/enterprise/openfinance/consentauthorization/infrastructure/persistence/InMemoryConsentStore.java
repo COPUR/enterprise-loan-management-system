@@ -37,6 +37,14 @@ public class InMemoryConsentStore implements ConsentStore {
         return findById(consentId);
     }
 
+    /**
+     * No row lock in memory; see {@link #findByIdForUpdate(String)}.
+     */
+    @Override
+    public Optional<Consent> findByIdForShare(String consentId) {
+        return findById(consentId);
+    }
+
     @Override
     public List<Consent> findByCustomerId(String customerId) {
         List<Consent> result = new ArrayList<>();

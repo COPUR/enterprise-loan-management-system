@@ -243,6 +243,36 @@ class ConsentTest {
         assertThat(consent.coversScopes(Set.of("read_transactions"))).isFalse();
     }
 
+    @Test
+    void permitsAuthorizationCodeOnlyForActiveConsentOfSameParticipantCoveringScopes() {
+        Consent consent = Consent.create(
+                command(Set.of("ReadAccounts", "ReadBalances"), NOW.plusSeconds(60)), TPP, CLOCK);
+
+        assertThat(consent.permitsAuthorizationCodeFor("TPP-9001", Set.of("read_accounts"), NOW.plusSeconds(1)))
+                .as("pending")
+                .isFalse();
+
+        consent.authorize(NOW.plusSeconds(1));
+        assertThat(consent.permitsAuthorizationCodeFor("TPP-9001", Set.of("read_accounts"), NOW.plusSeconds(2)))
+                .isTrue();
+        assertThat(consent.permitsAuthorizationCodeFor("TPP-OTHER", Set.of("read_accounts"), NOW.plusSeconds(2)))
+                .as("another participant")
+                .isFalse();
+        assertThat(consent.permitsAuthorizationCodeFor(null, Set.of("read_accounts"), NOW.plusSeconds(2))).isFalse();
+        assertThat(consent.permitsAuthorizationCodeFor("TPP-9001", Set.of("read_transactions"), NOW.plusSeconds(2)))
+                .as("scope not granted")
+                .isFalse();
+        assertThat(consent.permitsAuthorizationCodeFor("TPP-9001", Set.of("read_accounts"), NOW.plusSeconds(60)))
+                .as("past expiry, before EXPIRED is stored")
+                .isFalse();
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.AUTHORIZED);
+
+        consent.revoke("Customer request", NOW.plusSeconds(3));
+        assertThat(consent.permitsAuthorizationCodeFor("TPP-9001", Set.of("read_accounts"), NOW.plusSeconds(4)))
+                .as("revoked")
+                .isFalse();
+    }
+
     private static CreateConsentCommand command(Set<String> scopes, Instant expiresAt) {
         return new CreateConsentCommand("CUST-9001", "TPP-9001", scopes, "PFM", expiresAt);
     }

@@ -90,6 +90,13 @@ public class ConsentManagementService implements ConsentManagementUseCase {
                 });
     }
 
+    /**
+     * Revokes the consent only; outstanding authorization codes are not touched, because a local transaction does
+     * not mutate a second aggregate (DDD principles section 3, rule 7). UAE-C27 asks for codes to be invalidated in
+     * the same transaction; the same guarantee comes from {@link #canIssueAuthorizationCode}: every code exchange
+     * re-checks the consent under a share lock that conflicts with this command's row lock, so no token is issued
+     * for a code once this revocation has committed.
+     */
     @Override
     public Optional<Consent> revokeConsent(String consentId, String reason, ConsentRequester requester) {
         return consentStore.findByIdForUpdate(consentId)
@@ -105,16 +112,18 @@ public class ConsentManagementService implements ConsentManagementUseCase {
                 });
     }
 
+    /**
+     * Joins the caller's transaction and reads the consent under a share lock that lasts until that transaction
+     * ends, so a concurrent revoke either commits first and is seen here, or waits until the caller has finished.
+     * It never writes: a consent past its expiry is refused without persisting EXPIRED (the expiry sweep does that).
+     */
     @Override
     public boolean canIssueAuthorizationCode(String consentId, String participantId, Set<String> requiredScopes) {
         if (consentId == null || consentId.isBlank() || participantId == null || participantId.isBlank()) {
             return false;
         }
-        Instant now = Instant.now(clock);
-        return consentStore.findById(consentId)
-                .filter(consent -> consent.isActiveAt(now))
-                .filter(consent -> consent.getParticipantId().equals(participantId))
-                .map(consent -> consent.coversScopes(requiredScopes))
+        return consentStore.findByIdForShare(consentId)
+                .map(consent -> consent.permitsAuthorizationCodeFor(participantId, requiredScopes, Instant.now(clock)))
                 .orElse(false);
     }
 

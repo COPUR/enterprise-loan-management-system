@@ -20,4 +20,12 @@ interface ConsentJpaRepository extends JpaRepository<ConsentJpaEntity, String> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select consent from ConsentJpaEntity consent where consent.consentId = :consentId")
     Optional<ConsentJpaEntity> findByIdForUpdate(@Param("consentId") String consentId);
+
+    /**
+     * {@code SELECT ... FOR SHARE} on PostgreSQL: it conflicts with the row lock of a revoke (and of every other
+     * consent command), so issuance and revocation of the same consent serialize, while concurrent issuances share.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select consent from ConsentJpaEntity consent where consent.consentId = :consentId")
+    Optional<ConsentJpaEntity> findByIdForShare(@Param("consentId") String consentId);
 }

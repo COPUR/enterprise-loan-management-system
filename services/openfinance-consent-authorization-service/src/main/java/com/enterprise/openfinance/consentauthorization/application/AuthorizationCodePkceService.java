@@ -42,6 +42,10 @@ import java.util.Set;
  * consent, because a code can only be issued for a consent the PSU has already authorized, and the consent API
  * accepts that authorization only from the PSU in the bank's first-party channel with strong customer
  * authentication. A code therefore cannot exist for a consent the PSU has not approved with SCA.
+ * <p>
+ * The exchange checks the consent again before the code is consumed, so a code outstanding when the consent is
+ * revoked or expires cannot be redeemed. Locks are always taken in the order code grant (row lock), then consent
+ * (share lock); a revoke locks only the consent, so the two cannot deadlock and they serialize.
  */
 @Service
 @Transactional
@@ -127,9 +131,9 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
         if (!"authorization_code".equals(command.grantType())) {
             throw new OAuthException("unsupported_grant_type", "grant_type must be authorization_code", HttpStatus.BAD_REQUEST);
         }
-        if (clientRegistry.findByClientId(command.clientId()).isEmpty()) {
-            throw new OAuthException("invalid_client", "client is not registered", HttpStatus.UNAUTHORIZED);
-        }
+        RegisteredOAuthClient client = clientRegistry.findByClientId(command.clientId())
+                .orElseThrow(() -> new OAuthException(
+                        "invalid_client", "client is not registered", HttpStatus.UNAUTHORIZED));
 
         AuthorizationCodeGrant grant = authorizationCodeStore.findByCodeForUpdate(command.code())
                 .orElseThrow(() -> new OAuthException("invalid_grant", "authorization code is invalid", HttpStatus.BAD_REQUEST));
@@ -146,6 +150,12 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
         }
         if (!pkceService.verifyCodeChallenge(command.codeVerifier(), grant.getCodeChallenge())) {
             throw new OAuthException("invalid_grant", "code_verifier does not match code_challenge", HttpStatus.BAD_REQUEST);
+        }
+        // Consent validation precedes the state change (outbox HLD section 11.4) and holds for this transaction.
+        if (!consentManagementUseCase.canIssueAuthorizationCode(
+                grant.getConsentId(), client.participantId(), normalizeScopes(grant.getScope()))) {
+            throw new OAuthException(
+                    "invalid_grant", "consent is no longer active for this authorization code", HttpStatus.BAD_REQUEST);
         }
 
         grant.consume(now);

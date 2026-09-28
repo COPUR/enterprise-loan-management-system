@@ -224,64 +224,56 @@ class ConsentManagementServiceTest {
     }
 
     @Test
-    void canIssueAuthorizationCodeIsFalseAfterExpiryWithoutWriting() {
+    void canIssueAuthorizationCodeRequiresActiveConsentSameParticipantAndScopes() {
+        MutableClock clock = new MutableClock(NOW);
+        InMemoryStore store = new InMemoryStore();
+        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, clock);
+        String active = authorizedConsent(service, "CUST-3004", NOW.plusSeconds(7200));
+        String expiring = authorizedConsent(service, "CUST-3009", NOW.plusSeconds(10));
+        String revoked = authorizedConsent(service, "CUST-3005", NOW.plusSeconds(7200));
+        service.revokeConsent(revoked, "Customer requested revocation", tpp("TPP-02"));
+
+        assertThat(service.canIssueAuthorizationCode(active, "TPP-02", Set.of("read_accounts"))).isTrue();
+        assertThat(service.canIssueAuthorizationCode(active, "TPP-02", Set.of("read_transactions")))
+                .as("scope not granted")
+                .isFalse();
+        assertThat(service.canIssueAuthorizationCode(active, "TPP-OTHER", Set.of("read_accounts")))
+                .as("consent held by another participant")
+                .isFalse();
+        assertThat(service.canIssueAuthorizationCode(active, " ", Set.of("read_accounts"))).isFalse();
+        assertThat(service.canIssueAuthorizationCode(active, null, Set.of("read_accounts"))).isFalse();
+        assertThat(service.canIssueAuthorizationCode(revoked, "TPP-02", Set.of("read_accounts")))
+                .as("revoked")
+                .isFalse();
+
+        clock.setInstant(NOW.plusSeconds(10));
+        assertThat(service.canIssueAuthorizationCode(expiring, "TPP-02", Set.of("read_accounts")))
+                .as("past expiry although EXPIRED is not stored yet")
+                .isFalse();
+        assertThat(store.findById(expiring).orElseThrow().getStatus()).isEqualTo(ConsentStatus.AUTHORIZED);
+    }
+
+    @Test
+    void canIssueAuthorizationCodeUsesLockingReadAndNeverWrites() {
         MutableClock clock = new MutableClock(NOW);
         InMemoryStore store = new InMemoryStore();
         AtomicInteger events = new AtomicInteger();
         ConsentManagementService service = new ConsentManagementService(store, event -> events.incrementAndGet(), clock);
-        Consent consent = service.createConsent(new CreateConsentCommand(
-                "CUST-3009", "TPP-01", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(10)), tpp("TPP-01"));
-        service.authorizeConsent(consent.getConsentId(), psu("CUST-3009"));
+        String consentId = authorizedConsent(service, "CUST-3010", NOW.plusSeconds(10));
         int savesBefore = store.saves();
         int eventsBefore = events.get();
+        int plainReadsBefore = store.plainReads();
 
+        assertThat(service.canIssueAuthorizationCode(consentId, "TPP-02", Set.of("read_accounts"))).isTrue();
         clock.setInstant(NOW.plusSeconds(10));
+        assertThat(service.canIssueAuthorizationCode(consentId, "TPP-02", Set.of("read_accounts"))).isFalse();
 
-        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-01", Set.of("read_accounts")))
-                .isFalse();
-        assertThat(store.saves()).isEqualTo(savesBefore);
+        assertThat(store.shareReads())
+                .as("the consent is read under a share lock that holds until the caller's transaction ends")
+                .isEqualTo(2);
+        assertThat(store.plainReads()).as("no unlocked read").isEqualTo(plainReadsBefore);
+        assertThat(store.saves()).as("the check never writes, not even EXPIRED").isEqualTo(savesBefore);
         assertThat(events.get()).isEqualTo(eventsBefore);
-    }
-
-    @Test
-    void shouldValidateDependentScopeChecksForActiveConsent() {
-        InMemoryStore store = new InMemoryStore();
-        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
-
-        Consent consent = service.createConsent(new CreateConsentCommand(
-                "CUST-3004",
-                "TPP-02",
-                Set.of("ReadAccounts", "ReadBalances"),
-                "PFM",
-                NOW.plusSeconds(7200)
-        ), tpp("TPP-02"));
-
-        service.authorizeConsent(consent.getConsentId(), psu("CUST-3004"));
-
-        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_accounts")))
-                .isTrue();
-        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_transactions")))
-                .isFalse();
-
-        service.revokeConsent(consent.getConsentId(), "Customer requested revocation", tpp("TPP-02"));
-        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-02", Set.of("read_accounts")))
-                .isFalse();
-    }
-
-    @Test
-    void shouldDenyAuthorizationCodeForConsentHeldByAnotherParticipant() {
-        InMemoryStore store = new InMemoryStore();
-        ConsentManagementService service = new ConsentManagementService(store, NO_OP_EVENTS, FIXED_CLOCK);
-        Consent consent = service.createConsent(new CreateConsentCommand(
-                "CUST-3005", "TPP-02", Set.of("ReadAccounts"), "PFM", NOW.plusSeconds(7200)), tpp("TPP-02"));
-        service.authorizeConsent(consent.getConsentId(), psu("CUST-3005"));
-
-        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), "TPP-OTHER", Set.of("read_accounts")))
-                .isFalse();
-        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), " ", Set.of("read_accounts")))
-                .isFalse();
-        assertThat(service.canIssueAuthorizationCode(consent.getConsentId(), null, Set.of("read_accounts")))
-                .isFalse();
     }
 
     @Test
@@ -388,6 +380,13 @@ class ConsentManagementServiceTest {
         assertThat(store.saves()).isZero();
     }
 
+    private static String authorizedConsent(ConsentManagementService service, String customerId, Instant expiresAt) {
+        Consent consent = service.createConsent(new CreateConsentCommand(
+                customerId, "TPP-02", Set.of("ReadAccounts", "ReadBalances"), "PFM", expiresAt), tpp("TPP-02"));
+        service.authorizeConsent(consent.getConsentId(), psu(customerId));
+        return consent.getConsentId();
+    }
+
     private static ConsentRequester tpp(String participantId) {
         return new ConsentRequester(null, participantId, false, false);
     }
@@ -401,6 +400,7 @@ class ConsentManagementServiceTest {
         private final AtomicInteger saves = new AtomicInteger();
         private final AtomicInteger plainReads = new AtomicInteger();
         private final AtomicInteger lockingReads = new AtomicInteger();
+        private final AtomicInteger shareReads = new AtomicInteger();
 
         @Override
         public Consent save(Consent consent) {
@@ -421,6 +421,10 @@ class ConsentManagementServiceTest {
             return lockingReads.get();
         }
 
+        int shareReads() {
+            return shareReads.get();
+        }
+
         @Override
         public Optional<Consent> findById(String consentId) {
             plainReads.incrementAndGet();
@@ -430,6 +434,12 @@ class ConsentManagementServiceTest {
         @Override
         public Optional<Consent> findByIdForUpdate(String consentId) {
             lockingReads.incrementAndGet();
+            return Optional.ofNullable(data.get(consentId));
+        }
+
+        @Override
+        public Optional<Consent> findByIdForShare(String consentId) {
+            shareReads.incrementAndGet();
             return Optional.ofNullable(data.get(consentId));
         }
 

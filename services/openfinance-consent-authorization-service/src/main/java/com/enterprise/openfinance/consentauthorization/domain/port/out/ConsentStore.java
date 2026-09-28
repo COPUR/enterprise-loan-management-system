@@ -18,5 +18,12 @@ public interface ConsentStore {
      */
     Optional<Consent> findByIdForUpdate(String consentId);
 
+    /**
+     * Loads the consent for a decision that must stay true until the transaction ends (token issuance): the returned
+     * state cannot be changed by another transaction before the caller's transaction ends, so a concurrent revoke
+     * waits for the caller, or the caller waits for the revoke and then sees it. Must be called inside a transaction.
+     */
+    Optional<Consent> findByIdForShare(String consentId);
+
     List<Consent> findByCustomerId(String customerId);
 }

@@ -224,6 +224,15 @@ public final class Consent {
         return statusAt(now) == ConsentStatus.AUTHORIZED;
     }
 
+    /**
+     * Whether an authorization code may be issued, or exchanged for a token, for a client of the given participant:
+     * the consent is authorized and not past its expiry at {@code now}, is held by that participant and covers the
+     * requested scopes.
+     */
+    public boolean permitsAuthorizationCodeFor(String requestingParticipantId, Set<String> requiredScopes, Instant now) {
+        return isActiveAt(now) && participantId.equals(requestingParticipantId) && coversScopes(requiredScopes);
+    }
+
     public boolean coversScopes(Set<String> requiredScopes) {
         if (requiredScopes == null || requiredScopes.isEmpty()) {
             return true;

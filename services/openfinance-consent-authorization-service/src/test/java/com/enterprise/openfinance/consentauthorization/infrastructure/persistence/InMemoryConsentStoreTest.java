@@ -39,6 +39,7 @@ class InMemoryConsentStoreTest {
 
         assertThat(store.findById("CONSENT-UNKNOWN")).isEmpty();
         assertThat(store.findByIdForUpdate("CONSENT-UNKNOWN")).isEmpty();
+        assertThat(store.findByIdForShare("CONSENT-UNKNOWN")).isEmpty();
     }
 
     @Test
@@ -47,6 +48,7 @@ class InMemoryConsentStoreTest {
         Consent consent = store.save(consent("CUST-4", "TPP-4"));
 
         assertThat(store.findByIdForUpdate(consent.getConsentId())).containsSame(consent);
+        assertThat(store.findByIdForShare(consent.getConsentId())).containsSame(consent);
     }
 
     @Test

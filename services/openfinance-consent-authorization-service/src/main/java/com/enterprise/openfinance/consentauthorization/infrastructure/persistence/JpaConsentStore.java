@@ -41,6 +41,11 @@ public class JpaConsentStore implements ConsentStore {
     }
 
     @Override
+    public Optional<Consent> findByIdForShare(String consentId) {
+        return repository.findByIdForShare(consentId).map(ConsentJpaEntity::toDomain);
+    }
+
+    @Override
     public List<Consent> findByCustomerId(String customerId) {
         return repository.findByCustomerIdOrderByCreatedAtDesc(customerId).stream()
                 .map(ConsentJpaEntity::toDomain)

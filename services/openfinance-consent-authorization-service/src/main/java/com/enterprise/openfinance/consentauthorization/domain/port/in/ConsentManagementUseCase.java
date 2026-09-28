@@ -26,8 +26,10 @@ public interface ConsentManagementUseCase {
     Optional<Consent> revokeConsent(String consentId, String reason, ConsentRequester requester);
 
     /**
-     * Whether an authorization code may be issued to the given participant's client: the consent must be
-     * authorized, still active, held by that participant and cover the requested scopes.
+     * Whether an authorization code may be issued, or exchanged for a token, for the given participant's client: the
+     * consent must be authorized, still active, held by that participant and cover the requested scopes. It must run
+     * in the caller's transaction, before the caller changes any state: the consent stays share-locked until that
+     * transaction ends, so the answer cannot be invalidated by a revocation that commits in the meantime.
      */
     boolean canIssueAuthorizationCode(String consentId, String participantId, Set<String> requiredScopes);
 }

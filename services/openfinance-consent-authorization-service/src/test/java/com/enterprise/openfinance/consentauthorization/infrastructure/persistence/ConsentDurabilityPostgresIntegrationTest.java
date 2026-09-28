@@ -8,6 +8,7 @@ import com.enterprise.openfinance.consentauthorization.domain.event.ConsentLifec
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
+import com.enterprise.openfinance.consentauthorization.domain.model.TokenResult;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentManagementUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthorizationUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
@@ -17,6 +18,7 @@ import com.enterprise.openfinance.consentauthorization.infrastructure.rest.OAuth
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.model.InternalTokenSession;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.port.out.InternalTokenSessionPort;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -86,6 +88,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 class ConsentDurabilityPostgresIntegrationTest {
 
     private static final ConsentRequester REGULATED_TPP = new ConsentRequester(null, "TPP-REGULATED", false, false);
+    private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
@@ -122,6 +125,9 @@ class ConsentDurabilityPostgresIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @BeforeEach
     void cleanDatabase() {
@@ -342,6 +348,90 @@ class ConsentDurabilityPostgresIntegrationTest {
         assertThat(count("event_outbox")).isOne();
     }
 
+    @Test
+    void revokedConsentBlocksOutstandingAuthorizationCode() throws Exception {
+        Consent consent = authorizedConsent("CUST-REVOKED-CODE");
+        String code = issueCode(consent.getConsentId());
+
+        consentManagement.revokeConsent(consent.getConsentId(), "Customer request", psu("CUST-REVOKED-CODE"));
+
+        assertThatThrownBy(() -> pkceAuthorization.exchange(exchangeCommand(code)))
+                .isInstanceOfSatisfying(OAuthException.class,
+                        refused -> assertThat(refused.getError()).isEqualTo("invalid_grant"));
+        assertThat(consumed(code)).as("the refused code is not consumed").isFalse();
+    }
+
+    @Test
+    void exchangeBlocksWhileRevokeUncommittedThenFails() throws Exception {
+        Consent consent = authorizedConsent("CUST-REVOKE-FIRST");
+        String code = issueCode(consent.getConsentId());
+        CountDownLatch revokeFlushed = new CountDownLatch(1);
+        CountDownLatch releaseRevoke = new CountDownLatch(1);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                Future<?> revoke = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                    // T1: the REVOKED row is written but not committed.
+                    consentManagement.revokeConsent(consent.getConsentId(), "Customer request", psu("CUST-REVOKE-FIRST"));
+                    entityManager.flush();
+                    revokeFlushed.countDown();
+                    await(releaseRevoke);
+                }));
+                await(revokeFlushed);
+
+                Future<TokenResult> exchange = executor.submit(() -> pkceAuthorization.exchange(exchangeCommand(code)));
+                assertBlockedOnRowLock(exchange, "the exchange waits for the uncommitted revoke");
+
+                releaseRevoke.countDown();
+                revoke.get(30, TimeUnit.SECONDS);
+                Throwable failure = catchThrowable(() -> exchange.get(30, TimeUnit.SECONDS));
+
+                assertThat(failure).isInstanceOf(ExecutionException.class);
+                assertThat(failure.getCause()).isInstanceOfSatisfying(OAuthException.class,
+                        refused -> assertThat(refused.getError()).isEqualTo("invalid_grant"));
+            } finally {
+                releaseRevoke.countDown();
+            }
+        }
+
+        assertThat(storedStatus(consent.getConsentId())).isEqualTo("REVOKED");
+        assertThat(consumed(code)).isFalse();
+    }
+
+    @Test
+    void revokeBlocksWhileExchangeHoldsShareLock() throws Exception {
+        Consent consent = authorizedConsent("CUST-EXCHANGE-FIRST");
+        String code = issueCode(consent.getConsentId());
+        CountDownLatch exchanged = new CountDownLatch(1);
+        CountDownLatch releaseExchange = new CountDownLatch(1);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                Future<TokenResult> exchange = executor.submit(() -> transactions.execute(status -> {
+                    // T2: the exchange has passed its consent check and its transaction is still open.
+                    TokenResult token = pkceAuthorization.exchange(exchangeCommand(code));
+                    exchanged.countDown();
+                    await(releaseExchange);
+                    return token;
+                }));
+                await(exchanged);
+
+                Future<Optional<Consent>> revoke = executor.submit(() -> consentManagement.revokeConsent(
+                        consent.getConsentId(), "Customer request", psu("CUST-EXCHANGE-FIRST")));
+                assertBlockedOnRowLock(revoke, "the revoke waits for the exchange's share lock on the consent");
+
+                releaseExchange.countDown();
+                assertThat(exchange.get(30, TimeUnit.SECONDS).accessToken()).isNotBlank();
+                assertThat(revoke.get(30, TimeUnit.SECONDS)).map(Consent::getStatus).contains(ConsentStatus.REVOKED);
+            } finally {
+                releaseExchange.countDown();
+            }
+        }
+
+        assertThat(consumed(code)).isTrue();
+        assertThat(storedStatus(consent.getConsentId())).isEqualTo("REVOKED");
+    }
+
     private void moveExpiryIntoThePast(String consentId) {
         Instant now = Instant.now();
         jdbc.update("update consent_authorization.consents set created_at = ?, expires_at = ? where consent_id = ?",
@@ -398,6 +488,55 @@ class ConsentDurabilityPostgresIntegrationTest {
             assertThat(exception.getMessage()).contains("already been consumed");
             return false;
         }
+    }
+
+    private Consent authorizedConsent(String customerId) {
+        Consent consent = consentManagement.createConsent(command(customerId), REGULATED_TPP);
+        consentManagement.authorizeConsent(consent.getConsentId(), psu(customerId));
+        return consent;
+    }
+
+    private String issueCode(String consentId) throws Exception {
+        return pkceAuthorization.authorize(new AuthorizeWithPkceCommand(
+                "code",
+                "regulated-tpp",
+                "https://tpp.example/callback",
+                "ReadAccounts ReadBalances",
+                "state-1",
+                consentId,
+                challenge(VERIFIER),
+                "S256")).code();
+    }
+
+    private static ExchangeAuthorizationCodeCommand exchangeCommand(String code) {
+        return new ExchangeAuthorizationCodeCommand(
+                "authorization_code", code, VERIFIER, "regulated-tpp", "https://tpp.example/callback");
+    }
+
+    private boolean consumed(String code) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "select consumed from consent_authorization.authorization_code_grants where code = ?",
+                Boolean.class,
+                code));
+    }
+
+    /**
+     * Waits until the task is parked on a PostgreSQL lock (or finishes), then requires it to still be blocked
+     * 500 ms later, so the assertion rests on {@code pg_locks} rather than on timing alone.
+     */
+    private void assertBlockedOnRowLock(Future<?> task, String description) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!task.isDone() && waitingLocks() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        Thread.sleep(500);
+        assertThat(task).as(description).isNotDone();
+        assertThat(waitingLocks()).as(description + " (pg_locks)").isPositive();
+    }
+
+    private long waitingLocks() {
+        Long waiting = jdbc.queryForObject("select count(*) from pg_locks where not granted", Long.class);
+        return waiting == null ? 0 : waiting;
     }
 
     private static ConsentRequester psu(String customerId) {
