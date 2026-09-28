@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,6 +48,23 @@ class JpaPaymentTransactionAdapterTest {
         assertThat(adapter.findByPaymentId(payment.paymentId())).contains(payment);
         assertThat(adapter.findByPaymentId("missing")).isEmpty();
         verify(repository).saveAndFlush(any(PaymentTransactionJpaEntity.class));
+    }
+
+    /**
+     * The port contract: a saved aggregate is visible to later JDBC statements in the same
+     * transaction (the payment_idempotency FK), whatever the outbox adapter does or skips.
+     */
+    @Test
+    void shouldFlushSoLaterJdbcStatementsSeeTheRow() {
+        PaymentTransactionJpaRepository repository = mock(PaymentTransactionJpaRepository.class);
+        when(repository.save(any(PaymentTransactionJpaEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.saveAndFlush(any(PaymentTransactionJpaEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        JpaPaymentTransactionAdapter adapter = new JpaPaymentTransactionAdapter(repository);
+
+        adapter.save(payment());
+
+        verify(repository).saveAndFlush(any(PaymentTransactionJpaEntity.class));
+        verify(repository, never()).save(any(PaymentTransactionJpaEntity.class));
     }
 
     @Test

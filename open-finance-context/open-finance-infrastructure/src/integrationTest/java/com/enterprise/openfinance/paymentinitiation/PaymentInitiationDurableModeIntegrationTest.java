@@ -1,0 +1,273 @@
+package com.enterprise.openfinance.paymentinitiation;
+
+import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
+import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentInitiation;
+import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
+import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
+import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentInitiationUseCase;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.JdbcDltAuditTrail;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentTransactionAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
+import com.enterprise.openfinance.paymentinitiation.support.RequireDockerInCi;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * PostgreSQL proof, through the deployable provider and its use case, that each durable
+ * persistence mode commits the aggregate, the outbox fact and the idempotency binding in one
+ * transaction (HLD § 3.1, § 8 and § 23.2). The two modes differ only in the payment adapter.
+ */
+@ExtendWith(RequireDockerInCi.class)
+@Testcontainers
+@Tag("integration")
+abstract class PaymentInitiationDurableModeIntegrationTest {
+
+    private static final String TPP = "TPP-DURABLE";
+    private static final String CONSENT = "CONS-001";
+    private static final String DEBTOR = "ACC-DEBTOR-001";
+    private static final String CREDITOR_IBAN = "AE120001000000123456789";
+    private static final String RESERVATION_METER = "open.finance.funds.reservation";
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
+            .withDatabaseName("openfinance")
+            .withUsername("openfinance")
+            .withPassword("openfinance-test");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Autowired
+    private PaymentInitiationUseCase paymentInitiationUseCase;
+
+    @Autowired
+    private PaymentTransactionPort paymentTransactionPort;
+
+    @Autowired
+    private PaymentEventPort paymentEventPort;
+
+    @Autowired
+    private JdbcDltAuditTrail dltAuditTrail;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    abstract Class<? extends PaymentTransactionPort> expectedPaymentAdapter();
+
+    @Test
+    void shouldWireTheModeAdapterWithTheTransactionalOutbox() {
+        assertThat(paymentTransactionPort).isInstanceOf(expectedPaymentAdapter());
+        assertThat(paymentEventPort).isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);
+    }
+
+    @Test
+    void shouldCommitAggregateOutboxAndIdempotencyTogetherUnderTheBoundTenant() {
+        double reservedBefore = reserved();
+
+        PaymentResult result;
+        MDC.put("tenantId", "attacker");
+        try {
+            result = paymentInitiationUseCase.submitPayment(command("KEY-HAPPY", "{\"amount\":\"100.00\"}", null));
+        } finally {
+            MDC.remove("tenantId");
+        }
+
+        String paymentId = result.paymentId();
+        assertThat(result.status()).isEqualTo(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS);
+        assertThat(result.idempotencyReplay()).isFalse();
+        assertThat(rows("open_finance.payment_transaction", "payment_id", paymentId)).isOne();
+        assertThat(rows("open_finance.event_outbox", "aggregate_id", paymentId)).isOne();
+        assertThat(rows("open_finance.payment_idempotency", "payment_id", paymentId)).isOne();
+        assertThat(outboxText("tenant_id", paymentId))
+                .as("the outbox tenant is the deployment binding, never the request MDC")
+                .isEqualTo("tenant-it");
+        assertThat(outboxText("jsonb_typeof(payload -> 'occurredAt')", paymentId)).isEqualTo("string");
+        assertThat(outboxText("jsonb_typeof(payload -> 'requestedExecutionDate')", paymentId)).isEqualTo("null");
+        assertThat(outboxText("jsonb_typeof(payload -> 'amount')", paymentId)).isEqualTo("number");
+        assertThat(outboxText("payload ->> 'amount'", paymentId)).isEqualTo("100");
+        assertThat(reserved() - reservedBefore).isEqualTo(1.0);
+    }
+
+    @Test
+    void shouldWriteFutureDatedExecutionDateAsIsoStringWithoutAFundsHold() {
+        LocalDate executionDate = LocalDate.now(ZoneOffset.UTC).plusDays(30);
+        double reservedBefore = reserved();
+
+        PaymentResult result = paymentInitiationUseCase.submitPayment(
+                command("KEY-FUTURE", "{\"date\":\"" + executionDate + "\"}", executionDate)
+        );
+
+        assertThat(result.status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(outboxText("jsonb_typeof(payload -> 'requestedExecutionDate')", result.paymentId()))
+                .isEqualTo("string");
+        assertThat(outboxText("payload ->> 'requestedExecutionDate'", result.paymentId()))
+                .isEqualTo(executionDate.toString());
+        assertThat(rows("open_finance.payment_idempotency", "payment_id", result.paymentId())).isOne();
+        assertThat(reserved() - reservedBefore).isZero();
+    }
+
+    @Test
+    void shouldReplaySameKeyAndPayloadWithoutASecondPaymentOrHold() {
+        PaymentResult first = paymentInitiationUseCase.submitPayment(command("KEY-REPLAY", "{\"n\":1}", null));
+        double reservedAfterFirst = reserved();
+
+        PaymentResult replay = paymentInitiationUseCase.submitPayment(command("KEY-REPLAY", "{\"n\":1}", null));
+
+        assertThat(replay.paymentId()).isEqualTo(first.paymentId());
+        assertThat(replay.idempotencyReplay()).isTrue();
+        assertThat(rows("open_finance.payment_transaction", "idempotency_key", "KEY-REPLAY")).isOne();
+        assertThat(rows("open_finance.event_outbox", "aggregate_id", first.paymentId())).isOne();
+        assertThat(reserved()).isEqualTo(reservedAfterFirst);
+    }
+
+    /**
+     * XD-11: expires_at is only the retention floor. After it has passed, the binding still
+     * replays the same request and refuses a different one; it is never rebound.
+     */
+    @Test
+    void shouldReplayOrRefuseAfterTheRetentionFloorInsteadOfRebinding() {
+        PaymentResult first = paymentInitiationUseCase.submitPayment(command("KEY-AGED", "{\"n\":2}", null));
+        jdbc.update("""
+                UPDATE open_finance.payment_idempotency
+                SET created_at = created_at - INTERVAL '30 days', expires_at = expires_at - INTERVAL '30 days'
+                WHERE idempotency_key = ? AND tpp_id = ?
+                """, "KEY-AGED", TPP);
+        double reservedAfterFirst = reserved();
+
+        PaymentResult replay = paymentInitiationUseCase.submitPayment(command("KEY-AGED", "{\"n\":2}", null));
+
+        assertThat(replay.paymentId()).isEqualTo(first.paymentId());
+        assertThat(replay.idempotencyReplay()).isTrue();
+        assertThatThrownBy(() -> paymentInitiationUseCase.submitPayment(command("KEY-AGED", "{\"n\":3}", null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Idempotency conflict");
+        assertThat(rows("open_finance.payment_transaction", "idempotency_key", "KEY-AGED")).isOne();
+        assertThat(rows("open_finance.payment_idempotency", "idempotency_key", "KEY-AGED")).isOne();
+        assertThat(reserved()).isEqualTo(reservedAfterFirst);
+    }
+
+    @Test
+    void shouldAuditADeadLetterOncePerConsumerGroup() {
+        UUID eventId = UUID.randomUUID();
+
+        assertThat(dltAuditTrail.record(eventId, "payment-worker", "openfinance.command.payment-execution.v1",
+                0, 7L, IllegalStateException.class.getName(), null)).isTrue();
+        assertThat(dltAuditTrail.record(eventId, "payment-worker", "openfinance.command.payment-execution.v1",
+                0, 7L, IllegalStateException.class.getName(), null)).isFalse();
+
+        assertThat(rows("open_finance.event_dlt_audit", "event_id::text", eventId.toString())).isOne();
+    }
+
+    private double reserved() {
+        return meterRegistry.get(RESERVATION_METER).tag("outcome", "reserved").counter().count();
+    }
+
+    private int rows(String table, String column, String value) {
+        return jdbc.queryForObject(
+                "SELECT COUNT(*) FROM " + table + " WHERE " + column + " = ?", Integer.class, value
+        );
+    }
+
+    private String outboxText(String expression, String paymentId) {
+        return jdbc.queryForObject(
+                "SELECT " + expression + " FROM open_finance.event_outbox WHERE aggregate_id = ?",
+                String.class,
+                paymentId
+        );
+    }
+
+    private static SubmitPaymentCommand command(String idempotencyKey, String rawPayload, LocalDate executionDate) {
+        return new SubmitPaymentCommand(
+                TPP,
+                idempotencyKey,
+                CONSENT,
+                new PaymentInitiation(
+                        "INSTR-" + idempotencyKey,
+                        "E2E-" + idempotencyKey,
+                        DEBTOR,
+                        new BigDecimal("100.00"),
+                        "AED",
+                        "IBAN",
+                        CREDITOR_IBAN,
+                        "Durable Mode Creditor",
+                        executionDate
+                ),
+                "ix-" + idempotencyKey,
+                rawPayload,
+                "detached-signature"
+        );
+    }
+
+    @SpringBootTest(
+            classes = OpenFinanceProviderApplication.class,
+            webEnvironment = SpringBootTest.WebEnvironment.NONE,
+            properties = {
+                    "spring.profiles.active=open-finance-provider",
+                    "open-finance.persistence.mode=jdbc",
+                    "open-finance.cache.idempotency-enabled=false",
+                    "open-finance.kafka.payment-execution.enabled=false",
+                    "open-finance.tenant.id=tenant-it",
+                    "open-finance.funds.reservation.mode=simulator",
+                    "management.opentelemetry.tracing.export.otlp.enabled=false",
+                    "management.otlp.metrics.export.enabled=false"
+            }
+    )
+    static class JdbcMode extends PaymentInitiationDurableModeIntegrationTest {
+
+        @Override
+        Class<? extends PaymentTransactionPort> expectedPaymentAdapter() {
+            return JdbcPaymentTransactionAdapter.class;
+        }
+    }
+
+    @SpringBootTest(
+            classes = OpenFinanceProviderApplication.class,
+            webEnvironment = SpringBootTest.WebEnvironment.NONE,
+            properties = {
+                    "spring.profiles.active=open-finance-provider",
+                    "open-finance.persistence.mode=jpa",
+                    "open-finance.cache.idempotency-enabled=false",
+                    "open-finance.kafka.payment-execution.enabled=false",
+                    "open-finance.tenant.id=tenant-it",
+                    "open-finance.funds.reservation.mode=simulator",
+                    "management.opentelemetry.tracing.export.otlp.enabled=false",
+                    "management.otlp.metrics.export.enabled=false"
+            }
+    )
+    static class JpaMode extends PaymentInitiationDurableModeIntegrationTest {
+
+        @Override
+        Class<? extends PaymentTransactionPort> expectedPaymentAdapter() {
+            return JpaPaymentTransactionAdapter.class;
+        }
+    }
+}

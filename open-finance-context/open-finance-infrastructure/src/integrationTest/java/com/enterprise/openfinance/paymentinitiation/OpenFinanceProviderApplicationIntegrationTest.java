@@ -10,8 +10,10 @@ import com.enterprise.openfinance.paymentinitiation.infrastructure.event.Transac
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentIdempotencyAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
+import com.enterprise.openfinance.paymentinitiation.support.RequireDockerInCi;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,8 +28,9 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@ExtendWith(RequireDockerInCi.class)
+@Testcontainers
 @Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
         classes = OpenFinanceProviderApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,

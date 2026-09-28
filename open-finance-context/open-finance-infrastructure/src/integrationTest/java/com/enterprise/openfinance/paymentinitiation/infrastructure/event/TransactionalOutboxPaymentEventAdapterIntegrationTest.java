@@ -1,12 +1,15 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.event;
 
+import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentInitiation;
+import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxEntity;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxJpaRepository;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentIdempotencyAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.PaymentTransactionJpaEntity;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.PaymentTransactionJpaRepository;
@@ -41,6 +44,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -142,6 +146,51 @@ class TransactionalOutboxPaymentEventAdapterIntegrationTest {
         assertThat(count("open_finance.event_outbox", "aggregate_id", payment.paymentId())).isZero();
     }
 
+    /**
+     * Insert ordering is the payment adapter's own contract, not a side effect of the outbox flush:
+     * with no outbox statement in between, the JDBC idempotency insert must still see the aggregate.
+     */
+    @Test
+    void shouldExposeSavedAggregateToJdbcIdempotencyInsertWithoutOutboxFlush() {
+        PaymentTransaction payment = payment("PAY-NO-OUTBOX-FLUSH");
+        JdbcPaymentIdempotencyAdapter idempotency = new JdbcPaymentIdempotencyAdapter(jdbc);
+
+        transactions.executeWithoutResult(status -> {
+            paymentAdapter.save(payment);
+            idempotency.save(binding(payment));
+        });
+
+        assertThat(count("open_finance.payment_transaction", "payment_id", payment.paymentId())).isOne();
+        assertThat(count("open_finance.payment_idempotency", "payment_id", payment.paymentId())).isOne();
+        assertThat(count("open_finance.event_outbox", "aggregate_id", payment.paymentId())).isZero();
+    }
+
+    /**
+     * The submit order (aggregate, outbox, idempotency) when the stable event id is already in the
+     * outbox: the adapter skips its insert and flush, and the transaction still commits once.
+     */
+    @Test
+    void shouldHandleExistsByIdSkipPath() {
+        PaymentTransaction payment = payment("PAY-OUTBOX-SKIP");
+        transactions.executeWithoutResult(status -> outboxAdapter.publishSubmitted(payment.submittedEvent()));
+        JdbcPaymentIdempotencyAdapter idempotency = new JdbcPaymentIdempotencyAdapter(jdbc);
+
+        transactions.executeWithoutResult(status -> {
+            paymentAdapter.save(payment);
+            outboxAdapter.publishSubmitted(payment.submittedEvent());
+            idempotency.save(binding(payment));
+        });
+
+        assertThat(count("open_finance.payment_transaction", "payment_id", payment.paymentId())).isOne();
+        assertThat(count("open_finance.payment_idempotency", "payment_id", payment.paymentId())).isOne();
+        assertThat(count("open_finance.event_outbox", "aggregate_id", payment.paymentId())).isOne();
+        assertThat(jdbc.queryForObject(
+                "SELECT id FROM open_finance.event_outbox WHERE aggregate_id = ?",
+                UUID.class,
+                payment.paymentId()
+        )).isEqualTo(payment.submittedEvent().eventId());
+    }
+
     @Test
     void shouldRejectOutboxWriteWithoutTheAggregateTransaction() {
         PaymentTransaction payment = payment("PAY-NO-TRANSACTION");
@@ -194,6 +243,17 @@ class TransactionalOutboxPaymentEventAdapterIntegrationTest {
                 "SELECT COUNT(*) FROM " + table + " WHERE " + column + " = ?",
                 Integer.class,
                 value
+        );
+    }
+
+    private static IdempotencyRecord binding(PaymentTransaction payment) {
+        return new IdempotencyRecord(
+                payment.idempotencyKey(),
+                payment.tppId(),
+                "hash-" + payment.paymentId(),
+                PaymentResult.from(payment, "interaction-1"),
+                payment.createdAt(),
+                payment.createdAt().plus(Duration.ofHours(24))
         );
     }
 
