@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.cache;
 
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
+import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PaymentInitiationIdempotencyProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -47,6 +48,6 @@ public class InMemoryPaymentIdempotencyAdapter implements PaymentIdempotencyPort
     }
 
     private static String key(String idempotencyKey, String tppId) {
-        return idempotencyKey + ":" + tppId;
+        return new IdempotencyScope(tppId, idempotencyKey).canonicalKey();
     }
 }

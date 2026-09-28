@@ -66,6 +66,20 @@ class JdbcPaymentIdempotencyAdapterTest {
                 .hasMessage("Idempotency conflict");
     }
 
+    @Test
+    void shouldLockOnUnambiguousScopeKey() throws Exception {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(resultSet());
+        JdbcPaymentIdempotencyAdapter adapter = new JdbcPaymentIdempotencyAdapter(jdbc);
+
+        adapter.acquireProcessingLock("c", "a:b");
+        List<Object> colonInTpp = jdbc.lockArgs;
+        adapter.acquireProcessingLock("b:c", "a");
+        List<Object> colonInKey = jdbc.lockArgs;
+
+        assertThat(colonInTpp).containsExactly("3:a:b:c");
+        assertThat(colonInKey).containsExactly("1:a:b:c");
+    }
+
     private static ResultSet resultSet() throws Exception {
         ResultSet resultSet = mock(ResultSet.class);
         IdempotencyRecord record = record();
@@ -101,6 +115,7 @@ class JdbcPaymentIdempotencyAdapterTest {
         private boolean updated;
         private int updateCount = 1;
         private List<Object> queryArgs = List.of();
+        private List<Object> lockArgs = List.of();
 
         private MappingJdbcTemplate(ResultSet resultSet) {
             this.resultSet = resultSet;
@@ -109,6 +124,7 @@ class JdbcPaymentIdempotencyAdapterTest {
         @Override
         public void query(String sql, RowCallbackHandler rowCallbackHandler, Object... args) {
             locked = true;
+            lockArgs = List.of(args);
         }
 
         @Override

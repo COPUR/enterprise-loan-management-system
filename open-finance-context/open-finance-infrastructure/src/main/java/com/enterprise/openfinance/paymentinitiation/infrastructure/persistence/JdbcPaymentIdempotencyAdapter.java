@@ -1,6 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
+import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
@@ -23,9 +24,13 @@ public class JdbcPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Serializes first use of a (tpp_id, idempotency_key) binding. The lock is derived from the
+     * injective {@link IdempotencyScope#canonicalKey()}, so no other scope can share it.
+     */
     @Override
     public void acquireProcessingLock(String idempotencyKey, String tppId) {
-        String lockKey = tppId + ":" + idempotencyKey;
+        String lockKey = new IdempotencyScope(tppId, idempotencyKey).canonicalKey();
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", resultSet -> { }, lockKey);
     }
 

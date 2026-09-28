@@ -87,6 +87,20 @@ class InMemoryPaymentIdempotencyAdapterTest {
         assertThat(adapter.find("IDEMP-001", "TPP-001", Instant.parse("2026-02-09T10:10:00Z"))).isEmpty();
     }
 
+    @Test
+    void shouldIsolateAmbiguousScopes() {
+        InMemoryPaymentIdempotencyAdapter adapter = new InMemoryPaymentIdempotencyAdapter(properties(10));
+        Instant created = Instant.parse("2026-02-09T10:00:00Z");
+        IdempotencyRecord colonInKey = record("a:b", "c", created, created.plusSeconds(3_600));
+        IdempotencyRecord colonInTpp = record("a", "b:c", created, created.plusSeconds(3_600));
+
+        adapter.save(colonInKey);
+        adapter.save(colonInTpp);
+
+        assertThat(adapter.find("a:b", "c", created)).contains(colonInKey);
+        assertThat(adapter.find("a", "b:c", created)).contains(colonInTpp);
+    }
+
     private static PaymentInitiationIdempotencyProperties properties(int maxEntries) {
         PaymentInitiationIdempotencyProperties properties = new PaymentInitiationIdempotencyProperties();
         properties.setTtl(Duration.ofHours(24));
