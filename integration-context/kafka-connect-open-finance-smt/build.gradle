@@ -28,6 +28,8 @@ dependencies {
 
     testImplementation 'org.apache.kafka:connect-api:4.3.1'
     testImplementation 'org.apache.kafka:connect-json:4.3.1'
+    // Reads the provider chart's values.yaml in TopicProvisioningContractTest.
+    testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.17.3'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.5'
     testImplementation 'org.assertj:assertj-core:3.27.7'
 }
@@ -39,6 +41,11 @@ def connectorDefinitions = [
         repositoryRoot.file('infrastructure/kafka-connect/connectors/open-finance-outbox-postgres.json'),
         repositoryRoot.file('services/openfinance-consent-authorization-service/deploy/debezium-connector.json'),
         repositoryRoot.file('open-finance-context/open-finance-infrastructure/helm/open-finance-provider/templates/connector-config.yaml')
+]
+// The topic catalogue as provisioned locally and by the provider chart (HLD 12.2).
+def topicDefinitions = [
+        repositoryRoot.file('infrastructure/kafka-connect/create-open-finance-topics.sh'),
+        repositoryRoot.file('open-finance-context/open-finance-infrastructure/helm/open-finance-provider/values.yaml')
 ]
 
 // The canonical wire contracts are the single contract authority (HLD 10.2, 26). The jar carries
@@ -59,6 +66,9 @@ test {
             .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(connectorDefinitions)
             .withPropertyName('openFinanceConnectorDefinitions')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(topicDefinitions)
+            .withPropertyName('openFinanceTopicDefinitions')
             .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
