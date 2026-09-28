@@ -122,9 +122,12 @@ Data parity: no in-memory adapters in production profiles).
 
 {{/*
 Ingress peers for the monitoring namespaces, including the OpenShift
-user-workload Prometheus that scrapes ServiceMonitors in user namespaces.
+user-workload Prometheus that scrapes ServiceMonitors in user namespaces. An
+empty or null list would render "from: []", which admits every source, so it
+fails the render (DDD principles § 8 item 8).
 */}}
 {{- define "open-finance-provider.monitoringPeers" -}}
+{{- if not .Values.networkPolicy.monitoringNamespaces }}{{ fail "networkPolicy.monitoringNamespaces must not be empty" }}{{ end -}}
 {{- $peers := list -}}
 {{- range .Values.networkPolicy.monitoringNamespaces -}}
 {{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) -}}

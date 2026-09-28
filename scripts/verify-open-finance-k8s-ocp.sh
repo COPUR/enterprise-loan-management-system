@@ -161,6 +161,25 @@ for dns_field in namespaces ports; do
     --set-json "networkPolicy.dns.${dns_field}=[]"
 done
 
+# An empty or null monitoring peer list would render "from: []" or "from:" on
+# the provider 8080 and Connect 9404 rules, which admits every source (DDD § 8
+# item 8). The schema rejects an empty list; the template rejects it again, and
+# also a null that removes the key, because schema validation can be skipped.
+MONITORING_REQUIRED="networkPolicy.monitoringNamespaces must not be empty"
+EMPTY_MONITORING=("--set-json=networkPolicy.monitoringNamespaces=[]" "--set=networkPolicy.monitoringNamespaces=null")
+for empty_monitoring in "${EMPTY_MONITORING[@]}"; do
+  expect_render_failure "D3" "provider monitoring peers required: template rejects ${empty_monitoring}" \
+    "${MONITORING_REQUIRED}" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation "${empty_monitoring}"
+done
+expect_render_failure "D3" "provider monitoring peers required: schema rejects []" \
+  "at '/networkPolicy/monitoringNamespaces'" \
+  --values "${VERIFY_VALUES}" --set-json 'networkPolicy.monitoringNamespaces=[]'
+# A null removes the key, which the schema cannot see; the template still fails.
+expect_render_failure "D3" "provider monitoring peers required: null with schema" \
+  "${MONITORING_REQUIRED}" \
+  --values "${VERIFY_VALUES}" --set 'networkPolicy.monitoringNamespaces=null'
+
 # D10: the provider fetches OIDC discovery and the JWKS for identity.issuerUri,
 # so a render without identity egress fails closed, and additionalEgressCidrs
 # does not satisfy it. A /0 CIDR is rejected by the schema and again by the
