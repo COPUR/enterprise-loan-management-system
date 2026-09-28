@@ -460,7 +460,12 @@ services:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       OTEL_TRACES_SAMPLER_PROBABILITY: ${OTEL_TRACES_SAMPLER_PROBABILITY:-1.0}
       DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-local}
-      OPF_LOG_FILE: /app/logs/open-finance-provider.json
+      # Stdout-only ECS JSON; Alloy ships container logs (HLD § 21.5). The
+      # banking_logs volume keeps heap dumps only.
+      OPF_LOG_FILE: ""
+      # Local sandbox: single tenant and the simulator funds adapter (XD-08, XD-12).
+      OPF_TENANT_ID: local-lfi
+      OPF_FUNDS_RESERVATION_MODE: simulator
       
       # Application Metadata
       APP_NAME: "Enterprise Loan Management System"

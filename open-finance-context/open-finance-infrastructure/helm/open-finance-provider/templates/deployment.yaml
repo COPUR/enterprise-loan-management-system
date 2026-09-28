@@ -130,6 +130,8 @@ spec:
               value: {{ .Values.kafka.paymentExecution.topic | quote }}
             - name: OPF_PAYMENT_EXECUTION_GROUP_ID
               value: {{ .Values.kafka.paymentExecution.groupId | quote }}
+            - name: OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID
+              value: {{ required "kafka.paymentExecution.dltAuditGroupId is required (XD-13)" .Values.kafka.paymentExecution.dltAuditGroupId | quote }}
             - name: OPF_PAYMENT_EXECUTION_CONCURRENCY
               value: {{ .Values.kafka.paymentExecution.concurrency | quote }}
             - name: OPF_TOPIC_PARTITIONS
@@ -140,8 +142,14 @@ spec:
               value: {{ .Values.observability.otlpEndpoint | quote }}
             - name: OTEL_TRACES_SAMPLER_PROBABILITY
               value: {{ .Values.observability.samplingProbability | quote }}
+            # Logging is stdout-only ECS JSON, shipped by the platform log agent
+            # (HLD § 21.5). The explicit empty value disables the file appender.
             - name: OPF_LOG_FILE
-              value: /tmp/open-finance/logs/provider.json
+              value: ""
+            - name: OPF_TENANT_ID
+              value: {{ include "open-finance-provider.tenantId" . | quote }}
+            - name: OPF_FUNDS_RESERVATION_MODE
+              value: {{ include "open-finance-provider.fundsReservationMode" . | quote }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -184,9 +192,11 @@ spec:
               mountPath: /etc/open-finance/kafka-tls
               readOnly: true
       volumes:
+        # 512Mi plus kubelet container log rotation stays below the 1Gi
+        # ephemeral-storage limit of the provider container.
         - name: tmp
           emptyDir:
-            sizeLimit: 1Gi
+            sizeLimit: 512Mi
         - name: database-tls
           secret:
             secretName: {{ .Values.database.tls.secretName }}

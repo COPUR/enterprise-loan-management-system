@@ -192,6 +192,44 @@ for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
   done
 done
 
+# D10 (XD-08, XD-12): tenant.id and funds.reservationMode are required
+# environment values. The schema rejects a missing or malformed value, and the
+# template rejects it again because schema validation can be skipped. The
+# simulator funds adapter never renders for a production environment (HLD § 3
+# principle 5; implementation plan, Data parity; deployment doc § 5).
+tenant_rejected() {
+  printf 'tenant.id "%s" must match ^[A-Za-z0-9._:-]{1,120}$: set the deployment-configured tenant (XD-08)' "$1"
+}
+funds_mode_rejected() {
+  printf 'funds.reservationMode "%s" must be unavailable or simulator (XD-12)' "$1"
+}
+for bad_tenant in "" "tenant with space" "tenant/slash"; do
+  expect_render_failure "D10" "tenant required: schema rejects '${bad_tenant}'" "at '/tenant/id'" \
+    --values "${VERIFY_VALUES}" --set-string "tenant.id=${bad_tenant}"
+  expect_render_failure "D10" "tenant required: template rejects '${bad_tenant}'" "$(tenant_rejected "${bad_tenant}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation --set-string "tenant.id=${bad_tenant}"
+done
+for bad_mode in "" "memory"; do
+  expect_render_failure "D10" "funds mode: schema rejects '${bad_mode}'" "at '/funds/reservationMode'" \
+    --values "${VERIFY_VALUES}" --set-string "funds.reservationMode=${bad_mode}"
+  expect_render_failure "D10" "funds mode: template rejects '${bad_mode}'" "$(funds_mode_rejected "${bad_mode}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation --set-string "funds.reservationMode=${bad_mode}"
+done
+for production_environment in production prod prd PROD; do
+  expect_render_failure "D10" "funds mode: simulator rejected for ${production_environment}" \
+    "funds.reservationMode=simulator is not allowed when global.environment is ${production_environment}; production uses unavailable (XD-12)" \
+    --values "${VERIFY_VALUES}" --set-string "global.environment=${production_environment}" \
+    --set-string funds.reservationMode=simulator
+done
+# The guard is scoped to production: a sandbox environment may use the simulator.
+if ! sandbox_render="$(helm template open-finance-under-test "${CHART}" --namespace open-finance \
+  --values "${VERIFY_VALUES}" --set-string global.environment=sandbox \
+  --set-string funds.reservationMode=simulator 2>&1)"; then
+  GATE_FAILURES+=("D10: funds mode: simulator does not render for global.environment=sandbox")
+elif ! grep -A1 -- '- name: OPF_FUNDS_RESERVATION_MODE' <<<"${sandbox_render}" | grep -Fq 'value: "simulator"'; then
+  GATE_FAILURES+=("D10: funds mode: the sandbox render does not set OPF_FUNDS_RESERVATION_MODE to simulator")
+fi
+
 # D8: Route and Ingress publish only the public API prefix in both charts. The
 # guard has no switch, so neither values-openshift.yaml nor a skipped schema
 # can relax it (XD-14; UAE-C25, UAE-C26, UAE-C33).
@@ -870,6 +908,88 @@ assertion("D10", "no blanket egress") do |reasons|
           reasons << "#{render}: NetworkPolicy #{name} opens #{cidr}" if cidr.match?(%r{/0+\z})
         end
       end
+    end
+  end
+end
+
+# D5 (XD-09): the provider logs ECS JSON to stdout only; an empty OPF_LOG_FILE
+# disables the file appender, and the writable emptyDir volumes stay below the
+# container ephemeral-storage limit together with kubelet log rotation (HLD
+# § 21.5; DDD § 8 item 2; observability runbook, Production Controls).
+def provider_container(documents)
+  deployment = resource(documents, "Deployment", FULLNAME)
+  [deployment, deployment && container(deployment, "provider")]
+end
+
+QUANTITY_FACTORS = {
+  "" => 1, "k" => 1000, "M" => 1000**2, "G" => 1000**3, "T" => 1000**4,
+  "Ki" => 1024, "Mi" => 1024**2, "Gi" => 1024**3, "Ti" => 1024**4
+}.freeze
+
+def quantity_bytes(quantity)
+  match = /\A(\d+)(Ki|Mi|Gi|Ti|k|M|G|T)?\z/.match(quantity.to_s)
+  match && Integer(match[1]) * QUANTITY_FACTORS.fetch(match[2].to_s)
+end
+
+assertion("D5", "stdout logging") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    _, provider = provider_container(documents)
+    next reasons << "#{platform}: no provider container rendered" unless provider
+    entry = env_entries(provider)["OPF_LOG_FILE"]
+    unless entry && entry.keys.sort == %w[name value] && entry["value"] == ""
+      reasons << "#{platform}: OPF_LOG_FILE is #{entry.inspect}, expected the explicit empty value \"\""
+    end
+  end
+end
+
+assertion("D5", "ephemeral budget") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    deployment, provider = provider_container(documents)
+    next reasons << "#{platform}: no provider container rendered" unless provider
+    limit = quantity_bytes(provider.dig("resources", "limits", "ephemeral-storage"))
+    next reasons << "#{platform}: the provider container has no parseable ephemeral-storage limit" unless limit
+    empty_dirs = (deployment.dig("spec", "template", "spec", "volumes") || []).select { |volume| volume.key?("emptyDir") }
+    total = empty_dirs.sum do |volume|
+      size = quantity_bytes((volume["emptyDir"] || {})["sizeLimit"])
+      reasons << "#{platform}: emptyDir #{volume['name']} has no parseable sizeLimit" unless size
+      size.to_i
+    end
+    unless total < limit
+      reasons << "#{platform}: emptyDir sizeLimits total #{total} bytes, not below the ephemeral-storage limit #{limit} bytes"
+    end
+  end
+end
+
+# D10 (XD-08, XD-12, XD-13): the deployment-configured tenant, the funds
+# reservation posture and the DLT audit consumer group reach the provider.
+# ci/verify-values.yaml models a production environment.
+def provider_env_value(documents, name)
+  _, provider = provider_container(documents)
+  provider && env_entries(provider).dig(name, "value")
+end
+
+assertion("D10", "tenant required") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    actual = provider_env_value(documents, "OPF_TENANT_ID")
+    reasons << "#{platform}: OPF_TENANT_ID is #{actual.inspect}, expected \"LFI-CI\"" unless actual == "LFI-CI"
+  end
+end
+
+assertion("D10", "funds mode") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    actual = provider_env_value(documents, "OPF_FUNDS_RESERVATION_MODE")
+    reasons << "#{platform}: OPF_FUNDS_RESERVATION_MODE is #{actual.inspect}, expected \"unavailable\"" unless actual == "unavailable"
+  end
+end
+
+assertion("D10", "dlt audit group env present") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    audit_group = provider_env_value(documents, "OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID")
+    unless audit_group == "open-finance-payment-execution-v1-dlt-audit"
+      reasons << "#{platform}: OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID is #{audit_group.inspect}, expected \"open-finance-payment-execution-v1-dlt-audit\""
+    end
+    if audit_group && audit_group == provider_env_value(documents, "OPF_PAYMENT_EXECUTION_GROUP_ID")
+      reasons << "#{platform}: the DLT audit consumer group equals the main payment-execution group"
     end
   end
 end

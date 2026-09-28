@@ -91,6 +91,36 @@ address, so it fails the render even when schema validation is skipped
 {{- end -}}
 
 {{/*
+Deployment-configured tenant (XD-08; HLD § 3 principle 5), rendered as
+OPF_TENANT_ID. It is required and checked again here because schema validation
+can be skipped.
+*/}}
+{{- define "open-finance-provider.tenantId" -}}
+{{- $tenant := (.Values.tenant | default dict).id | default "" | toString -}}
+{{- if not (regexMatch "^[A-Za-z0-9._:-]{1,120}$" $tenant) -}}
+{{- fail (printf "tenant.id %q must match ^[A-Za-z0-9._:-]{1,120}$: set the deployment-configured tenant (XD-08)" $tenant) -}}
+{{- end -}}
+{{- $tenant -}}
+{{- end -}}
+
+{{/*
+Funds reservation posture (XD-12), rendered as OPF_FUNDS_RESERVATION_MODE. The
+simulator never renders for a production environment (implementation plan,
+Data parity: no in-memory adapters in production profiles).
+*/}}
+{{- define "open-finance-provider.fundsReservationMode" -}}
+{{- $mode := (.Values.funds | default dict).reservationMode | default "" | toString -}}
+{{- if not (has $mode (list "unavailable" "simulator")) -}}
+{{- fail (printf "funds.reservationMode %q must be unavailable or simulator (XD-12)" $mode) -}}
+{{- end -}}
+{{- $environment := .Values.global.environment | default "" | toString | trim -}}
+{{- if and (eq $mode "simulator") (has (lower $environment) (list "production" "prod" "prd")) -}}
+{{- fail (printf "funds.reservationMode=simulator is not allowed when global.environment is %s; production uses unavailable (XD-12)" $environment) -}}
+{{- end -}}
+{{- $mode -}}
+{{- end -}}
+
+{{/*
 Ingress peers for the monitoring namespaces, including the OpenShift
 user-workload Prometheus that scrapes ServiceMonitors in user namespaces.
 */}}

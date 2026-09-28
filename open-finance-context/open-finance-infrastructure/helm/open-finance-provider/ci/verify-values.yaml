@@ -10,6 +10,13 @@
 global:
   environment: production
 
+tenant:
+  id: LFI-CI
+
+# Production posture until a core-banking ACL adapter is specified (XD-12).
+funds:
+  reservationMode: unavailable
+
 networkPolicy:
   # Stands in for the approved identity provider CIDR that serves OIDC
   # discovery and the JWKS for identity.issuerUri (RFC 5737, render only).

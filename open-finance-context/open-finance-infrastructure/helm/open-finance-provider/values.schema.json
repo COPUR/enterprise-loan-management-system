@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["image", "database", "kafka", "existingSecret"],
+  "required": ["image", "database", "kafka", "existingSecret", "tenant", "funds"],
   "$defs": {
     "approvedCidr": {
       "description": "An approved, specific egress CIDR. A /0 prefix (0.0.0.0/0, ::/0) admits every address and is rejected (UAE-C36).",
@@ -30,7 +30,29 @@
       "type": "object",
       "required": ["bootstrapServers"],
       "properties": {
-        "bootstrapServers": {"type": "string", "minLength": 3}
+        "bootstrapServers": {"type": "string", "minLength": 3},
+        "paymentExecution": {
+          "type": "object",
+          "properties": {
+            "dltAuditGroupId": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    },
+    "tenant": {
+      "description": "Deployment-configured tenant, rendered as OPF_TENANT_ID (XD-08).",
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,120}$"}
+      }
+    },
+    "funds": {
+      "description": "Funds reservation posture, rendered as OPF_FUNDS_RESERVATION_MODE (XD-12).",
+      "type": "object",
+      "required": ["reservationMode"],
+      "properties": {
+        "reservationMode": {"enum": ["unavailable", "simulator"]}
       }
     },
     "existingSecret": {

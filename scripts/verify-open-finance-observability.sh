@@ -165,6 +165,21 @@ assertion("D9", "producer.override guard") do |reasons|
   end
 end
 
+# D5 (XD-09, XD-08, XD-12): the local provider logs to stdout only (Alloy ships
+# container logs, HLD § 21.5) and runs as the local sandbox tenant with the
+# simulator funds adapter.
+assertion("D5", "compose stdout and B env") do |reasons|
+  environment = compose_service(COMPOSE, "banking-app").fetch("environment", {})
+  {
+    "OPF_LOG_FILE" => "",
+    "OPF_TENANT_ID" => "local-lfi",
+    "OPF_FUNDS_RESERVATION_MODE" => "simulator"
+  }.each do |name, expected|
+    actual = environment[name]
+    reasons << "docker-compose.yml banking-app: #{name} is #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+  end
+end
+
 if $failures.empty?
   puts "Static observability assertions passed."
 else
