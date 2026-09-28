@@ -60,11 +60,19 @@ class OpenFinanceEventContextFilterTest {
 
     @Test
     void shouldNeverPromoteClientSuppliedTenantHeader() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
+        MockHttpServletRequest asserted = new MockHttpServletRequest();
+        asserted.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
+        asserted.addHeader("X-Tenant-ID", " tenant-a ");
         AtomicReference<Map<String, String>> observed = new AtomicReference<>();
 
-        filter.doFilter(request, new MockHttpServletResponse(), (servletRequest, servletResponse) ->
+        filter.doFilter(asserted, new MockHttpServletResponse(), (servletRequest, servletResponse) ->
+                observed.set(MDC.getCopyOfContextMap()));
+
+        assertThat(observed.get()).containsEntry("tenantId", "tenant-a");
+
+        MockHttpServletRequest absent = new MockHttpServletRequest();
+        absent.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
+        filter.doFilter(absent, new MockHttpServletResponse(), (servletRequest, servletResponse) ->
                 observed.set(MDC.getCopyOfContextMap()));
 
         assertThat(observed.get()).containsEntry("tenantId", "tenant-a");
