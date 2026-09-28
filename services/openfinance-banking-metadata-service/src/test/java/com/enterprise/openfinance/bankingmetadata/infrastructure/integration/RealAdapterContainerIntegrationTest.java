@@ -11,11 +11,14 @@ import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.mon
 import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.mongo.repository.MetadataConsentMongoRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -47,6 +50,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 class RealAdapterContainerIntegrationTest {
 
+    private static final int REDIS_WARM_UP_ATTEMPTS = 20;
+    private static final Duration REDIS_WARM_UP_PAUSE = Duration.ofMillis(50);
+
     @Container
     static final MongoDBContainer MONGO = new MongoDBContainer("mongo:7.0");
 
@@ -76,6 +82,24 @@ class RealAdapterContainerIntegrationTest {
 
     @Autowired
     private MeterRegistry meterRegistry;
+
+    @BeforeEach
+    void awaitRedisConnection() throws InterruptedException {
+        // Lettuce bounds the connection handshake by the 100ms command timeout (E-04), so the first
+        // connection of a cold JVM on a contended host can time out. Establish the shared connection
+        // with a bounded retry before any test or clean() uses Redis; the asserted timeouts stay as is.
+        DataAccessException lastFailure = null;
+        for (int attempt = 1; attempt <= REDIS_WARM_UP_ATTEMPTS; attempt++) {
+            try (RedisConnection connection = redisTemplate.getConnectionFactory().getConnection()) {
+                connection.ping();
+                return;
+            } catch (DataAccessException exception) {
+                lastFailure = exception;
+                Thread.sleep(REDIS_WARM_UP_PAUSE.toMillis());
+            }
+        }
+        throw lastFailure;
+    }
 
     @AfterEach
     void clean() {
