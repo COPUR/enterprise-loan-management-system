@@ -37,8 +37,8 @@ class PkceAuthorizationControllerUnitTest {
                 "https://tpp.example/callback",
                 "ReadAccounts",
                 "state-1",
-                "CONSENT-1",
-                "challenge",
+                "CONSENT-0B8F5A3C-2D4E-4F6A-8B9C-1D2E3F4A5B6C",
+                "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
                 "S256"
         );
 
@@ -61,8 +61,8 @@ class PkceAuthorizationControllerUnitTest {
 
         ResponseEntity<OAuthTokenResponse> response = controller.token(
                 "authorization_code",
-                "AUTH_CODE_1",
-                "verifier",
+                "Q2hhbmdlZC1ieS10aGUtdGVzdC1zdWl0ZS1mb3ItY29kZQ",
+                "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
                 "client-app",
                 "https://tpp.example/callback"
         );

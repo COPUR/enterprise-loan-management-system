@@ -4,7 +4,6 @@ import com.enterprise.openfinance.consentauthorization.domain.exception.ConsentA
 import com.enterprise.openfinance.consentauthorization.infrastructure.observability.EventContextKeys;
 import com.enterprise.openfinance.consentauthorization.infrastructure.observability.OpenFinanceEventContextFilter;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
-import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.OAuthErrorResponse;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.exception.InternalAuthenticationException;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.exception.InternalTokenUnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,15 +13,27 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.Locale;
 import java.util.Set;
 
+/**
+ * Error contract for the consent and internal APIs: a machine-readable code, a message that never carries database
+ * or framework detail, and the request's interaction id. Input Spring rejects before a use case runs (missing
+ * header, unreadable body, constraint violation, unknown path, wrong method or media type) keeps its 4xx status
+ * instead of becoming a 500 (TC-SEC-002, TC-AUD-004). The embedded authorization server's endpoints answer in the
+ * OAuth error format through {@link OAuthExceptionHandler}.
+ */
 @RestControllerAdvice
 public class ConsentExceptionHandler {
+
+    static final String INVALID_REQUEST_MESSAGE = "Request is invalid";
 
     /**
      * PostgreSQL names of the outbox primary key and idempotency-key constraints: a violation means another
@@ -70,10 +81,17 @@ public class ConsentExceptionHandler {
                 .body(ErrorResponse.of("FORBIDDEN", "Access to the consent is not permitted", interactionId(request)));
     }
 
-    @ExceptionHandler(OAuthException.class)
-    public ResponseEntity<OAuthErrorResponse> handleOAuthException(OAuthException exception) {
-        return ResponseEntity.status(exception.getStatus())
-                .body(OAuthErrorResponse.of(exception.getError(), exception.getMessage()));
+    /**
+     * Rejected input that does not implement {@link org.springframework.web.ErrorResponse}: a generic 400 that
+     * echoes nothing (the exception messages can carry the raw value or parser detail).
+     */
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MethodArgumentTypeMismatchException.class,
+            jakarta.validation.ConstraintViolationException.class})
+    public ResponseEntity<ErrorResponse> handleInvalidInput(Exception exception, HttpServletRequest request) {
+        return ResponseEntity.badRequest()
+                .body(ErrorResponse.of("INVALID_REQUEST", INVALID_REQUEST_MESSAGE, interactionId(request)));
     }
 
     @ExceptionHandler(InternalAuthenticationException.class)
@@ -92,10 +110,39 @@ public class ConsentExceptionHandler {
                 .body(ErrorResponse.of("UNAUTHORIZED", exception.getMessage(), interactionId(request)));
     }
 
+    /**
+     * Spring MVC's own rejections ({@link org.springframework.web.ErrorResponse}: missing header or parameter,
+     * failed validation, no handler, wrong method, unsupported or unacceptable media type) keep their status and
+     * headers ({@code Allow}, {@code Accept}) with a generic body; anything else is a 500 without detail.
+     */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception exception,
                                                           HttpServletRequest request) {
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+        if (exception instanceof org.springframework.web.ErrorResponse rejection) {
+            return frameworkRejection(rejection, request);
+        }
+        return internalError(HttpStatus.INTERNAL_SERVER_ERROR, request);
+    }
+
+    private static ResponseEntity<ErrorResponse> frameworkRejection(org.springframework.web.ErrorResponse rejection,
+                                                                    HttpServletRequest request) {
+        HttpStatusCode status = rejection.getStatusCode();
+        if (status.is5xxServerError()) {
+            return internalError(status, request);
+        }
+        String interactionId = interactionId(request);
+        ErrorResponse body = switch (status.value()) {
+            case 404 -> ErrorResponse.of("NOT_FOUND", "Resource not found", interactionId);
+            case 405 -> ErrorResponse.of("METHOD_NOT_ALLOWED", "Method not allowed", interactionId);
+            case 406 -> ErrorResponse.of("NOT_ACCEPTABLE", "Requested media type is not available", interactionId);
+            case 415 -> ErrorResponse.of("UNSUPPORTED_MEDIA_TYPE", "Content type is not supported", interactionId);
+            default -> ErrorResponse.of("INVALID_REQUEST", INVALID_REQUEST_MESSAGE, interactionId);
+        };
+        return ResponseEntity.status(status).headers(rejection.getHeaders()).body(body);
+    }
+
+    private static ResponseEntity<ErrorResponse> internalError(HttpStatusCode status, HttpServletRequest request) {
+        return ResponseEntity.status(status)
                 .body(ErrorResponse.of("INTERNAL_ERROR", "Unexpected error occurred", interactionId(request)));
     }
 

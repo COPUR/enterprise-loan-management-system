@@ -7,10 +7,14 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.Set;
 
+/**
+ * Presence checks only; shapes and sizes are enforced by {@code CreateConsentCommand}. A {@code null} scope entry is
+ * rejected here, because the controller's normalization cannot handle it.
+ */
 public record CreateConsentRequest(
         @NotBlank String customerId,
         @NotBlank String participantId,
-        @NotEmpty Set<String> scopes,
+        @NotEmpty Set<@NotNull String> scopes,
         @NotBlank String purpose,
         @NotNull Instant expiresAt
 ) {

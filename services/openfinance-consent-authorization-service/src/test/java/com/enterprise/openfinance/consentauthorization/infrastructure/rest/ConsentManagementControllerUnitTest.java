@@ -25,7 +25,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("unit")
 class ConsentManagementControllerUnitTest {
@@ -35,7 +34,7 @@ class ConsentManagementControllerUnitTest {
 
     private static final String AUTHORIZATION = "DPoP test-token";
     private static final String DPOP = "dpop-proof";
-    private static final String INTERACTION_ID = "interaction-id";
+    private static final String INTERACTION_ID = "0b8f5a3c-2d4e-4f6a-8b9c-1d2e3f4a5b6c";
     private static final String SCA = "urn:test:acr:sca";
 
     private static final JwtConsentRequesterMapper MAPPER = new JwtConsentRequesterMapper(
@@ -186,43 +185,6 @@ class ConsentManagementControllerUnitTest {
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-    }
-
-    @Test
-    void shouldRejectAuthorizationHeaderThatIsNotDpop() {
-        ConsentManagementUseCase useCase = Mockito.mock(ConsentManagementUseCase.class);
-        ConsentManagementController controller = new ConsentManagementController(useCase, MAPPER, CLOCK);
-        CreateConsentRequest request = new CreateConsentRequest(
-                "CUST-5",
-                "TPP-5",
-                Set.of("ReadAccounts"),
-                "PFM",
-                NOW.plusSeconds(3600)
-        );
-
-        assertThatThrownBy(() -> controller.createConsent(TPP_JWT, "Bearer token", DPOP, INTERACTION_ID, request))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("DPoP token type");
-    }
-
-    @Test
-    void shouldRejectBlankDpopHeader() {
-        ConsentManagementUseCase useCase = Mockito.mock(ConsentManagementUseCase.class);
-        ConsentManagementController controller = new ConsentManagementController(useCase, MAPPER, CLOCK);
-
-        assertThatThrownBy(() -> controller.getConsent(TPP_JWT, AUTHORIZATION, " ", INTERACTION_ID, "CONSENT-1"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("DPoP header is required");
-    }
-
-    @Test
-    void shouldRejectBlankInteractionIdHeader() {
-        ConsentManagementUseCase useCase = Mockito.mock(ConsentManagementUseCase.class);
-        ConsentManagementController controller = new ConsentManagementController(useCase, MAPPER, CLOCK);
-
-        assertThatThrownBy(() -> controller.listConsentsByCustomer(PSU_JWT, AUTHORIZATION, DPOP, "", "CUST-1"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("X-FAPI-Interaction-ID header is required");
     }
 
     private static Consent sampleConsent(String customerId, String participantId, Set<String> scopes, Instant expiresAt) {

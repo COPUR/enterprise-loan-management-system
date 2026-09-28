@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -58,6 +59,8 @@ class PkceAuthorizationApiIntegrationTest {
 
     private static final TestIssuerServer ISSUER = TestIssuerServer.shared();
     private static final String CONSENTS_PATH = "/open-finance/v1/consents";
+    private static final String UNKNOWN_CONSENT_ID = "CONSENT-0B8F5A3C-2D4E-4F6A-8B9C-1D2E3F4A5B6C";
+    private static final String WELL_FORMED_CODE = "Q2hhbmdlZC1ieS10aGUtdGVzdC1zdWl0ZS1mb3ItY29kZQ";
 
     @DynamicPropertySource
     static void issuer(DynamicPropertyRegistry registry) {
@@ -151,13 +154,71 @@ class PkceAuthorizationApiIntegrationTest {
                         .queryParam("client_id", "mobile-app")
                         .queryParam("redirect_uri", "https://tpp.example/callback")
                         .queryParam("scope", "ReadAccounts")
-                        .queryParam("consent_id", "CONSENT-UNKNOWN")
+                        .queryParam("consent_id", UNKNOWN_CONSENT_ID)
                         .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
                         .queryParam("code_challenge_method", "plain"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("invalid_request"))
                 .andExpect(jsonPath("$.error_description").isString())
                 .andExpect(jsonPath("$.errorDescription").doesNotExist());
+    }
+
+    /**
+     * RFC 7636 section 4.6: a code_verifier that cannot match the challenge is invalid_grant; a malformed one is
+     * rejected the same way, before the code is looked up (UAE-C30).
+     */
+    @Test
+    void malformedCodeVerifierReturnsOAuthInvalidGrant() throws Exception {
+        mockMvc.perform(post("/oauth2/token")
+                        .contentType("application/x-www-form-urlencoded")
+                        .param("grant_type", "authorization_code")
+                        .param("code", WELL_FORMED_CODE)
+                        .param("code_verifier", "too-short+/=")
+                        .param("client_id", "mobile-app")
+                        .param("redirect_uri", "https://tpp.example/callback"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_grant"))
+                .andExpect(jsonPath("$.error_description").value("code_verifier is invalid"))
+                .andExpect(jsonPath("$.code").doesNotExist());
+    }
+
+    @Test
+    void missingAuthorizeParamReturnsOAuthInvalidRequest() throws Exception {
+        mockMvc.perform(get("/oauth2/authorize")
+                        .queryParam("response_type", "code")
+                        .queryParam("client_id", "mobile-app")
+                        .queryParam("redirect_uri", "https://tpp.example/callback")
+                        .queryParam("scope", "ReadAccounts")
+                        .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                        .queryParam("code_challenge_method", "S256"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_request"))
+                .andExpect(jsonPath("$.error_description").isString())
+                .andExpect(header().doesNotExist("Location"));
+        mockMvc.perform(post("/oauth2/token")
+                        .contentType("application/x-www-form-urlencoded")
+                        .param("grant_type", "authorization_code")
+                        .param("code", WELL_FORMED_CODE)
+                        .param("client_id", "mobile-app")
+                        .param("redirect_uri", "https://tpp.example/callback"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_request"));
+    }
+
+    @Test
+    void malformedAuthorizeParametersReturnOAuthInvalidRequestWithoutRedirect() throws Exception {
+        mockMvc.perform(get("/oauth2/authorize")
+                        .queryParam("response_type", "code")
+                        .queryParam("client_id", "mobile-app")
+                        .queryParam("redirect_uri", "https://tpp.example/callback")
+                        .queryParam("scope", "ReadAccounts")
+                        .queryParam("consent_id", "1' OR '1'='1")
+                        .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c")
+                        .queryParam("code_challenge_method", "S256"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_request"))
+                .andExpect(jsonPath("$.error_description").value("The request is missing a required parameter or is malformed"))
+                .andExpect(header().doesNotExist("Location"));
     }
 
     private MockHttpServletRequestBuilder dpop(HttpMethod method, String path, String accessToken) {

@@ -14,6 +14,25 @@ import java.util.regex.Pattern;
 
 public final class Consent {
 
+    /**
+     * Consent ids as {@link #create} generates them: 44 characters, within {@code consents.consent_id VARCHAR(80)}.
+     * Adapters use it to reject any other shape before a lookup (TC-SEC-002).
+     */
+    public static final String CONSENT_ID_REGEX =
+            "^CONSENT-[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$";
+
+    /**
+     * Customer and participant identifiers: 1-120 characters ({@code VARCHAR(120)}) from a deliberately narrow,
+     * injection-inert set. The documents do not define the format; widen it only against real TPP and customer ids.
+     */
+    public static final String IDENTIFIER_REGEX = "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,119}$";
+
+    /** {@code consents.purpose VARCHAR(500)}. */
+    public static final int MAX_PURPOSE = 500;
+
+    /** {@code consents.revocation_reason VARCHAR(500)}. */
+    public static final int MAX_REASON = 500;
+
     private static final Pattern SCOPE_SEPARATOR_PATTERN = Pattern.compile("[^A-Z0-9]");
 
     private static final Set<String> SUPPORTED_SCOPES = Set.of(
@@ -196,6 +215,9 @@ public final class Consent {
     public void revoke(String reason, Instant at) {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("revocation reason is required");
+        }
+        if (reason.trim().length() > MAX_REASON) {
+            throw new IllegalArgumentException("revocation reason must be at most 500 characters");
         }
         if (status == ConsentStatus.REVOKED) {
             return;

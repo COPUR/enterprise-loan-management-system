@@ -54,6 +54,7 @@ import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -91,9 +92,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
         "openfinance.security.resource-server.first-party-client-ids=consent-portal-test",
         "openfinance.security.resource-server.authorize-required-acr=urn:test:acr:sca",
         "openfinance.security.oauth2.embedded-authorization-server-enabled=true",
-        "openfinance.security.oauth2.clients[0].client-id=regulated-tpp",
-        "openfinance.security.oauth2.clients[0].participant-id=TPP-REGULATED",
-        "openfinance.security.oauth2.clients[0].redirect-uris[0]=https://tpp.example/callback",
+        // The registered clients are in databaseProperties: an indexed list binds from one property source only.
         // The tests drive the sweep themselves; a background run would race their assertions.
         "openfinance.consent.expiry-sweep.enabled=false"
 })
@@ -102,6 +101,10 @@ class ConsentDurabilityPostgresIntegrationTest {
 
     private static final ConsentRequester REGULATED_TPP = new ConsentRequester(null, "TPP-REGULATED", false, false);
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    /** Values at the V1 column limits: VARCHAR(120) identifiers and a VARCHAR(1000) redirect URI. */
+    private static final String MAX_PARTICIPANT_ID = "P" + "p".repeat(119);
+    private static final String MAX_CLIENT_ID = "c".repeat(120);
+    private static final String MAX_REDIRECT_URI = "https://tpp.example/callback?q=" + "a".repeat(969);
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
@@ -116,6 +119,12 @@ class ConsentDurabilityPostgresIntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("openfinance.security.oauth2.clients[0].client-id", () -> "regulated-tpp");
+        registry.add("openfinance.security.oauth2.clients[0].participant-id", () -> "TPP-REGULATED");
+        registry.add("openfinance.security.oauth2.clients[0].redirect-uris[0]", () -> "https://tpp.example/callback");
+        registry.add("openfinance.security.oauth2.clients[1].client-id", () -> MAX_CLIENT_ID);
+        registry.add("openfinance.security.oauth2.clients[1].participant-id", () -> MAX_PARTICIPANT_ID);
+        registry.add("openfinance.security.oauth2.clients[1].redirect-uris[0]", () -> MAX_REDIRECT_URI);
     }
 
     @Autowired
@@ -499,6 +508,49 @@ class ConsentDurabilityPostgresIntegrationTest {
         assertThat(storedStatus(revoked.getConsentId())).isEqualTo("REVOKED");
         assertThat(storedStatus(future.getConsentId())).isEqualTo("PENDING");
         assertThat(consentExpiry.expireNextDueConsent()).as("a later run finds nothing due").isFalse();
+    }
+
+    /**
+     * The domain bounds match the V1 columns: values at every limit commit on PostgreSQL (UAE-C30), so the only
+     * way past a limit is the 400 the commands raise before persistence.
+     */
+    @Test
+    void maximumLengthValuesPersistOnPostgres() throws Exception {
+        String customerId = "C" + "u".repeat(119);
+        ConsentRequester maxTpp = new ConsentRequester(null, MAX_PARTICIPANT_ID, false, false);
+        Consent consent = consentManagement.createConsent(new CreateConsentCommand(
+                customerId,
+                MAX_PARTICIPANT_ID,
+                Set.of("ReadAccounts"),
+                "p".repeat(500),
+                Instant.now().plus(1, ChronoUnit.HOURS)), maxTpp);
+        consentManagement.authorizeConsent(consent.getConsentId(), psu(customerId));
+        String code = pkceAuthorization.authorize(new AuthorizeWithPkceCommand(
+                "code",
+                MAX_CLIENT_ID,
+                MAX_REDIRECT_URI,
+                "ReadAccounts",
+                "state-1",
+                consent.getConsentId(),
+                challenge(VERIFIER),
+                "S256")).code();
+        consentManagement.revokeConsent(consent.getConsentId(), "r".repeat(500), maxTpp);
+
+        Map<String, Object> stored = jdbc.queryForMap(
+                "select customer_id, participant_id, purpose, revocation_reason, status "
+                        + "from consent_authorization.consents where consent_id = ?",
+                consent.getConsentId());
+        assertThat((String) stored.get("customer_id")).hasSize(120);
+        assertThat((String) stored.get("participant_id")).hasSize(120);
+        assertThat((String) stored.get("purpose")).hasSize(500);
+        assertThat((String) stored.get("revocation_reason")).hasSize(500);
+        assertThat(stored.get("status")).isEqualTo("REVOKED");
+        Map<String, Object> grant = jdbc.queryForMap(
+                "select client_id, redirect_uri from consent_authorization.authorization_code_grants where code = ?",
+                code);
+        assertThat((String) grant.get("client_id")).hasSize(120);
+        assertThat((String) grant.get("redirect_uri")).isEqualTo(MAX_REDIRECT_URI).hasSize(1000);
+        assertThat(count("event_outbox")).as("CREATED, AUTHORIZED and REVOKED").isEqualTo(3);
     }
 
     @Test

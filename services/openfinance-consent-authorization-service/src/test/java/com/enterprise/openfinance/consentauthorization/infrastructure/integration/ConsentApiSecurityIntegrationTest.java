@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -286,6 +287,102 @@ class ConsentApiSecurityIntegrationTest {
         mockMvc.perform(get("/anything"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(not(containsString("Whitelabel"))));
+    }
+
+    @Test
+    void lowercaseDpopSchemeIsAcceptedLikeTheFilterChainAcceptsIt() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        createConsent("dpop " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).sign())
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void missingInteractionIdWithValidTokenReturns400() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        mockMvc.perform(post(CONSENTS_PATH)
+                        .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                        .header("DPoP", tokens.proof("POST", CONSENTS_URL, accessToken).sign())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(consentPayload("CUST-SEC-NO-IX", FapiTestTokens.TPP_CLIENT)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("Request is invalid"));
+    }
+
+    @Test
+    void oversizedPurposeReturns400NotServerError() throws Exception {
+        String payload = consentPayload(uniqueCustomer(), FapiTestTokens.TPP_CLIENT)
+                .replace("Security integration test", "p".repeat(501));
+
+        send(HttpMethod.POST, CONSENTS_PATH, tokens.accessToken().sign(), payload)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("purpose must be at most 500 characters"));
+    }
+
+    @Test
+    void nullScopeEntryReturns400NotServerError() throws Exception {
+        String payload = consentPayload(uniqueCustomer(), FapiTestTokens.TPP_CLIENT)
+                .replace("[\"ReadAccounts\"]", "[\"ReadAccounts\", null]");
+
+        send(HttpMethod.POST, CONSENTS_PATH, tokens.accessToken().sign(), payload)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    /**
+     * TC-SEC-002: an injection-shaped consent id or customer id is rejected by input validation (400) before any
+     * lookup, so neither a 404 nor a database error can be observed.
+     */
+    @Test
+    void sqlInjectionConsentIdReturns400() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+        String injectedPath = CONSENTS_PATH + "/1'%20OR%20'1'='1";
+
+        mockMvc.perform(request(HttpMethod.GET, URI.create(injectedPath))
+                        .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                        .header("DPoP", tokens.proof("GET", "http://localhost" + injectedPath, accessToken).sign())
+                        .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(content().string(not(containsString("OR"))));
+
+        String customerId = uniqueCustomer();
+        mockMvc.perform(dpopRequest(HttpMethod.GET, CONSENTS_PATH, tokens.psuAccessToken(customerId).sign(), null)
+                        .queryParam("customerId", "1' OR '1'='1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void unknownPathReturns404NotServerError() throws Exception {
+        send(HttpMethod.GET, "/open-finance/v1/unknown", tokens.accessToken().sign(), null)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void wrongMethodReturns405() throws Exception {
+        String consentId = createConsentFor(uniqueCustomer());
+
+        send(HttpMethod.DELETE, CONSENTS_PATH + "/" + consentId, tokens.accessToken().sign(), null)
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(HttpHeaders.ALLOW, containsString("GET")))
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+        assertStatus(consentId, "PENDING");
+    }
+
+    @Test
+    void wrongMediaTypeReturns415() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        mockMvc.perform(dpopRequest(HttpMethod.POST, CONSENTS_PATH, accessToken, null)
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content(consentPayload(uniqueCustomer(), FapiTestTokens.TPP_CLIENT)))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
     }
 
     private String createConsentFor(String customerId) throws Exception {

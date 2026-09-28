@@ -91,8 +91,9 @@ class ConsentTest {
     }
 
     @Test
-    void shouldRejectBlankScopeOnCreate() {
-        assertThatThrownBy(() -> Consent.create(command(Set.of(" "), NOW.plusSeconds(3600)), TPP, CLOCK))
+    void shouldRejectScopeThatIsBlankOnceCanonical() {
+        // A blank entry never reaches the aggregate (CreateConsentCommand rejects it); separators alone do.
+        assertThatThrownBy(() -> Consent.create(command(Set.of("_-_"), NOW.plusSeconds(3600)), TPP, CLOCK))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("scope cannot be blank");
     }
@@ -138,6 +139,19 @@ class ConsentTest {
         assertThatThrownBy(() -> consent.revoke(" ", NOW.plusSeconds(30)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("revocation reason is required");
+    }
+
+    @Test
+    void revokeRejectsReasonLongerThan500() {
+        Consent consent = Consent.create(command(Set.of("ReadAccounts"), NOW.plusSeconds(3600)), TPP, CLOCK);
+
+        assertThatThrownBy(() -> consent.revoke("r".repeat(501), NOW.plusSeconds(30)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("revocation reason must be at most 500 characters");
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.PENDING);
+
+        consent.revoke("  " + "r".repeat(500) + "  ", NOW.plusSeconds(30));
+        assertThat(consent.getRevocationReason()).hasSize(500);
     }
 
     @Test

@@ -13,17 +13,47 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Tag("unit")
 class ConsentExceptionHandlerTest {
 
     private final ConsentExceptionHandler handler = new ConsentExceptionHandler();
+
+    /**
+     * Spring's own exception resolution (not a direct method call), so the tests prove which handler the
+     * annotations select for each framework exception.
+     */
+    private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new RejectingController())
+            .setControllerAdvice(handler)
+            .build();
 
     @AfterEach
     void clearMdc() {
@@ -187,11 +217,114 @@ class ConsentExceptionHandlerTest {
         assertThat(response.getBody().interactionId()).isEqualTo("ix-006");
     }
 
+    @Test
+    void mapsMissingRequestHeaderToBadRequest() throws Exception {
+        mockMvc.perform(get("/requires-header"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("Request is invalid"));
+    }
+
+    @Test
+    void mapsMissingParameterTypeMismatchAndUnreadableBodyToBadRequest() throws Exception {
+        mockMvc.perform(get("/typed"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mockMvc.perform(get("/typed").queryParam("count", "1' OR '1'='1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(content().string(not(containsString("OR"))));
+        mockMvc.perform(post("/body").contentType(MediaType.APPLICATION_JSON).content("{\"expiresAt\":\"not-a-date\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("Request is invalid"));
+    }
+
+    @Test
+    void mapsConstraintViolationToBadRequest() throws Exception {
+        mockMvc.perform(get("/constraint-violation"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("Request is invalid"));
+    }
+
+    @Test
+    void mapsErrorResponseToItsStatus() throws Exception {
+        mockMvc.perform(get("/does-not-exist"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Resource not found"));
+        mockMvc.perform(delete("/body"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(HttpHeaders.ALLOW, "POST"))
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+        mockMvc.perform(post("/body").contentType(MediaType.TEXT_PLAIN).content("x"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(header().exists(HttpHeaders.ACCEPT))
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+        mockMvc.perform(get("/not-acceptable"))
+                .andExpect(status().isNotAcceptable())
+                .andExpect(jsonPath("$.code").value("NOT_ACCEPTABLE"));
+        mockMvc.perform(get("/conflict-status"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void frameworkServerErrorKeepsItsStatusWithAGenericBody() throws Exception {
+        mockMvc.perform(get("/unavailable"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.message").value("Unexpected error occurred"));
+    }
+
     private static DataIntegrityViolationException integrityViolation(String constraint) {
         return new DataIntegrityViolationException("could not execute statement",
                 new org.hibernate.exception.ConstraintViolationException(
                         "duplicate key value violates unique constraint",
                         new SQLException("duplicate key", "23505"),
                         constraint));
+    }
+
+    @RestController
+    static class RejectingController {
+
+        @GetMapping("/requires-header")
+        String requiresHeader(@RequestHeader("X-FAPI-Interaction-ID") String interactionId) {
+            return interactionId;
+        }
+
+        @GetMapping("/typed")
+        int typed(@RequestParam("count") int count) {
+            return count;
+        }
+
+        @PostMapping(value = "/body", consumes = MediaType.APPLICATION_JSON_VALUE)
+        String body(@RequestBody Payload payload) {
+            return payload.toString();
+        }
+
+        @GetMapping("/constraint-violation")
+        String constraintViolation() {
+            throw new jakarta.validation.ConstraintViolationException("consentId: must match", Set.of());
+        }
+
+        @GetMapping("/not-acceptable")
+        String notAcceptable() throws org.springframework.web.HttpMediaTypeNotAcceptableException {
+            throw new org.springframework.web.HttpMediaTypeNotAcceptableException(List.of(MediaType.APPLICATION_JSON));
+        }
+
+        @GetMapping("/conflict-status")
+        String conflictStatus() {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+
+        @GetMapping("/unavailable")
+        String unavailable() {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "backend detail that must not leak");
+        }
+
+        record Payload(Instant expiresAt) {
+        }
     }
 }
