@@ -19,6 +19,8 @@ tasks.withType(JavaCompile).configureEach {
 
 dependencies {
     compileOnly 'org.apache.kafka:connect-api:4.3.1'
+    // Provided by the Connect runtime, which loads org.slf4j parent-first.
+    compileOnly 'org.slf4j:slf4j-api:2.0.17'
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
     implementation('com.networknt:json-schema-validator:2.0.4') {
         exclude group: 'com.fasterxml.jackson.dataformat', module: 'jackson-dataformat-yaml'
@@ -74,6 +76,8 @@ testing {
                 implementation 'org.apache.kafka:connect-api:4.3.1'
                 implementation 'org.apache.kafka:connect-transforms:4.3.1'
                 implementation 'org.apache.kafka:connect-json:4.3.1'
+                // The worker's own transformation wiring (ConnectorConfig.transformationStages, KIP-877 plugin metrics).
+                implementation 'org.apache.kafka:connect-runtime:4.3.1'
                 implementation 'io.debezium:debezium-connect-plugins:3.6.0.Final'
                 implementation 'org.assertj:assertj-core:3.27.7'
             }

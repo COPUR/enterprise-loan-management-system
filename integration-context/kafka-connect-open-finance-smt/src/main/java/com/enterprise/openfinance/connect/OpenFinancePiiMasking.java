@@ -51,6 +51,10 @@ import java.util.Set;
  * {@code MASK} or {@code HASH}. Paths support {@code *} for one segment and
  * {@code **} for zero or more segments, for example
  * {@code RESTRICTED|HASH|customers.*.nationalIdentityNumber}.</p>
+ *
+ * <p>Every violation throws {@link DataException} ending with {@code [eventId=..., lsn=...]}, taken
+ * from the EventRouter {@code id} header when it is a canonical UUID and from the numeric
+ * source-offset LSN; payload values are never included (HLD 11.5).</p>
  */
 public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
         implements Transformation<R> {
@@ -64,6 +68,7 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
     static final String HASH_SALT = "hash.salt";
 
     private static final String DEFAULT_CLASSIFICATION_HEADER = "dataClassification";
+    private static final String EVENT_ID_HEADER = "id";
     private static final String DEFAULT_MASK = "[REDACTED]";
     private static final String HASH_PREFIX = "sha256:";
     private static final int MINIMUM_SALT_BYTES = 16;
@@ -106,6 +111,17 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
 
     @Override
     public R apply(R record) {
+        try {
+            return enforce(record);
+        } catch (DataException exception) {
+            Header eventId = record.headers().lastWithName(EVENT_ID_HEADER);
+            throw RecordDiagnostics.withContext(exception,
+                    eventId == null ? null : RecordDiagnostics.eventId(eventId.value()),
+                    RecordDiagnostics.sourceOffsetLsn(record));
+        }
+    }
+
+    private R enforce(R record) {
         if (record.value() == null) {
             return record;
         }

@@ -174,6 +174,23 @@ class ConnectorConfigContractTest {
         assertThat(helm).as("rendered Helm connector.json without %s", HELM_ONLY_DIFFERENCES).isEqualTo(local);
     }
 
+    /**
+     * A contract or privacy violation stops the task (HLD 11.2). Quarantine entries are approved
+     * per environment and never committed, so the committed definitions carry the key empty and keep
+     * the fail-closed error settings (XD-07).
+     */
+    @ParameterizedTest
+    @EnumSource(Definition.class)
+    void committedConfigsCarryNoStandingQuarantineAndStayFailClosed(Definition definition) {
+        assertThat(definition.load())
+                .as(definition.name())
+                .containsEntry("transforms.contract.quarantine.entries", "")
+                .containsEntry("errors.tolerance", "none")
+                .containsEntry("errors.log.enable", "true")
+                .containsEntry("errors.log.include.messages", "false")
+                .containsEntry("errors.max.retries", "-1");
+    }
+
     /** Protection strength per classification and path: MASK 2, HASH 1, none 0. */
     private static Map<String, Map<String, Integer>> protectionByClassification(String rules) {
         Map<String, Map<String, Integer>> result = new HashMap<>();

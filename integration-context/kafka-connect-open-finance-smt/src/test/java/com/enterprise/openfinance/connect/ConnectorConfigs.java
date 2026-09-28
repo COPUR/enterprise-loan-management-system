@@ -28,12 +28,15 @@ public final class ConnectorConfigs {
 
     /** Value substituted for {@code .Values.global.environment}, the chart default. */
     public static final String HELM_ENVIRONMENT = "production";
+    /** The rendering of the chart's default, empty {@code kafkaConnect.connector.quarantineEntries}. */
+    public static final String HELM_QUARANTINE_ENTRIES = "\"\"";
 
     private static final String REPOSITORY_ROOT = "openfinance.repositoryRoot";
     private static final String HELM_BLOCK_MARKER = "  connector.json: |";
     private static final String HELM_BLOCK_INDENT = "    ";
     private static final Map<String, String> HELM_EXPRESSIONS = Map.of(
-            "{{ .Values.global.environment }}", HELM_ENVIRONMENT
+            "{{ .Values.global.environment }}", HELM_ENVIRONMENT,
+            "{{ join \",\" $quarantine | toJson }}", HELM_QUARANTINE_ENTRIES
     );
     private static final Pattern ENV_REFERENCE = Pattern.compile("\\$\\{env:([A-Za-z_][A-Za-z0-9_]*)}");
     // A duplicated key would otherwise silently override an earlier setting.

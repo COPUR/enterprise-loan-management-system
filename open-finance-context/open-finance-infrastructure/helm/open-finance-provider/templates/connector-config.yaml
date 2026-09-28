@@ -1,4 +1,6 @@
 {{- if .Values.kafkaConnect.enabled }}
+{{- /* Approved poison-row entries per environment (XD-07); committed values keep the list empty. */}}
+{{- $quarantine := dig "quarantineEntries" (list) .Values.kafkaConnect.connector }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -52,6 +54,7 @@ data:
       "transforms.contract.excluded.fields": "tppId",
       "transforms.contract.field.renames": "debtorAccountId:debtorAccountReference,creditorAccountIdentification:creditorAccountReference",
       "transforms.contract.mask.replacement": "[REDACTED]",
+      "transforms.contract.quarantine.entries": {{ join "," $quarantine | toJson }},
       "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
       "transforms.outbox.predicate": "isOutbox",
       "transforms.outbox.table.field.event.id": "id",

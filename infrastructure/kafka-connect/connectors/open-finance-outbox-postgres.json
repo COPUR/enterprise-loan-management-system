@@ -42,6 +42,7 @@
   "transforms.contract.excluded.fields": "tppId",
   "transforms.contract.field.renames": "debtorAccountId:debtorAccountReference,creditorAccountIdentification:creditorAccountReference",
   "transforms.contract.mask.replacement": "[REDACTED]",
+  "transforms.contract.quarantine.entries": "",
   "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
   "transforms.outbox.predicate": "isOutbox",
   "transforms.outbox.table.field.event.id": "id",

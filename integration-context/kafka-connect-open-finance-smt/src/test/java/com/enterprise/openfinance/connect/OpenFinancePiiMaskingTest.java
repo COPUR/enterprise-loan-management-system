@@ -15,6 +15,7 @@ import org.apache.kafka.connect.data.Timestamp;
 import org.apache.kafka.connect.errors.DataException;
 import org.apache.kafka.connect.header.ConnectHeaders;
 import org.apache.kafka.connect.json.JsonConverter;
+import org.apache.kafka.connect.sink.SinkRecord;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.transforms.Transformation;
 import org.assertj.core.api.InstanceOfAssertFactories;
@@ -74,6 +75,7 @@ class OpenFinancePiiMaskingTest {
     private static final String PRIVACY_PREFIX = "transforms.privacy.";
     private static final String DEBTOR_IBAN = "AE000000000000000000001";
     private static final String CREDITOR_IBAN = "AE000000000000000000002";
+    private static final String EVENT_ID = "3f1c2b7a-8d4e-4f6a-9b2c-1e5d7a9c3b40";
     private static final long TIMESTAMP_MILLIS = 1_785_726_000_123L;
     private static final int EPOCH_DAY = 20_669;
     private static final int MILLIS_OF_DAY = 10_800_123;
@@ -164,13 +166,13 @@ class OpenFinancePiiMaskingTest {
 
         assertThatThrownBy(() -> transform.apply(record(validJson(), null)))
                 .isInstanceOf(DataException.class)
-                .hasMessage("Required data-classification header is missing");
+                .hasMessageStartingWith("Required data-classification header is missing");
         assertThatThrownBy(() -> transform.apply(record(validJson(), "PUBLIC")))
                 .isInstanceOf(DataException.class)
                 .hasMessageContaining("not approved");
         assertThatThrownBy(() -> transform.apply(record("{not-json", "RESTRICTED")))
                 .isInstanceOf(DataException.class)
-                .hasMessage("Open Finance payload is not valid JSON")
+                .hasMessageStartingWith("Open Finance payload is not valid JSON")
                 .hasMessageNotContaining("not-json");
         assertThatThrownBy(() -> transform.apply(record("[]", "RESTRICTED")))
                 .isInstanceOf(DataException.class)
@@ -318,7 +320,7 @@ class OpenFinancePiiMaskingTest {
                 .hasMessageContaining("Unsupported");
         assertThatThrownBy(() -> transform.apply(record(new byte[]{0, 1, 2}, Schema.BYTES_SCHEMA, "RESTRICTED")))
                 .isInstanceOf(DataException.class)
-                .hasMessage("Open Finance payload is not valid JSON");
+                .hasMessageStartingWith("Open Finance payload is not valid JSON");
     }
 
     @Test
@@ -700,7 +702,7 @@ class OpenFinancePiiMaskingTest {
         Struct intKeyedInput = new Struct(intKeyed).put("byId", Map.of(1, "AE000000000000000000001"));
         assertThatThrownBy(() -> transform.apply(record(intKeyedInput, intKeyed, "RESTRICTED")))
                 .isInstanceOf(DataException.class)
-                .hasMessage("JSON object keys must be strings");
+                .hasMessageStartingWith("JSON object keys must be strings");
     }
 
     @Test
@@ -739,12 +741,66 @@ class OpenFinancePiiMaskingTest {
 
         assertThatThrownBy(() -> transform.apply(record(setOfParties, null, "RESTRICTED")))
                 .isInstanceOf(DataException.class)
-                .hasMessage("Sanitized value no longer matches the source shape at parties")
+                .hasMessageStartingWith("Sanitized value no longer matches the source shape at parties")
                 .hasMessageNotContaining("AE000000000000000000001");
         assertThatThrownBy(() -> transform.apply(record(uuidIban, null, "RESTRICTED")))
                 .isInstanceOf(DataException.class)
-                .hasMessage("Sanitized value no longer matches the source shape at debtor.iban")
+                .hasMessageStartingWith("Sanitized value no longer matches the source shape at debtor.iban")
                 .hasMessageNotContaining("5b0c9a3e");
+    }
+
+    /**
+     * Violations carry the EventRouter {@code id} header and the source-offset LSN for triage, never
+     * payload values (HLD 11.5).
+     */
+    @Test
+    void shouldIncludeEventIdHeaderAndLsnInViolationContext() {
+        configure(List.of("RESTRICTED|MASK|**.iban"));
+        ConnectHeaders headers = new ConnectHeaders();
+        headers.addString("id", EVENT_ID.toUpperCase(java.util.Locale.ROOT));
+        headers.addString("dataClassification", "RESTRICTED");
+        SourceRecord invalid = new SourceRecord(Map.of("server", "opf"), Map.of("lsn", 24_023_128L),
+                "openfinance.provider.payment.v1", 0, Schema.STRING_SCHEMA, "PAY-1", Schema.STRING_SCHEMA,
+                "{\"paymentId\":\"PAY-1\",\"debtor\":{},\"parties\":[]}", 1L, headers);
+
+        assertThatThrownBy(() -> transform.apply(invalid))
+                .isInstanceOf(DataException.class)
+                .hasMessageStartingWith("Open Finance schema contract violation at ")
+                .hasMessageEndingWith(" [eventId=" + EVENT_ID + ", lsn=24023128]")
+                .hasMessageNotContaining("PAY-1")
+                .cause()
+                .isInstanceOf(DataException.class)
+                .hasMessageNotContaining("lsn=");
+    }
+
+    @Test
+    void shouldNotEchoNonUuidHeaderValuesInViolationContext() {
+        configure(List.of("RESTRICTED|MASK|**.iban"));
+        ConnectHeaders ibanId = new ConnectHeaders();
+        ibanId.addString("id", "AE120001000000123456789");
+        ConnectHeaders numericId = new ConnectHeaders();
+        numericId.addLong("id", 42L);
+
+        assertThatThrownBy(() -> transform.apply(sourceRecord(validJson(), Schema.STRING_SCHEMA, ibanId)))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Required data-classification header is missing [lsn=1]");
+        assertThatThrownBy(() -> transform.apply(sourceRecord(validJson(), Schema.STRING_SCHEMA, numericId)))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Required data-classification header is missing [lsn=1]");
+        SourceRecord textualLsn = new SourceRecord(Map.of("server", "opf"), Map.of("lsn", "0/16B3748"),
+                "openfinance.provider.payment.v1", 0, Schema.STRING_SCHEMA, "PAY-1", Schema.STRING_SCHEMA,
+                validJson(), 1L, ibanId);
+        assertThatThrownBy(() -> transform.apply(textualLsn))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Required data-classification header is missing");
+        OpenFinancePiiMasking<SinkRecord> sinkTransform = new OpenFinancePiiMasking<>();
+        sinkTransform.configure(Map.of("allowed.classifications", "RESTRICTED",
+                "policy.rules", "RESTRICTED|MASK|**.iban", "contract.schema", CONTRACT));
+        assertThatThrownBy(() -> sinkTransform.apply(new SinkRecord("openfinance.provider.payment.v1", 0,
+                Schema.STRING_SCHEMA, "PAY-1", Schema.STRING_SCHEMA, validJson(), 42L)))
+                .isInstanceOf(DataException.class)
+                .hasMessage("Required data-classification header is missing");
+        sinkTransform.close();
     }
 
     private void configure(List<String> rules) {

@@ -4,11 +4,20 @@ import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
 import com.enterprise.openfinance.connect.chain.ConnectorChain.WireRecord;
 import com.enterprise.openfinance.connect.chain.DebeziumRecords.OutboxRow;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.apache.kafka.common.MetricName;
+import org.apache.kafka.common.config.ConfigException;
+import org.apache.kafka.common.utils.Time;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaBuilder;
 import org.apache.kafka.connect.data.Struct;
 import org.apache.kafka.connect.errors.DataException;
+import org.apache.kafka.connect.runtime.ConnectMetrics;
+import org.apache.kafka.connect.runtime.SourceConnectorConfig;
+import org.apache.kafka.connect.runtime.TransformationStage;
+import org.apache.kafka.connect.runtime.isolation.Plugins;
+import org.apache.kafka.connect.runtime.standalone.StandaloneConfig;
 import org.apache.kafka.connect.source.SourceRecord;
+import org.apache.kafka.connect.util.ConnectorTaskId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -17,6 +26,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -39,6 +53,8 @@ class PaymentOutboxConnectorChainTest {
     private static final String PROVIDER_TOPIC = "openfinance.provider.payment.v1";
     private static final String EVENT_ID = "3f1c2b7a-8d4e-4f6a-9b2c-1e5d7a9c3b40";
     private static final long LSN = 24_023_128L;
+    private static final String CONNECTOR_NAME = "open-finance-outbox-postgres";
+    private static final String QUARANTINE_ENTRIES = "transforms.contract.quarantine.entries";
     private static final OutboxRow PAYMENT_ROW = new OutboxRow(
             EVENT_ID,
             EVENT_ID,
@@ -182,7 +198,7 @@ class PaymentOutboxConnectorChainTest {
         try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(definition))) {
             assertThatThrownBy(() -> chain.publish(unrouted))
                     .isInstanceOf(DataException.class)
-                    .hasMessage("Required data-classification header is missing");
+                    .hasMessage("Required data-classification header is missing [lsn=" + LSN + "]");
         }
     }
 
@@ -206,8 +222,94 @@ class PaymentOutboxConnectorChainTest {
         try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(definition))) {
             assertThatThrownBy(() -> chain.publish(DebeziumRecords.insert(PAYMENT_OUTBOX, row, LSN)))
                     .isInstanceOf(DataException.class)
-                    .hasMessage(expectedMessage);
+                    .hasMessage(expectedMessage + " [eventId=" + EVENT_ID + ", lsn=" + LSN + "]");
         }
+    }
+
+    /**
+     * An approved quarantine entry drops the poison row in the contract SMT, before EventRouter and
+     * the privacy SMT, so nothing is produced; without the entry the same row stops the task with its
+     * event id and LSN (HLD 11.2, 14.2, XD-07).
+     */
+    @ParameterizedTest
+    @EnumSource(value = Definition.class, names = {"PAYMENT_LOCAL", "PAYMENT_HELM"})
+    void approvedQuarantineDropsPoisonRowBeforePrivacy(Definition definition) throws Exception {
+        SourceRecord poison = DebeziumRecords.insert(PAYMENT_OUTBOX, poisonRow(), LSN);
+        Map<String, String> quarantined = new HashMap<>(resolvedConfig(definition));
+        quarantined.put(QUARANTINE_ENTRIES, EVENT_ID + "|" + LSN + "|CHG-1001");
+
+        try (ConnectorChain chain = ConnectorChain.of(quarantined)) {
+            assertThat(chain.publish(poison)).as("dropped, nothing produced").isNull();
+        }
+        try (ConnectorChain chain = ConnectorChain.of(resolvedConfig(definition))) {
+            assertThatThrownBy(() -> chain.publish(poison))
+                    .isInstanceOf(DataException.class)
+                    .hasMessageStartingWith("Open Finance schema contract violation")
+                    .hasMessageEndingWith(" [eventId=" + EVENT_ID + ", lsn=" + LSN + "]");
+        }
+    }
+
+    /**
+     * Connect 4.3 hands each transformation a PluginMetrics (KIP-877) in
+     * {@code ConnectorConfig.transformationStages}, so the committed payment definition counts a
+     * quarantined drop under the worker's connector, task and transformation tags plus the contract
+     * tag only. The same config path validates entries, so a bad entry fails registration.
+     */
+    @Test
+    void quarantinedDropIsCountedThroughConnectRuntimePluginMetrics() throws Exception {
+        Map<String, String> config = new HashMap<>(resolvedConfig(Definition.PAYMENT_LOCAL));
+        config.put("name", CONNECTOR_NAME);
+        config.put(QUARANTINE_ENTRIES, EVENT_ID + "|" + LSN + "|CHG-1001");
+        Plugins plugins = new Plugins(Map.of());
+        ConnectMetrics connectMetrics = new ConnectMetrics("chain-test-worker", workerConfig(), Time.SYSTEM, "chain-test");
+        MetricName dropped = new MetricName("quarantined-records-total", "plugins", "", new LinkedHashMap<>(Map.of(
+                "connector", CONNECTOR_NAME, "task", "0", "transformation", "contract",
+                "contract", "openfinance.payment-submitted:1")));
+        try {
+            List<TransformationStage<SourceRecord>> stages = new SourceConnectorConfig(plugins, config, false)
+                    .transformationStages(plugins, new ConnectorTaskId(CONNECTOR_NAME, 0), connectMetrics);
+            assertThat(connectMetrics.metrics().metric(dropped)).as("registered at task start").isNotNull();
+
+            SourceRecord current = DebeziumRecords.insert(PAYMENT_OUTBOX, poisonRow(), LSN);
+            for (TransformationStage<SourceRecord> stage : stages) {
+                current = current == null ? null : stage.apply(current);
+            }
+
+            assertThat(current).as("dropped by the contract stage").isNull();
+            assertThat(connectMetrics.metrics().metric(dropped).metricValue()).isEqualTo(1.0);
+            assertThat(connectMetrics.metrics().metrics().keySet().stream()
+                    .filter(name -> name.group().equals("plugins")))
+                    .allSatisfy(name -> assertThat(name.tags())
+                            .containsOnlyKeys("connector", "task", "transformation", "contract"));
+            stages.forEach(TransformationStage::close);
+            assertThat(connectMetrics.metrics().metric(dropped)).as("removed when the task stops").isNull();
+
+            config.put(QUARANTINE_ENTRIES, EVENT_ID + "|" + LSN + "|approver@example.com");
+            // ConfigDef.embed hands the transform's validator the unprefixed key name.
+            assertThatThrownBy(() -> new SourceConnectorConfig(plugins, config, false))
+                    .isInstanceOf(ConfigException.class)
+                    .hasMessageStartingWith("Invalid value [entry 1] for configuration quarantine.entries")
+                    .hasMessageNotContaining("approver@example.com");
+        } finally {
+            connectMetrics.stop();
+        }
+    }
+
+    /** Jackson 2's default temporal rendering passes the contract SMT but fails the privacy schema. */
+    private static OutboxRow poisonRow() throws Exception {
+        ObjectNode payload = object(example("payment-submitted-v1.outbox-candidate.json"));
+        payload.putArray("requestedExecutionDate").add(2026).add(8).add(4);
+        return PAYMENT_ROW.withPayload(ChainFixtures.EXACT.writeValueAsString(payload));
+    }
+
+    private static StandaloneConfig workerConfig() throws Exception {
+        Path offsets = Files.createTempFile("chain-test-offsets", ".dat");
+        offsets.toFile().deleteOnExit();
+        return new StandaloneConfig(Map.of(
+                "bootstrap.servers", "localhost:9092",
+                "key.converter", "org.apache.kafka.connect.storage.StringConverter",
+                "value.converter", "org.apache.kafka.connect.storage.StringConverter",
+                "offset.storage.file.filename", offsets.toString()));
     }
 
     /** The outbox is append-only (HLD 7.2, 22.1): maintenance updates and deletes publish nothing. */
