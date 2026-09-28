@@ -27,6 +27,18 @@
         "port": {"type": "integer", "minimum": 1, "maximum": 65535}
       }
     },
+    "management": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "description": "Optional Actuator management port; it must differ from the http port 8080 (XD-14).",
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 65535,
+          "not": {"const": 8080}
+        }
+      }
+    },
     "existingSecret": {
       "type": "object",
       "required": ["name"],

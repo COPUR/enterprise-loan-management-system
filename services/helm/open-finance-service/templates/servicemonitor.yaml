@@ -13,7 +13,7 @@ spec:
     matchLabels:
       {{- include "open-finance-service.labels" . | nindent 6 }}
   endpoints:
-    - port: http
+    - port: {{ if .Values.management.port }}management{{ else }}http{{ end }}
       path: /actuator/prometheus
       interval: {{ .Values.observability.serviceMonitor.interval }}
 {{- end }}

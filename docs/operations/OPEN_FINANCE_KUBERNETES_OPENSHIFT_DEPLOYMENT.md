@@ -220,7 +220,16 @@ helm upgrade --install banking-metadata \
 
 For OpenShift, add `services/helm/open-finance-service/values-openshift.yaml`. External Secrets must create the referenced service-specific Secret with environment-variable keys before rollout. Production values must replace example repositories/tags with signed immutable digests.
 
-Consent Authorization uses PostgreSQL/Flyway for consent, authorization-code, token-session, and secret metadata, with a transactional outbox for consent facts. Before rollout, provision the referenced Secret with datasource credentials, internal JWT material, and service credentials. Register `services/openfinance-consent-authorization-service/deploy/debezium-connector.json` through the controlled Kafka Connect deployment after its database principal has logical-replication access and the SMT plugin containing `consent-lifecycle-v1.json` is installed.
+Consent Authorization uses PostgreSQL/Flyway for consent, authorization-code, token-session, and secret metadata, with a transactional outbox for consent facts. Before rollout, provision the referenced Secret with datasource credentials, internal JWT material, and service credentials.
+
+Consent Authorization runtime contract (XD-14):
+
+- The Secret `openfinance-consent-authorization-secrets` holds `OPENFINANCE_INTERNAL_JWT_HMAC_SECRET` (at least 32 bytes), `OPENFINANCE_INTERNAL_USERNAME` and `OPENFINANCE_INTERNAL_PASSWORD`, next to the datasource credentials. These keys never appear in Helm values.
+- The environment-owned values set `OPENFINANCE_CA_TENANT_ID` (pattern `^[A-Za-z0-9._:-]{1,120}$`), `OPENFINANCE_CA_OAUTH2_ISSUER_URI`, `OPENFINANCE_CA_OAUTH2_AUDIENCE`, `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS` (`PS256,ES256`), `OPENFINANCE_CA_REQUIRED_SCOPE`, `OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS` and `OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR`. `deploy/values.yaml` carries example.com placeholders for them. The service fails startup when a required key is missing.
+- `OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY=native` and `OPENFINANCE_CA_EMBEDDED_AS_ENABLED=false` are fixed in `deploy/values.yaml`.
+- Actuator is served on the management port 8081 (`management.port` and `OPENFINANCE_CA_MANAGEMENT_PORT`). The ServiceMonitor and the `prometheus.io/port` annotation scrape `/actuator/prometheus` there, and the NetworkPolicy admits 8081 only from the monitoring namespaces, including `openshift-user-workload-monitoring`. The kubelet probes `/livez` and `/readyz` on port `http`. Route and Ingress never publish the management port.
+
+Register `services/openfinance-consent-authorization-service/deploy/debezium-connector.json` through the controlled Kafka Connect deployment after its database principal has logical-replication access and the SMT plugin containing `consent-lifecycle-v1.json` is installed.
 
 Namespace pods cannot reach Connect REST, so register the consent connector through the RBAC-audited operator path. In one terminal:
 

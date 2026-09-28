@@ -12,6 +12,12 @@ spec:
       port: {{ .Values.service.port }}
       targetPort: http
       protocol: TCP
+    {{- with .Values.management.port }}
+    - name: management
+      port: {{ . }}
+      targetPort: management
+      protocol: TCP
+    {{- end }}
   selector:
     {{- include "open-finance-service.selectorLabels" . | nindent 4 }}
 {{- end }}

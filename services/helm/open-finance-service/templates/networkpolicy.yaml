@@ -23,6 +23,8 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    {{- /* Only the monitoring namespaces scrape Actuator: on the management
+    port when one is set (XD-14), otherwise on port http. */}}
     - from:
         {{- range .Values.networkPolicy.monitoringNamespaces }}
         - namespaceSelector:
@@ -31,7 +33,7 @@ spec:
         {{- end }}
       ports:
         - protocol: TCP
-          port: 8080
+          port: {{ .Values.management.port | default 8080 }}
   egress:
     # One DNS rule for Kubernetes (kube-system, pod port 53) and OpenShift
     # (openshift-dns, pod port 5353); NetworkPolicy applies after Service DNAT.

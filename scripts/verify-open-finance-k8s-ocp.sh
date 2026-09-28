@@ -26,6 +26,8 @@ OCP_RENDER="${WORK_DIR}/openshift.yaml"
 PULL_SECRET_RENDER="${WORK_DIR}/kubernetes-pull-secret.yaml"
 SERVICES_RENDER_DIR="${WORK_DIR}/services"
 EXPOSURE_RENDER_DIR="${WORK_DIR}/exposure"
+MONITORING_RENDER_DIR="${WORK_DIR}/servicemonitor"
+CONSENT_VALUES="${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml"
 
 DEPLOYABLE_SERVICES=(
   openfinance-banking-metadata-service
@@ -110,6 +112,23 @@ for service in "${DEPLOYABLE_SERVICES[@]}"; do
     -f "${ROOT_DIR}/services/${service}/deploy/values.yaml" \
     --set ingress.enabled=true >"${EXPOSURE_RENDER_DIR}/services-${service}-kubernetes-ingress.yaml"
 done
+
+# The services overlays do not enable ServiceMonitors, so the consent
+# ServiceMonitor is rendered explicitly for both platforms. Assertion
+# "D9: consent management port" reads these renders and the default ones.
+mkdir -p "${MONITORING_RENDER_DIR}"
+helm template openfinance-consent-authorization-service "${SERVICES_CHART}" \
+  --namespace open-finance \
+  -f "${CONSENT_VALUES}" \
+  --set observability.serviceMonitor.enabled=true \
+  --api-versions monitoring.coreos.com/v1 >"${MONITORING_RENDER_DIR}/consent-kubernetes-servicemonitor.yaml"
+helm template openfinance-consent-authorization-service "${SERVICES_CHART}" \
+  --namespace open-finance \
+  -f "${CONSENT_VALUES}" \
+  -f "${SERVICES_CHART}/values-openshift.yaml" \
+  --set observability.serviceMonitor.enabled=true \
+  --api-versions route.openshift.io/v1 \
+  --api-versions monitoring.coreos.com/v1 >"${MONITORING_RENDER_DIR}/consent-openshift-servicemonitor.yaml"
 
 grep -q 'kind: Deployment' "${K8S_RENDER}"
 grep -q 'kind: NetworkPolicy' "${K8S_RENDER}"
@@ -207,11 +226,13 @@ RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services ing
 
 ruby_status=0
 ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
-  "${PULL_SECRET_RENDER}" "${CHART}" "${EXPOSURE_RENDER_DIR}" <<'RUBY' || ruby_status=$?
+  "${PULL_SECRET_RENDER}" "${CHART}" "${EXPOSURE_RENDER_DIR}" "${MONITORING_RENDER_DIR}" \
+  "${SERVICES_CHART}" <<'RUBY' || ruby_status=$?
 require "json"
 require "yaml"
 
-kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir, exposure_dir = ARGV
+kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir, exposure_dir,
+  monitoring_dir, services_chart_dir = ARGV
 
 def load_render(path)
   documents = YAML.load_stream(File.read(path)).compact
@@ -888,6 +909,143 @@ assertion("D8", "public paths only") do |reasons|
   expected = 1 + Integer(service_count)
   %w[Route Ingress].each do |kind|
     reasons << "expected #{expected} #{kind} resources across the renders, found #{counts[kind]}" unless counts[kind] == expected
+  end
+end
+
+# D9 (XD-14): the consent service serves Actuator on the management port. Only
+# the monitoring namespaces reach it, the ServiceMonitor scrapes it there, the
+# kubelet probes /livez and /readyz on port http, and every configuration key
+# the consent service requires is rendered; secrets come only from the external
+# Secret (DDD § 8 items 5 and 8; HLD § 21.5; deployment doc § 5 and § 13;
+# UAE-C31, UAE-C33).
+CONSENT_SERVICE = "openfinance-consent-authorization-service".freeze
+CONSENT_FULLNAME = "openfinance-consent-authorization".freeze
+CONSENT_MANAGEMENT_PORT = 8081
+SERVICES_MONITORING = YAML.safe_load(File.read(File.join(services_chart_dir, "values.yaml")))
+  .dig("networkPolicy", "monitoringNamespaces").freeze
+CONSENT_RENDERS = SERVICE_RENDERS.select { |name, _| name.start_with?("#{CONSENT_SERVICE}-") }.merge(
+  Dir.glob(File.join(monitoring_dir, "*.yaml")).sort.map { |path| [File.basename(path, ".yaml"), load_render(path)] }.to_h
+).freeze
+CONSENT_REQUIRED_CONFIG = {
+  "SPRING_PROFILES_ACTIVE" => "production",
+  "OPENFINANCE_CA_MANAGEMENT_PORT" => CONSENT_MANAGEMENT_PORT.to_s,
+  "OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY" => "native",
+  "OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS" => "PS256,ES256",
+  "OPENFINANCE_CA_EMBEDDED_AS_ENABLED" => "false",
+  "OPENFINANCE_CA_TENANT_ID" => /\A[A-Za-z0-9._:-]{1,120}\z/,
+  "OPENFINANCE_CA_OAUTH2_ISSUER_URI" => %r{\Ahttps://[^/\s]+/\S*\z},
+  "OPENFINANCE_CA_OAUTH2_AUDIENCE" => /\A\S+\z/,
+  "OPENFINANCE_CA_REQUIRED_SCOPE" => /\A\S+\z/,
+  "OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS" => /\A\S+\z/,
+  "OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR" => /\A\S+\z/
+}.freeze
+CONSENT_SECRET_KEYS = %w[OPENFINANCE_INTERNAL_JWT_HMAC_SECRET OPENFINANCE_INTERNAL_USERNAME OPENFINANCE_INTERNAL_PASSWORD].freeze
+
+def admits_port?(rule, number, name)
+  ports = rule["ports"] || []
+  ports.empty? || ports.any? { |entry| [number, name].include?(entry["port"]) }
+end
+
+# Plain env values plus the data of every ConfigMap the container reads through envFrom.
+def rendered_config(documents, workload_container)
+  config = {}
+  (workload_container["envFrom"] || []).each do |source|
+    name = source.dig("configMapRef", "name")
+    config.merge!(resource(documents, "ConfigMap", name).to_h.fetch("data", {})) if name
+  end
+  (workload_container["env"] || []).each { |entry| config[entry["name"]] = entry["value"] if entry.key?("value") }
+  config
+end
+
+def consent_workload(documents)
+  deployment = resource(documents, "Deployment", CONSENT_FULLNAME)
+  [deployment, deployment && container(deployment, "service")]
+end
+
+assertion("D9", "consent management port") do |reasons|
+  reasons << "expected 4 consent renders, found #{CONSENT_RENDERS.size}" unless CONSENT_RENDERS.size == 4
+  CONSENT_RENDERS.each do |render, documents|
+    deployment, service_container = consent_workload(documents)
+    next reasons << "#{render}: Deployment #{CONSENT_FULLNAME} is not rendered" unless service_container
+    management = { "name" => "management", "containerPort" => CONSENT_MANAGEMENT_PORT, "protocol" => "TCP" }
+    unless (service_container["ports"] || []).include?(management)
+      reasons << "#{render}: the service container has no port #{management.inspect}"
+    end
+    scrape_port = deployment.dig("spec", "template", "metadata", "annotations", "prometheus.io/port")
+    unless scrape_port.nil? || scrape_port == CONSENT_MANAGEMENT_PORT.to_s
+      reasons << "#{render}: prometheus.io/port is #{scrape_port.inspect}, expected \"#{CONSENT_MANAGEMENT_PORT}\""
+    end
+    service_port = { "name" => "management", "port" => CONSENT_MANAGEMENT_PORT, "targetPort" => "management", "protocol" => "TCP" }
+    service = resource(documents, "Service", CONSENT_FULLNAME)
+    unless service && (service.dig("spec", "ports") || []).include?(service_port)
+      reasons << "#{render}: Service #{CONSENT_FULLNAME} has no port #{service_port.inspect}"
+    end
+    policy = resource(documents, "NetworkPolicy", CONSENT_FULLNAME)
+    next reasons << "#{render}: NetworkPolicy #{CONSENT_FULLNAME} is not rendered" unless policy
+    rules = (policy.dig("spec", "ingress") || []).select { |rule| admits_port?(rule, CONSENT_MANAGEMENT_PORT, "management") }
+    reasons << "#{render}: no ingress rule admits the management port #{CONSENT_MANAGEMENT_PORT}" if rules.empty?
+    rules.each do |rule|
+      namespaces = (rule["from"] || []).map { |peer| peer_namespace(peer) }
+      if namespaces.empty? || namespaces.include?(nil) || !(namespaces - SERVICES_MONITORING).empty?
+        reasons << "#{render}: an ingress rule admits #{CONSENT_MANAGEMENT_PORT} from #{rule['from'].inspect}, not only the monitoring namespaces"
+      end
+      (SERVICES_MONITORING - namespaces).each do |namespace|
+        reasons << "#{render}: the management port rule does not admit the monitoring namespace #{namespace}"
+      end
+    end
+    next unless render.end_with?("-servicemonitor")
+    monitors = resources(documents, "ServiceMonitor")
+    next reasons << "#{render}: expected one ServiceMonitor, found #{monitors.size}" unless monitors.size == 1
+    endpoints = (monitors.first.dig("spec", "endpoints") || []).map { |endpoint| [endpoint["port"], endpoint["path"]] }
+    unless endpoints == [["management", "/actuator/prometheus"]]
+      reasons << "#{render}: ServiceMonitor endpoints are #{endpoints.inspect}, expected only management /actuator/prometheus"
+    end
+  end
+end
+
+assertion("D9", "consent probes") do |reasons|
+  CONSENT_RENDERS.each do |render, documents|
+    _, service_container = consent_workload(documents)
+    next reasons << "#{render}: Deployment #{CONSENT_FULLNAME} is not rendered" unless service_container
+    { "startupProbe" => "/livez", "livenessProbe" => "/livez", "readinessProbe" => "/readyz" }.each do |probe, path|
+      get = service_container.dig(probe, "httpGet") || {}
+      unless get["path"] == path && get["port"] == "http"
+        reasons << "#{render}: #{probe} is #{get.inspect}, expected #{path} on port http"
+      end
+    end
+  end
+end
+
+assertion("D9", "consent required config") do |reasons|
+  CONSENT_RENDERS.each do |render, documents|
+    _, service_container = consent_workload(documents)
+    next reasons << "#{render}: Deployment #{CONSENT_FULLNAME} is not rendered" unless service_container
+    config = rendered_config(documents, service_container)
+    CONSENT_REQUIRED_CONFIG.each do |key, expected|
+      actual = config[key]
+      matches = expected.is_a?(Regexp) ? actual.is_a?(String) && expected.match?(actual) : actual == expected
+      reasons << "#{render}: #{key} is #{actual.inspect}, expected #{expected.inspect}" unless matches
+    end
+    (CONSENT_SECRET_KEYS & config.keys).each do |key|
+      reasons << "#{render}: #{key} is rendered as a plain value; it must come only from the external Secret"
+    end
+    secrets = (service_container["envFrom"] || []).map { |source| source.dig("secretRef", "name") }.compact
+    reasons << "#{render}: the container reads no external Secret through envFrom" if secrets.empty?
+  end
+end
+
+# The other standalone services keep Actuator on port http (no management port).
+assertion("D9", "services without management port") do |reasons|
+  SERVICE_RENDERS.reject { |name, _| name.start_with?("#{CONSENT_SERVICE}-") }.each do |render, documents|
+    documents.each do |document|
+      ports = case document["kind"]
+              when "Deployment" then containers(document).flat_map { |entry| entry["ports"] || [] }
+              when "Service" then document.dig("spec", "ports") || []
+              else []
+              end
+      next unless ports.any? { |port| port["name"] == "management" }
+      reasons << "#{render}: #{document['kind']} #{document.dig('metadata', 'name')} renders a management port"
+    end
   end
 end
 
