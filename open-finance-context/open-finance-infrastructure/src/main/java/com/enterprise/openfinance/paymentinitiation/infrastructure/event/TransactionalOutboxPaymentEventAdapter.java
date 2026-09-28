@@ -11,6 +11,9 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -70,18 +73,32 @@ public class TransactionalOutboxPaymentEventAdapter implements PaymentEventPort 
         ));
     }
 
+    /**
+     * Builds the public-contract candidate from String, BigDecimal and null values only, so the
+     * JSON does not depend on the JSON FormatMapper Hibernate happens to use.
+     */
     private static Map<String, Object> payload(PaymentSubmittedEvent event) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("paymentId", event.paymentId());
         payload.put("consentId", event.consentId());
         payload.put("tppId", event.tppId());
         payload.put("status", event.status().name());
-        payload.put("amount", event.amount());
+        payload.put("amount", plain(event.amount()));
         payload.put("currency", event.currency());
-        payload.put("requestedExecutionDate", event.requestedExecutionDate());
+        payload.put("requestedExecutionDate", isoDate(event.requestedExecutionDate()));
         payload.put("debtorAccountId", event.debtorAccountId());
         payload.put("creditorAccountIdentification", event.creditorAccountIdentification());
-        payload.put("occurredAt", event.occurredAt());
+        payload.put("occurredAt", DateTimeFormatter.ISO_INSTANT.format(event.occurredAt()));
         return payload;
+    }
+
+    // stripTrailingZeros() turns 100.00 into 1E+2; a non-negative scale keeps a plain JSON number.
+    private static BigDecimal plain(BigDecimal amount) {
+        return amount.scale() < 0 ? amount.setScale(0) : amount;
+    }
+
+    // The TPP's business date, written as supplied (yyyy-MM-dd) without time-zone conversion.
+    private static String isoDate(LocalDate date) {
+        return date == null ? null : date.toString();
     }
 }

@@ -235,6 +235,12 @@ test {
     systemProperty 'spring.jpa.hibernate.ddl-auto', 'validate'
     systemProperty 'logging.level.org.testcontainers', 'INFO'
     systemProperty 'logging.level.com.github.dockerjava', 'WARN'
+
+    // Event contracts and their fixtures are read-only inputs owned by the contract authority.
+    systemProperty 'openfinance.repositoryRoot', rootDir.absolutePath
+    inputs.files(fileTree("${rootDir}/contracts/events/open-finance"))
+            .withPropertyName('openFinanceContracts')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Configure test tasks created by banking conventions
