@@ -2,10 +2,12 @@ package com.enterprise.openfinance.paymentinitiation;
 
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
+import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentInitiation;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentInitiationUseCase;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
@@ -48,6 +50,10 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
     private static final String TPP = "TPP-DURABLE";
     private static final String CONSENT = "CONS-001";
     private static final String DEBTOR = "ACC-DEBTOR-001";
+    private static final BigDecimal AMOUNT = new BigDecimal("100.00");
+    /** Seeded with exactly 50.00 in the simulator and used only by the lost-binding scenario. */
+    private static final String LOW_BALANCE_DEBTOR = "ACC-LOW-001";
+    private static final BigDecimal LOW_BALANCE = new BigDecimal("50.00");
     private static final String CREDITOR_IBAN = "AE120001000000123456789";
     private static final String RESERVATION_METER = "open.finance.funds.reservation";
 
@@ -78,6 +84,9 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
 
     @Autowired
     private MeterRegistry meterRegistry;
+
+    @Autowired
+    private FundsReservationPort fundsReservationPort;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -176,6 +185,39 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
         assertThat(reserved()).isEqualTo(reservedAfterFirst);
     }
 
+    /**
+     * XD-11 and B-05: when the binding row is missing but its payment exists, a resubmission is
+     * refused with 409 through the payment's UNIQUE (tpp_id, idempotency_key), never a 500, a
+     * second payment or a rebinding. The refused attempt shares the TPP-scoped reservation
+     * reference with the committed payment, so it must leave that payment's hold in place.
+     */
+    @Test
+    void shouldRefuseResubmissionWhenTheBindingRowIsMissingAndKeepTheCommittedHold() {
+        SubmitPaymentCommand fullBalance = command(
+                "KEY-PURGE", "{\"n\":4}", null, LOW_BALANCE_DEBTOR, LOW_BALANCE, "ix-KEY-PURGE"
+        );
+        PaymentResult first = paymentInitiationUseCase.submitPayment(fullBalance);
+        assertThat(first.status()).isEqualTo(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS);
+        jdbc.update("DELETE FROM open_finance.payment_idempotency WHERE idempotency_key = ? AND tpp_id = ?",
+                "KEY-PURGE", TPP);
+        double reservedBefore = reserved();
+        double releasedBefore = released();
+
+        assertThatThrownBy(() -> paymentInitiationUseCase.submitPayment(fullBalance))
+                .isInstanceOf(IdempotencyConflictException.class)
+                .hasMessage("Idempotency conflict");
+
+        assertThat(rows("open_finance.payment_transaction", "idempotency_key", "KEY-PURGE")).isOne();
+        assertThat(rows("open_finance.payment_idempotency", "idempotency_key", "KEY-PURGE"))
+                .as("the refused attempt does not rebind the key")
+                .isZero();
+        assertThat(reserved()).as("the refused attempt placed no new hold").isEqualTo(reservedBefore);
+        assertThat(released()).as("the refused attempt released nothing").isEqualTo(releasedBefore);
+        assertThat(fundsReservationPort.reserve(LOW_BALANCE_DEBTOR, new BigDecimal("0.01"), "AED", "PROBE-KEY-PURGE"))
+                .as("the committed payment still holds the whole 50.00 balance")
+                .isEqualTo(FundsReservationOutcome.INSUFFICIENT);
+    }
+
     @Test
     void shouldAuditADeadLetterOncePerConsumerGroup() {
         UUID eventId = UUID.randomUUID();
@@ -189,7 +231,15 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
     }
 
     private double reserved() {
-        return meterRegistry.get(RESERVATION_METER).tag("outcome", "reserved").counter().count();
+        return reservationOutcomes("reserved");
+    }
+
+    private double released() {
+        return reservationOutcomes("released");
+    }
+
+    private double reservationOutcomes(String outcome) {
+        return meterRegistry.get(RESERVATION_METER).tag("outcome", outcome).counter().count();
     }
 
     private int rows(String table, String column, String value) {
@@ -207,6 +257,17 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
     }
 
     private static SubmitPaymentCommand command(String idempotencyKey, String rawPayload, LocalDate executionDate) {
+        return command(idempotencyKey, rawPayload, executionDate, DEBTOR, AMOUNT, "ix-" + idempotencyKey);
+    }
+
+    private static SubmitPaymentCommand command(
+            String idempotencyKey,
+            String rawPayload,
+            LocalDate executionDate,
+            String debtorAccountId,
+            BigDecimal amount,
+            String interactionId
+    ) {
         return new SubmitPaymentCommand(
                 TPP,
                 idempotencyKey,
@@ -214,15 +275,15 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
                 new PaymentInitiation(
                         "INSTR-" + idempotencyKey,
                         "E2E-" + idempotencyKey,
-                        DEBTOR,
-                        new BigDecimal("100.00"),
+                        debtorAccountId,
+                        amount,
                         "AED",
                         "IBAN",
                         CREDITOR_IBAN,
                         "Durable Mode Creditor",
                         executionDate
                 ),
-                "ix-" + idempotencyKey,
+                interactionId,
                 rawPayload,
                 "detached-signature"
         );
