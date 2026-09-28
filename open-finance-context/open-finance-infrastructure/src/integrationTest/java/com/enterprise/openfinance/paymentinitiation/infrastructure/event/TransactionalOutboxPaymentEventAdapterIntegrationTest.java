@@ -5,7 +5,6 @@ import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
-import com.enterprise.openfinance.paymentinitiation.infrastructure.config.OutboxResilienceConfiguration;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxEntity;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxJpaRepository;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
@@ -13,8 +12,10 @@ import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.P
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.PaymentTransactionJpaRepository;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.IdempotentKafkaMessageExecutor;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.JdbcEventInbox;
+import com.enterprise.openfinance.paymentinitiation.support.RequireDockerInCi;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -48,7 +49,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers(disabledWithoutDocker = true)
+@ExtendWith(RequireDockerInCi.class)
+@Testcontainers
 @Tag("integration")
 @SpringBootTest(
         classes = TransactionalOutboxPaymentEventAdapterIntegrationTest.TestApplication.class,
@@ -250,8 +252,7 @@ class TransactionalOutboxPaymentEventAdapterIntegrationTest {
             JpaPaymentTransactionAdapter.class,
             TransactionalOutboxPaymentEventAdapter.class,
             JdbcEventInbox.class,
-            IdempotentKafkaMessageExecutor.class,
-            OutboxResilienceConfiguration.class
+            IdempotentKafkaMessageExecutor.class
     })
     static class TestApplication {
 

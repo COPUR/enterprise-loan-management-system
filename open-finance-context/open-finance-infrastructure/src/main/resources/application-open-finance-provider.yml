@@ -5,14 +5,6 @@ open-finance:
     # Required in durable modes: the deployment-bound tenant stamped on every outbox event.
     # A request X-Tenant-ID is only checked against it (403 on mismatch), never promoted.
     id: ${OPF_TENANT_ID:}
-  outbox:
-    retry:
-      max-retries: ${OPF_OUTBOX_RETRY_MAX_RETRIES:2}
-      delay: ${OPF_OUTBOX_RETRY_DELAY:25ms}
-      jitter: ${OPF_OUTBOX_RETRY_JITTER:10ms}
-      multiplier: ${OPF_OUTBOX_RETRY_MULTIPLIER:2.0}
-      max-delay: ${OPF_OUTBOX_RETRY_MAX_DELAY:250ms}
-      timeout: ${OPF_OUTBOX_RETRY_TIMEOUT:1s}
   cache:
     idempotency-enabled: ${OPF_IDEMPOTENCY_CACHE_ENABLED:true}
   funds:

@@ -5,8 +5,6 @@ import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEvent
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxEntity;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.EventOutboxJpaRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.dao.TransientDataAccessException;
-import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,17 +34,13 @@ public class TransactionalOutboxPaymentEventAdapter implements PaymentEventPort 
         this.metadataProvider = metadataProvider;
     }
 
+    /**
+     * Joins the caller's transaction and never retries inside it: after a failed statement the
+     * transaction is aborted, so a transient failure propagates, the whole transaction rolls back
+     * and the client retries with the same idempotency key (HLD § 8).
+     */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    @Retryable(
-            includes = TransientDataAccessException.class,
-            maxRetriesString = "${open-finance.outbox.retry.max-retries:2}",
-            delayString = "${open-finance.outbox.retry.delay:25ms}",
-            jitterString = "${open-finance.outbox.retry.jitter:10ms}",
-            multiplierString = "${open-finance.outbox.retry.multiplier:2.0}",
-            maxDelayString = "${open-finance.outbox.retry.max-delay:250ms}",
-            timeoutString = "${open-finance.outbox.retry.timeout:1s}"
-    )
     public void publishSubmitted(PaymentSubmittedEvent event) {
         UUID eventId = event.eventId();
         if (repository.existsById(eventId)) {
