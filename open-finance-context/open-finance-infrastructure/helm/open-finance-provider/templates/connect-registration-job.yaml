@@ -12,12 +12,22 @@ metadata:
     helm.sh/hook-weight: "10"
 spec:
   backoffLimit: 6
+  # A hung registration fails with a clear Job status well before the 15m Helm
+  # timeout of the deployment runbook.
+  activeDeadlineSeconds: 600
   ttlSecondsAfterFinished: 600
   template:
     metadata:
+      annotations:
+        # Every registration run is traceable to its release revision and to
+        # the connector configuration it applies; the Job echoes both.
+        open-finance.example.com/release-revision: {{ .Release.Revision | quote }}
+        checksum/connector: {{ include (print $.Template.BasePath "/connector-config.yaml") . | sha256sum }}
       labels:
         {{- include "open-finance-provider.labels" . | nindent 8 }}
-        app.kubernetes.io/component: kafka-connect
+        # Not kafka-connect: the Connect Service, PDB, Deployment and
+        # NetworkPolicy must never select the registration pod.
+        app.kubernetes.io/component: connector-registration
     spec:
       serviceAccountName: {{ include "open-finance-provider.serviceAccountName" . }}
       automountServiceAccountToken: false
@@ -34,12 +44,23 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          env:
+            - name: RELEASE_REVISION
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['open-finance.example.com/release-revision']
+            - name: CONNECTOR_CHECKSUM
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['checksum/connector']
           command: ["/bin/sh", "-ec"]
           args:
             - >-
-              until curl --fail --silent http://{{ include "open-finance-provider.fullname" . }}-connect:8083/connectors;
+              until curl --fail --silent --max-time 10 http://{{ include "open-finance-provider.fullname" . }}-connect:8083/connectors;
               do sleep 5; done;
-              curl --fail --show-error --silent
+              echo "Registering connector {{ .Values.kafkaConnect.connector.name }} for release revision ${RELEASE_REVISION} with connector checksum ${CONNECTOR_CHECKSUM}";
+              curl --fail --show-error --silent --max-time 10
+              --write-out '\nConnector registration HTTP %{http_code}\n'
               -X PUT
               -H 'Content-Type: application/json'
               --data-binary @/connector/connector.json

@@ -123,6 +123,14 @@ spec:
         - {protocol: TCP, port: 5432}
         - {protocol: TCP, port: 9092}
         - {protocol: TCP, port: 9093}
+    # A follower worker forwards connector writes to the group leader's
+    # advertised pod address on 8083.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "open-finance-provider.connectSelectorLabels" . | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 8083}
     {{- range .Values.networkPolicy.additionalEgressCidrs }}
     - to:
         - ipBlock:
@@ -131,5 +139,35 @@ spec:
         - {protocol: TCP, port: 5432}
         - {protocol: TCP, port: 9093}
     {{- end }}
+{{- if .Values.kafkaConnect.connector.register }}
+---
+# The connector registration hook reaches Connect REST and DNS only, and
+# nothing may connect to it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "open-finance-provider.fullname" . }}-connector-registration
+  labels:
+    {{- include "open-finance-provider.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "open-finance-provider.registrationSelectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "open-finance-provider.connectSelectorLabels" . | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 8083}
+{{- end }}
 {{- end }}
 {{- end }}

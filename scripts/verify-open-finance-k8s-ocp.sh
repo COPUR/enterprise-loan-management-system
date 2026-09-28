@@ -175,6 +175,21 @@ def connect_worker(documents)
   deployment && container(deployment, "kafka-connect")
 end
 
+def connect_selector(documents)
+  deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
+  deployment && deployment.dig("spec", "selector", "matchLabels")
+end
+
+def rule_ports(rule)
+  (rule["ports"] || []).map { |port| [port["protocol"] || "TCP", port["port"]] }
+end
+
+def exact_pod_peer?(peer, labels)
+  peer.keys == ["podSelector"] &&
+    peer["podSelector"].keys == ["matchLabels"] &&
+    peer.dig("podSelector", "matchLabels") == labels
+end
+
 # Named assertions are added by the change that fixes each finding.
 
 # D1: worker, producer, consumer and admin Kafka clients share one transport
@@ -257,15 +272,190 @@ assertion("D1", "no secret echo") do |reasons|
   end
 end
 
+# D2: the connector registration Job has its own isolation domain. Its pods
+# carry the connector-registration component, so no Service, PDB, Deployment,
+# topology spread or Connect NetworkPolicy selects them. Their own policy
+# admits no ingress and only DNS and Connect REST egress, workers can forward
+# REST writes to the group leader, and every run is traceable to the release
+# revision and the connector checksum (deployment doc § 8 step 5; DDD § 7
+# item 7; HLD § 3 principle 10, § 18.4, § 19.1).
+REGISTRATION_JOB = "#{FULLNAME}-register-connector".freeze
+REGISTRATION_POLICY = "#{FULLNAME}-connector-registration".freeze
+RELEASE_REVISION_ANNOTATION = "open-finance.example.com/release-revision".freeze
+CONNECTOR_CHECKSUM_ANNOTATION = "checksum/connector".freeze
+
+def expression_matches?(expression, labels)
+  key = expression["key"]
+  values = expression["values"] || []
+  case expression["operator"]
+  when "In" then labels.key?(key) && values.include?(labels[key])
+  when "NotIn" then !labels.key?(key) || !values.include?(labels[key])
+  when "Exists" then labels.key?(key)
+  when "DoesNotExist" then !labels.key?(key)
+  else false
+  end
+end
+
+# LabelSelector semantics: a null selector selects nothing, an empty one
+# selects every pod.
+def label_selector_matches?(selector, labels)
+  return false if selector.nil?
+  (selector["matchLabels"] || {}).all? { |key, value| labels[key] == value } &&
+    (selector["matchExpressions"] || []).all? { |expression| expression_matches?(expression, labels) }
+end
+
+# Every pod selector in a render as [description, predicate on pod labels].
+def pod_selectors(documents)
+  documents.flat_map do |document|
+    kind = document["kind"]
+    name = document.dig("metadata", "name")
+    spec = document["spec"] || {}
+    case kind
+    when "Service"
+      selector = spec["selector"] || {}
+      next [] if selector.empty?
+      [["Service #{name} selector", ->(labels) { selector.all? { |key, value| labels[key] == value } }]]
+    when "PodDisruptionBudget"
+      [["PodDisruptionBudget #{name} selector", ->(labels) { label_selector_matches?(spec["selector"], labels) }]]
+    when "NetworkPolicy"
+      [["NetworkPolicy #{name} podSelector", ->(labels) { label_selector_matches?(spec["podSelector"], labels) }]]
+    when "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"
+      constraints = spec.dig("template", "spec", "topologySpreadConstraints") || []
+      [["#{kind} #{name} selector", ->(labels) { label_selector_matches?(spec["selector"], labels) }]] +
+        constraints.map do |constraint|
+          ["#{kind} #{name} topologySpreadConstraints labelSelector",
+           ->(labels) { label_selector_matches?(constraint["labelSelector"], labels) }]
+        end
+    else
+      []
+    end
+  end
+end
+
+def job_script(job)
+  register = container(job, "register")
+  register ? [register["command"], register["args"]].flatten.compact.join("\n") : ""
+end
+
+def dns_rule?(rule)
+  peers = rule["to"] || []
+  ports = rule_ports(rule)
+  !peers.empty? && !ports.empty? &&
+    peers.all? { |peer| peer.keys == ["namespaceSelector"] } &&
+    ports.all? { |protocol, port| %w[UDP TCP].include?(protocol) && [53, 5353].include?(port) }
+end
+
+def connect_rest_rule?(rule, worker_labels)
+  peers = rule["to"] || []
+  !peers.empty? && peers.all? { |peer| exact_pod_peer?(peer, worker_labels) } && rule_ports(rule) == [["TCP", 8083]]
+end
+
+assertion("D2", "job isolation") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    job = resource(documents, "Job", REGISTRATION_JOB)
+    next reasons << "#{platform}: the Job #{REGISTRATION_JOB} is not rendered" unless job
+    labels = job.dig("spec", "template", "metadata", "labels") || {}
+    component = labels["app.kubernetes.io/component"]
+    unless component == "connector-registration"
+      reasons << "#{platform}: the Job pod component is #{component.inspect}, expected \"connector-registration\""
+    end
+    own_policy = "NetworkPolicy #{REGISTRATION_POLICY} podSelector"
+    selecting = pod_selectors(documents).select { |_, selects| selects.call(labels) }.map(&:first)
+    (selecting - [own_policy]).each { |description| reasons << "#{platform}: #{description} selects the Job pod" }
+    reasons << "#{platform}: #{own_policy} does not select the Job pod" unless selecting.include?(own_policy)
+  end
+end
+
+assertion("D2", "job egress") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker_labels = connect_selector(documents)
+    policy = resource(documents, "NetworkPolicy", REGISTRATION_POLICY)
+    next reasons << "#{platform}: NetworkPolicy #{REGISTRATION_POLICY} or the Connect Deployment is not rendered" unless worker_labels && policy
+    spec = policy["spec"] || {}
+    registration_labels = worker_labels.merge("app.kubernetes.io/component" => "connector-registration")
+    unless spec["podSelector"] == { "matchLabels" => registration_labels }
+      reasons << "#{platform}: podSelector is #{spec['podSelector'].inspect}, expected exactly #{registration_labels.inspect}"
+    end
+    reasons << "#{platform}: policyTypes must be Ingress and Egress" unless (spec["policyTypes"] || []).sort == %w[Egress Ingress]
+    reasons << "#{platform}: the policy admits ingress" unless (spec["ingress"] || []).empty?
+    egress = spec["egress"] || []
+    reasons << "#{platform}: no DNS egress rule" unless egress.any? { |rule| dns_rule?(rule) }
+    unless egress.any? { |rule| connect_rest_rule?(rule, worker_labels) }
+      reasons << "#{platform}: no egress rule to the exact Connect pod selector on TCP 8083"
+    end
+    egress.reject { |rule| dns_rule?(rule) || connect_rest_rule?(rule, worker_labels) }.each do |rule|
+      reasons << "#{platform}: egress rule #{rule.inspect} is neither DNS nor Connect REST"
+    end
+  end
+end
+
+assertion("D2", "worker forwarding") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker_labels = connect_selector(documents)
+    policy = resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: the Connect NetworkPolicy or Deployment is not rendered" unless worker_labels && policy
+    { "ingress" => "from", "egress" => "to" }.each do |direction, peers_key|
+      forwarding = (policy.dig("spec", direction) || []).any? do |rule|
+        rule_ports(rule).include?(["TCP", 8083]) &&
+          (rule[peers_key] || []).any? { |peer| exact_pod_peer?(peer, worker_labels) }
+      end
+      reasons << "#{platform}: no #{direction} rule between Connect workers on TCP 8083" unless forwarding
+    end
+  end
+end
+
+assertion("D2", "registration traceability") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    job = resource(documents, "Job", REGISTRATION_JOB)
+    connect = resource(documents, "Deployment", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: the Job or the Connect Deployment is not rendered" unless job && connect
+    annotations = job.dig("spec", "template", "metadata", "annotations") || {}
+    revision = annotations[RELEASE_REVISION_ANNOTATION]
+    # `helm template` renders release revision 1.
+    reasons << "#{platform}: #{RELEASE_REVISION_ANNOTATION} is #{revision.inspect}, expected \"1\"" unless revision == "1"
+    checksum = annotations[CONNECTOR_CHECKSUM_ANNOTATION]
+    worker_checksum = connect.dig("spec", "template", "metadata", "annotations", CONNECTOR_CHECKSUM_ANNOTATION)
+    unless checksum.to_s.match?(/\A[0-9a-f]{64}\z/) && checksum == worker_checksum
+      reasons << "#{platform}: #{CONNECTOR_CHECKSUM_ANNOTATION} is #{checksum.inspect}, the Connect workers carry #{worker_checksum.inspect}"
+    end
+    env = env_entries(container(job, "register"))
+    script = job_script(job)
+    put_at = script.index("-X PUT")
+    next reasons << "#{platform}: the Job script sends no PUT" unless put_at
+    echoes = script[0...put_at].scan(/\b(?:echo|printf)\b[^;\n]*/)
+    [RELEASE_REVISION_ANNOTATION, CONNECTOR_CHECKSUM_ANNOTATION].each do |annotation|
+      field_path = "metadata.annotations['#{annotation}']"
+      variable = env.keys.find { |name| env.dig(name, "valueFrom", "fieldRef", "fieldPath") == field_path }
+      next reasons << "#{platform}: no env variable reads #{field_path} through the Downward API" unless variable
+      unless echoes.any? { |statement| statement.match?(/\$\{?#{variable}\b/) }
+        reasons << "#{platform}: the Job does not echo #{variable} before the PUT"
+      end
+    end
+  end
+end
+
+# The deployment doc runs `helm upgrade --atomic --timeout 15m`; the hook must
+# fail with a clear Job status well before that, and no call may hang.
+assertion("D2", "bounded hook") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    job = resource(documents, "Job", REGISTRATION_JOB)
+    next reasons << "#{platform}: the Job #{REGISTRATION_JOB} is not rendered" unless job
+    deadline = job.dig("spec", "activeDeadlineSeconds")
+    unless deadline.is_a?(Integer) && deadline.positive? && deadline <= 600
+      reasons << "#{platform}: activeDeadlineSeconds is #{deadline.inspect}, expected 1..600 (below the 15m Helm timeout)"
+    end
+    calls = job_script(job).scan(/\bcurl\b[^;]*/)
+    reasons << "#{platform}: the Job script makes no curl call" if calls.empty?
+    calls.reject { |call| call.match?(/--max-time\s+10\b/) }.each do |call|
+      reasons << "#{platform}: curl call without --max-time 10: #{call.split.first(4).join(' ')} ..."
+    end
+  end
+end
+
 # D9: Connect REST is cluster-internal and constrained by NetworkPolicy, and
 # connectors can neither override worker client settings nor resolve worker
 # secrets through the env ConfigProvider (DDD § 7 items 2 and 7; HLD § 11.3,
 # § 18.2).
-def connect_selector(documents)
-  deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
-  deployment && deployment.dig("spec", "selector", "matchLabels")
-end
-
 assertion("D9", "REST ingress") do |reasons|
   PROVIDER_RENDERS.each do |platform, documents|
     worker_labels = connect_selector(documents)
