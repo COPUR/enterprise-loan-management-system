@@ -3,7 +3,9 @@ package com.enterprise.openfinance.consentauthorization.infrastructure.config;
 import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAccessDeniedHandler;
 import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAuthenticationEntryPoint;
 import jakarta.servlet.DispatcherType;
+import org.springframework.boot.actuate.endpoint.web.WebServerNamespace;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.JwkSetUriJwtDecoderBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -16,6 +18,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
@@ -24,7 +27,8 @@ import java.util.List;
  * Security filter chains for the consent service, ordered from the most specific path to a deny-by-default
  * fallback. The internal API chain ({@code /internal/**}, order 1) lives in
  * {@code InternalSecurityConfiguration}. The embedded authorization-server chain (order 3) exists only when that
- * server is enabled; otherwise {@code /oauth2/**} is denied like any other unmapped path.
+ * server is enabled; otherwise {@code /oauth2/**} is denied like any other unmapped path. The management chain
+ * (order 4) opens only the health and Prometheus endpoints and the {@code /livez} and {@code /readyz} probes.
  * <p>
  * {@code /open-finance/**} is a stateless OAuth 2.0 resource server that accepts only DPoP-bound JWTs
  * (RFC 9449) from the configured issuer and audience and requires the configured scope. The bearer token
@@ -89,6 +93,37 @@ public class OpenFinanceSecurityConfiguration {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .headers(Customizer.withDefaults());
+        return http.build();
+    }
+
+    /**
+     * Actuator: only health and Prometheus are exposed, and only they are permitted. In production the actuator
+     * runs on the management port, where {@link EndpointRequest} matches; on the server port it does not, so an
+     * {@code /actuator/**} request there falls to the default-deny chain. The kubelet probes {@code /livez} and
+     * {@code /readyz} are the health groups' additional paths on the server port. Anything else an endpoint
+     * matcher claims is denied.
+     */
+    @Bean
+    @Order(4)
+    public SecurityFilterChain managementSecurityFilterChain(HttpSecurity http, ObjectMapper objectMapper)
+            throws Exception {
+        http
+                .securityMatcher(new OrRequestMatcher(
+                        EndpointRequest.toAnyEndpoint(),
+                        EndpointRequest.toAdditionalPaths(WebServerNamespace.SERVER, "health")))
+                .csrf(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(EndpointRequest.to("health", "prometheus")).permitAll()
+                        .requestMatchers(EndpointRequest.toAdditionalPaths(WebServerNamespace.SERVER, "health"))
+                        .permitAll()
+                        .anyRequest().denyAll())
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(new OpenFinanceAuthenticationEntryPoint(objectMapper)))
                 .headers(Customizer.withDefaults());
         return http.build();
     }

@@ -37,6 +37,10 @@ openfinance:
       storage: database
 
 management:
+  server:
+    # Actuator (health, prometheus) is served only here; Ingress and Route target the http port, and
+    # NetworkPolicy admits this port from the monitoring namespaces only.
+    port: ${OPENFINANCE_CA_MANAGEMENT_PORT:8081}
   endpoint:
     health:
       group:

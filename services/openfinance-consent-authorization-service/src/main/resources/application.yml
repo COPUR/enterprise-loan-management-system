@@ -69,11 +69,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        # Only what the kubelet and Prometheus need (ADR-006 least privilege); the production profile moves
+        # both to the management port.
+        include: health,prometheus
   endpoint:
     health:
+      show-details: never
       probes:
         enabled: true
+        # Serves /livez and /readyz on the server port even when actuator runs on the management port.
+        add-additional-paths: true
   metrics:
     tags:
       service: ${spring.application.name}
