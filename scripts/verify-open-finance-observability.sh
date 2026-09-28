@@ -516,6 +516,74 @@ assertion("D8", "metric provenance") do |reasons|
   end
 end
 
+# Cross-workstream rollout prerequisites and production posture are documented
+# in docs/operations as numbered steps with their command or SQL (HLD § 12.2,
+# § 14.2, § 18.2, § 22.1 and § 22.3; deployment guide § 5, § 8, § 11, § 12
+# and § 13; observability runbook, Production Controls).
+DEPLOYMENT_GUIDE = "docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md".freeze
+OBSERVABILITY_RUNBOOK = "docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md".freeze
+LEGACY_OUTBOX_QUERY = "SELECT id FROM open_finance.event_outbox WHERE jsonb_typeof(payload->'occurredAt') <> 'string' " \
+                      "OR jsonb_typeof(payload->'requestedExecutionDate') NOT IN ('string','null')".freeze
+
+# The body under a Markdown heading, up to the next heading of the same or a higher level.
+def markdown_section(text, heading)
+  level = heading[/\A#+/].size
+  lines = text.lines
+  start = lines.index { |line| line.chomp == heading }
+  return nil unless start
+  stop = lines[(start + 1)..-1].index { |line| line.match?(/\A\#{1,#{level}} /) }
+  lines[(start + 1)...(stop ? start + 1 + stop : lines.size)].join
+end
+
+DOCUMENTED_PREREQUISITES = [
+  ["XD-04", "consent rollout prerequisites", DEPLOYMENT_GUIDE, "### 13.1 Consent Connector Prerequisites", true, [
+    /--topic openfinance\.provider\.consent\.v1\b/, /--topic open-finance-connect-heartbeat\.opf-consent\b/,
+    /--topic open-finance-connect-heartbeat\.opf(?![-\w])/, /retention\.ms=604800000/, /retention\.ms=86400000/,
+    /min\.insync\.replicas=2/, /kafka-acls\.sh .*--operation Write --operation Describe/m
+  ]],
+  ["XD-13", "DLT audit ACL", DEPLOYMENT_GUIDE, "### 8.1 Kafka ACL Prerequisites", true, [
+    /--topic openfinance\.command\.payment-execution\.v1\.dlt\b/, /--group open-finance-payment-execution-v1-dlt-audit\b/,
+    /--operation Read\b/, /kafka-acls\.sh/
+  ]],
+  ["XD-06", "DLT retention precondition", DEPLOYMENT_GUIDE, "### 11.1 DLT Retention Change to 14 Days", true, [
+    /kafka-get-offsets\.sh .*--time -2/m, /kafka-get-offsets\.sh .*--time "\$T"/m, /FROM open_finance\.event_dlt_audit/,
+    /retention\.ms=1209600000/, /2592000000/, /triage outcome/
+  ]],
+  ["XD-23", "legacy outbox rows query", DEPLOYMENT_GUIDE, "### 11.2 Legacy Outbox Rows Before a Connector Redeploy", true, [
+    Regexp.new(Regexp.escape(LEGACY_OUTBOX_QUERY).gsub("\\ ", "\\s+")), /quarantine/
+  ]],
+  ["XD-03", "non-production topic recreation", DEPLOYMENT_GUIDE, "### 11.3 Non-Production Key-Encoding Cutover", true, [
+    /kafka-topics\.sh .*--delete/m, /kafka-topics\.sh .*--create/m, /kafka-consumer-groups\.sh .*--reset-offsets --to-earliest/m,
+    /StringDeserializer/, /[Nn]on-production/
+  ]],
+  ["XD-08", "required tenant value", DEPLOYMENT_GUIDE, "## 5. Platform Values", false, [/`tenant\.id`/, /OPF_TENANT_ID/]],
+  ["XD-12", "required funds posture", DEPLOYMENT_GUIDE, "## 5. Platform Values", false, [
+    /`funds\.reservationMode`/, /reservationMode: unavailable/, /503/
+  ]],
+  ["XD-09", "stdout logs and in-region telemetry", DEPLOYMENT_GUIDE, "## 5. Platform Values", false, [
+    /OPF_LOG_FILE/, /stdout/, /in-region/, /OTLP/, /Loki/, /remote-write/
+  ]],
+  ["XD-09", "runbook telemetry residency", OBSERVABILITY_RUNBOOK, "## Production Controls", false, [/in-region/, /stdout/]],
+  ["GATE", "production gate list", DEPLOYMENT_GUIDE, "## 12. Production Gate", false, [
+    %r{scripts/verify-open-finance-k8s-ocp\.sh}, %r{scripts/verify-open-finance-observability\.sh}, /promtool/, /amtool/,
+    /alloy validate/, /canary/, /\bkind\b/
+  ]]
+].freeze
+
+DOCUMENTED_PREREQUISITES.each do |finding, name, path, heading, stepwise, patterns|
+  assertion(finding, name) do |reasons|
+    section = markdown_section(read(root, path), heading)
+    next reasons << "#{path} has no section '#{heading}'" unless section
+    if stepwise
+      reasons << "#{path} '#{heading}' has no numbered steps" unless section.match?(/^\d+\. /)
+      reasons << "#{path} '#{heading}' has no command or SQL block" unless section.match?(/^\s*```(?:bash|sql)$/)
+    end
+    patterns.each do |pattern|
+      reasons << "#{path} '#{heading}' does not document #{pattern.source}" unless section.match?(pattern)
+    end
+  end
+end
+
 if $failures.empty?
   puts "Static observability assertions passed."
 else

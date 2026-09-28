@@ -92,6 +92,23 @@ networkPolicy:
     - 198.51.100.0/28       # approved managed PostgreSQL, Redis and Kafka endpoints
 ```
 
+Required environment values (XD-08, XD-12). The chart has no default for either, and the values schema and the templates both reject a missing or invalid value, so the render fails closed:
+
+- `tenant.id` is the deployment-configured tenant, rendered as `OPF_TENANT_ID` (pattern `^[A-Za-z0-9._:-]{1,120}$`). The provider stamps it on every outbox event and rejects a request whose `X-Tenant-ID` differs.
+- `funds.reservationMode` is `unavailable` or `simulator`, rendered as `OPF_FUNDS_RESERVATION_MODE`. The chart rejects `simulator` when `global.environment` is `production`, `prod` or `prd`. Production uses `unavailable` until a core-banking ACL adapter is specified: immediate payments then return HTTP 503 and nothing is persisted, while future-dated and rejected payments are unaffected.
+
+```yaml
+tenant:
+  id: LFI-EXAMPLE           # the licensed financial institution's tenant identifier
+funds:
+  reservationMode: unavailable
+```
+
+Logs and telemetry residency (XD-09; UAE-C24, UAE-C36):
+
+- Container logs go to stdout only. The chart renders `OPF_LOG_FILE=""`, so the provider writes no log file into `/tmp` or any `emptyDir`, and the platform-native collector ships container stdout. Do not add file appenders or log sidecars.
+- OTLP traces (`observability.otlpEndpoint`), Loki log pushes and Prometheus remote-write must terminate at approved in-region backends. List their approved, specific CIDRs in `networkPolicy.additionalEgressCidrs` when they run outside the cluster; never `0.0.0.0/0`.
+
 ## 6. Kubernetes Deployment
 
 ```bash
@@ -162,6 +179,31 @@ The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monit
 
 Never drop the Debezium replication slot during a normal rollout. A slot recreation requires reconciliation and approved replay handling.
 
+### 8.1 Kafka ACL Prerequisites
+
+Topic and group ACLs deny by default, and Connect and each consumer use their own principal (HLD § 18.2). Before step 4, the platform grants at least these, in addition to the ACLs of the provider, consumer and Connect internal topics. `admin.properties` is the client configuration of the approved ACL administrator.
+
+1. The Connect principal writes the payment connector's Debezium heartbeat topic `open-finance-connect-heartbeat.opf` (XD-04). No business consumer is granted READ on a heartbeat topic.
+
+   ```bash
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<connect-principal>" --operation Write --operation Describe \
+     --topic open-finance-connect-heartbeat.opf
+   ```
+
+2. The payment-execution DLT audit listener (XD-13) reads the DLT with its own consumer group, `kafka.paymentExecution.dltAuditGroupId` (default `open-finance-payment-execution-v1-dlt-audit`). Grant READ on the DLT topic and on that group only, to a separate principal where the platform supports one (HLD § 14.2):
+
+   ```bash
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<dlt-audit-principal>" --operation Read \
+     --topic openfinance.command.payment-execution.v1.dlt
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<dlt-audit-principal>" --operation Read \
+     --group open-finance-payment-execution-v1-dlt-audit
+   ```
+
+3. Confirm the grants with `kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --list --topic <topic>` and attach the output to the rollout evidence.
+
 ## 9. Verification
 
 ```bash
@@ -197,9 +239,104 @@ Do not roll back a destructive migration. Restore or forward-fix under the datab
 
 During Kafka or Connect outage, keep the provider API available, monitor retained WAL bytes (`pg_replication_slots_retained_wal_bytes` and `pg_replication_slots_safe_wal_size` for both slots), restore the event pipeline, and reconcile outbox event IDs against Kafka and inbox evidence before incident closure.
 
+### 11.1 DLT Retention Change to 14 Days
+
+HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and releases after XD-06 apply it. In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. Apply it only after each of those records has its audit evidence (HLD § 14.2 and § 22.3; XD-06). `dlt-audit.properties` is the client configuration of the DLT audit principal (§ 8.1).
+
+1. Fix the cut-off, in epoch milliseconds: `T=$(( ($(date +%s) - 14 * 24 * 3600) * 1000 ))`.
+2. Find the records the change would delete, per partition, without reading record values. Offsets from the earliest offset up to, but excluding, the first offset at or after `T` are older than 14 days:
+
+   ```bash
+   kafka-get-offsets.sh --bootstrap-server "$BOOTSTRAP" --command-config dlt-audit.properties \
+     --topic openfinance.command.payment-execution.v1.dlt --time -2
+   kafka-get-offsets.sh --bootstrap-server "$BOOTSTRAP" --command-config dlt-audit.properties \
+     --topic openfinance.command.payment-execution.v1.dlt --time "$T"
+   ```
+
+   A partition missing from the second output has no record at or after `T`, so all of its records are older; take its latest offset with `--time -1` instead.
+
+3. For each of those records, read only its `kafka_dlt-original-topic`, `kafka_dlt-original-partition` and `kafka_dlt-original-offset` headers in the restricted operations tool, never the value, and confirm its audit row:
+
+   ```sql
+   SELECT event_id, exception_type, observed_at
+   FROM open_finance.event_dlt_audit
+   WHERE consumer_group = 'open-finance-payment-execution-v1'
+     AND original_topic = :original_topic
+     AND original_partition = :original_partition
+     AND original_offset = :original_offset;
+   ```
+
+4. Confirm that the governed audit system records a triage outcome (replayed, discarded with approval, or closed as a business rejection) for every `event_id` found in step 3 (observability runbook, DLT Triage step 6).
+5. Only when steps 3 and 4 hold for every record, apply the 14-day retention through the release (`strimziTopics`) or the platform's topic tooling:
+
+   ```bash
+   kafka-configs.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --alter \
+     --entity-type topics --entity-name openfinance.command.payment-execution.v1.dlt \
+     --add-config retention.ms=1209600000
+   ```
+
+6. Otherwise keep 30 days, triage the records without an audit row or outcome first, and record the deferral in the change record.
+
+### 11.2 Legacy Outbox Rows Before a Connector Redeploy
+
+Commit `ffe83796` in JPA persistence mode could write payment-submitted payloads whose `occurredAt` or `requestedExecutionDate` is not an ISO string. The corrected contract SMT rejects such a row and stops the task (XD-23; HLD § 11.2 and § 22.1).
+
+1. In every environment where `ffe83796` ran in JPA mode, run this query before `helm upgrade` redeploys the connector:
+
+   ```sql
+   SELECT id FROM open_finance.event_outbox
+   WHERE jsonb_typeof(payload->'occurredAt') <> 'string'
+      OR jsonb_typeof(payload->'requestedExecutionDate') NOT IN ('string','null');
+   ```
+
+2. No rows: proceed with the rollout.
+3. Rows found: never update or delete them. Handle each row only through the governed quarantine and reconciliation in the observability runbook (Connector FAILED on SMT Rejection), with one approval record per row.
+
+### 11.3 Non-Production Key-Encoding Cutover
+
+The connectors now write the raw UTF-8 `aggregate_id` as the record key (`StringConverter`) instead of a JSON-quoted string, which re-partitions the provider topics (XD-03; HLD § 12.3). Production publication has not started. In each non-production environment, recreate the provider topics once at the cutover. Locally, `docker compose down -v` does the same.
+
+1. Confirm the environment is non-production and open a change record.
+2. Stop the consumers of `openfinance.provider.payment.v1` and `openfinance.provider.consent.v1` (scale their Deployments to 0).
+3. Pause both connectors through the operator path (observability runbook, Debezium Lag step 1), so no worker recreates a topic while it is deleted:
+
+   ```bash
+   curl --fail --silent --max-time 10 -X PUT http://127.0.0.1:18083/connectors/open-finance-outbox-postgres/pause
+   curl --fail --silent --max-time 10 -X PUT http://127.0.0.1:18083/connectors/openfinance-consent-outbox-postgres/pause
+   ```
+
+4. Delete and recreate both topics with the HLD § 12.2 settings (7 days, `delete`; replication factor 3 and `min.insync.replicas=2`, or 1 and 1 on a single-broker environment):
+
+   ```bash
+   for topic in openfinance.provider.payment.v1 openfinance.provider.consent.v1; do
+     kafka-topics.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --delete --topic "$topic"
+     kafka-topics.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --create --if-not-exists \
+       --topic "$topic" --partitions 12 --replication-factor 3 \
+       --config cleanup.policy=delete --config retention.ms=604800000 --config min.insync.replicas=2
+   done
+   ```
+
+5. Roll out the release with the `StringConverter` connector configuration (`helm upgrade`), register the updated consent connector definition (§ 13), and resume both connectors with `PUT /connectors/<name>/resume`.
+6. Reset every consumer group of the recreated topics to the earliest offset:
+
+   ```bash
+   kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties \
+     --group <consumer-group> --topic openfinance.provider.payment.v1 --reset-offsets --to-earliest --execute
+   ```
+
+7. Scale the consumers back. Every consumer of `openfinance.provider.*.v1` reads the key with `StringDeserializer` and parses the amount as a decimal (XD-03).
+
+The recreated topics start empty. The connectors resume from their stored source offsets, so facts published before the cutover are not republished; an environment that needs them runs an approved resnapshot.
+
 ## 12. Production Gate
 
-Run `scripts/verify-open-finance-k8s-ocp.sh`, the Gradle tests and coverage gates, connector/SMT contract tests, image scanning, admission-policy checks, migration compatibility, and a pre-production failure drill. Deployment approval requires evidence links for every gate.
+Deployment approval requires evidence links for every gate:
+
+- `scripts/verify-open-finance-k8s-ocp.sh`: strict chart lint, the Kubernetes and OpenShift renders of the provider and every standalone service, the fail-closed guards and the named render assertions.
+- `scripts/verify-open-finance-observability.sh` with Docker. `CI=true` makes the Docker-backed evidence mandatory: compose parity, `promtool check rules` and the promtool rule unit tests, `amtool check-config`, `alloy validate`, the Connect image tooling probe, the Debezium entrypoint secret canary, the replication-slot exporter scrape and the Connect JMX exporter scrape.
+- `scripts/verify-open-finance-services.sh` for the standalone services.
+- kind evidence: the release installed on a kind cluster whose CNI enforces NetworkPolicy, showing that the Connect image starts under `runAsNonRoot` with its numeric USER, and that Connect REST and JMX are unreachable from unlabelled pods.
+- The Gradle tests and coverage gates, connector/SMT contract tests, image scanning, admission-policy checks, migration compatibility, and a pre-production failure drill.
 
 ## 13. Standalone Bounded-Context Services
 
@@ -231,7 +368,36 @@ Consent Authorization runtime contract (XD-14):
 - `OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY=native` and `OPENFINANCE_CA_EMBEDDED_AS_ENABLED=false` are fixed in `deploy/values.yaml`.
 - Actuator is served on the management port 8081 (`management.port` and `OPENFINANCE_CA_MANAGEMENT_PORT`). The ServiceMonitor and the `prometheus.io/port` annotation scrape `/actuator/prometheus` there, and the NetworkPolicy admits 8081 only from the monitoring namespaces, including `openshift-user-workload-monitoring`. The kubelet probes `/livez` and `/readyz` on port `http`. Route and Ingress never publish the management port.
 
-Register `services/openfinance-consent-authorization-service/deploy/debezium-connector.json` through the controlled Kafka Connect deployment after its database principal has logical-replication access and the SMT plugin containing `consent-lifecycle-v1.json` is installed.
+PKCE uses an unkeyed SHA-256 digest and therefore does not require an HSM; signing and authentication key material remains externally managed.
+
+ATM Directory, Confirmation of Payee, and Open Products remain non-deployable launcher shells.
+
+### 13.1 Consent Connector Prerequisites
+
+The consent connector publishes consent facts to `openfinance.provider.consent.v1` and heartbeats to `open-finance-connect-heartbeat.opf-consent`. The provider chart provisions neither, because its scope is the payment connector and the payment command topics (XD-04). Complete these steps before the connector is registered:
+
+1. Create the consent-side topics: `openfinance.provider.consent.v1` (7 days, `delete`, HLD § 12.2) and `open-finance-connect-heartbeat.opf-consent` (1 partition, 1 day). Production uses replication factor 3 and `min.insync.replicas=2`:
+
+   ```bash
+   kafka-topics.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --create --if-not-exists \
+     --topic openfinance.provider.consent.v1 --partitions 12 --replication-factor 3 \
+     --config cleanup.policy=delete --config retention.ms=604800000 --config min.insync.replicas=2
+   kafka-topics.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --create --if-not-exists \
+     --topic open-finance-connect-heartbeat.opf-consent --partitions 1 --replication-factor 3 \
+     --config cleanup.policy=delete --config retention.ms=86400000 --config min.insync.replicas=2
+   ```
+
+2. Grant the Connect principal WRITE and DESCRIBE on both heartbeat topics and on the consent fact topic (HLD § 18.2). No business consumer is granted READ on a heartbeat topic:
+
+   ```bash
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<connect-principal>" --operation Write --operation Describe \
+     --topic open-finance-connect-heartbeat.opf --topic open-finance-connect-heartbeat.opf-consent \
+     --topic openfinance.provider.consent.v1
+   ```
+
+3. Give the consent database principal logical-replication access, and install the SMT plugin containing `consent-lifecycle-v1.json` on the Connect workers.
+4. Register `services/openfinance-consent-authorization-service/deploy/debezium-connector.json` through the controlled Kafka Connect deployment, as described below.
 
 Namespace pods cannot reach Connect REST, so register the consent connector through the RBAC-audited operator path. In one terminal:
 
@@ -261,6 +427,3 @@ jq '.config' services/openfinance-consent-authorization-service/deploy/debezium-
 
 Before registering, confirm that the Connect workers expose the `OPF_CONSENT_DB_*` variables from the external Secret. The provider chart does not render them yet, so do not register the consent connector on workers that lack them. The definition must not contain `producer.override.*`, `consumer.override.*` or `admin.override.*` keys, because the workers reject client overrides.
 
-PKCE uses an unkeyed SHA-256 digest and therefore does not require an HSM; signing and authentication key material remains externally managed.
-
-ATM Directory, Confirmation of Payee, and Open Products remain non-deployable launcher shells.

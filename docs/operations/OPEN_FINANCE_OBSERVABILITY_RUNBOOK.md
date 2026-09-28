@@ -236,3 +236,4 @@ Do not compare the three row counts as if they represented the same event popula
 - The local Alloy container reads the Docker socket and is for developer use only. Production collectors must use restricted service accounts and platform-native discovery.
 - Keep telemetry in a separate security zone from statutory audit storage. Access to one must not imply access to the other.
 - Apply deletion holds, legal retention, tenant isolation, and regional residency independently to logs, traces, metrics, and audit records.
+- Export OTLP traces, Loki logs and Prometheus remote-write only to approved in-region backends. Container logs go to stdout only: the provider writes no log file (`OPF_LOG_FILE=""`), and the platform-native collector ships stdout (deployment guide § 5).
