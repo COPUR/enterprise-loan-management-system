@@ -7,6 +7,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * Output port for the disposable AIS read cache (cache-aside).
+ * <p>
+ * Contract: the cache never decides the outcome of a read. {@code get*} returns {@link Optional#empty()} (a miss)
+ * when an entry is absent (including expired) or when the stored entry cannot be read back; the caller then reads
+ * the authoritative read model and repopulates the cache.
+ */
 public interface AisCachePort {
 
     Optional<List<AccountSnapshot>> getAccounts(String key, Instant now);
