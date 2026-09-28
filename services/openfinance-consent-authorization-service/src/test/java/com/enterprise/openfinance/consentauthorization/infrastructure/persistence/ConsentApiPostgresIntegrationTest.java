@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -96,6 +97,74 @@ class ConsentApiPostgresIntegrationTest {
                 + "consent_authorization.consents CASCADE");
     }
 
+    /**
+     * UAE-C32: every consent operation over real HTTP with signed DPoP-bound tokens, the real filter chains and the
+     * real JPA and outbox wiring. Each command commits its consent row with exactly one outbox row that carries the
+     * request's interaction id and the configured tenant; reads write nothing.
+     */
+    @Test
+    void fullLifecycleWithRealSecurityAndOutbox() throws Exception {
+        String customerId = "CUST-PG-LIFECYCLE-" + UUID.randomUUID();
+        String tppToken = tokens.accessToken().sign();
+        String psuToken = tokens.psuAccessToken(customerId).sign();
+
+        String createId = UUID.randomUUID().toString();
+        HttpResponse<String> created = send("POST", CONSENTS_PATH, tppToken, createId, consentBody(customerId));
+        assertThat(created.statusCode()).isEqualTo(201);
+        String consentId = objectMapper.readTree(created.body()).path("consentId").asString();
+        String consentPath = CONSENTS_PATH + "/" + consentId;
+        assertThat(created.headers().firstValue("Location")).contains(consentPath);
+
+        HttpResponse<String> read = send("GET", consentPath, tppToken, UUID.randomUUID().toString(), null);
+        assertThat(read.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(read.body()).path("status").asString()).isEqualTo("PENDING");
+
+        String authorizeId = UUID.randomUUID().toString();
+        HttpResponse<String> authorized = send("POST", consentPath + "/authorize", psuToken, authorizeId, null);
+        assertThat(authorized.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(authorized.body()).path("status").asString()).isEqualTo("AUTHORIZED");
+
+        HttpResponse<String> listed = send("GET", CONSENTS_PATH, psuToken, UUID.randomUUID().toString(), null);
+        assertThat(listed.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(listed.body()).path(0).path("consentId").asString()).isEqualTo(consentId);
+
+        HttpResponse<String> foreign = send("GET", consentPath,
+                tokens.accessToken().authorizedParty("TPP-PG-OTHER").sign(), UUID.randomUUID().toString(), null);
+        assertThat(foreign.statusCode()).as("another participant cannot see the consent").isEqualTo(404);
+
+        String revokeId = UUID.randomUUID().toString();
+        HttpResponse<String> revoked = send("PATCH", consentPath + "/revoke", psuToken, revokeId,
+                "{\"reason\":\"Customer ended sharing\"}");
+        assertThat(revoked.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(revoked.body()).path("status").asString()).isEqualTo("REVOKED");
+
+        Map<String, Object> consent = jdbc.queryForMap(
+                "select customer_id, participant_id, status, revocation_reason, authorized_at, revoked_at "
+                        + "from consent_authorization.consents where consent_id = ?",
+                consentId);
+        assertThat(consent)
+                .containsEntry("customer_id", customerId)
+                .containsEntry("participant_id", FapiTestTokens.TPP_CLIENT)
+                .containsEntry("status", "REVOKED")
+                .containsEntry("revocation_reason", "Customer ended sharing");
+        assertThat(consent.get("authorized_at")).isNotNull();
+        assertThat(consent.get("revoked_at")).isNotNull();
+
+        List<Map<String, Object>> outbox = jdbc.queryForList(
+                "select event_type, correlation_id, tenant_id, aggregate_id "
+                        + "from consent_authorization.event_outbox order by occurred_at, created_at");
+        assertThat(outbox)
+                .as("one fact per command; the reads, the list and the refused read wrote nothing")
+                .extracting(row -> row.get("event_type"), row -> row.get("correlation_id"))
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ConsentCreated", createId),
+                        org.assertj.core.groups.Tuple.tuple("ConsentAuthorized", authorizeId),
+                        org.assertj.core.groups.Tuple.tuple("ConsentRevoked", revokeId));
+        assertThat(outbox).allSatisfy(row -> assertThat(row)
+                .containsEntry("tenant_id", "TEST-LFI")
+                .containsEntry("aggregate_id", consentId));
+    }
+
     @Test
     void outboxCarriesRequestInteractionIdAndTenant() throws Exception {
         String interactionId = UUID.randomUUID().toString();
@@ -163,6 +232,39 @@ class ConsentApiPostgresIntegrationTest {
                 .hasValueSatisfying(generated -> assertThat(UUID.fromString(generated)).isNotNull());
         assertThat(count("consents")).isZero();
         assertThat(count("event_outbox")).isZero();
+    }
+
+    /**
+     * A DPoP-bound request over real HTTP; the proof's htu is the absolute request URL without its query.
+     */
+    private HttpResponse<String> send(String method, String path, String accessToken, String interactionId,
+                                      String body) throws IOException, InterruptedException {
+        String url = "http://localhost:" + port + path;
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(20))
+                .header("Accept", "application/json")
+                .header("Authorization", "DPoP " + accessToken)
+                .header("DPoP", tokens.proof(method, url, accessToken).sign())
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .method(method, body == null
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body));
+        if (body != null) {
+            request.header("Content-Type", "application/json");
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String consentBody(String customerId) {
+        return """
+                {
+                  "customerId": "%s",
+                  "participantId": "%s",
+                  "scopes": ["ReadAccounts", "ReadBalances"],
+                  "purpose": "PostgreSQL API lifecycle test",
+                  "expiresAt": "%s"
+                }
+                """.formatted(customerId, FapiTestTokens.TPP_CLIENT, Instant.now().plus(2, ChronoUnit.DAYS));
     }
 
     private HttpResponse<String> createConsent(Map<String, String> contextHeaders)

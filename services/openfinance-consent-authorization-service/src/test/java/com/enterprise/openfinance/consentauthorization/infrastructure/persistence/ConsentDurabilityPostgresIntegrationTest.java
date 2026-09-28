@@ -69,8 +69,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-@Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
+/**
+ * Durability and atomicity on PostgreSQL through the use cases with the production profile, JPA, Flyway and the
+ * transactional outbox. Runs in {@code integrationTest} (tag {@code postgres}); without Docker the container start
+ * fails the build rather than skipping the class (outbox HLD section 23.2, XD-17).
+ */
+@Tag("postgres")
+@Testcontainers
 @ActiveProfiles("production")
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=validate",

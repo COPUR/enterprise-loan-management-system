@@ -110,6 +110,21 @@ class ConsentApiSecurityIntegrationTest {
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("DPoP")));
     }
 
+    /**
+     * A valid, correctly signed token that is not sender-constrained must not be usable as a bearer token: the
+     * API accepts only the DPoP scheme (bearer token resolution is disabled).
+     */
+    @Test
+    void rejectsUnboundBearerToken() throws Exception {
+        String accessToken = tokens.accessToken().withoutDpopBinding().sign();
+
+        createConsent("Bearer " + accessToken, null)
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("DPoP")));
+        createConsent("DPoP " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).sign())
+                .andExpect(status().isUnauthorized());
+    }
+
     @Test
     void rejectsProofSignedByDifferentKeyThanCnfJkt() throws Exception {
         String accessToken = tokens.accessToken().sign();

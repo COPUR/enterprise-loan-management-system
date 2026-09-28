@@ -80,6 +80,7 @@ public final class FapiTestTokens {
         private String subject = "CUST-SEC-001";
         private String authorizedParty = TPP_CLIENT;
         private String acr;
+        private boolean dpopBound = true;
         private JWSAlgorithm algorithm = JWSAlgorithm.PS256;
 
         private AccessToken() {
@@ -117,6 +118,14 @@ public final class FapiTestTokens {
 
         public AccessToken algorithm(JWSAlgorithm value) {
             this.algorithm = value;
+            return this;
+        }
+
+        /**
+         * Omits the {@code cnf.jkt} confirmation, as a plain (not sender-constrained) bearer token would.
+         */
+        public AccessToken withoutDpopBinding() {
+            this.dpopBound = false;
             return this;
         }
 
@@ -169,7 +178,9 @@ public final class FapiTestTokens {
                         .claim("azp", authorizedParty)
                         .claim("scope", scope)
                         .claim("acr", acr)
-                        .claim("cnf", Map.of("jkt", dpopKey.toPublicJWK().computeThumbprint().toString()))
+                        .claim("cnf", dpopBound
+                                ? Map.of("jkt", dpopKey.toPublicJWK().computeThumbprint().toString())
+                                : null)
                         .jwtID(UUID.randomUUID().toString())
                         .issueTime(Date.from(now))
                         .expirationTime(Date.from(now.plusSeconds(300)))

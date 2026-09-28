@@ -45,8 +45,25 @@ dependencies {
 }
 
 test {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'postgres'
+    }
 }
+
+// PostgreSQL evidence (outbox HLD sections 23.1 and 23.2, XD-17): Testcontainers suites tagged 'postgres'. They
+// fail, never skip, when Docker is unavailable, and coverage verification depends on them.
+tasks.register('integrationTest', Test) {
+    description = 'Runs the Testcontainers PostgreSQL durability and API tests (requires Docker).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'postgres'
+    }
+    shouldRunAfter test
+}
+
+check.dependsOn integrationTest
 
 jacoco {
     toolVersion = '0.8.14'
@@ -54,18 +71,29 @@ jacoco {
 
 jacocoTestReport {
     dependsOn test
+    mustRunAfter integrationTest
+    // Merges unit and PostgreSQL execution data when both ran.
+    executionData.from(fileTree(layout.buildDirectory.dir('jacoco')).include('*.exec'))
     reports {
         xml.required = true
         html.required = true
     }
 }
 
+// Every coverage gate, including the verify script's `test jacocoTestCoverageVerification`, needs the PostgreSQL
+// evidence: 85% line and branch coverage for security-critical code (outbox HLD section 23.1).
 jacocoTestCoverageVerification {
-    dependsOn jacocoTestReport
+    dependsOn jacocoTestReport, integrationTest
+    executionData.from(fileTree(layout.buildDirectory.dir('jacoco')).include('*.exec'))
     violationRules {
         rule {
             limit {
                 counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.85
+            }
+            limit {
+                counter = 'BRANCH'
                 value = 'COVEREDRATIO'
                 minimum = 0.85
             }
