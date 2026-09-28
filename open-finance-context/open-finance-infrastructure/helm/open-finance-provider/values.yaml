@@ -154,6 +154,15 @@ kafkaConnect:
     digest: ""
     pullPolicy: IfNotPresent
   groupId: open-finance-connect-cluster
+  # Worker-level producer defaults for every source connector on this worker
+  # (HLD § 9 and § 20). The worker, producer, consumer and admin clients all
+  # use the kafka.security transport settings.
+  producer:
+    acks: all
+    enableIdempotence: "true"
+    compressionType: lz4
+    batchSize: 65536
+    lingerMs: 5
   database:
     host: open-finance-postgresql
     port: 5432

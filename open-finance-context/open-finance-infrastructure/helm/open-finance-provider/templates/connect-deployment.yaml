@@ -62,26 +62,21 @@ spec:
           env:
             - name: BOOTSTRAP_SERVERS
               value: {{ .Values.kafka.bootstrapServers | quote }}
-            - name: CONNECT_SECURITY_PROTOCOL
-              value: {{ .Values.kafka.security.protocol | quote }}
-            - name: CONNECT_SASL_MECHANISM
-              value: {{ .Values.kafka.security.saslMechanism | quote }}
-            - name: CONNECT_SASL_JAAS_CONFIG
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.existingSecret.name }}
-                  key: {{ .Values.existingSecret.kafkaSaslJaasConfigKey }}
-            - name: CONNECT_SSL_TRUSTSTORE_LOCATION
-              value: /etc/open-finance/kafka-tls/truststore.p12
-            - name: CONNECT_SSL_TRUSTSTORE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.existingSecret.name }}
-                  key: {{ .Values.existingSecret.kafkaTruststorePasswordKey }}
-            - name: CONNECT_SSL_TRUSTSTORE_TYPE
-              value: {{ .Values.kafka.security.truststoreType | quote }}
-            - name: CONNECT_SSL_ENDPOINT_IDENTIFICATION_ALGORITHM
-              value: https
+            {{- range $prefix := include "open-finance-provider.connectKafkaClientPrefixes" . | splitList "," }}
+            {{- include "open-finance-provider.connectKafkaClientEnv" (dict "root" $ "prefix" $prefix) | nindent 12 }}
+            {{- end }}
+            - name: SENSITIVE_PROPERTIES
+              value: {{ include "open-finance-provider.connectSensitiveProperties" . | quote }}
+            - name: CONNECT_PRODUCER_ACKS
+              value: {{ .Values.kafkaConnect.producer.acks | quote }}
+            - name: CONNECT_PRODUCER_ENABLE_IDEMPOTENCE
+              value: {{ .Values.kafkaConnect.producer.enableIdempotence | quote }}
+            - name: CONNECT_PRODUCER_COMPRESSION_TYPE
+              value: {{ .Values.kafkaConnect.producer.compressionType | quote }}
+            - name: CONNECT_PRODUCER_BATCH_SIZE
+              value: {{ .Values.kafkaConnect.producer.batchSize | quote }}
+            - name: CONNECT_PRODUCER_LINGER_MS
+              value: {{ .Values.kafkaConnect.producer.lingerMs | quote }}
             - name: GROUP_ID
               value: {{ .Values.kafkaConnect.groupId | quote }}
             - name: CONFIG_STORAGE_TOPIC

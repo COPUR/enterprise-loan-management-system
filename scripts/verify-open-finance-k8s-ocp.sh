@@ -164,7 +164,92 @@ def env_entries(container)
   (container && container["env"] || []).map { |entry| [entry["name"], entry] }.to_h
 end
 
+def connect_worker(documents)
+  deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
+  deployment && container(deployment, "kafka-connect")
+end
+
 # Named assertions are added by the change that fixes each finding.
+
+# D1: worker, producer, consumer and admin Kafka clients share one transport
+# security posture, and producer durability is a worker default (HLD § 9,
+# § 18.1, § 20; deployment doc § 5).
+KAFKA_CLIENT_PREFIXES = ["", "PRODUCER_", "CONSUMER_", "ADMIN_"].freeze
+# SENSITIVE_PROPERTIES replaces the Debezium image default list, so the
+# defaults must stay covered.
+IMAGE_DEFAULT_SENSITIVE_PROPERTIES = %w[
+  CONNECT_SASL_JAAS_CONFIG CONNECT_CONSUMER_SASL_JAAS_CONFIG CONNECT_PRODUCER_SASL_JAAS_CONFIG
+  CONNECT_SSL_KEYSTORE_PASSWORD CONNECT_PRODUCER_SSL_KEYSTORE_PASSWORD
+  CONNECT_SSL_TRUSTSTORE_PASSWORD CONNECT_PRODUCER_SSL_TRUSTSTORE_PASSWORD
+  CONNECT_SSL_KEY_PASSWORD CONNECT_PRODUCER_SSL_KEY_PASSWORD
+  CONNECT_CONSUMER_SSL_TRUSTSTORE_PASSWORD CONNECT_CONSUMER_SSL_KEYSTORE_PASSWORD CONNECT_CONSUMER_SSL_KEY_PASSWORD
+].freeze
+
+assertion("D1", "client security parity") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker = connect_worker(documents)
+    next reasons << "#{platform}: no kafka-connect container rendered" unless worker
+    env = env_entries(worker)
+    KAFKA_CLIENT_PREFIXES.each do |prefix|
+      {
+        "SECURITY_PROTOCOL" => "SASL_SSL",
+        "SASL_MECHANISM" => "SCRAM-SHA-512",
+        "SSL_TRUSTSTORE_LOCATION" => "/etc/open-finance/kafka-tls/truststore.p12",
+        "SSL_TRUSTSTORE_TYPE" => "PKCS12",
+        "SSL_ENDPOINT_IDENTIFICATION_ALGORITHM" => "https"
+      }.each do |suffix, expected|
+        name = "CONNECT_#{prefix}#{suffix}"
+        actual = env.dig(name, "value")
+        reasons << "#{platform}: #{name} is #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+      end
+      {
+        "SASL_JAAS_CONFIG" => "kafka-sasl-jaas-config",
+        "SSL_TRUSTSTORE_PASSWORD" => "kafka-truststore-password"
+      }.each do |suffix, key|
+        name = "CONNECT_#{prefix}#{suffix}"
+        reference = env.dig(name, "valueFrom", "secretKeyRef") || {}
+        unless reference["name"] == "open-finance-provider-secrets" && reference["key"] == key && !env[name].key?("value")
+          reasons << "#{platform}: #{name} must come only from secret open-finance-provider-secrets key #{key}"
+        end
+      end
+    end
+  end
+end
+
+assertion("D1", "producer durability defaults") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    env = env_entries(connect_worker(documents))
+    {
+      "CONNECT_PRODUCER_ACKS" => "all",
+      "CONNECT_PRODUCER_ENABLE_IDEMPOTENCE" => "true",
+      "CONNECT_PRODUCER_COMPRESSION_TYPE" => "lz4",
+      "CONNECT_PRODUCER_BATCH_SIZE" => "65536",
+      "CONNECT_PRODUCER_LINGER_MS" => "5"
+    }.each do |name, expected|
+      actual = env.dig(name, "value")
+      reasons << "#{platform}: #{name} is #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+    end
+  end
+end
+
+assertion("D1", "no secret echo") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    env = env_entries(connect_worker(documents))
+    tokens = env.dig("SENSITIVE_PROPERTIES", "value").to_s.split(",", -1)
+    next reasons << "#{platform}: SENSITIVE_PROPERTIES is not rendered" if tokens.empty?
+    malformed = tokens.reject { |token| token.match?(/\ACONNECT_[A-Z0-9_]+\z/) }
+    reasons << "#{platform}: SENSITIVE_PROPERTIES has malformed tokens #{malformed.inspect}" unless malformed.empty?
+    secret_backed = env.select do |name, entry|
+      name.start_with?("CONNECT_") && entry.dig("valueFrom", "secretKeyRef")
+    end.keys
+    (secret_backed - tokens).each do |name|
+      reasons << "#{platform}: secret-backed #{name} is not an exact SENSITIVE_PROPERTIES token"
+    end
+    (IMAGE_DEFAULT_SENSITIVE_PROPERTIES - tokens).each do |name|
+      reasons << "#{platform}: SENSITIVE_PROPERTIES drops the image default #{name}"
+    end
+  end
+end
 
 if $failures.empty?
   puts "Render assertions passed."

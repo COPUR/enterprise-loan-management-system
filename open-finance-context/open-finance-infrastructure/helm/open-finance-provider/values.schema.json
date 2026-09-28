@@ -31,6 +31,22 @@
       "properties": {
         "name": {"type": "string", "minLength": 1}
       }
+    },
+    "kafkaConnect": {
+      "type": "object",
+      "properties": {
+        "producer": {
+          "type": "object",
+          "required": ["acks", "enableIdempotence", "compressionType", "batchSize", "lingerMs"],
+          "properties": {
+            "acks": {"enum": ["all"]},
+            "enableIdempotence": {"enum": ["true", true]},
+            "compressionType": {"type": "string", "minLength": 1},
+            "batchSize": {"type": "integer", "minimum": 0},
+            "lingerMs": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
     }
   }
 }

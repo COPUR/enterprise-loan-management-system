@@ -310,6 +310,34 @@ assertion("GATE", "Connect entrypoint probe") do |reasons|
   end
 end
 
+# The Debezium entrypoint echoes every CONNECT_* variable that is not listed in
+# SENSITIVE_PROPERTIES; container stdout must never carry a secret (HLD § 18.3).
+assertion("D1", "no secret echo (entrypoint canary)") do |reasons|
+  CANARIES.each do |name, canary|
+    reasons << "container stdout contains the canary of #{name}" if ENTRYPOINT_OUTPUT.include?(canary)
+  end
+end
+
+# Every rendered CONNECT_* variable reaches the worker properties, and the
+# producer carries SASL_SSL, hostname verification and the durability defaults.
+assertion("D1", "entrypoint mapping") do |reasons|
+  RENDERED_ENV.each do |name, entry|
+    next unless name.start_with?("CONNECT_")
+    property = name.sub(/\ACONNECT_/, "").downcase.tr("_", ".")
+    expected = entry.key?("value") ? entry["value"] : CANARIES[name]
+    reasons << "#{name} did not map to #{property}" unless PROPERTIES[property] == expected
+  end
+  {
+    "producer.security.protocol" => "SASL_SSL",
+    "producer.ssl.endpoint.identification.algorithm" => "https",
+    "producer.acks" => "all",
+    "producer.enable.idempotence" => "true"
+  }.each do |property, expected|
+    actual = PROPERTIES[property]
+    reasons << "#{property} is #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+  end
+end
+
 if $failures.empty?
   puts "Connect entrypoint probe assertions passed."
 else
