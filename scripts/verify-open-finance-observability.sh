@@ -61,6 +61,7 @@ status=0
 echo "==> Static observability and parity assertions"
 ruby - "${ROOT_DIR}" "${K8S_RENDER}" "${PROMETHEUS_IMAGE}" "${ALERTMANAGER_IMAGE}" \
   "${ALLOY_IMAGE}" "${DEBEZIUM_CONNECT_IMAGE}" <<'RUBY' || status=1
+require "json"
 require "yaml"
 
 root, render_path, prometheus_image, alertmanager_image, alloy_image, debezium_image = ARGV
@@ -102,6 +103,63 @@ assertion("GATE", "pinned image parity") do |reasons|
     .lines.grep(/\A\s*FROM\s+/i).map { |line| line.split[1] }
   unless base_images.last == debezium_image
     reasons << "the Connect image is built FROM #{base_images.last.inspect}, the probe uses #{debezium_image}"
+  end
+end
+
+def chart_connect_env
+  connect = RENDER.find do |document|
+    document["kind"] == "Deployment" && document.dig("metadata", "name").to_s.end_with?("-connect")
+  end
+  worker = connect.dig("spec", "template", "spec", "containers").find { |candidate| candidate["name"] == "kafka-connect" }
+  worker.fetch("env").map { |entry| [entry["name"], entry["value"]] }.to_h
+end
+
+# D9: the local Connect workers enforce the same connector restrictions and
+# producer defaults as the chart, and publish REST on the loopback interface only.
+assertion("D9", "compose parity") do |reasons|
+  chart = chart_connect_env
+  parity = %w[
+    CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN
+    CONNECT_PRODUCER_ACKS CONNECT_PRODUCER_ENABLE_IDEMPOTENCE CONNECT_PRODUCER_COMPRESSION_TYPE
+    CONNECT_PRODUCER_BATCH_SIZE CONNECT_PRODUCER_LINGER_MS
+  ]
+  {
+    "docker-compose.yml kafka-connect" => compose_service(COMPOSE, "kafka-connect"),
+    "docker-compose.open-finance-eventing.yml opf-kafka-connect" => compose_service(EVENTING_COMPOSE, "opf-kafka-connect")
+  }.each do |where, service|
+    environment = service.fetch("environment", {})
+    parity.each do |name|
+      # Compose escapes a literal "$" as "$$".
+      actual = environment[name].nil? ? nil : environment[name].to_s.gsub("$$", "$")
+      reasons << "#{where}: #{name} is #{actual.inspect}, the chart renders #{chart[name].inspect}" unless actual == chart[name]
+    end
+    reasons << "#{where}: the override policy must be None" unless environment["CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY"] == "None"
+    (service["ports"] || []).each do |port|
+      loopback = port.is_a?(Hash) ? port["host_ip"] == "127.0.0.1" : port.to_s.start_with?("127.0.0.1:")
+      reasons << "#{where}: port #{port.inspect} is not bound to 127.0.0.1" unless loopback
+    end
+  end
+end
+
+# D9 (XD-05): with override policy None, no connector definition may carry a
+# client override. Reads connector definitions owned by the connector workstream.
+assertion("D9", "producer.override guard") do |reasons|
+  override = /\A(producer|consumer|admin)\.override\./
+  definitions = {}
+  RENDER.select { |document| document["kind"] == "ConfigMap" && document.dig("metadata", "name").to_s.end_with?("-connector") }
+    .each do |config_map|
+      (config_map["data"] || {}).each do |key, json|
+        definitions["chart #{config_map.dig('metadata', 'name')}/#{key}"] = JSON.parse(json)
+      end
+    end
+  Dir.glob(File.join(root, "infrastructure/kafka-connect/connectors/*.json")).sort.each do |path|
+    definitions[path.sub("#{root}/", "")] = JSON.parse(File.read(path))
+  end
+  consent = "services/openfinance-consent-authorization-service/deploy/debezium-connector.json"
+  definitions[consent] = JSON.parse(read(root, consent)).fetch("config")
+  reasons << "no connector definitions were found" if definitions.empty?
+  definitions.each do |where, config|
+    config.keys.grep(override).each { |key| reasons << "#{where} sets #{key}" }
   end
 end
 

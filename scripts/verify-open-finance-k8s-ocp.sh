@@ -104,11 +104,17 @@ if grep -q '^kind: Secret$' "${K8S_RENDER}"; then
   exit 1
 fi
 
+expect_render_failure "D9" "provider allowlist required" \
+  "kafkaConnect.configProviderAllowlistPattern is required" \
+  --values "${VERIFY_VALUES}" \
+  --set kafkaConnect.configProviderAllowlistPattern=
+
 ruby_status=0
-ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" <<'RUBY' || ruby_status=$?
+ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" <<'RUBY' || ruby_status=$?
+require "json"
 require "yaml"
 
-kubernetes_path, openshift_path, services_dir, service_count = ARGV
+kubernetes_path, openshift_path, services_dir, service_count, root_dir = ARGV
 
 def load_render(path)
   documents = YAML.load_stream(File.read(path)).compact
@@ -247,6 +253,77 @@ assertion("D1", "no secret echo") do |reasons|
     end
     (IMAGE_DEFAULT_SENSITIVE_PROPERTIES - tokens).each do |name|
       reasons << "#{platform}: SENSITIVE_PROPERTIES drops the image default #{name}"
+    end
+  end
+end
+
+# D9: Connect REST is cluster-internal and constrained by NetworkPolicy, and
+# connectors can neither override worker client settings nor resolve worker
+# secrets through the env ConfigProvider (DDD § 7 items 2 and 7; HLD § 11.3,
+# § 18.2).
+def connect_selector(documents)
+  deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
+  deployment && deployment.dig("spec", "selector", "matchLabels")
+end
+
+assertion("D9", "REST ingress") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker_labels = connect_selector(documents)
+    policy = resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: the Connect NetworkPolicy or Deployment is not rendered" unless worker_labels && policy
+    registration_labels = worker_labels.merge("app.kubernetes.io/component" => "connector-registration")
+    allowed = [registration_labels, worker_labels]
+    rest_rules = (policy.dig("spec", "ingress") || []).select do |rule|
+      ports = rule["ports"] || []
+      ports.empty? || ports.any? { |port| [8083, "connect"].include?(port["port"]) }
+    end
+    reasons << "#{platform}: no ingress rule admits the registration Job to 8083" if rest_rules.empty?
+    peers = rest_rules.flat_map { |rule| rule["from"] || [] }
+    reasons << "#{platform}: an 8083 ingress rule has no peers, which admits every source" if rest_rules.any? { |rule| (rule["from"] || []).empty? }
+    peers.each do |peer|
+      exact = peer.keys == ["podSelector"] &&
+              peer["podSelector"].keys == ["matchLabels"] &&
+              allowed.include?(peer.dig("podSelector", "matchLabels"))
+      reasons << "#{platform}: 8083 peer #{peer.inspect} is not an exact registration or Connect pod selector" unless exact
+    end
+    allowed.each do |labels|
+      unless peers.any? { |peer| peer.dig("podSelector", "matchLabels") == labels }
+        reasons << "#{platform}: no 8083 peer selects #{labels['app.kubernetes.io/component']} pods"
+      end
+    end
+  end
+end
+
+assertion("D9", "override policy") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    actual = env_entries(connect_worker(documents)).dig("CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY", "value")
+    reasons << "#{platform}: CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY is #{actual.inspect}, expected \"None\"" unless actual == "None"
+  end
+end
+
+# Mirrors EnvVarConfigProvider, which admits a variable only when the whole
+# name matches allowlist.pattern (java.util.regex Matcher#matches).
+def allowlisted?(pattern, name)
+  Regexp.new("\\A(?:#{pattern})\\z").match?(name)
+end
+
+assertion("D9", "provider allowlist") do |reasons|
+  consent_connector = JSON.parse(File.read(File.join(root_dir,
+    "services/openfinance-consent-authorization-service/deploy/debezium-connector.json")))
+  consent_references = consent_connector.fetch("config").values.join("\n").scan(/\$\{env:([A-Za-z0-9_]+)\}/).flatten
+  PROVIDER_RENDERS.each do |platform, documents|
+    env = env_entries(connect_worker(documents))
+    pattern = env.dig("CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN", "value")
+    next reasons << "#{platform}: CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN is not rendered" if pattern.to_s.empty?
+    connector = resource(documents, "ConfigMap", "#{FULLNAME}-connector")
+    provider_references = connector.to_h.fetch("data", {}).values.join("\n").scan(/\$\{env:([A-Za-z0-9_]+)\}/).flatten
+    required = %w[OPF_DB_PASSWORD OPF_PII_HASH_SALT OPF_CONSENT_DB_USER] |
+               env.keys.grep(/\AOPF_/) | provider_references | consent_references
+    required.each do |name|
+      reasons << "#{platform}: the allowlist does not admit #{name}" unless allowlisted?(pattern, name)
+    end
+    (%w[CONNECT_SASL_JAAS_CONFIG CONNECT_SSL_TRUSTSTORE_PASSWORD] | env.keys.reject { |name| name.start_with?("OPF_") }).each do |name|
+      reasons << "#{platform}: the allowlist admits the worker variable #{name}" if allowlisted?(pattern, name)
     end
   end
 end

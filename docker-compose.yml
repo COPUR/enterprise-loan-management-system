@@ -178,9 +178,17 @@ services:
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       KEY_CONVERTER_SCHEMAS_ENABLE: "false"
       VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
-      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: All
+      # Same connector restrictions and producer defaults as the Helm chart (XD-05).
+      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: None
       CONNECT_CONFIG_PROVIDERS: env
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      # "$$" is Compose escaping for a literal "$".
+      CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN: '^OPF_(CONSENT_)?DB_(HOST|PORT|NAME|USER|PASSWORD|SSL_MODE|SSL_ROOT_CERT)$$|^OPF_PII_HASH_SALT$$'
+      CONNECT_PRODUCER_ACKS: all
+      CONNECT_PRODUCER_ENABLE_IDEMPOTENCE: "true"
+      CONNECT_PRODUCER_COMPRESSION_TYPE: lz4
+      CONNECT_PRODUCER_BATCH_SIZE: 65536
+      CONNECT_PRODUCER_LINGER_MS: 5
       KAFKA_CONNECT_PLUGINS_DIR: /kafka/connect,/kafka/connect/openfinance
       ADVERTISED_HOST_NAME: kafka-connect
       OPF_DB_HOST: postgres
@@ -199,7 +207,8 @@ services:
         -Djava.rmi.server.hostname=kafka-connect
         -Dcom.sun.management.jmxremote.rmi.port=9998
     ports:
-      - "${KAFKA_CONNECT_PORT:-8083}:8083"
+      # Connect REST is published on the loopback interface only.
+      - "127.0.0.1:${KAFKA_CONNECT_PORT:-8083}:8083"
     volumes:
       - ./integration-context/kafka-connect-open-finance-smt/build/libs:/kafka/connect/openfinance:ro
     healthcheck:

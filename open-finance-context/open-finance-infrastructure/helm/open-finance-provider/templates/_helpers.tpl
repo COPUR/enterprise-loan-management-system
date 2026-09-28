@@ -30,6 +30,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: kafka-connect
 {{- end -}}
 
+{{- define "open-finance-provider.registrationSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "open-finance-provider.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: connector-registration
+{{- end -}}
+
 {{- define "open-finance-provider.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
 {{- default (include "open-finance-provider.fullname" .) .Values.serviceAccount.name -}}

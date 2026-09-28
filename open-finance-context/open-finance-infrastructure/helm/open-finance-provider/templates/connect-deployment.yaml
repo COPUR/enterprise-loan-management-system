@@ -91,12 +91,16 @@ spec:
               value: "3"
             - name: STATUS_STORAGE_REPLICATION_FACTOR
               value: "3"
+            # Connectors cannot override worker client settings; transport
+            # security and producer durability are worker-owned (XD-05).
             - name: CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY
-              value: All
+              value: None
             - name: CONNECT_CONFIG_PROVIDERS
               value: env
             - name: CONNECT_CONFIG_PROVIDERS_ENV_CLASS
               value: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+            - name: CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN
+              value: {{ required "kafkaConnect.configProviderAllowlistPattern is required" .Values.kafkaConnect.configProviderAllowlistPattern | quote }}
             - name: KAFKA_CONNECT_PLUGINS_DIR
               value: /kafka/connect,/kafka/connect/openfinance
             - name: OPF_DB_HOST

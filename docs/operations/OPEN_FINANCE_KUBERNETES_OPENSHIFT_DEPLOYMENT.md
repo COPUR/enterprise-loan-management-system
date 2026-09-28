@@ -84,6 +84,25 @@ helm upgrade --install open-finance-provider \
 
 Enable `ingress.enabled=true` only when the cluster ingress class and TLS secret are provisioned. Keep the Connect REST service internal.
 
+Connect REST controls (DDD principles § 7 items 2 and 7; HLD § 11.3 and § 18.2):
+
+- The Connect NetworkPolicy admits TCP 8083 only from pods that exactly match the connector-registration selector (`app.kubernetes.io/component: connector-registration`) or the Connect worker selector (worker-to-leader request forwarding). No namespace-wide peer is allowed, and no rule admits the JMX port 9998.
+- The workers set `connector.client.config.override.policy=None`. Transport security and the producer settings (`acks=all`, idempotence, LZ4, 64 KiB batches, 5 ms linger) are worker defaults for the worker, producer, consumer and admin clients, and a connector that sets `producer.override.*`, `consumer.override.*` or `admin.override.*` is rejected.
+- The `env` ConfigProvider uses `allowlist.pattern` (`kafkaConnect.configProviderAllowlistPattern`, verified in kafka-clients 4.3.0 shipped with Debezium 3.6.0.Final). Connectors can resolve only the `OPF_DB_*`, `OPF_CONSENT_DB_*` and `OPF_PII_HASH_SALT` variables, never the worker's `CONNECT_*` Kafka credentials. The database password and the PII hash salt stay resolvable by connectors, so the NetworkPolicy is their primary control.
+- `SENSITIVE_PROPERTIES` lists every secret-backed `CONNECT_*` variable so that the Debezium entrypoint never prints them to container logs.
+- Operators reach Connect REST only through `kubectl port-forward` or `kubectl exec`, which are RBAC-controlled and audited. See the observability runbook, Debezium Lag step 1.
+
+Connect REST has no TLS or authentication yet. This is an ADR-015 Compliance exception:
+
+| Item | Record |
+|---|---|
+| Deviation | Connect REST (8083) serves plain HTTP without authentication, contrary to HLD § 18.1 (TLS with hostname validation for Connect traffic). |
+| Owner | Platform deployment workstream (Helm chart and Connect runtime). |
+| Compensating controls | Exact-label pod-selector NetworkPolicy on 8083, override policy `None`, the config-provider allowlist, and RBAC-audited operator access. |
+| Residual risk | A caller that reaches 8083 could register a connector that resolves the database password or the PII hash salt. |
+| Expiry | Two sprints after ARB acceptance. Closing it needs a platform certificate-source decision for Connect REST TLS and client authentication. |
+| Status | Escalated; ARB approval pending. The exception is not accepted until the ARB approves it. |
+
 ## 7. OpenShift Deployment
 
 ```bash
@@ -174,6 +193,36 @@ helm upgrade --install banking-metadata \
 
 For OpenShift, add `services/helm/open-finance-service/values-openshift.yaml`. External Secrets must create the referenced service-specific Secret with environment-variable keys before rollout. Production values must replace example repositories/tags with signed immutable digests.
 
-Consent Authorization uses PostgreSQL/Flyway for consent, authorization-code, token-session, and secret metadata, with a transactional outbox for consent facts. Before rollout, provision the referenced Secret with datasource credentials, internal JWT material, and service credentials. Register `services/openfinance-consent-authorization-service/deploy/debezium-connector.json` through the controlled Kafka Connect deployment after its database principal has logical-replication access and the SMT plugin containing `consent-lifecycle-v1.json` is installed. PKCE uses an unkeyed SHA-256 digest and therefore does not require an HSM; signing and authentication key material remains externally managed.
+Consent Authorization uses PostgreSQL/Flyway for consent, authorization-code, token-session, and secret metadata, with a transactional outbox for consent facts. Before rollout, provision the referenced Secret with datasource credentials, internal JWT material, and service credentials. Register `services/openfinance-consent-authorization-service/deploy/debezium-connector.json` through the controlled Kafka Connect deployment after its database principal has logical-replication access and the SMT plugin containing `consent-lifecycle-v1.json` is installed.
+
+Namespace pods cannot reach Connect REST, so register the consent connector through the RBAC-audited operator path. In one terminal:
+
+```bash
+kubectl -n open-finance port-forward \
+  svc/open-finance-provider-open-finance-provider-connect 18083:8083
+```
+
+In a second terminal:
+
+```bash
+jq '.config' services/openfinance-consent-authorization-service/deploy/debezium-connector.json \
+  | curl --fail --show-error --silent --max-time 10 \
+      -X PUT -H 'Content-Type: application/json' --data-binary @- \
+      http://127.0.0.1:18083/connectors/openfinance-consent-outbox-postgres/config
+```
+
+Alternatively, pipe the same payload into a Connect worker:
+
+```bash
+jq '.config' services/openfinance-consent-authorization-service/deploy/debezium-connector.json \
+  | kubectl -n open-finance exec -i deploy/open-finance-provider-open-finance-provider-connect -c kafka-connect -- \
+      curl --fail --show-error --silent --max-time 10 \
+        -X PUT -H 'Content-Type: application/json' --data-binary @- \
+        http://localhost:8083/connectors/openfinance-consent-outbox-postgres/config
+```
+
+Before registering, confirm that the Connect workers expose the `OPF_CONSENT_DB_*` variables from the external Secret. The provider chart does not render them yet, so do not register the consent connector on workers that lack them. The definition must not contain `producer.override.*`, `consumer.override.*` or `admin.override.*` keys, because the workers reject client overrides.
+
+PKCE uses an unkeyed SHA-256 digest and therefore does not require an HSM; signing and authentication key material remains externally managed.
 
 ATM Directory, Confirmation of Payee, and Open Products remain non-deployable launcher shells.

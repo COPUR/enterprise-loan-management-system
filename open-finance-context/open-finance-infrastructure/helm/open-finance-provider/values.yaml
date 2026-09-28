@@ -156,13 +156,19 @@ kafkaConnect:
   groupId: open-finance-connect-cluster
   # Worker-level producer defaults for every source connector on this worker
   # (HLD § 9 and § 20). The worker, producer, consumer and admin clients all
-  # use the kafka.security transport settings.
+  # use the kafka.security transport settings. The connector client override
+  # policy is None, so connectors cannot weaken them.
   producer:
     acks: all
     enableIdempotence: "true"
     compressionType: lz4
     batchSize: 65536
     lingerMs: 5
+  # EnvVarConfigProvider allowlist.pattern: connectors may resolve only the
+  # database and PII-salt variables through ${env:...}, never the worker's
+  # CONNECT_* Kafka credentials. The NetworkPolicy on Connect REST remains the
+  # primary control for the database password and the PII hash salt.
+  configProviderAllowlistPattern: "^OPF_(CONSENT_)?DB_(HOST|PORT|NAME|USER|PASSWORD|SSL_MODE|SSL_ROOT_CERT)$|^OPF_PII_HASH_SALT$"
   database:
     host: open-finance-postgresql
     port: 5432

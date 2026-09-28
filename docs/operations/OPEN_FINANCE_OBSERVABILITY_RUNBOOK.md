@@ -32,6 +32,7 @@ Raw customer IDs, account IDs, IBANs, national identifiers, and payment payloads
 | Loki API | `http://localhost:3100` |
 | Alloy UI | `http://localhost:12345` |
 | OTel HTTP receiver | `http://localhost:4318` |
+| Kafka Connect REST | `http://127.0.0.1:8083` (`docker-compose.yml`) or `http://127.0.0.1:18083` (`docker-compose.open-finance-eventing.yml`), loopback only |
 
 The provisioned Grafana dashboard is **Open Finance / Open Finance Unified Observability**. Grafana links a trace ID found in an ECS JSON log to Tempo. Tempo links a selected span back to Loki logs for the same trace.
 
@@ -83,7 +84,11 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
 ### Debezium Lag
 
-1. Check connector task state through Kafka Connect REST.
+1. Check connector and task state through Kafka Connect REST using the approved operator path. The Connect NetworkPolicy admits port 8083 only from the connector-registration Job and the Connect workers, so namespace pods cannot reach it. Use either path; both need namespace RBAC for `pods/portforward` or `pods/exec` and are recorded by Kubernetes API audit logging:
+   - `kubectl -n open-finance port-forward svc/open-finance-provider-open-finance-provider-connect 18083:8083`, then `curl --silent --max-time 10 http://127.0.0.1:18083/connectors/open-finance-outbox-postgres/status`.
+   - `kubectl -n open-finance exec deploy/open-finance-provider-open-finance-provider-connect -c kafka-connect -- curl --silent --max-time 10 http://localhost:8083/connectors/open-finance-outbox-postgres/status`.
+
+   Use read-only `GET` requests during triage. Connector configuration changes go through the Helm registration hook or the governed procedure in the deployment guide.
 2. Inspect `MilliSecondsBehindSource`, erroneous events, and queue remaining capacity.
 3. Confirm the custom contract and privacy SMT did not fail closed on a contract violation.
 4. Check PostgreSQL logical slot WAL retention before restarting or resnapshotting.

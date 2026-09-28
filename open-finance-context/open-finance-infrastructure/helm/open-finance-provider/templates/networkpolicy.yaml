@@ -86,10 +86,16 @@ spec:
       {{- include "open-finance-provider.connectSelectorLabels" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
   ingress:
+    # Connect REST is reachable only from the connector registration Job and
+    # from other Connect workers, which forward requests to the group leader.
+    # Operators use the RBAC-audited kubectl port-forward or exec path instead.
     - from:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+              {{- include "open-finance-provider.registrationSelectorLabels" . | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "open-finance-provider.connectSelectorLabels" . | nindent 14 }}
       ports:
         - {protocol: TCP, port: 8083}
     - from:
