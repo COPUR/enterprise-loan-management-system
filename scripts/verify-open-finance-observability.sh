@@ -1039,6 +1039,58 @@ assertion("KE-04", "retry tier grants") do |reasons|
   end
 end
 
+# TRC-BLK-1 (XD-17; UAE-C32; DDD principles § 10; HLD § 23.2; deployment doc
+# § 12): the provider's Testcontainers durability suites (integrationTest) are
+# production evidence. The services gate executes them with --rerun and rejects
+# a skipped, empty or restored report; a GitHub-hosted CI job (Docker present,
+# CI=true) runs that gate, and the provider's GitLab pipeline runs the suites
+# with a Docker-in-Docker service.
+SERVICES_GATE = "scripts/verify-open-finance-services.sh".freeze
+CI_WORKFLOW = ".github/workflows/ci.yml".freeze
+PROVIDER_GITLAB_CI = "services/bounded-contexts/open-finance-context/.gitlab-ci.yml".freeze
+PROVIDER_DURABILITY_TASK = ":open-finance-context:open-finance-infrastructure:integrationTest".freeze
+
+# Joins backslash-continued shell lines so one command reads as one line.
+def shell_commands(text)
+  text.gsub(/\\\n\s*/, " ")
+end
+
+# The GitHub Actions jobs with a step that runs the script, on a GitHub-hosted
+# Linux runner (Docker present) without CI or ALLOW_MISSING_* overrides.
+def ci_jobs_running(root, script)
+  jobs = YAML.safe_load(read(root, CI_WORKFLOW), aliases: true).fetch("jobs", {})
+  jobs.select do |_, job|
+    steps = job["steps"] || []
+    env = (job["env"] || {}).merge(*steps.map { |step| step["env"] || {} })
+    job["runs-on"].to_s.start_with?("ubuntu-") &&
+      env.fetch("CI", "true").to_s == "true" && env.keys.none? { |key| key.start_with?("ALLOW_MISSING_") } &&
+      steps.any? { |step| shell_commands(step["run"].to_s).match?(/(?:\A|\s)(?:bash\s+)?#{Regexp.escape(script)}(?:\s|\z)/) }
+  end
+end
+
+assertion("TRC-BLK-1", "provider durability suites gated") do |reasons|
+  gate = shell_commands(read(root, SERVICES_GATE))
+  unless gate.match?(/"\$GRADLE" [^\n]*#{Regexp.escape(PROVIDER_DURABILITY_TASK)} --rerun/)
+    reasons << "#{SERVICES_GATE} does not execute #{PROVIDER_DURABILITY_TASK} with --rerun through the wrapper"
+  end
+  provider_dir = gate.include?('provider_module="$REPOSITORY_ROOT/open-finance-context/open-finance-infrastructure"') ?
+    '(?:open-finance-context/open-finance-infrastructure|\$provider_module)' : 'open-finance-context/open-finance-infrastructure'
+  unless gate.match?(%r{^\s*require_test_evidence [^\n]*#{provider_dir}/build/test-results/integrationTest"? "TEST-\*\.xml" docker\b})
+    reasons << "#{SERVICES_GATE} does not require docker-kind evidence from every provider integrationTest report"
+  end
+  reasons << "no #{CI_WORKFLOW} job runs #{SERVICES_GATE} on a GitHub-hosted runner with CI=true" if ci_jobs_running(root, SERVICES_GATE).empty?
+  gitlab = YAML.safe_load(read(root, PROVIDER_GITLAB_CI), aliases: true) || {}
+  provider_jobs = gitlab.select do |_, job|
+    job.is_a?(Hash) && Array(job["script"]).any? { |line| line.to_s.include?(PROVIDER_DURABILITY_TASK) } &&
+      Array(job["services"]).any? { |service| service.to_s.match?(/\Adocker:[\w.]+-dind\z/) }
+  end
+  reasons << "#{PROVIDER_GITLAB_CI} has no job that runs #{PROVIDER_DURABILITY_TASK} with a docker:dind service" if provider_jobs.empty?
+  section = markdown_section(read(root, DEPLOYMENT_GUIDE), "## 12. Production Gate").to_s
+  bullet = section[%r{^- `scripts/verify-open-finance-services\.sh`[^\n]*}].to_s
+  reasons << "#{DEPLOYMENT_GUIDE} § 12 does not list the provider durability suites under the services gate" unless
+    bullet.include?("integrationTest") && bullet.include?("skipped")
+end
+
 # XD-07 (HLD § 21.3: only page-worthy conditions page; deployment doc § 2 and
 # § 13.1; XD-04): the consent connector ships with its own rollout, so the
 # missing-slot page for its slot is scoped to that connector being registered,

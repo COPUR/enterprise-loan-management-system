@@ -99,11 +99,14 @@ require_test_evidence() {
 dir, glob, kind, started, *required = ARGV
 reports = Dir.glob(File.join(dir, glob)).sort
 problems = []
+names = []
 problems << "no JUnit report matches #{glob} in #{dir}" if reports.empty?
 reports.each do |report|
   suite = File.foreach(report).find { |line| line.include?("<testsuite ") }.to_s
   attributes = suite.scan(/\s([\w-]+)="([^"]*)"/).to_h
-  name = attributes.fetch("name", File.basename(report))
+  # Gradle shortens long report file names, so the suite name comes from the XML.
+  name = attributes.fetch("name", File.basename(report, ".xml"))
+  names << name.split(".").last
   tests = attributes["tests"].to_i
   skipped = attributes["skipped"].to_i
   failed = attributes["failures"].to_i + attributes["errors"].to_i
@@ -116,7 +119,6 @@ reports.each do |report|
                 "before this run started at #{started}Z; it was restored or left over, not executed"
   end
 end
-names = reports.map { |report| File.basename(report, ".xml").sub(/\ATEST-/, "").split(".").last }
 required.each do |suite|
   problems << "#{suite}: no JUnit report in #{dir}" unless names.include?(suite)
 end
@@ -205,6 +207,22 @@ if [[ "$docker_available" == "true" ]]; then
   require_test_evidence "Connect runtime tests (HLD § 18.3)" \
     "$smt_module/build/test-results/connectRuntimeTest" "TEST-*.xml" docker
 fi
+
+echo "==> Testing the Open Finance provider durability suites"
+# The provider's Testcontainers PostgreSQL and embedded-Kafka suites
+# (integrationTest) are the executable proof of outbox atomicity, the
+# idempotency binding and lock, retry routing and the DLT audit trail (DDD
+# principles § 10; HLD § 23.2). RequireDockerInCi fails them, rather than
+# skipping them, when CI=true and Docker is unavailable (XD-17).
+provider_module="$REPOSITORY_ROOT/open-finance-context/open-finance-infrastructure"
+"$GRADLE" -p "$REPOSITORY_ROOT" :open-finance-context:open-finance-infrastructure:integrationTest --rerun \
+  --no-daemon --no-configuration-cache
+require_test_evidence "provider durability suites (HLD § 23.2)" \
+  "$provider_module/build/test-results/integrationTest" "TEST-*.xml" docker \
+  RequireDockerInCiTest TransactionalOutboxPaymentEventAdapterIntegrationTest \
+  'PaymentInitiationDurableModeIntegrationTest$JdbcMode' 'PaymentInitiationDurableModeIntegrationTest$JpaMode' \
+  PaymentIdempotencyBindingIntegrationTest IdempotencyLockMixedVersionRaceIntegrationTest \
+  PaymentExecutionRetryRoutingIntegrationTest JdbcDltAuditTrailIntegrationTest
 
 for service in "${SERVICES[@]}"; do
   echo "==> Testing $service"
