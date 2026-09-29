@@ -6,10 +6,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.util.Optional;
 
 /**
@@ -22,21 +22,18 @@ public class RedisCorporateTransactionEtagCache implements CorporateTransactionE
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RedisCorporateTransactionEtagCache.class);
     private static final String ETAG_NAMESPACE = "etag";
-    private static final String OPERATION_READ = "read";
-    private static final String OPERATION_WRITE = "write";
-    private static final String REASON_REDIS_ERROR = "redis_error";
-    private static final String REASON_TIMEOUT = "timeout";
 
     private final StringRedisTemplate redisTemplate;
     private final CorporateCacheProperties cacheProperties;
-    private final MeterRegistry meterRegistry;
+    private final CacheFallbackRecorder fallbacks;
 
     public RedisCorporateTransactionEtagCache(StringRedisTemplate redisTemplate,
                                               CorporateCacheProperties cacheProperties,
                                               MeterRegistry meterRegistry) {
         this.redisTemplate = redisTemplate;
         this.cacheProperties = cacheProperties;
-        this.meterRegistry = meterRegistry;
+        // The ETag cache records only Redis failures, which are never rate-limited, so the system clock suffices.
+        this.fallbacks = new CacheFallbackRecorder(meterRegistry, Clock.systemUTC(), LOGGER);
     }
 
     @Override
@@ -44,7 +41,7 @@ public class RedisCorporateTransactionEtagCache implements CorporateTransactionE
         try {
             return Optional.ofNullable(redisTemplate.opsForValue().get(composeKey(requestSignature)));
         } catch (DataAccessException exception) {
-            recordFallback(OPERATION_READ, exception);
+            fallbacks.redisFailure(ETAG_NAMESPACE, CacheFallbackRecorder.OPERATION_READ, exception);
             return Optional.empty();
         }
     }
@@ -54,17 +51,8 @@ public class RedisCorporateTransactionEtagCache implements CorporateTransactionE
         try {
             redisTemplate.opsForValue().set(composeKey(requestSignature), etag, cacheProperties.getEtagTtl());
         } catch (DataAccessException exception) {
-            recordFallback(OPERATION_WRITE, exception);
+            fallbacks.redisFailure(ETAG_NAMESPACE, CacheFallbackRecorder.OPERATION_WRITE, exception);
         }
-    }
-
-    private void recordFallback(String operation, DataAccessException exception) {
-        String reason = exception instanceof QueryTimeoutException ? REASON_TIMEOUT : REASON_REDIS_ERROR;
-        meterRegistry.counter(RedisCorporateCacheAdapter.FALLBACK_METRIC,
-                "cache", ETAG_NAMESPACE, "operation", operation, "reason", reason).increment();
-        // Only the class name is logged: the request signature embeds consent and account identifiers (HLD 18.3).
-        LOGGER.debug("Redis cache {} failed; continuing without cache [cache={}, errorType={}]",
-                operation, ETAG_NAMESPACE, exception.getClass().getSimpleName());
     }
 
     private String composeKey(String requestSignature) {

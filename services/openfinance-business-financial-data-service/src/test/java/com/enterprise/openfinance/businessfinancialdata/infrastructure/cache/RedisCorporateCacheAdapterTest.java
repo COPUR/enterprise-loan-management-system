@@ -49,6 +49,9 @@ import static org.mockito.Mockito.when;
 @Tag("unit")
 class RedisCorporateCacheAdapterTest {
 
+    /** The XD-18 metric contract read by the OpenFinanceReadCacheFallbackSurge alert; hard-coded so a rename fails here. */
+    private static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";
+
     private static final String ACCOUNTS_KEY = "openfinance:businessfinancialdata:accounts:key-1";
     private static final String BALANCES_KEY = "openfinance:businessfinancialdata:balances:key-1";
     private static final String TRANSACTIONS_KEY = "openfinance:businessfinancialdata:transactions:tx-key";
@@ -96,7 +99,7 @@ class RedisCorporateCacheAdapterTest {
         when(valueOperations.get("openfinance:businessfinancialdata:accounts:key-1")).thenReturn(valueCaptor.getValue());
         assertThat(adapter.getAccounts("key-1", Instant.now(clock))).contains(payload);
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisCorporateCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -116,7 +119,7 @@ class RedisCorporateCacheAdapterTest {
 
         assertThat(adapter.getAccounts("missing", Instant.now())).isEmpty();
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisCorporateCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -323,7 +326,7 @@ class RedisCorporateCacheAdapterTest {
 
         verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
         assertThat(fallbackCount("accounts", "read", "timeout")).isEqualTo(1.0);
-        assertThat(registry.find("openfinance_cache_fallback_total").tag("operation", "write").counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).tag("operation", "write").counters()).isEmpty();
     }
 
     @Test
@@ -400,7 +403,7 @@ class RedisCorporateCacheAdapterTest {
     }
 
     private double fallbackCount(String cache, String operation, String reason) {
-        return registry.get(RedisCorporateCacheAdapter.FALLBACK_METRIC)
+        return registry.get(FALLBACK_METRIC)
                 .tags("cache", cache, "operation", operation, "reason", reason)
                 .counter()
                 .count();

@@ -33,6 +33,9 @@ import static org.mockito.Mockito.when;
 @Tag("unit")
 class RedisCorporateTransactionEtagCacheTest {
 
+    /** The XD-18 metric contract read by the OpenFinanceReadCacheFallbackSurge alert; hard-coded so a rename fails here. */
+    private static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";
+
     private static final String SIGNATURE = "CONS-TRSY-001|TPP-001|ACC-M-001|null|null|1|20";
 
     private final StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
@@ -70,7 +73,7 @@ class RedisCorporateTransactionEtagCacheTest {
 
         when(valueOperations.get(keyCaptor.getValue())).thenReturn("\"etag-1\"");
         assertThat(cache.get("signature-1")).contains("\"etag-1\"");
-        assertThat(registry.find(RedisCorporateCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -110,7 +113,7 @@ class RedisCorporateTransactionEtagCacheTest {
     }
 
     private double fallbackCount(String operation, String reason) {
-        return registry.get(RedisCorporateCacheAdapter.FALLBACK_METRIC)
+        return registry.get(FALLBACK_METRIC)
                 .tags("cache", "etag", "operation", operation, "reason", reason)
                 .counter()
                 .count();

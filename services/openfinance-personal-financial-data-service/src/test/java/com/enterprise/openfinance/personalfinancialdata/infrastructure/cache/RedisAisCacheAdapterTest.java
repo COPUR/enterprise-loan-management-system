@@ -47,6 +47,9 @@ import static org.mockito.Mockito.when;
 @Tag("unit")
 class RedisAisCacheAdapterTest {
 
+    /** The XD-18 metric contract read by the OpenFinanceReadCacheFallbackSurge alert; hard-coded so a rename fails here. */
+    private static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";
+
     private static final String ACCOUNTS_KEY = "test:personal:accounts:consent:1";
     private static final String BALANCES_KEY = "test:personal:balances:consent:1";
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-02-10T12:00:00Z"), ZoneOffset.UTC);
@@ -108,7 +111,7 @@ class RedisAisCacheAdapterTest {
 
         assertThat(adapter.getAccounts("consent:1", Instant.now(FIXED_CLOCK))).hasValue(accounts);
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisAisCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -144,7 +147,7 @@ class RedisAisCacheAdapterTest {
 
         assertThat(adapter(FIXED_CLOCK).getAccounts("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisAisCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -299,7 +302,7 @@ class RedisAisCacheAdapterTest {
 
         verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
         assertThat(fallbackCount("accounts", "read", "timeout")).isEqualTo(1.0);
-        assertThat(registry.find("openfinance_cache_fallback_total").tag("operation", "write").counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).tag("operation", "write").counters()).isEmpty();
     }
 
     @Test
@@ -375,7 +378,7 @@ class RedisAisCacheAdapterTest {
     }
 
     private double fallbackCount(String cache, String operation, String reason) {
-        return registry.get(RedisAisCacheAdapter.FALLBACK_METRIC)
+        return registry.get(FALLBACK_METRIC)
                 .tags("cache", cache, "operation", operation, "reason", reason)
                 .counter()
                 .count();

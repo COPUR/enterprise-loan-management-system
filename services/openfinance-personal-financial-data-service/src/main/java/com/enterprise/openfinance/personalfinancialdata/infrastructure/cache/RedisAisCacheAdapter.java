@@ -25,6 +25,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+/**
+ * Redis cache-aside adapter for the AIS read cache (HLD 15, HLD ADR-007): a failed, slow or unreadable entry is a
+ * miss.
+ * <p>
+ * The fallback handling (XD-18 metric, log hygiene, miss on failure, skipped write after an unserved read) is
+ * replicated in the three account-information services on purpose: they are independently deployable Boot 4 builds,
+ * and no shared Boot 4 library exists. Revisit when a fourth service needs the same handling or a shared Boot 4
+ * platform library is introduced; until then, apply a change to all three copies.
+ */
 @Component
 @ConditionalOnProperty(prefix = "openfinance.personalfinancialdata.cache", name = "mode", havingValue = "redis", matchIfMissing = true)
 public class RedisAisCacheAdapter implements AisCachePort {

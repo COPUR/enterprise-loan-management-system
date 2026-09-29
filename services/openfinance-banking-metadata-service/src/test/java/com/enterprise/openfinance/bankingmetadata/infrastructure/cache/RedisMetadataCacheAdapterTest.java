@@ -51,6 +51,9 @@ import static org.mockito.Mockito.when;
 @Tag("unit")
 class RedisMetadataCacheAdapterTest {
 
+    /** The XD-18 metric contract read by the OpenFinanceReadCacheFallbackSurge alert; hard-coded so a rename fails here. */
+    private static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";
+
     private static final String TRANSACTIONS_KEY = "test:metadata:transactions:consent:1";
     private static final String PARTIES_KEY = "test:metadata:parties:consent:1";
     private static final String ACCOUNT_KEY = "test:metadata:account:consent:1";
@@ -128,7 +131,7 @@ class RedisMetadataCacheAdapterTest {
 
         assertThat(adapter.getTransactions("consent:1", Instant.now(FIXED_CLOCK))).hasValue(payload);
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisMetadataCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -159,7 +162,7 @@ class RedisMetadataCacheAdapterTest {
 
         assertThat(adapter(FIXED_CLOCK).getTransactions("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisMetadataCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -305,7 +308,7 @@ class RedisMetadataCacheAdapterTest {
 
         verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
         assertThat(fallbackCount("parties", "read", "timeout")).isEqualTo(1.0);
-        assertThat(registry.find("openfinance_cache_fallback_total").tag("operation", "write").counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).tag("operation", "write").counters()).isEmpty();
     }
 
     @Test
@@ -384,7 +387,7 @@ class RedisMetadataCacheAdapterTest {
     }
 
     private double fallbackCount(String cache, String operation, String reason) {
-        return registry.get(RedisMetadataCacheAdapter.FALLBACK_METRIC)
+        return registry.get(FALLBACK_METRIC)
                 .tags("cache", cache, "operation", operation, "reason", reason)
                 .counter()
                 .count();
