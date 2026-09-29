@@ -253,7 +253,16 @@ Topic and group ACLs deny by default, and Connect and each consumer use their ow
      --group open-finance-payment-execution-v1-dlt-audit
    ```
 
-   Known gap (HLD § 14.2, XD-13): DLT access is separated from normal consumption by consumer group and ACL, not yet by principal. A dedicated credential used only by the DLT audit consumer is a follow-up of the provider workstream; until it ships, record this gap as an accepted exception in the change record.
+   Known gap (HLD § 14.2, XD-13): DLT access is separated from normal consumption by consumer group and ACL, not yet by principal. This is a pending ADR-015 Compliance exception (P-07). It is not an accepted exception, and no operator or change record can accept it:
+
+   | Item | Record |
+   |---|---|
+   | Deviation | The DLT audit listener reads the DLT with the provider's Kafka principal, which also consumes the payment-execution commands and writes the retry tiers and the DLT (step 3). HLD § 14.2 requires DLT access to be separated from normal consumer permissions. |
+   | Owner | Provider workstream (a credential used only by the DLT audit consumer), with the platform deployment workstream (its Secret and ACLs). |
+   | Compensating controls | The audit listener's own consumer group, `open-finance-payment-execution-v1-dlt-audit`, and its READ grant on the DLT. The listener reads raw bytes and keeps and logs only identifiers, transport coordinates, the exception class and `traceparent`, never the payload. People read DLT records only through the restricted operations principal (`dlt-audit.properties`, DESCRIBE and READ on the DLT only; § 11.1), never with the provider credential, and HLD § 14.2 requires every view to be recorded in the regulatory audit trail. `PaymentExecutionDltAuditConsumerMissing` and `PaymentExecutionDltAuditConsumerLagging` page when the audit consumer stops. |
+   | Residual risk | Anyone holding the provider credential can read every dead-lettered payment command. DLT reads cannot be granted, revoked or audited apart from normal command consumption. |
+   | Expiry | Two sprints after ARB and Technology Risk approval. Closing it needs a dedicated SASL credential for the DLT audit consumer, with READ on the DLT and on the audit group only. |
+   | Status | Pending: it needs ARB approval (ADR-015 § Compliance) and Technology Risk approval (HLD § 3.1). The exception is not accepted until the ARB and Technology Risk approve it. Until then, the change record lists it as a pending exception, and the rollout needs that approval or the dedicated credential before production. |
 
 3. The payment-execution command consumer reads the command topic and the two consumed retry tiers, `.retry.1m` and `.retry.15m`, and its retry and dead-letter publishing writes both tiers and the DLT (HLD § 12.2 and § 14.1; XD-06). It uses the same provider credential as step 2. The provider consumes each retry tier under an explicit consumer group built from `kafka.paymentExecution.groupId` (default `open-finance-payment-execution-v1`): `<groupId>.retry-60000` reads `.retry.1m` and `<groupId>.retry-900000` reads `.retry.15m`. The framework DLT endpoint is registered as `<groupId>.dlt` but never started. These are the ids release ffe83796 derived. The provider keeps them (`PaymentExecutionKafkaConfiguration.groupId`, KE-04) so committed offsets carry over on upgrade and rollback. The group names appear in no values file. Grant READ on groups by PREFIXED pattern on that group id, so every retry-tier group is covered. A literal grant on the main group alone denies the retry containers: they stop while readiness stays green, and commands in the retry topics expire unconsumed at their 1- and 2-day retention, with no DLT record and no audit row. `.retry.2h` is provisioned but not consumed, so it gets no grant.
 
@@ -467,6 +476,7 @@ Deployment approval requires evidence links for every gate:
 - kind evidence: the release installed on a kind cluster whose CNI enforces NetworkPolicy, showing that the Connect image starts under `runAsNonRoot` with its numeric USER, and that Connect REST and JMX are unreachable from unlabelled pods.
 - The Gradle tests and coverage gates, connector/SMT contract tests, image scanning, admission-policy checks, migration compatibility, and a pre-production failure drill.
 - Known gap (DDD-05, § 5): payment consents are still validated against the seeded `InMemoryPaymentConsentAdapter`. Approval to expose payment initiation to TPPs in a production environment requires the Consent Authorization ACL story; until it lands, the approval record states the gap and the payment initiation scope it excludes.
+- Pending exception P-07 (§ 8.1 step 2, DLT audit principal): the approval record links its ARB and Technology Risk approval, or the rollout uses a dedicated DLT audit credential. Without either, production approval waits.
 - For an environment whose DLT ran at 30 days: the § 11.1 evidence (phase 1 hold, DLT audit group lag 0, the audit rows and triage outcomes of every record older than 14 days) before the 14-day retention is applied.
 
 ## 13. Standalone Bounded-Context Services

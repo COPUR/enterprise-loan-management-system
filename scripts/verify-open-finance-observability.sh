@@ -1060,6 +1060,26 @@ DOCUMENTED_PREREQUISITES = [
   ]]
 ].freeze
 
+# P-07 (HLD § 3.1 and § 14.2; ADR-015 § Compliance; XD-13): the DLT audit
+# listener still uses the provider principal. That is a pending exception with
+# an owner, compensating controls and an expiry, not accepted until the ARB and
+# Technology Risk approve it; an operator never records it as accepted.
+assertion("P-07", "DLT audit principal exception pending") do |reasons|
+  section = markdown_section(read(root, DEPLOYMENT_GUIDE), "### 8.1 Kafka ACL Prerequisites")
+  next reasons << "#{DEPLOYMENT_GUIDE} has no section '### 8.1 Kafka ACL Prerequisites'" unless section
+  [/\| Owner \|/, /\| Compensating controls \|/, /\| Residual risk \|/, /\| Expiry \|/,
+   /\| Status \| Pending/, /not accepted until the ARB and Technology Risk approve it/].each do |pattern|
+    reasons << "§ 8.1 does not record the DLT audit principal exception with #{pattern.source}" unless section.match?(pattern)
+  end
+  if section.match?(/(record|treat|log)[^.\n]*\bas an accepted exception/i)
+    reasons << "§ 8.1 lets operators record the DLT audit principal gap as an accepted exception without ARB and Technology Risk approval"
+  end
+  gate = markdown_section(read(root, DEPLOYMENT_GUIDE), "## 12. Production Gate").to_s
+  unless gate.match?(/Pending exception P-07 .*ARB and Technology Risk approval/)
+    reasons << "§ 12 Production Gate does not hold production approval for the pending P-07 exception"
+  end
+end
+
 DOCUMENTED_PREREQUISITES.each do |finding, name, path, heading, stepwise, patterns|
   assertion(finding, name) do |reasons|
     section = markdown_section(read(root, path), heading)
