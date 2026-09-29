@@ -880,6 +880,15 @@ DOCUMENTED_PREREQUISITES = [
     /OPF_LOG_FILE/, /stdout/, /in-region/, /OTLP/, /Loki/, /remote-write/
   ]],
   ["XD-09", "runbook telemetry residency", OBSERVABILITY_RUNBOOK, "## Production Controls", false, [/in-region/, /stdout/]],
+  # DDD-05 (DDD principles § 2.2; implementation plan, Data parity): the
+  # provider still validates payment consents against the seeded in-memory
+  # adapter, so the funds posture and the production gate state the known gap.
+  ["DDD-05", "seeded payment consent known gap (funds posture)", DEPLOYMENT_GUIDE, "## 5. Platform Values", false, [
+    /Known gap/, /InMemoryPaymentConsentAdapter/, /Consent Authorization ACL/, /not production-ready/
+  ]],
+  ["DDD-05", "seeded payment consent known gap (production gate)", DEPLOYMENT_GUIDE, "## 12. Production Gate", false, [
+    /Known gap/, /InMemoryPaymentConsentAdapter/, /Consent Authorization ACL/
+  ]],
   # MIN-D-OPS (HLD § 21.3; XD-12): the API error procedure explains the
   # designed funds-unavailable 503 that the error-budget alert subtracts.
   ["MIN-D-OPS", "designed 503 explained", OBSERVABILITY_RUNBOOK, "### API Errors", false, [
