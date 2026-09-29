@@ -104,8 +104,10 @@ kafka:
     enabled: true
     topic: openfinance.command.payment-execution.v1
     groupId: open-finance-payment-execution-v1
-    # Byte-level DLT audit listener (XD-13). Its Kafka principal needs READ on
-    # openfinance.command.payment-execution.v1.dlt and on this group only.
+    # Byte-level DLT audit listener (XD-13). It authenticates with the provider's
+    # Kafka credential (existingSecret kafkaSaslJaasConfigKey), so the provider
+    # principal needs READ on openfinance.command.payment-execution.v1.dlt and
+    # on this group (deployment doc § 8.1 step 2).
     dltAuditGroupId: open-finance-payment-execution-v1-dlt-audit
     concurrency: 8
 

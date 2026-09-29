@@ -233,16 +233,18 @@ Topic and group ACLs deny by default, and Connect and each consumer use their ow
      --topic open-finance-connect-heartbeat.opf
    ```
 
-2. The payment-execution DLT audit listener (XD-13) reads the DLT with its own consumer group, `kafka.paymentExecution.dltAuditGroupId` (default `open-finance-payment-execution-v1-dlt-audit`). Grant READ on the DLT topic and on that group only, to a separate principal where the platform supports one (HLD § 14.2):
+2. The payment-execution DLT audit listener (XD-13) reads the DLT with its own consumer group, `kafka.paymentExecution.dltAuditGroupId` (default `open-finance-payment-execution-v1-dlt-audit`). In this release it authenticates with the provider's Kafka credential: the `kafka-sasl-jaas-config` key of `open-finance-provider-secrets`, rendered once as `OPF_KAFKA_SASL_JAAS_CONFIG` and shared with the payment-execution command consumer and retry producer. Grant READ on the DLT topic and on the audit group to that provider principal. A grant to any other principal is never used: the listener then fails topic and group authorization, writes no `event_dlt_audit` rows, and the § 11.1 precondition can never hold.
 
    ```bash
    kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
-     --allow-principal "User:<dlt-audit-principal>" --operation Read \
+     --allow-principal "User:<provider-principal>" --operation Read \
      --topic openfinance.command.payment-execution.v1.dlt
    kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
-     --allow-principal "User:<dlt-audit-principal>" --operation Read \
+     --allow-principal "User:<provider-principal>" --operation Read \
      --group open-finance-payment-execution-v1-dlt-audit
    ```
+
+   Known gap (HLD § 14.2, XD-13): DLT access is separated from normal consumption by consumer group and ACL, not yet by principal. A dedicated credential used only by the DLT audit consumer is a follow-up of the provider workstream; until it ships, record this gap as an accepted exception in the change record.
 
 3. Confirm the grants with `kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --list --topic <topic>` and attach the output to the rollout evidence.
 
@@ -283,7 +285,7 @@ During Kafka or Connect outage, keep the provider API available, monitor retaine
 
 ### 11.1 DLT Retention Change to 14 Days
 
-HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and releases after XD-06 apply it. In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. Apply it only after each of those records has its audit evidence (HLD § 14.2 and § 22.3; XD-06). `dlt-audit.properties` is the client configuration of the DLT audit principal (§ 8.1).
+HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and releases after XD-06 apply it. In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. Apply it only after each of those records has its audit evidence (HLD § 14.2 and § 22.3; XD-06). `dlt-audit.properties` is the client configuration of the restricted operations principal that the change record approves for this procedure, with DESCRIBE and READ on the DLT topic only; never use the provider's service credential (§ 8.1) for it.
 
 1. Fix the cut-off, in epoch milliseconds: `T=$(( ($(date +%s) - 14 * 24 * 3600) * 1000 ))`.
 2. Find the records the change would delete, per partition, without reading record values. Offsets from the earliest offset up to, but excluding, the first offset at or after `T` are older than 14 days:

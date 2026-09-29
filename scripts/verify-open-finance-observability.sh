@@ -857,6 +857,48 @@ assertion("XD-06", "DLT audit header names") do |reasons|
   end
 end
 
+# XD-13 (deployment doc § 8.1 step 2; HLD § 14.2 and § 18.2): the DLT audit
+# READ grants go to the principal the provider pod actually authenticates as.
+# The audit consumer uses the one open-finance.kafka.security credential of
+# the command consumer and retry producer, and the chart renders exactly one
+# SASL JAAS configuration, so the grants name the provider principal. A
+# dedicated DLT-audit credential must be rendered before the step may name
+# another principal, and the step must then name its variable.
+DLT_AUDIT_GRANT = /--allow-principal "User:([^"]+)" --operation Read \\\n\s*--(topic|group) (\S+)/.freeze
+
+assertion("XD-13", "DLT audit principal") do |reasons|
+  deployment = RENDER.find do |document|
+    document["kind"] == "Deployment" &&
+      (document.dig("spec", "template", "spec", "containers") || []).any? { |entry| entry["name"] == "provider" }
+  end
+  next reasons << "the provider Deployment is not rendered" unless deployment
+  provider = deployment.dig("spec", "template", "spec", "containers").find { |entry| entry["name"] == "provider" }
+  env = (provider["env"] || []).map { |entry| [entry["name"], entry["value"]] }.to_h
+  credentials = env.keys.grep(/SASL_JAAS_CONFIG\z/)
+  section = markdown_section(read(root, DEPLOYMENT_GUIDE), "### 8.1 Kafka ACL Prerequisites").to_s
+  step = section[/^2\. .*?(?=^\d+\. |\z)/m].to_s
+  next reasons << "#{DEPLOYMENT_GUIDE} § 8.1 has no step 2" if step.empty?
+  grants = step.scan(DLT_AUDIT_GRANT)
+  expected = {
+    "topic" => "#{env['OPF_PAYMENT_EXECUTION_TOPIC']}.dlt",
+    "group" => env["OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID"]
+  }
+  expected.each do |type, name|
+    reasons << "§ 8.1 step 2 grants no READ on #{type} #{name}" unless grants.any? { |_, kind, target| kind == type && target == name }
+  end
+  principals = grants.map(&:first).uniq
+  if credentials == ["OPF_KAFKA_SASL_JAAS_CONFIG"]
+    unless principals == ["<provider-principal>"]
+      reasons << "§ 8.1 step 2 grants READ to #{principals.inspect}, but the provider pod renders one Kafka credential " \
+                 "(OPF_KAFKA_SASL_JAAS_CONFIG), so the grants must name \"<provider-principal>\""
+    end
+  else
+    (credentials - ["OPF_KAFKA_SASL_JAAS_CONFIG"]).each do |credential|
+      reasons << "§ 8.1 step 2 does not name the rendered DLT-audit credential #{credential}" unless step.include?(credential)
+    end
+  end
+end
+
 if $failures.empty?
   puts "Static observability assertions passed."
 else
