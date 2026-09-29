@@ -1616,7 +1616,11 @@ RUBY
   # custom.metric.tags, and a built-in SMT rejects every outbox record, so one
   # insert fails the task as an SMT policy violation does (HLD § 19.2). The
   # namespace hostname is localhost because the JMX agent resolves it when it
-  # builds its service URL.
+  # builds its service URL. The worker also gets the rendered KAFKA_OPTS, and
+  # its listening sockets are read from /proc/net/tcp{,6}: the unauthenticated
+  # JMX port must listen on the loopback only (XD-19: JMX 9998 is never
+  # exposed; the network namespace here has no other interface, so a wildcard
+  # bind shows as 0.0.0.0 or ::).
   jmx_dir="${WORK_DIR}/connect-jmx"
   jmx_status=0
   mkdir -p "${jmx_dir}"
@@ -1646,6 +1650,7 @@ File.write(File.join(out_dir, "config.yml"), jmx.dig("data", "config.yml"))
 File.write(File.join(out_dir, "exporter-image"), exporter.fetch("image"))
 File.write(File.join(out_dir, "exporter-args"), exporter.fetch("args").join("\n") + "\n")
 File.write(File.join(out_dir, "worker-jmx"), "#{env.fetch('JMXHOST')}\n#{env.fetch('JMXPORT')}\n")
+File.write(File.join(out_dir, "worker-kafka-opts"), env.fetch("KAFKA_OPTS", "").to_s)
 File.write(File.join(out_dir, "connector-name"), name)
 File.write(File.join(out_dir, "topic-prefix"), prefix)
 File.write(File.join(out_dir, "connector.json"), JSON.generate(
@@ -1709,6 +1714,7 @@ RUBY
     while IFS= read -r arg; do jmx_exporter_args+=("${arg}"); done <"${jmx_dir}/exporter-args"
     jmx_exporter_port="${jmx_exporter_args[0]}"
     { read -r jmx_host; read -r jmx_port; } <"${jmx_dir}/worker-jmx"
+    jmx_kafka_opts="$(cat "${jmx_dir}/worker-kafka-opts")"
     (
       docker run -d --pull never --network none --hostname localhost --name "${jmx_postgres}" \
         -e POSTGRES_HOST_AUTH_METHOD=trust "${POSTGRES_IMAGE}" postgres -c wal_level=logical >/dev/null || exit 1
@@ -1726,7 +1732,8 @@ RUBY
         -e OFFSET_STORAGE_TOPIC=open-finance-gate-offsets -e STATUS_STORAGE_TOPIC=open-finance-gate-status \
         -e CONFIG_STORAGE_REPLICATION_FACTOR=1 -e OFFSET_STORAGE_REPLICATION_FACTOR=1 \
         -e STATUS_STORAGE_REPLICATION_FACTOR=1 -e HEAP_OPTS='-Xmx768m -Xms256m' \
-        -e JMXHOST="${jmx_host}" -e JMXPORT="${jmx_port}" "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || exit 1
+        -e JMXHOST="${jmx_host}" -e JMXPORT="${jmx_port}" -e KAFKA_OPTS="${jmx_kafka_opts}" \
+        "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || exit 1
       docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_exporter}" \
         --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
         --mount "type=bind,source=${jmx_dir}/config.yml,target=/etc/jmx/config.yml,readonly" \
@@ -1737,6 +1744,7 @@ RUBY
         "http://127.0.0.1:8083/connectors/${jmx_connector}/config" <"${jmx_dir}/connector.json" >/dev/null || exit 1
       wait_for 30 task_state_is RUNNING || exit 1
       wait_for 15 scrape_until "${jmx_dir}/running.txt" '^debezium_milliseconds_behind_source\{' || exit 1
+      docker exec "${jmx_connect}" cat /proc/net/tcp /proc/net/tcp6 >"${jmx_dir}/listeners.txt" || exit 1
       docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 \
         -c "INSERT INTO open_finance.event_outbox VALUES (gen_random_uuid(), 'rejected by the gate SMT')" >/dev/null || exit 1
       wait_for 30 task_state_is FAILED || exit 1
@@ -1744,8 +1752,9 @@ RUBY
     ) || jmx_status=1
   fi
   if [[ "${jmx_status}" -eq 0 ]]; then
-    ruby - "${ROOT_DIR}" "${jmx_dir}/running.txt" "${jmx_dir}/failed.txt" "${jmx_connector}" "${jmx_prefix}" <<'RUBY' || jmx_status=1
-root, running_path, failed_path, connector, prefix = ARGV
+    ruby - "${ROOT_DIR}" "${jmx_dir}/running.txt" "${jmx_dir}/failed.txt" "${jmx_connector}" "${jmx_prefix}" \
+      "${jmx_dir}/listeners.txt" "${jmx_port}" <<'RUBY' || jmx_status=1
+root, running_path, failed_path, connector, prefix, listeners_path, jmx_port = ARGV
 
 def series(path)
   File.readlines(path).map(&:strip).reject { |line| line.empty? || line.start_with?("#") }.map do |line|
@@ -1782,6 +1791,28 @@ sources.each do |source|
     failures << "#{source.sub("#{root}/", '')} uses #{name}, which the live scrape does not expose" unless scraped.include?(name)
   end
 end
+# XD-19: every socket listening on the JMX port is bound to a loopback address.
+# /proc/net/tcp{,6} hold the local address as little-endian 32-bit hex words;
+# state 0A is LISTEN.
+def socket_bytes(hex)
+  hex.scan(/.{8}/).flat_map { |word| word.scan(/../).map { |byte| byte.to_i(16) }.reverse }
+end
+
+def loopback?(bytes)
+  return bytes.first == 127 if bytes.size == 4
+  bytes == Array.new(15, 0) + [1] || (bytes[0, 10] == Array.new(10, 0) && bytes[10, 2] == [255, 255] && bytes[12] == 127)
+end
+
+jmx_listeners = File.readlines(listeners_path).map(&:split).select { |fields| fields[3] == "0A" }.map do |fields|
+  address, port = fields[1].split(":")
+  [socket_bytes(address), port.to_i(16)]
+end.select { |_, port| port == Integer(jmx_port) }
+failures << "no socket listens on the JMX port #{jmx_port}" if jmx_listeners.empty?
+jmx_listeners.reject { |bytes, _| loopback?(bytes) }.each do |bytes, port|
+  shown = bytes.size == 4 ? bytes.join(".") : bytes.each_slice(2).map { |pair| format("%02x%02x", *pair) }.join(":")
+  failures << "XD-19: the unauthenticated JMX port #{port} listens on #{shown}, not only on the pod loopback"
+end
+
 if FAILED.any? { |sample| sample[0] == "debezium_milliseconds_behind_source" }
   puts "note: the failed task still exports debezium_milliseconds_behind_source"
 else
@@ -1797,7 +1828,7 @@ end
 RUBY
   fi
   if [[ "${jmx_status}" -ne 0 ]]; then
-    echo "D8: Connect JMX scrape: the exporter did not expose the expected Connect metrics" >&2
+    echo "D8: Connect JMX scrape: the live Connect JMX probe failed; the reasons are listed above" >&2
     for container in "${jmx_connect}" "${jmx_exporter}"; do
       docker logs "${container}" 2>&1 | tail -n 15 >&2 || true
     done

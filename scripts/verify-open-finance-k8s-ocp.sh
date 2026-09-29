@@ -1177,8 +1177,14 @@ end
 # pod loopback (JMXHOST=127.0.0.1, hostPort 127.0.0.1:<JMXPORT>) with the
 # chart-configured, digest-pinned image, and no NetworkPolicy admits the
 # unauthenticated JMX port (HLD § 18.4, § 21.1 and § 21.5; DDD § 7 item 7).
+# XD-19 ("JMX 9998 is never exposed"): the Debezium entrypoint turns JMXHOST
+# into java.rmi.server.hostname only, so the worker binds the unauthenticated
+# connector to the loopback through com.sun.management.jmxremote.host in
+# KAFKA_OPTS, which the entrypoint appends after its JMX options. The
+# observability gate proves the bind on a live worker (/proc/net/tcp{,6}).
 JMX_CONFIG_MAP = "#{FULLNAME}-connect-jmx".freeze
 JMX_EXPORTER_PORT = "9404".freeze
+JMX_LOOPBACK_BIND = "-Dcom.sun.management.jmxremote.host=127.0.0.1".freeze
 
 def platform_values(platform)
   PLATFORM_VALUES.fetch(platform).reduce(CHART_VALUES) do |merged, path|
@@ -1202,6 +1208,11 @@ assertion("D8", "jmx target") do |reasons|
     jmx_port = rendered_jmx_port(documents)
     expected_port = values.dig("kafkaConnect", "jmx", "port").to_s
     reasons << "#{platform}: JMXHOST is #{jmx_host.inspect}, expected \"127.0.0.1\"" unless jmx_host == "127.0.0.1"
+    kafka_opts = env.dig("KAFKA_OPTS", "value").to_s.split
+    unless kafka_opts.include?(JMX_LOOPBACK_BIND)
+      reasons << "XD-19: #{platform}: the Connect worker's KAFKA_OPTS #{kafka_opts.join(' ').inspect} does not bind " \
+                 "remote JMX to the pod loopback (#{JMX_LOOPBACK_BIND}); JMXHOST alone leaves it listening on every interface"
+    end
     unless !expected_port.empty? && jmx_port == expected_port
       reasons << "#{platform}: JMXPORT is #{jmx_port.inspect}, expected kafkaConnect.jmx.port #{expected_port.inspect}"
     end

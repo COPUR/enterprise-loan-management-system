@@ -7,7 +7,8 @@ metadata:
     {{- include "open-finance-provider.labels" . | nindent 4 }}
 data:
   # The exporter sidecar shares the pod network namespace and reads the Connect
-  # worker's remote JMX on the loopback address (JMXHOST=127.0.0.1). No
+  # worker's remote JMX on the loopback address, where the worker binds it
+  # (JMXHOST=127.0.0.1 and com.sun.management.jmxremote.host=127.0.0.1). No
   # NetworkPolicy admits the JMX port.
   #
   # The rules below are the canonical Open Finance Connect rule set. Keep them

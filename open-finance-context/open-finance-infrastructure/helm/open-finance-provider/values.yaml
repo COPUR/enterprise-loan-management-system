@@ -226,8 +226,9 @@ kafkaConnect:
     name: openfinance
     sslMode: verify-full
   # Remote JMX of the Connect worker, read only by the jmx-exporter sidecar on
-  # 127.0.0.1 inside the pod. It is unauthenticated, so no NetworkPolicy may
-  # admit it; Prometheus scrapes the exporter on 9404.
+  # 127.0.0.1 inside the pod. It is unauthenticated, so the worker binds it to
+  # the pod loopback (KAFKA_OPTS com.sun.management.jmxremote.host=127.0.0.1)
+  # and no NetworkPolicy may admit it; Prometheus scrapes the exporter on 9404.
   jmx:
     port: 9998
   # jmx_prometheus_standalone 1.6.0, pinned by digest (HLD § 18.4). Controlled
