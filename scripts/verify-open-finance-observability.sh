@@ -755,6 +755,108 @@ assertion("RD-04", "quarantine counter rule") do |reasons|
   reasons << "the #{QUARANTINE_METRIC} rule is not a COUNTER" unless rule && rule["type"] == "COUNTER"
 end
 
+DURATION_UNITS = { "ms" => 0.001, "s" => 1, "m" => 60, "h" => 3600, "d" => 86_400, "w" => 604_800, "y" => 31_536_000 }.freeze
+PROMTOOL_NUMBER = /[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?/.freeze
+
+# A Prometheus duration such as "42m" or "1h30m", in seconds; nil otherwise.
+def duration_seconds(text)
+  parts = text.to_s.scan(/(\d+)(ms|s|m|h|d|w|y)/)
+  return nil if parts.empty? || parts.map(&:join).join != text.to_s
+  parts.sum { |amount, unit| amount.to_i * DURATION_UNITS.fetch(unit) }
+end
+
+# Expands promtool's input_series notation ("a", "axn", "a+bxn", "a-bxn", "_",
+# "_xn", "stale") into one entry per sample: a Float, :missing or :stale.
+# Returns nil for any other notation.
+def promtool_samples(values)
+  values.to_s.split.each_with_object([]) do |token, samples|
+    case token
+    when "stale" then samples << :stale
+    when "_" then samples << :missing
+    when /\A_x(\d+)\z/ then samples.concat(Array.new(Regexp.last_match(1).to_i, :missing))
+    when /\A#{PROMTOOL_NUMBER}\z/o then samples << token.to_f
+    when /\A(#{PROMTOOL_NUMBER})(?:([-+])(\d+(?:\.\d+)?))?x(\d+)\z/o
+      start = Regexp.last_match(1).to_f
+      step = Regexp.last_match(3).to_f * (Regexp.last_match(2) == "-" ? -1 : 1)
+      (0..Regexp.last_match(4).to_i).each { |n| samples << start + (n * step) }
+    else
+      return nil
+    end
+  end
+end
+
+# The first sample of each registration of a counter series that is already
+# non-zero, as [seconds, shape]: :absent_first when the series had no sample
+# before, :after_stale_gap when it returns after a stale marker more than
+# `window` seconds after its previous sample.
+def born_non_zero(samples, interval, window)
+  births = []
+  previous = nil
+  stale = false
+  samples.each_with_index do |sample, index|
+    next if sample == :missing
+    if sample == :stale
+      stale = true
+      next
+    end
+    if sample.positive? && previous.nil?
+      births << [index * interval, :absent_first]
+    elsif sample.positive? && stale && (index - previous) * interval > window
+      births << [index * interval, :after_stale_gap]
+    end
+    previous = index
+    stale = false
+  end
+  births
+end
+
+# RD-04: applying an approved quarantine entry restarts the failed task, which
+# registers the counter at 0 and drops the re-delivered row before the first
+# scrape. The failed task unregistered its metrics, so Prometheus first sees
+# the series at 1: absent first (the task restarted on another worker's
+# instance) or back after a stale gap longer than the 15-minute window (same
+# worker, triage and approval longer than the window). increase() is 0 for
+# both, the KE-01 born-at-1 defect. Each shape needs a promtool case that
+# fires OpenFinanceConnectorRecordQuarantined for that series' connector and
+# contract within 15 minutes of its first sample.
+QUARANTINE_ALERT = "OpenFinanceConnectorRecordQuarantined".freeze
+QUARANTINE_WINDOW_SECONDS = 15 * 60
+
+assertion("RD-04", "born-at-1 quarantine cases") do |reasons|
+  proven = Set.new
+  PROMTOOL_TESTS.each do |test|
+    interval = duration_seconds(test["interval"] || "1m")
+    next unless interval
+    firing = (test["alert_rule_test"] || []).select do |entry|
+      entry["alertname"] == QUARANTINE_ALERT && !Array(entry["exp_alerts"]).empty?
+    end
+    (test["input_series"] || []).each do |input|
+      series = input["series"].to_s
+      next unless series.start_with?("#{QUARANTINE_METRIC}{")
+      labels = series.scan(/(\w+)="([^"]*)"/).to_h
+      samples = promtool_samples(input["values"])
+      next unless samples
+      born_non_zero(samples, interval, QUARANTINE_WINDOW_SECONDS).each do |born, shape|
+        fired = firing.any? do |entry|
+          at = duration_seconds(entry["eval_time"])
+          at && at >= born && at < born + QUARANTINE_WINDOW_SECONDS &&
+            Array(entry["exp_alerts"]).any? do |alert|
+              expected = alert["exp_labels"] || {}
+              expected["connector"] == labels["connector"] && expected["contract"] == labels["contract"]
+            end
+        end
+        proven << shape if fired
+      end
+    end
+  end
+  {
+    absent_first: "a counter absent first and born non-zero (task restarted on another worker)",
+    after_stale_gap: "a counter back non-zero after a stale gap longer than 15 minutes (task restarted on the same worker)"
+  }.each do |shape, description|
+    reasons << "no promtool test fires #{QUARANTINE_ALERT} within 15 minutes for #{description}" unless proven.include?(shape)
+  end
+end
+
 assertion("D8", "metric provenance") do |reasons|
   next reasons << "the chart renders no JMX rule set" unless CHART_JMX.is_a?(Hash)
   produced = JMX_SAMPLES.each_with_object(Hash.new { |hash, key| hash[key] = Set.new }) do |sample, all|

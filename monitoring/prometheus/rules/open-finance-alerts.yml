@@ -197,14 +197,29 @@ groups:
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
 
       # An approved quarantine entry dropped an outbox record (XD-07; HLD
-      # § 14.2, § 17 and § 21.1). The drop is governed, so it opens a warning
-      # for the connector and data-protection owner, who confirm exactly one
-      # drop per approved entry and reconcile it (runbook, Connector FAILED on
-      # SMT Rejection, steps 5 and 8). The counters are registered at 0 when
-      # the task starts, so the first drop has an increase. The service label
-      # keeps a Debezium page from inhibiting this warning.
+      # § 14.2, § 17, § 21.1 and § 21.3). The drop is governed, so it opens a
+      # warning for the connector and data-protection owner, who confirm
+      # exactly one drop per approved entry and reconcile it (runbook,
+      # Connector FAILED on SMT Rejection, steps 5 and 8). First branch: the
+      # counter rose within 15 minutes. Second branch (RD-04): applying the
+      # entry restarts the failed task, which registers the counter at 0 and
+      # drops the re-delivered row before the first scrape. The failed task
+      # unregistered its metrics, so Prometheus first sees the series at 1
+      # (after a triage longer than the window, or on another worker's
+      # instance) and increase() is 0: a series that had no sample 15 minutes
+      # ago and is already non-zero fires too. A scrape gap of 15 minutes or
+      # more re-opens the warning for a counter that is already non-zero; the
+      # owner confirms the value is unchanged. The service label keeps a
+      # Debezium page from inhibiting this warning.
       - alert: OpenFinanceConnectorRecordQuarantined
-        expr: sum by (connector, contract) (increase(kafka_connect_open_finance_quarantined_records_total[15m])) > 0
+        expr: |
+          sum by (connector, contract) (increase(kafka_connect_open_finance_quarantined_records_total[15m])) > 0
+          or
+          sum by (connector, contract) (
+            kafka_connect_open_finance_quarantined_records_total
+            unless
+            kafka_connect_open_finance_quarantined_records_total offset 15m
+          ) > 0
         for: 0m
         labels:
           severity: warning
