@@ -2,8 +2,12 @@ package com.enterprise.openfinance.consentauthorization.infrastructure.rest;
 
 import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAuthorizationCodeCommand;
 import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthorizationUseCase;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthError;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthGrantException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -39,12 +43,32 @@ class OAuthExceptionHandlerTest {
     @Test
     void oauthExceptionKeepsItsErrorAndStatus() throws Exception {
         Mockito.when(useCase.exchange(Mockito.any(ExchangeAuthorizationCodeCommand.class)))
-                .thenThrow(new OAuthException("invalid_client", "client is not registered", HttpStatus.UNAUTHORIZED));
+                .thenThrow(new OAuthGrantException(OAuthError.INVALID_CLIENT, "client is not registered"));
 
         mockMvc.perform(token(VERIFIER))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("invalid_client"))
                 .andExpect(jsonPath("$.error_description").value("client is not registered"));
+    }
+
+    /**
+     * The status of every OAuth error the application can report (RFC 6749 section 5.2: invalid_client is 401).
+     */
+    @ParameterizedTest
+    @EnumSource(OAuthError.class)
+    void everyApplicationErrorKeepsItsCodeAndGetsItsStatus(OAuthError error) throws Exception {
+        Mockito.when(useCase.exchange(Mockito.any(ExchangeAuthorizationCodeCommand.class)))
+                .thenThrow(new OAuthGrantException(error, "refused"));
+        int expectedStatus = switch (error) {
+            case INVALID_CLIENT -> 401;
+            case ACCESS_DENIED -> 403;
+            default -> 400;
+        };
+
+        mockMvc.perform(token(VERIFIER))
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.error").value(error.code()))
+                .andExpect(jsonPath("$.error_description").value("refused"));
     }
 
     @Test

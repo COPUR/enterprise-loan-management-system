@@ -3,21 +3,22 @@ package com.enterprise.openfinance.consentauthorization.application;
 import com.enterprise.openfinance.consentauthorization.domain.command.AuthorizeWithPkceCommand;
 import com.enterprise.openfinance.consentauthorization.domain.command.CreateConsentCommand;
 import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAuthorizationCodeCommand;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthError;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthGrantException;
 import com.enterprise.openfinance.consentauthorization.domain.model.AuthorizationCodeGrant;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.RegisteredOAuthClient;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.AuthorizationCodeStore;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.OAuthClientRegistry;
-import com.enterprise.openfinance.consentauthorization.infrastructure.config.OAuth2PkceProperties;
 import com.enterprise.openfinance.consentauthorization.infrastructure.persistence.InMemoryConsentStore;
-import com.enterprise.openfinance.consentauthorization.infrastructure.rest.OAuthException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -77,7 +78,7 @@ class AuthorizationCodePkceServiceTest {
         String pendingConsentId = consentService.createConsent(consentCommand(PARTICIPANT_ID), tpp(PARTICIPANT_ID))
                 .getConsentId();
 
-        assertOAuthError(() -> service.authorize(authorizeCommand(pendingConsentId, null)), "access_denied", 403);
+        assertOAuthError(() -> service.authorize(authorizeCommand(pendingConsentId, null)), OAuthError.ACCESS_DENIED);
         assertThat(codeStore.isEmpty()).isTrue();
     }
 
@@ -88,7 +89,7 @@ class AuthorizationCodePkceServiceTest {
 
         assertOAuthError(() -> service.authorize(new AuthorizeWithPkceCommand(
                 "code", "unregistered-app", REDIRECT_URI, "ReadAccounts", null, consentId,
-                challenge(), "S256")), "unauthorized_client", 400);
+                challenge(), "S256")), OAuthError.UNAUTHORIZED_CLIENT);
         assertThat(codeStore.isEmpty()).isTrue();
     }
 
@@ -101,7 +102,7 @@ class AuthorizationCodePkceServiceTest {
                 "https://tpp.example/callback?next=https://evil.example")) {
             assertOAuthError(() -> service.authorize(new AuthorizeWithPkceCommand(
                     "code", CLIENT_ID, candidate, "ReadAccounts", null, consentId,
-                    challenge(), "S256")), "invalid_request", 400);
+                    challenge(), "S256")), OAuthError.INVALID_REQUEST);
         }
         assertThat(codeStore.isEmpty()).isTrue();
     }
@@ -111,7 +112,7 @@ class AuthorizationCodePkceServiceTest {
         AuthorizationCodePkceService service = service(registry(client(REDIRECT_URI)));
         String foreignConsentId = authorizedConsent("TPP-OTHER");
 
-        assertOAuthError(() -> service.authorize(authorizeCommand(foreignConsentId, null)), "access_denied", 403);
+        assertOAuthError(() -> service.authorize(authorizeCommand(foreignConsentId, null)), OAuthError.ACCESS_DENIED);
         assertThat(codeStore.isEmpty()).isTrue();
     }
 
@@ -122,10 +123,10 @@ class AuthorizationCodePkceServiceTest {
 
         assertOAuthError(() -> service.authorize(new AuthorizeWithPkceCommand(
                 "code", CLIENT_ID, REDIRECT_URI, "ReadAccounts", null, consentId,
-                challenge(), "s256")), "invalid_request", 400);
+                challenge(), "s256")), OAuthError.INVALID_REQUEST);
         assertOAuthError(() -> service.authorize(new AuthorizeWithPkceCommand(
                 "CODE", CLIENT_ID, REDIRECT_URI, "ReadAccounts", null, consentId,
-                challenge(), "S256")), "unsupported_response_type", 400);
+                challenge(), "S256")), OAuthError.UNSUPPORTED_RESPONSE_TYPE);
         assertThat(codeStore.isEmpty()).isTrue();
     }
 
@@ -158,7 +159,7 @@ class AuthorizationCodePkceServiceTest {
         AuthorizationCodePkceService service = service(registry(client(REDIRECT_URI)));
         String code = service.authorize(authorizeCommand(authorizedConsent(PARTICIPANT_ID), null)).code();
 
-        assertOAuthError(() -> service.exchange(exchangeCommand(code, "unregistered-app")), "invalid_client", 401);
+        assertOAuthError(() -> service.exchange(exchangeCommand(code, "unregistered-app")), OAuthError.INVALID_CLIENT);
         assertThat(codeStore.findByCode(code)).map(AuthorizationCodeGrant::isConsumed).contains(false);
     }
 
@@ -170,7 +171,7 @@ class AuthorizationCodePkceServiceTest {
 
         consentService.revokeConsent(consentId, "Customer request", tpp(PARTICIPANT_ID));
 
-        assertOAuthError(() -> service.exchange(exchangeCommand(code, CLIENT_ID)), "invalid_grant", 400);
+        assertOAuthError(() -> service.exchange(exchangeCommand(code, CLIENT_ID)), OAuthError.INVALID_GRANT);
         assertThat(codeStore.findByCode(code))
                 .as("a code refused for its consent is not consumed")
                 .map(AuthorizationCodeGrant::isConsumed)
@@ -185,7 +186,7 @@ class AuthorizationCodePkceServiceTest {
         service.exchange(exchangeCommand(code, CLIENT_ID));
 
         assertThatThrownBy(() -> service.exchange(exchangeCommand(code, CLIENT_ID)))
-                .isInstanceOf(OAuthException.class)
+                .isInstanceOf(OAuthGrantException.class)
                 .hasMessageContaining("already been consumed");
     }
 
@@ -195,7 +196,7 @@ class AuthorizationCodePkceServiceTest {
                 codeStore,
                 pkceService,
                 registry,
-                new OAuth2PkceProperties(),
+                new PkceSettings(Duration.ofSeconds(60), Duration.ofMinutes(15)),
                 CLOCK,
                 new SecureRandom());
     }
@@ -238,13 +239,14 @@ class AuthorizationCodePkceServiceTest {
         return clientId -> Optional.ofNullable(clientId).map(byId::get);
     }
 
-    private static void assertOAuthError(org.assertj.core.api.ThrowableAssert.ThrowingCallable call,
-                                         String error, int status) {
+    /**
+     * The service reports the OAuth error; the HTTP status of each error is the web adapter's mapping
+     * ({@code OAuthExceptionHandlerTest}).
+     */
+    private static void assertOAuthError(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, OAuthError error) {
         assertThatThrownBy(call)
-                .isInstanceOfSatisfying(OAuthException.class, exception -> {
-                    assertThat(exception.getError()).isEqualTo(error);
-                    assertThat(exception.getStatus().value()).isEqualTo(status);
-                });
+                .isInstanceOfSatisfying(OAuthGrantException.class,
+                        exception -> assertThat(exception.getError()).isEqualTo(error));
     }
 
     private static byte[] sha256(byte[] payload) {

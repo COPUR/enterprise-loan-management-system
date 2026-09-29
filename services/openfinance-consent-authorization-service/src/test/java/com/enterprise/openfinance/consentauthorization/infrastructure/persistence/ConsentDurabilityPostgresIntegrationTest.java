@@ -5,6 +5,8 @@ import com.enterprise.openfinance.consentauthorization.domain.command.CreateCons
 import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAuthorizationCodeCommand;
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentEventType;
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentLifecycleEvent;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthError;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthGrantException;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
@@ -15,7 +17,6 @@ import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthor
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.ConsentExceptionHandler;
-import com.enterprise.openfinance.consentauthorization.infrastructure.rest.OAuthException;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.model.InternalTokenSession;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.port.out.InternalTokenSessionPort;
@@ -418,8 +419,8 @@ class ConsentDurabilityPostgresIntegrationTest {
         consentManagement.revokeConsent(consent.getConsentId(), "Customer request", psu("CUST-REVOKED-CODE"));
 
         assertThatThrownBy(() -> pkceAuthorization.exchange(exchangeCommand(code)))
-                .isInstanceOfSatisfying(OAuthException.class,
-                        refused -> assertThat(refused.getError()).isEqualTo("invalid_grant"));
+                .isInstanceOfSatisfying(OAuthGrantException.class,
+                        refused -> assertThat(refused.getError()).isEqualTo(OAuthError.INVALID_GRANT));
         assertThat(consumed(code)).as("the refused code is not consumed").isFalse();
     }
 
@@ -449,8 +450,8 @@ class ConsentDurabilityPostgresIntegrationTest {
                 Throwable failure = catchThrowable(() -> exchange.get(30, TimeUnit.SECONDS));
 
                 assertThat(failure).isInstanceOf(ExecutionException.class);
-                assertThat(failure.getCause()).isInstanceOfSatisfying(OAuthException.class,
-                        refused -> assertThat(refused.getError()).isEqualTo("invalid_grant"));
+                assertThat(failure.getCause()).isInstanceOfSatisfying(OAuthGrantException.class,
+                        refused -> assertThat(refused.getError()).isEqualTo(OAuthError.INVALID_GRANT));
             } finally {
                 releaseRevoke.countDown();
             }
@@ -651,7 +652,7 @@ class ConsentDurabilityPostgresIntegrationTest {
         try {
             pkceAuthorization.exchange(command);
             return true;
-        } catch (OAuthException exception) {
+        } catch (OAuthGrantException exception) {
             assertThat(exception.getMessage()).contains("already been consumed");
             return false;
         }

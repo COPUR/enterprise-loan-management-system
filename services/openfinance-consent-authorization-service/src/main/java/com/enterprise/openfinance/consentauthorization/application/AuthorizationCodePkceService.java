@@ -2,6 +2,8 @@ package com.enterprise.openfinance.consentauthorization.application;
 
 import com.enterprise.openfinance.consentauthorization.domain.command.AuthorizeWithPkceCommand;
 import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAuthorizationCodeCommand;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthError;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthGrantException;
 import com.enterprise.openfinance.consentauthorization.domain.model.AuthorizationCodeGrant;
 import com.enterprise.openfinance.consentauthorization.domain.model.AuthorizationRedirect;
 import com.enterprise.openfinance.consentauthorization.domain.model.RegisteredOAuthClient;
@@ -10,10 +12,7 @@ import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentMan
 import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthorizationUseCase;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.AuthorizationCodeStore;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.OAuthClientRegistry;
-import com.enterprise.openfinance.consentauthorization.infrastructure.config.OAuth2PkceProperties;
-import com.enterprise.openfinance.consentauthorization.infrastructure.rest.OAuthException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -59,7 +58,7 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
     private final AuthorizationCodeStore authorizationCodeStore;
     private final PkceService pkceService;
     private final OAuthClientRegistry clientRegistry;
-    private final OAuth2PkceProperties properties;
+    private final PkceSettings settings;
     private final Clock clock;
     private final SecureRandom secureRandom;
 
@@ -67,14 +66,14 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
                                         AuthorizationCodeStore authorizationCodeStore,
                                         PkceService pkceService,
                                         OAuthClientRegistry clientRegistry,
-                                        OAuth2PkceProperties properties,
+                                        PkceSettings settings,
                                         Clock clock,
                                         SecureRandom secureRandom) {
         this.consentManagementUseCase = consentManagementUseCase;
         this.authorizationCodeStore = authorizationCodeStore;
         this.pkceService = pkceService;
         this.clientRegistry = clientRegistry;
-        this.properties = properties;
+        this.settings = settings;
         this.clock = clock;
         this.secureRandom = secureRandom;
     }
@@ -83,28 +82,28 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
     public AuthorizationRedirect authorize(AuthorizeWithPkceCommand command) {
         // An unknown client or an unregistered redirect URI is reported directly and never redirected to.
         RegisteredOAuthClient client = clientRegistry.findByClientId(command.clientId())
-                .orElseThrow(() -> new OAuthException(
-                        "unauthorized_client", "client is not registered", HttpStatus.BAD_REQUEST));
+                .orElseThrow(() -> new OAuthGrantException(
+                        OAuthError.UNAUTHORIZED_CLIENT, "client is not registered"));
         if (!client.allowsRedirectUri(command.redirectUri())) {
-            throw new OAuthException(
-                    "invalid_request", "redirect_uri is not registered for client", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(
+                    OAuthError.INVALID_REQUEST, "redirect_uri is not registered for client");
         }
         if (!"code".equals(command.responseType())) {
-            throw new OAuthException("unsupported_response_type", "response_type must be code", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(OAuthError.UNSUPPORTED_RESPONSE_TYPE, "response_type must be code");
         }
         if (!"S256".equals(command.codeChallengeMethod())) {
-            throw new OAuthException("invalid_request", "code_challenge_method must be S256", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(OAuthError.INVALID_REQUEST, "code_challenge_method must be S256");
         }
 
         Set<String> requiredScopes = normalizeScopes(command.scope());
         boolean hasConsent = consentManagementUseCase.canIssueAuthorizationCode(
                 command.consentId(), client.participantId(), requiredScopes);
         if (!hasConsent) {
-            throw new OAuthException("access_denied", "consent is not active for requested scopes", HttpStatus.FORBIDDEN);
+            throw new OAuthGrantException(OAuthError.ACCESS_DENIED, "consent is not active for requested scopes");
         }
 
         Instant issuedAt = Instant.now(clock);
-        Instant expiresAt = issuedAt.plus(properties.getAuthorizationCodeTtl());
+        Instant expiresAt = issuedAt.plus(settings.authorizationCodeTtl());
         String code = generateOpaqueToken(32);
 
         AuthorizationCodeGrant grant = new AuthorizationCodeGrant(
@@ -129,33 +128,37 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
     @Override
     public TokenResult exchange(ExchangeAuthorizationCodeCommand command) {
         if (!"authorization_code".equals(command.grantType())) {
-            throw new OAuthException("unsupported_grant_type", "grant_type must be authorization_code", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(
+                    OAuthError.UNSUPPORTED_GRANT_TYPE, "grant_type must be authorization_code");
         }
         RegisteredOAuthClient client = clientRegistry.findByClientId(command.clientId())
-                .orElseThrow(() -> new OAuthException(
-                        "invalid_client", "client is not registered", HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> new OAuthGrantException(
+                        OAuthError.INVALID_CLIENT, "client is not registered"));
 
         AuthorizationCodeGrant grant = authorizationCodeStore.findByCodeForUpdate(command.code())
-                .orElseThrow(() -> new OAuthException("invalid_grant", "authorization code is invalid", HttpStatus.BAD_REQUEST));
+                .orElseThrow(() -> new OAuthGrantException(
+                        OAuthError.INVALID_GRANT, "authorization code is invalid"));
 
         Instant now = Instant.now(clock);
         if (grant.isConsumed()) {
-            throw new OAuthException("invalid_grant", "authorization code has already been consumed", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(
+                    OAuthError.INVALID_GRANT, "authorization code has already been consumed");
         }
         if (grant.isExpired(now)) {
-            throw new OAuthException("invalid_grant", "authorization code expired", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(OAuthError.INVALID_GRANT, "authorization code expired");
         }
         if (!grant.matchesClientAndRedirect(command.clientId(), command.redirectUri())) {
-            throw new OAuthException("invalid_grant", "client_id or redirect_uri mismatch", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(OAuthError.INVALID_GRANT, "client_id or redirect_uri mismatch");
         }
         if (!pkceService.verifyCodeChallenge(command.codeVerifier(), grant.getCodeChallenge())) {
-            throw new OAuthException("invalid_grant", "code_verifier does not match code_challenge", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(
+                    OAuthError.INVALID_GRANT, "code_verifier does not match code_challenge");
         }
         // Consent validation precedes the state change (outbox HLD section 11.4) and holds for this transaction.
         if (!consentManagementUseCase.canIssueAuthorizationCode(
                 grant.getConsentId(), client.participantId(), normalizeScopes(grant.getScope()))) {
-            throw new OAuthException(
-                    "invalid_grant", "consent is no longer active for this authorization code", HttpStatus.BAD_REQUEST);
+            throw new OAuthGrantException(
+                    OAuthError.INVALID_GRANT, "consent is no longer active for this authorization code");
         }
 
         grant.consume(now);
@@ -164,7 +167,7 @@ public class AuthorizationCodePkceService implements PkceAuthorizationUseCase {
         return new TokenResult(
                 generateOpaqueToken(48),
                 "Bearer",
-                properties.getAccessTokenTtl().toSeconds(),
+                settings.accessTokenTtl().toSeconds(),
                 generateOpaqueToken(48),
                 grant.getScope()
         );
