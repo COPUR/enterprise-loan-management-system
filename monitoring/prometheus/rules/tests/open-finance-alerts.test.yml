@@ -12,6 +12,12 @@
 # that is not running for 1 minute pages, and so do failed tasks reported by
 # any worker.
 #
+# DLT arrival and the DLT audit consumer (HLD § 14.2 and § 21.3; XD-13;
+# UAE-C19): a new DLT record pages from the provider counter or from the DLT
+# end offset (kafka-exporter), including a lazily registered counter born at
+# 1; the audit group pages when it never committed while the DLT holds
+# records, or when it lags for 15 minutes.
+#
 # Read-cache fallback (HLD § 21.1, § 21.3 and ADR-007; XD-18; UAE-C39): Redis
 # errors and timeouts above 0.1 fallbacks per second per service and cache for
 # 10 minutes page; sustained deserialization or serialization failures open a
@@ -426,4 +432,157 @@ tests:
         exp_alerts: []
       - eval_time: 25m
         alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+
+  # DLT arrival for a financial execution command pages (HLD § 21.3; KE-01).
+  # The application counter can be registered lazily, so a pod's first
+  # dead-lettered command yields a series born at 1, which has no increase().
+  # The broker-side DLT end offset from kafka-exporter still pages.
+  - name: first dead-lettered command of a pod pages from the broker offset
+    interval: 1m
+    input_series:
+      - series: 'open_finance_payment_execution_commands_total{job="open-finance-provider", instance="provider-a:8080", outcome="dlt"}'
+        values: '_x10 1x20'
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.dlt", partition="3"}'
+        values: '0x10 1x20'
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.dlt", partition="4"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PaymentCommandsDeadLettered
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PaymentCommandsDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+            exp_annotations:
+              summary: A payment command reached the DLT
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-triage
+      # Once the window has passed the arrival, the page resolves.
+      - eval_time: 20m
+        alertname: PaymentCommandsDeadLettered
+        exp_alerts: []
+
+  # Without the broker signal (kafka-exporter down), a counter that already
+  # existed at 0 still pages on its own.
+  - name: dead-lettered command pages from the application counter alone
+    interval: 1m
+    input_series:
+      - series: 'open_finance_payment_execution_commands_total{job="open-finance-provider", instance="provider-a:8080", outcome="dlt"}'
+        values: '0x10 1x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PaymentCommandsDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+            exp_annotations:
+              summary: A payment command reached the DLT
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-triage
+
+  # Old DLT records and a steady counter are not a new arrival.
+  - name: no new DLT arrival
+    interval: 1m
+    input_series:
+      - series: 'open_finance_payment_execution_commands_total{job="open-finance-provider", instance="provider-a:8080", outcome="dlt"}'
+        values: '3x30'
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '5x30'
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1", partition="0"}'
+        values: '0+10x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PaymentCommandsDeadLettered
+        exp_alerts: []
+
+  # The DLT audit consumer group (XD-13) must record every DLT record
+  # (HLD § 14.2; UAE-C19). A group that never committed an offset while the
+  # DLT holds records (a missing READ ACL, or a database outage before its
+  # first commit) has no series at all: absent() pages after 15 minutes.
+  - name: DLT audit consumer missing while the DLT holds records
+    interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '0x5 2x40'
+      - series: 'kafka_consumergroup_current_offset{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1", topic="openfinance.command.payment-execution.v1", partition="0"}'
+        values: '10x45'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: PaymentExecutionDltAuditConsumerMissing
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: PaymentExecutionDltAuditConsumerMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+              consumergroup: open-finance-payment-execution-v1-dlt-audit
+              topic: openfinance.command.payment-execution.v1.dlt
+            exp_annotations:
+              summary: The DLT audit consumer group open-finance-payment-execution-v1-dlt-audit has committed no offset while the payment-execution DLT holds records
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-audit-consumer
+
+  # An empty DLT needs no audit consumer offsets.
+  - name: DLT audit consumer absent while the DLT is empty
+    interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: PaymentExecutionDltAuditConsumerMissing
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: PaymentExecutionDltAuditConsumerLagging
+        exp_alerts: []
+
+  # A committed audit group that stops (the listener retries a failed audit
+  # insert forever) keeps lag on the DLT: it pages after 15 minutes, while a
+  # group that catches up does not.
+  - name: DLT audit consumer lagging
+    interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '4x5 5x40'
+      - series: 'kafka_consumergroup_current_offset{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '4x45'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '0x5 1x40'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="1"}'
+        values: '-1x45'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: PaymentExecutionDltAuditConsumerLagging
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: PaymentExecutionDltAuditConsumerLagging
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+            exp_annotations:
+              summary: The DLT audit consumer group open-finance-payment-execution-v1-dlt-audit has not recorded every payment-execution DLT record for 15 minutes
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-audit-consumer
+      - eval_time: 23m
+        alertname: PaymentExecutionDltAuditConsumerMissing
+        exp_alerts: []
+
+  - name: DLT audit consumer caught up
+    interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '4x5 5x40'
+      - series: 'kafka_consumergroup_current_offset{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '4x6 5x39'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '0x5 1 0x39'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentExecutionDltAuditConsumerLagging
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: PaymentExecutionDltAuditConsumerMissing
         exp_alerts: []

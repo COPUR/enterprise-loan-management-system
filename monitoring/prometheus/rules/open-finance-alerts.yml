@@ -37,8 +37,16 @@ groups:
           summary: Payment command p95 queue delay exceeds 5 seconds
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#payment-latency
 
+      # DLT arrival for a financial execution command pages (HLD § 21.3), from
+      # two independent signals: the application counter, and the broker-side
+      # end offset of the DLT topic from kafka-exporter. The counter alone
+      # misses a pod's first dead-lettered command when it is registered
+      # lazily (a series born at 1 has no increase), and every deploy resets it.
       - alert: PaymentCommandsDeadLettered
-        expr: increase(open_finance_payment_execution_commands_total{outcome="dlt"}[5m]) > 0
+        expr: |
+          sum(increase(open_finance_payment_execution_commands_total{outcome="dlt"}[5m])) > 0
+          or
+          sum(increase(kafka_topic_partition_current_offset{topic="openfinance.command.payment-execution.v1.dlt"}[5m])) > 0
         for: 0m
         labels:
           severity: critical
@@ -46,6 +54,38 @@ groups:
         annotations:
           summary: A payment command reached the DLT
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-triage
+
+      # The DLT audit consumer (XD-13) writes one event_dlt_audit row per DLT
+      # record (HLD § 14.2 and § 17; UAE-C19), and the DLT retention clock runs
+      # meanwhile. A group that never committed an offset (a missing READ ACL,
+      # or a database outage before its first commit) has no series at all, so
+      # a lag rule alone cannot fire for it: absent() pages while the DLT holds
+      # records.
+      - alert: PaymentExecutionDltAuditConsumerMissing
+        expr: |
+          absent(kafka_consumergroup_current_offset{consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt"})
+          and on ()
+          (sum(kafka_topic_partition_current_offset{topic="openfinance.command.payment-execution.v1.dlt"}) > 0)
+        for: 15m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: The DLT audit consumer group open-finance-payment-execution-v1-dlt-audit has committed no offset while the payment-execution DLT holds records
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-audit-consumer
+
+      # A committed audit group that stops making progress (the listener
+      # retries a failed audit insert without limit) keeps lag on the DLT.
+      - alert: PaymentExecutionDltAuditConsumerLagging
+        expr: |
+          max(kafka_consumergroup_lag{consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt"}) > 0
+        for: 15m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: The DLT audit consumer group open-finance-payment-execution-v1-dlt-audit has not recorded every payment-execution DLT record for 15 minutes
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-audit-consumer
 
   - name: open-finance-eventing
     rules:

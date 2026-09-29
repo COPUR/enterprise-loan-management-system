@@ -507,6 +507,46 @@ assertion("D7", "thresholds") do |reasons|
   end
 end
 
+# Rare-event pages are proven by promtool unit tests that fire them and keep
+# them silent (HLD § 21.3). `promtool check rules` passes a rule that can never
+# fire: a lazily registered counter born at 1 has no increase() (KE-01). Each
+# alert listed here needs a test that expects it to fire and one that expects
+# none, from the promtool rule tests this gate runs.
+PROMTOOL_TESTS = promtool_rule_tests.split.map do |relative|
+  path = File.join(root, "monitoring/prometheus", relative)
+  File.file?(path) ? (YAML.safe_load(File.read(path)) || {}).fetch("tests", []) : []
+end.flatten(1).freeze
+PROMTOOL_CASES = PROMTOOL_TESTS.flat_map { |test| test["alert_rule_test"] || [] }.freeze
+PROMTOOL_TESTED_ALERTS = {
+  "KE-01" => %w[PaymentCommandsDeadLettered PaymentExecutionDltAuditConsumerMissing PaymentExecutionDltAuditConsumerLagging]
+}.freeze
+
+PROMTOOL_TESTED_ALERTS.each do |finding, alerts|
+  assertion(finding, "promtool cases") do |reasons|
+    alerts.each do |alert|
+      reasons << "no alert rule #{alert}" unless ALERT_RULES.any? { |rule| rule["alert"] == alert }
+      cases = PROMTOOL_CASES.select { |entry| entry["alertname"] == alert }
+      reasons << "no promtool test expects #{alert} to fire" unless cases.any? { |entry| !Array(entry["exp_alerts"]).empty? }
+      reasons << "no promtool test expects #{alert} to stay silent" unless cases.any? { |entry| Array(entry["exp_alerts"]).empty? }
+    end
+  end
+end
+
+# KE-01: the DLT page is tested with the counter shape that hid it, a series
+# of outcome="dlt" that is absent first and then born at 1.
+assertion("KE-01", "lazy DLT counter case") do |reasons|
+  lazy = PROMTOOL_TESTS.any? do |test|
+    born_at_one = (test["input_series"] || []).any? do |input|
+      input["series"].to_s.start_with?("open_finance_payment_execution_commands_total{") &&
+        input["series"].to_s.include?('outcome="dlt"') && input["values"].to_s.start_with?("_")
+    end
+    born_at_one && (test["alert_rule_test"] || []).any? do |entry|
+      entry["alertname"] == "PaymentCommandsDeadLettered" && !Array(entry["exp_alerts"]).empty?
+    end
+  end
+  reasons << "no promtool test fires PaymentCommandsDeadLettered for a dlt counter that is absent first and born at 1" unless lazy
+end
+
 # D8: one canonical Connect JMX rule set serves the chart sidecar and the local
 # exporter, it matches the MBeans Debezium and Kafka Connect register, and every
 # debezium_* and kafka_connect_* metric used by the rules and dashboards is

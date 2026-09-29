@@ -205,12 +205,31 @@ Responses stay correct while Redis fails: a failed or unreadable entry is a cach
 
 ### DLT Triage
 
+`PaymentCommandsDeadLettered` pages on every new record in `openfinance.command.payment-execution.v1.dlt` (HLD § 21.3). It has two independent signals: the provider counter `open_finance_payment_execution_commands_total{outcome="dlt"}` and the DLT topic's end offset from kafka-exporter (`kafka_topic_partition_current_offset`). A restarted pod's first dead-lettered command therefore still pages.
+
 1. Query `open_finance.event_dlt_audit` by `event_id` or time range.
 2. Search Loki for the same `event_id`; use the associated `traceId` to open Tempo.
 3. Inspect the DLT record headers and raw bytes in the restricted operations tool. Do not paste payloads into tickets or chat.
 4. Correct the contract, dependency, or data issue.
 5. Replay using the original `event_id` and key. The inbox primary key makes an already committed replay a successful no-op.
 6. Record operator identity, reason, approval, replay time, and outcome in the governed audit system.
+
+### DLT Audit Consumer
+
+The DLT audit listener reads the DLT with its own consumer group, `open-finance-payment-execution-v1-dlt-audit` (deployment guide § 8.1 step 2), and writes one `event_dlt_audit` row per record (HLD § 14.2 and § 17). Both alerts read kafka-exporter:
+
+| Alert | Condition | Severity |
+|---|---|---|
+| `PaymentExecutionDltAuditConsumerMissing` | The audit group has no committed offset on the DLT while the DLT holds records, for 15 minutes | critical |
+| `PaymentExecutionDltAuditConsumerLagging` | The audit group has lag on the DLT, for 15 minutes | critical |
+
+A group that never committed has no series at all, so only the first alert can page for it. Until the group catches up, the DLT records it has not read have no audit row, and the DLT retention (14 days) keeps deleting the oldest records.
+
+1. Read the group state through the approved Kafka tooling: `kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --describe --group open-finance-payment-execution-v1-dlt-audit`.
+2. No group, or no members: check the provider logs for authorization failures of the audit listener, and confirm the READ grants on the DLT topic and on the audit group for the provider principal (deployment guide § 8.1 step 2).
+3. Members with lag: the listener retries a failed audit insert without limit (backoff capped at 60 seconds). Check PostgreSQL reachability, the `open_finance.event_dlt_audit` table and the Hikari pool metrics.
+4. If the backlog will not clear before the oldest DLT record reaches the retention, hold the DLT at 30 days through the release (deployment guide § 11.1, phase 1) and record the change. Never delete or skip DLT records, and never move the audit group's offsets past records without an audit row.
+5. When the lag is 0, confirm with the dead-letter evidence query (Reconciliation) that the records of the incident window have audit rows, then triage them (DLT Triage).
 
 ## Reconciliation
 
