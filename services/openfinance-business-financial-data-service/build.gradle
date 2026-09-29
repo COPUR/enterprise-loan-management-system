@@ -32,15 +32,52 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.mockito:mockito-core:5.11.0'
-    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
-    testImplementation 'org.testcontainers:mongodb:1.20.4'
-    testImplementation 'org.testcontainers:testcontainers:1.20.4'
+    testImplementation 'org.testcontainers:junit-jupiter:1.21.4'
+    testImplementation 'org.testcontainers:mongodb:1.21.4'
+    testImplementation 'org.testcontainers:testcontainers:1.21.4'
     testImplementation 'io.rest-assured:rest-assured:6.0.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 test {
     useJUnitPlatform()
+}
+
+// Container evidence gate (XD-17, UAE-C32; HLD § 23.1 Redis tests; DDD principles § 10). The Redis and MongoDB
+// Testcontainers suites count as evidence only when they run. Under CI=true a container suite that is missing, empty or
+// skipped fails check; RequireDockerInCi already fails a suite whose Docker engine is unreachable. Locally it only warns.
+def containerEvidenceSuites = ['RealAdapterContainerIntegrationTest', 'RedisBudgetContainerIntegrationTest']
+def verifyContainerEvidence = tasks.register('verifyContainerEvidence') {
+    group = 'verification'
+    description = 'Fails under CI=true when a Docker-backed container suite did not run or was skipped.'
+    def testResults = layout.buildDirectory.dir('test-results/test')
+    def ciBuild = providers.environmentVariable('CI').map { it.equalsIgnoreCase('true') }.orElse(false)
+    mustRunAfter tasks.named('test')
+    doLast {
+        def reports = (testResults.get().asFile.listFiles() ?: new File[0])
+                .findAll { it.name ==~ /TEST-.*ContainerIntegrationTest\.xml/ }
+        def problems = []
+        containerEvidenceSuites.each { suite ->
+            if (!reports.any { it.name.endsWith(".${suite}.xml") }) {
+                problems << "${suite}: no test report"
+            }
+        }
+        reports.each { report ->
+            def result = new groovy.xml.XmlSlurper().parse(report)
+            int tests = result.@tests.toInteger()
+            int skipped = result.@skipped.toInteger()
+            if (tests == 0 || skipped > 0) {
+                problems << "${result.@name}: tests=${tests}, skipped=${skipped}"
+            }
+        }
+        if (problems) {
+            def message = 'Container evidence is incomplete:\n  ' + problems.join('\n  ')
+            if (ciBuild.get()) {
+                throw new GradleException(message)
+            }
+            logger.warn("WARNING (local run, not production evidence): ${message}")
+        }
+    }
 }
 
 jacoco {
@@ -69,3 +106,4 @@ jacocoTestCoverageVerification {
 }
 
 check.dependsOn jacocoTestCoverageVerification
+check.dependsOn verifyContainerEvidence

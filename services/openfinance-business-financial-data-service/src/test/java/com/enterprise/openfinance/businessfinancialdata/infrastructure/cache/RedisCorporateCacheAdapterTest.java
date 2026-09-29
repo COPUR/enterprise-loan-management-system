@@ -38,14 +38,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
 class RedisCorporateCacheAdapterTest {
+
+    /** The XD-18 metric contract read by the OpenFinanceReadCacheFallbackSurge alert; hard-coded so a rename fails here. */
+    private static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";
 
     private static final String ACCOUNTS_KEY = "openfinance:businessfinancialdata:accounts:key-1";
     private static final String BALANCES_KEY = "openfinance:businessfinancialdata:balances:key-1";
@@ -79,7 +84,8 @@ class RedisCorporateCacheAdapterTest {
 
         CorporateCacheProperties properties = properties();
         Clock clock = Clock.fixed(Instant.parse("2026-02-10T10:00:00Z"), ZoneOffset.UTC);
-        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties, clock, registry);
+        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(
+                redisTemplate, objectMapper(), properties, clock, registry, new UnservedReadMarker());
 
         CorporateAccountListResult payload = new CorporateAccountListResult(List.of(), false);
         adapter.putAccounts("key-1", payload, Instant.parse("2026-02-10T10:00:30Z"));
@@ -94,7 +100,7 @@ class RedisCorporateCacheAdapterTest {
         when(valueOperations.get("openfinance:businessfinancialdata:accounts:key-1")).thenReturn(valueCaptor.getValue());
         assertThat(adapter.getAccounts("key-1", Instant.now(clock))).contains(payload);
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisCorporateCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -109,12 +115,13 @@ class RedisCorporateCacheAdapterTest {
                 objectMapper(),
                 properties(),
                 Clock.systemUTC(),
-                registry
+                registry,
+                new UnservedReadMarker()
         );
 
         assertThat(adapter.getAccounts("missing", Instant.now())).isEmpty();
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisCorporateCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -125,7 +132,8 @@ class RedisCorporateCacheAdapterTest {
 
         CorporateCacheProperties properties = properties();
         Clock clock = Clock.fixed(Instant.parse("2026-02-10T10:00:00Z"), ZoneOffset.UTC);
-        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties, clock, registry);
+        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(
+                redisTemplate, objectMapper(), properties, clock, registry, new UnservedReadMarker());
 
         CorporatePagedResult<CorporateTransactionSnapshot> payload = new CorporatePagedResult<>(
                 List.of(new CorporateTransactionSnapshot(
@@ -309,6 +317,55 @@ class RedisCorporateCacheAdapterTest {
     }
 
     @Test
+    void shouldSkipTheWriteThatFollowsAReadRedisCouldNotServe() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new QueryTimeoutException("simulated"));
+        RedisCorporateCacheAdapter adapter = adapter(redisTemplate, FIXED_CLOCK);
+
+        assertThat(adapter.getAccounts("key-1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putAccounts("key-1", new CorporateAccountListResult(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(fallbackCount("accounts", "read", "timeout")).isEqualTo(1.0);
+        assertThat(registry.find(FALLBACK_METRIC).tag("operation", "write").counters()).isEmpty();
+    }
+
+    @Test
+    void shouldSkipOnlyTheWriteForTheKeyWhoseReadFailed() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(BALANCES_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        RedisCorporateCacheAdapter adapter = adapter(redisTemplate, FIXED_CLOCK);
+        CorporateAccountListResult accounts = new CorporateAccountListResult(List.of(), false);
+
+        adapter.getBalances("key-1", Instant.now(FIXED_CLOCK));
+        adapter.putAccounts("key-1", accounts, Instant.now(FIXED_CLOCK).plusSeconds(30));
+        adapter.putAccounts("key-1", accounts, Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, times(2)).set(eq(ACCOUNTS_KEY), anyString(), eq(Duration.ofSeconds(30)));
+    }
+
+    @Test
+    void shouldNotCarryAFailedReadIntoTheNextRead() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY))
+                .thenThrow(new RedisConnectionFailureException("simulated outage"))
+                .thenReturn(null);
+        RedisCorporateCacheAdapter adapter = adapter(redisTemplate, FIXED_CLOCK);
+
+        adapter.getAccounts("key-1", Instant.now(FIXED_CLOCK));
+        assertThat(adapter.getAccounts("key-1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putAccounts("key-1", new CorporateAccountListResult(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations).set(eq(ACCOUNTS_KEY), anyString(), eq(Duration.ofSeconds(30)));
+    }
+
+    @Test
     void shouldSkipCacheWriteWhenRedisWriteFails() {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
@@ -335,7 +392,8 @@ class RedisCorporateCacheAdapterTest {
         ObjectMapper failingMapper = mock(ObjectMapper.class);
         when(failingMapper.writeValueAsString(any())).thenThrow(new SimulatedJacksonException());
         RedisCorporateCacheAdapter adapter =
-                new RedisCorporateCacheAdapter(redisTemplate, failingMapper, properties(), FIXED_CLOCK, registry);
+                new RedisCorporateCacheAdapter(redisTemplate, failingMapper, properties(), FIXED_CLOCK, registry,
+                        new UnservedReadMarker());
         CorporateAccountListResult payload = new CorporateAccountListResult(List.of(), false);
 
         assertThatCode(() -> adapter.putAccounts("key-1", payload, Instant.now(FIXED_CLOCK).plusSeconds(30)))
@@ -345,11 +403,12 @@ class RedisCorporateCacheAdapterTest {
     }
 
     private RedisCorporateCacheAdapter adapter(StringRedisTemplate redisTemplate, Clock clock) {
-        return new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties(), clock, registry);
+        return new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties(), clock, registry,
+                new UnservedReadMarker());
     }
 
     private double fallbackCount(String cache, String operation, String reason) {
-        return registry.get(RedisCorporateCacheAdapter.FALLBACK_METRIC)
+        return registry.get(FALLBACK_METRIC)
                 .tags("cache", cache, "operation", operation, "reason", reason)
                 .counter()
                 .count();

@@ -41,7 +41,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -80,6 +79,8 @@ class RedisMetadataCacheFallbackTest {
     @Mock
     private StandingOrderMetadataReadPort standingOrderReadPort;
 
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
     private MetadataService service;
 
     @BeforeEach
@@ -90,7 +91,7 @@ class RedisMetadataCacheFallbackTest {
                 JsonMapper.builder().findAndAddModules().build(),
                 new MetadataCacheProperties(),
                 clock,
-                new SimpleMeterRegistry()
+                registry
         );
         service = new MetadataService(
                 consentPort,
@@ -137,10 +138,8 @@ class RedisMetadataCacheFallbackTest {
     }
 
     @Test
-    void shouldServeFromReadModelWhenRedisIsUnavailable() {
+    void shouldServeFromReadModelWithOneRedisFailurePerMissWhenRedisIsUnavailable() {
         when(valueOperations.get(ACCOUNT_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
-        doThrow(new RedisConnectionFailureException("simulated outage"))
-                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
         when(accountReadPort.findByAccountId("ACC-001")).thenReturn(Optional.of(new AccountSchemeMetadata("ACC-001", "IBAN", null)));
 
         MetadataItemResult<AccountSchemeMetadata> result =
@@ -149,6 +148,11 @@ class RedisMetadataCacheFallbackTest {
         assertThat(result.cacheHit()).isFalse();
         assertThat(result.item().schemeName()).isEqualTo("IBAN");
         verify(redisTemplate, never()).delete(anyString());
+        // The write after a read Redis could not serve is skipped, so a miss pays one bounded timeout, not two.
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(registry.find("openfinance_cache_fallback_total").counters())
+                .singleElement()
+                .satisfies(counter -> assertThat(counter.getId().getTag("operation")).isEqualTo("read"));
     }
 
     private static MetadataConsentContext consent() {

@@ -41,7 +41,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -76,6 +75,8 @@ class RedisAisCacheFallbackTest {
     @Mock
     private TransactionReadPort transactionReadPort;
 
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
     private AccountInformationService service;
 
     @BeforeEach
@@ -86,7 +87,7 @@ class RedisAisCacheFallbackTest {
                 JsonMapper.builder().findAndAddModules().build(),
                 new AisCacheProperties(),
                 clock,
-                new SimpleMeterRegistry()
+                registry
         );
         service = new AccountInformationService(
                 consentPort,
@@ -134,10 +135,8 @@ class RedisAisCacheFallbackTest {
     }
 
     @Test
-    void shouldServeFromReadModelWhenRedisIsUnavailable() {
+    void shouldServeFromReadModelWithOneRedisFailurePerMissWhenRedisIsUnavailable() {
         when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
-        doThrow(new RedisConnectionFailureException("simulated outage"))
-                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
         when(accountReadPort.findByPsuId("PSU-001")).thenReturn(List.of(account("ACC-001"), account("ACC-002")));
 
         AccountListResult result = service.listAccounts(new ListAccountsQuery("CONS-AIS-001", "TPP-001", "ix-3"));
@@ -145,6 +144,11 @@ class RedisAisCacheFallbackTest {
         assertThat(result.cacheHit()).isFalse();
         assertThat(result.accounts()).extracting(AccountSnapshot::accountId).containsExactly("ACC-001", "ACC-002");
         verify(redisTemplate, never()).delete(anyString());
+        // The write after a read Redis could not serve is skipped, so a miss pays one bounded timeout, not two.
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(registry.find("openfinance_cache_fallback_total").counters())
+                .singleElement()
+                .satisfies(counter -> assertThat(counter.getId().getTag("operation")).isEqualTo("read"));
     }
 
     private static AisConsentContext fullConsent() {

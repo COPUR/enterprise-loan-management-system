@@ -44,11 +44,15 @@ import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
 class RedisMetadataCacheAdapterTest {
+
+    /** The XD-18 metric contract read by the OpenFinanceReadCacheFallbackSurge alert; hard-coded so a rename fails here. */
+    private static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";
 
     private static final String TRANSACTIONS_KEY = "test:metadata:transactions:consent:1";
     private static final String PARTIES_KEY = "test:metadata:parties:consent:1";
@@ -127,7 +131,7 @@ class RedisMetadataCacheAdapterTest {
 
         assertThat(adapter.getTransactions("consent:1", Instant.now(FIXED_CLOCK))).hasValue(payload);
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisMetadataCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -158,7 +162,7 @@ class RedisMetadataCacheAdapterTest {
 
         assertThat(adapter(FIXED_CLOCK).getTransactions("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
         verify(redisTemplate, never()).delete(anyString());
-        assertThat(registry.find(RedisMetadataCacheAdapter.FALLBACK_METRIC).counters()).isEmpty();
+        assertThat(registry.find(FALLBACK_METRIC).counters()).isEmpty();
     }
 
     @Test
@@ -294,6 +298,49 @@ class RedisMetadataCacheAdapterTest {
     }
 
     @Test
+    void shouldSkipTheWriteThatFollowsAReadRedisCouldNotServe() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(PARTIES_KEY)).thenThrow(new QueryTimeoutException("simulated"));
+        RedisMetadataCacheAdapter adapter = adapter(FIXED_CLOCK);
+
+        assertThat(adapter.getParties("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putParties("consent:1", new MetadataListResult<>(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(fallbackCount("parties", "read", "timeout")).isEqualTo(1.0);
+        assertThat(registry.find(FALLBACK_METRIC).tag("operation", "write").counters()).isEmpty();
+    }
+
+    @Test
+    void shouldSkipOnlyTheWriteForTheKeyWhoseReadFailed() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNT_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        RedisMetadataCacheAdapter adapter = adapter(FIXED_CLOCK);
+        MetadataListResult<PartyMetadata> parties = new MetadataListResult<>(List.of(), false);
+
+        adapter.getAccount("consent:1", Instant.now(FIXED_CLOCK));
+        adapter.putParties("consent:1", parties, Instant.now(FIXED_CLOCK).plusSeconds(30));
+        adapter.putParties("consent:1", parties, Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, times(2)).set(eq(PARTIES_KEY), anyString(), eq(Duration.ofSeconds(30)));
+    }
+
+    @Test
+    void shouldNotCarryAFailedReadIntoTheNextRead() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(PARTIES_KEY))
+                .thenThrow(new RedisConnectionFailureException("simulated outage"))
+                .thenReturn(null);
+        RedisMetadataCacheAdapter adapter = adapter(FIXED_CLOCK);
+
+        adapter.getParties("consent:1", Instant.now(FIXED_CLOCK));
+        assertThat(adapter.getParties("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putParties("consent:1", new MetadataListResult<>(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations).set(eq(PARTIES_KEY), anyString(), eq(Duration.ofSeconds(30)));
+    }
+
+    @Test
     void shouldSkipCacheWriteWhenRedisWriteFails() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         doThrow(new RedisConnectionFailureException("simulated outage"))
@@ -340,7 +387,7 @@ class RedisMetadataCacheAdapterTest {
     }
 
     private double fallbackCount(String cache, String operation, String reason) {
-        return registry.get(RedisMetadataCacheAdapter.FALLBACK_METRIC)
+        return registry.get(FALLBACK_METRIC)
                 .tags("cache", cache, "operation", operation, "reason", reason)
                 .counter()
                 .count();
