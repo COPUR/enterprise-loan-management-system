@@ -5,9 +5,11 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
 
 /**
- * open-finance.persistence.mode, parsed in one place. Spring Boot binds enums case-insensitively and
- * rejects any other value with the property name, so every condition and every mode-dependent bean
- * agree on the same value, and an unknown mode fails startup instead of wiring half an adapter set.
+ * open-finance.persistence.mode, parsed in one place, so every condition and every mode-dependent
+ * bean agree on the same value. Only an absent property is the sandbox ({@link #MEMORY}). A present
+ * value must name a mode (case-insensitive, trimmed): an empty or blank value, for example an empty
+ * environment override of a profile's durable mode, and an unknown value both fail startup naming
+ * the key, instead of silently running a durable deployment in memory (XD-08(5), XD-12, UAE-C18).
  */
 public enum PersistenceMode {
 
@@ -22,13 +24,35 @@ public enum PersistenceMode {
 
     public static final String PROPERTY = "open-finance.persistence.mode";
 
+    private static final String SUPPORTED = "supported values are memory, jdbc and jpa";
+
     /** Both durable modes commit aggregate, idempotency result and outbox fact together (HLD 8). */
     public boolean isDurable() {
         return this != MEMORY;
     }
 
-    /** The configured mode, MEMORY when absent; an unknown value throws a binding error naming the key. */
+    /**
+     * The configured mode. The raw value is read through Spring Boot's Binder (relaxed names such as
+     * OPEN_FINANCE_PERSISTENCE_MODE, placeholders resolved), so absent and present-but-empty differ.
+     */
     public static PersistenceMode from(Environment environment) {
-        return Binder.get(environment).bind(PROPERTY, Bindable.of(PersistenceMode.class)).orElse(MEMORY);
+        return parse(Binder.get(environment).bind(PROPERTY, Bindable.of(String.class)).orElse(null));
+    }
+
+    static PersistenceMode parse(String configured) {
+        if (configured == null) {
+            return MEMORY;
+        }
+        String name = configured.trim();
+        if (name.isEmpty()) {
+            throw new IllegalStateException(PROPERTY + " is set but empty; " + SUPPORTED
+                    + ", and only an absent property selects the memory sandbox");
+        }
+        for (PersistenceMode mode : values()) {
+            if (mode.name().equalsIgnoreCase(name)) {
+                return mode;
+            }
+        }
+        throw new IllegalStateException("Unsupported " + PROPERTY + "; " + SUPPORTED);
     }
 }

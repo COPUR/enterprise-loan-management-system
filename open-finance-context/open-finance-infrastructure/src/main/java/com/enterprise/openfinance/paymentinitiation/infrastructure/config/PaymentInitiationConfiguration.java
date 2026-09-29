@@ -7,6 +7,7 @@ import com.enterprise.openfinance.paymentinitiation.infrastructure.security.Tena
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 import java.time.Clock;
 
@@ -14,9 +15,9 @@ import java.time.Clock;
 @EnableConfigurationProperties({
         PaymentInitiationIdempotencyProperties.class,
         PaymentInitiationSecurityProperties.class,
-        TenantBindingProperties.class,
-        PersistenceProperties.class
+        TenantBindingProperties.class
 })
+@Import(PersistenceModeConfiguration.class)
 public class PaymentInitiationConfiguration {
 
     private static final String SANDBOX_TENANT = "default";

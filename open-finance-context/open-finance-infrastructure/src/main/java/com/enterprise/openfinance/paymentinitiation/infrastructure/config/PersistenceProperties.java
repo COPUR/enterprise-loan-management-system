@@ -1,9 +1,16 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.config;
 
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
+import java.util.Objects;
 
-/** The typed open-finance.persistence settings injected into mode-dependent beans. */
-@ConfigurationProperties(prefix = "open-finance.persistence")
-public record PersistenceProperties(@DefaultValue("memory") PersistenceMode mode) {
+/**
+ * The persistence mode injected into mode-dependent beans (tenant binding, funds reservation,
+ * Kafka persistence guard). It is created only by {@link PersistenceModeConfiguration} from
+ * {@link PersistenceMode#from}, the same parser the adapter conditions use; it is not bound as
+ * {@code @ConfigurationProperties}, whose enum conversion turns an empty value into the default.
+ */
+public record PersistenceProperties(PersistenceMode mode) {
+
+    public PersistenceProperties {
+        Objects.requireNonNull(mode, "mode");
+    }
 }

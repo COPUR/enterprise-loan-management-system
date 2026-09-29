@@ -10,7 +10,8 @@ import java.lang.annotation.Target;
 
 /**
  * Matches when open-finance.persistence.mode, parsed by {@link PersistenceMode#from}, is one of the
- * given modes. An absent property is {@link PersistenceMode#MEMORY}; an unknown value fails startup.
+ * given modes. Only an absent property is {@link PersistenceMode#MEMORY}; an empty, blank or unknown
+ * value fails startup naming the key.
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.TYPE, ElementType.METHOD, ElementType.ANNOTATION_TYPE})

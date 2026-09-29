@@ -8,9 +8,9 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 import java.util.Locale;
 
@@ -20,7 +20,7 @@ import java.util.Locale;
  * fictitious per-replica balances by accident. A future core-banking adapter is another case.
  */
 @Configuration
-@EnableConfigurationProperties(PersistenceProperties.class)
+@Import(PersistenceModeConfiguration.class)
 public class FundsReservationConfiguration {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundsReservationConfiguration.class);

@@ -6,10 +6,13 @@ import com.enterprise.openfinance.paymentinitiation.infrastructure.config.Persis
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.MapPropertySource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -130,6 +133,26 @@ class TenantBindingTest {
                 .withUserConfiguration(PaymentInitiationConfiguration.class)
                 .withPropertyValues("open-finance.persistence.mode=Memory")
                 .run(context -> assertThat(context.getBean(TenantBinding.class).tenantId()).isEqualTo("default"));
+    }
+
+    /**
+     * A present but empty or blank mode is not the sandbox: with a configured tenant it must fail
+     * startup naming the key, not bind the tenant under memory mode (XD-08(5)). TestPropertyValues
+     * trims values, so the blank value is added as its own property source.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  "})
+    void shouldFailStartupNamingTheKeyWhenTheModeIsPresentButBlank(String blank) {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PaymentInitiationConfiguration.class)
+                .withPropertyValues("open-finance.tenant.id=tenant-it")
+                .withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
+                        new MapPropertySource("blank-mode", Map.of("open-finance.persistence.mode", blank))))
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasStackTraceContaining("open-finance.persistence.mode");
+                });
     }
 
     private static PersistenceProperties mode(PersistenceMode mode) {
