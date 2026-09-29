@@ -62,8 +62,8 @@ class RealAdapterContainerIntegrationTest {
 
     @DynamicPropertySource
     static void registerContainerProperties(DynamicPropertyRegistry registry) {
-        // Spring Boot 4 reads spring.mongodb.uri; spring.data.mongodb.uri is no longer bound.
-        registry.add("spring.mongodb.uri", MONGO::getReplicaSetUrl);
+        // The deployment interface (DEPLOY § 13), not a Spring key: application.yml must map it to the key Boot 4 binds.
+        registry.add("OPENFINANCE_BM_MONGODB_URI", MONGO::getReplicaSetUrl);
         registry.add("spring.data.redis.url",
                 () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
     }

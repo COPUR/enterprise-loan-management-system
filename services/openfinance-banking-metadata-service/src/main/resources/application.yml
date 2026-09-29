@@ -17,9 +17,11 @@ openfinance:
 spring:
   application:
     name: ${OPENFINANCE_BM_SERVICE_NAME:openfinance-banking-metadata-service}
+  # Spring Boot 4 binds the MongoDB client from spring.mongodb.*; spring.data.mongodb.uri is no longer read and would
+  # silently connect to localhost (HLD 6.5: the read model is the authoritative fallback for every cache miss).
+  mongodb:
+    uri: ${OPENFINANCE_BM_MONGODB_URI:mongodb://localhost:27017/open_finance_banking_metadata}
   data:
-    mongodb:
-      uri: ${OPENFINANCE_BM_MONGODB_URI:mongodb://localhost:27017/open_finance_banking_metadata}
     redis:
       url: ${OPENFINANCE_BM_REDIS_URL:redis://localhost:6379}
       # Bounded so a slow or unreachable Redis falls back to the read model quickly (HLD 15.3, ADR-007).
