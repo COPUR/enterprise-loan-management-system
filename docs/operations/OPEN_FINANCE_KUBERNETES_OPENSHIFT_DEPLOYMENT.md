@@ -401,7 +401,7 @@ helm upgrade --install banking-metadata \
   --atomic
 ```
 
-For OpenShift, add `services/helm/open-finance-service/values-openshift.yaml`. External Secrets must create the referenced service-specific Secret with environment-variable keys before rollout. Production values must replace example repositories/tags with signed immutable digests.
+For OpenShift, add `services/helm/open-finance-service/values-openshift.yaml`: it enables the Route and one ServiceMonitor per release, labelled `monitoring: open-finance` like the provider overlay, because OpenShift user-workload monitoring discovers only ServiceMonitors and PodMonitors, not `prometheus.io` annotations. It scrapes `/actuator/prometheus` on port `management` for Consent Authorization and on port `http` for the other services. External Secrets must create the referenced service-specific Secret with environment-variable keys before rollout. Production values must replace example repositories/tags with signed immutable digests.
 
 Consent Authorization uses PostgreSQL/Flyway for consent, authorization-code, token-session, and secret metadata, with a transactional outbox for consent facts. Before rollout, provision the referenced Secret with datasource credentials, internal JWT material, and service credentials.
 

@@ -113,9 +113,11 @@ for service in "${DEPLOYABLE_SERVICES[@]}"; do
     --set ingress.enabled=true >"${EXPOSURE_RENDER_DIR}/services-${service}-kubernetes-ingress.yaml"
 done
 
-# The services overlays do not enable ServiceMonitors, so the consent
-# ServiceMonitor is rendered explicitly for both platforms. Assertion
-# "D9: consent management port" reads these renders and the default ones.
+# values-openshift.yaml enables the services ServiceMonitors (OpenShift
+# user-workload monitoring discovers only ServiceMonitors and PodMonitors);
+# a Kubernetes release enables one explicitly. Assertion "D9: consent
+# management port" reads these renders and the default ones; "D9: OpenShift
+# ServiceMonitors" reads the default OpenShift render of every service.
 mkdir -p "${MONITORING_RENDER_DIR}"
 helm template openfinance-consent-authorization-service "${SERVICES_CHART}" \
   --namespace open-finance \
@@ -126,7 +128,6 @@ helm template openfinance-consent-authorization-service "${SERVICES_CHART}" \
   --namespace open-finance \
   -f "${CONSENT_VALUES}" \
   -f "${SERVICES_CHART}/values-openshift.yaml" \
-  --set observability.serviceMonitor.enabled=true \
   --api-versions route.openshift.io/v1 \
   --api-versions monitoring.coreos.com/v1 >"${MONITORING_RENDER_DIR}/consent-openshift-servicemonitor.yaml"
 
@@ -1357,6 +1358,39 @@ assertion("D9", "consent required config") do |reasons|
     end
     secrets = (service_container["envFrom"] || []).map { |source| source.dig("secretRef", "name") }.compact
     reasons << "#{render}: the container reads no external Secret through envFrom" if secrets.empty?
+  end
+end
+
+# D9 (XD-14, XD-18; HLD § 21.1): on OpenShift, user-workload monitoring scrapes
+# only ServiceMonitors, so the default OpenShift render of every deployable
+# service carries exactly one, with the provider overlay's monitoring label,
+# on the port that serves /actuator/prometheus: management for a release with
+# a management port (consent), http otherwise. Without it neither the consent
+# scrape nor openfinance_cache_fallback_total is collected there.
+PROVIDER_MONITOR_LABELS = YAML.safe_load(File.read(File.join(chart_dir, "values-openshift.yaml")))
+  .dig("observability", "serviceMonitor", "labels").freeze
+
+assertion("D9", "OpenShift ServiceMonitors") do |reasons|
+  reasons << "the provider values-openshift.yaml sets no ServiceMonitor labels" if PROVIDER_MONITOR_LABELS.to_h.empty?
+  SERVICE_RENDERS.select { |name, _| name.end_with?("-openshift") }.each do |render, documents|
+    service = render.delete_suffix("-openshift")
+    values = YAML.safe_load(File.read(File.join(root_dir, "services", service, "deploy", "values.yaml")))
+    port = values.dig("management", "port") ? "management" : "http"
+    monitors = resources(documents, "ServiceMonitor")
+    next reasons << "#{render}: expected one ServiceMonitor, found #{monitors.size}" unless monitors.size == 1
+    monitor = monitors.first
+    labels = monitor.dig("metadata", "labels") || {}
+    PROVIDER_MONITOR_LABELS.to_h.each do |key, value|
+      reasons << "#{render}: ServiceMonitor label #{key}=#{labels[key].inspect}, expected #{value.inspect}" unless labels[key] == value
+    end
+    endpoints = (monitor.dig("spec", "endpoints") || []).map { |endpoint| [endpoint["port"], endpoint["path"]] }
+    unless endpoints == [[port, "/actuator/prometheus"]]
+      reasons << "#{render}: ServiceMonitor endpoints are #{endpoints.inspect}, expected only #{port} /actuator/prometheus"
+    end
+    selector = monitor.dig("spec", "selector", "matchLabels") || {}
+    target = resources(documents, "Service").find { |entry| selector.all? { |key, value| entry.dig("metadata", "labels", key) == value } }
+    ports = target ? (target.dig("spec", "ports") || []).map { |entry| entry["name"] } : []
+    reasons << "#{render}: the ServiceMonitor selects no Service with port #{port}" unless ports.include?(port)
   end
 end
 

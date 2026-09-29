@@ -3,3 +3,13 @@ ingress:
 
 route:
   enabled: true
+
+# OpenShift user-workload monitoring discovers only ServiceMonitors and
+# PodMonitors, not prometheus.io annotations. The ServiceMonitor scrapes
+# /actuator/prometheus on the management port when one is set (XD-14),
+# otherwise on port http (XD-18). Same label as the provider overlay.
+observability:
+  serviceMonitor:
+    enabled: true
+    labels:
+      monitoring: open-finance
