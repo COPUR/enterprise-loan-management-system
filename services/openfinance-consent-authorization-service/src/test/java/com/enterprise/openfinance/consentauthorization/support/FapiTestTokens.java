@@ -46,6 +46,9 @@ public final class FapiTestTokens {
     public static final String TPP_CLIENT = "TPP-SEC-01";
     public static final String SCA_ACR = "urn:test:acr:sca";
 
+    private static final long TOKEN_LIFETIME_SECONDS = 300;
+    private static final JOSEObjectType DPOP_PROOF_TYPE = new JOSEObjectType("dpop+jwt");
+
     private final TestIssuerServer issuer;
     private final ECKey dpopKey;
 
@@ -105,6 +108,8 @@ public final class FapiTestTokens {
         private boolean dpopBound = true;
         private JWK confirmationKey = dpopKey;
         private JWSAlgorithm algorithm = JWSAlgorithm.PS256;
+        private Instant expiresAt;
+        private Instant notBefore;
 
         private AccessToken() {
         }
@@ -141,6 +146,20 @@ public final class FapiTestTokens {
 
         public AccessToken algorithm(JWSAlgorithm value) {
             this.algorithm = value;
+            return this;
+        }
+
+        /**
+         * Sets {@code exp} and moves {@code iat} with it (five minutes earlier), so the token stays well-formed
+         * ({@code iat} before {@code exp}) and only the expiry is under test.
+         */
+        public AccessToken expiresAt(Instant value) {
+            this.expiresAt = value;
+            return this;
+        }
+
+        public AccessToken notBefore(Instant value) {
+            this.notBefore = value;
             return this;
         }
 
@@ -200,7 +219,8 @@ public final class FapiTestTokens {
         }
 
         private JWTClaimsSet claims() {
-            Instant now = Instant.now();
+            Instant expiry = expiresAt != null ? expiresAt : Instant.now().plusSeconds(TOKEN_LIFETIME_SECONDS);
+            Instant issued = expiry.minusSeconds(TOKEN_LIFETIME_SECONDS);
             try {
                 return new JWTClaimsSet.Builder()
                         .issuer(issuerValue)
@@ -213,8 +233,9 @@ public final class FapiTestTokens {
                                 ? Map.of("jkt", confirmationKey.toPublicJWK().computeThumbprint().toString())
                                 : null)
                         .jwtID(UUID.randomUUID().toString())
-                        .issueTime(Date.from(now))
-                        .expirationTime(Date.from(now.plusSeconds(300)))
+                        .issueTime(Date.from(issued))
+                        .expirationTime(Date.from(expiry))
+                        .notBeforeTime(notBefore == null ? null : Date.from(notBefore))
                         .build();
             } catch (JOSEException exception) {
                 throw new IllegalStateException("Unable to compute the DPoP key thumbprint", exception);
@@ -228,6 +249,10 @@ public final class FapiTestTokens {
         private final String accessToken;
         private JWK signingKey = dpopKey;
         private JWSAlgorithm algorithm = JWSAlgorithm.ES256;
+        private Instant issuedAt;
+        private String hashedAccessToken;
+        private JOSEObjectType type = DPOP_PROOF_TYPE;
+        private boolean withJti = true;
 
         private DpopProof(String method, String targetUri, String accessToken) {
             this.method = method;
@@ -258,25 +283,58 @@ public final class FapiTestTokens {
             return this;
         }
 
+        public DpopProof issuedAt(Instant value) {
+            this.issuedAt = value;
+            return this;
+        }
+
+        /**
+         * Puts another access token's hash in {@code ath}, as a proof minted for a different token would carry.
+         */
+        public DpopProof boundTo(String otherAccessToken) {
+            this.hashedAccessToken = otherAccessToken;
+            return this;
+        }
+
+        public DpopProof type(String value) {
+            this.type = new JOSEObjectType(value);
+            return this;
+        }
+
+        public DpopProof withoutJti() {
+            this.withJti = false;
+            return this;
+        }
+
+        /**
+         * The same claims as {@link #sign()} in an unsigned JWT ({@code alg: none}).
+         */
+        public String unsigned() {
+            return new PlainJWT(claims()).serialize();
+        }
+
         public String sign() {
             try {
                 JWSHeader header = new JWSHeader.Builder(algorithm)
-                        .type(new JOSEObjectType("dpop+jwt"))
+                        .type(type)
                         .jwk(signingKey.toPublicJWK())
                         .build();
-                JWTClaimsSet claims = new JWTClaimsSet.Builder()
-                        .jwtID(UUID.randomUUID().toString())
-                        .claim("htm", method)
-                        .claim("htu", targetUri)
-                        .claim("ath", accessTokenHash(accessToken))
-                        .issueTime(new Date())
-                        .build();
-                SignedJWT proof = new SignedJWT(header, claims);
+                SignedJWT proof = new SignedJWT(header, claims());
                 proof.sign(signer(signingKey));
                 return proof.serialize();
             } catch (JOSEException exception) {
                 throw new IllegalStateException("Unable to sign the DPoP proof", exception);
             }
+        }
+
+        private JWTClaimsSet claims() {
+            return new JWTClaimsSet.Builder()
+                    .jwtID(withJti ? UUID.randomUUID().toString() : null)
+                    .claim("htm", method)
+                    .claim("htu", targetUri)
+                    .claim("ath", accessTokenHash(hashedAccessToken != null ? hashedAccessToken : accessToken))
+                    .issueTime(Date.from(issuedAt != null ? issuedAt : Instant.now()))
+                    .build();
         }
     }
 

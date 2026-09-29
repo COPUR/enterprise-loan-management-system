@@ -225,6 +225,104 @@ class ConsentApiSecurityIntegrationTest {
         assertProofRejected(accessToken, proof);
     }
 
+    /**
+     * Each case below changes one field of an otherwise valid token or proof and pins the OAuth error. The
+     * controls are Spring Security defaults (JwtTimestampValidator for the token; the DPoP proof validators for
+     * iat, ath, typ and jti), so these tests are the regression net if a custom decoder or proof verifier ever
+     * replaces them.
+     */
+    @Test
+    void rejectsExpiredToken() throws Exception {
+        assertTokenRejected(tokens.accessToken().expiresAt(Instant.now().minus(5, ChronoUnit.MINUTES)).sign());
+    }
+
+    @Test
+    void rejectsTokenNotYetValid() throws Exception {
+        assertTokenRejected(tokens.accessToken().notBefore(Instant.now().plus(5, ChronoUnit.MINUTES)).sign());
+    }
+
+    @Test
+    void rejectsStaleProofIat() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .issuedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .sign());
+    }
+
+    @Test
+    void rejectsFutureProofIat() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .issuedAt(Instant.now().plus(5, ChronoUnit.MINUTES))
+                .sign());
+    }
+
+    @Test
+    void acceptsProofIssuedWithinTheAllowedClockSkew() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        createConsent(uniqueCustomer(), "DPoP " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .issuedAt(Instant.now().minusSeconds(20))
+                .sign())
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void rejectsProofBoundToAnotherAccessToken() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+        String otherAccessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .boundTo(otherAccessToken)
+                .sign());
+    }
+
+    @Test
+    void rejectsProofWithJwtTyp() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).type("JWT").sign());
+    }
+
+    @Test
+    void rejectsProofWithoutJti() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).withoutJti().sign());
+    }
+
+    /**
+     * An unsigned proof passes DpopProofAlgorithmFilter (not a readable JWS) and is refused by Spring's proof
+     * decoder; regression guard for that division of work.
+     */
+    @Test
+    void rejectsUnsignedProof() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).unsigned());
+    }
+
+    @Test
+    void rejectsTwoDpopHeaders() throws Exception {
+        String customerId = uniqueCustomer();
+        String accessToken = tokens.accessToken().sign();
+
+        mockMvc.perform(post(CONSENTS_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
+                        .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                        .header("DPoP",
+                                tokens.proof("POST", CONSENTS_URL, accessToken).sign(),
+                                tokens.proof("POST", CONSENTS_URL, accessToken).sign())
+                        .content(consentPayload(customerId, FapiTestTokens.TPP_CLIENT)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(wwwAuthenticateError("invalid_request"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
+        assertThat(consentStore.findByCustomerId(customerId)).isEmpty();
+    }
+
     @Test
     void rejectsTokenWithWrongAudience() throws Exception {
         assertTokenRejected(tokens.accessToken().audience("another-resource-server").sign());
