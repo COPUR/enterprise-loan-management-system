@@ -51,6 +51,15 @@ existingSecret:
 
 networkPolicy:
   egressPorts: [443, 4318, 5432]
+  # The service validates DPoP-bound JWTs against OPENFINANCE_CA_OAUTH2_ISSUER_URI
+  # and fetches OIDC discovery and the JWKS at runtime, so the render fails
+  # without identity egress. The environment-owned values replace this RFC 5737
+  # documentation address with the approved identity provider CIDR, or list the
+  # identity provider namespace instead (deployment doc § 13). Never 0.0.0.0/0.
+  identityEgress:
+    required: true
+    cidrs:
+      - 192.0.2.10/32
 
 ingress:
   host: consent.open-finance.example.com

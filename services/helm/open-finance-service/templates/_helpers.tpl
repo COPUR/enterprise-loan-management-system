@@ -53,3 +53,56 @@ values-openshift.yaml cannot relax it. Call with
 {{- printf "%s:%s" .Values.image.repository .Values.image.tag -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Identity egress (DDD principles § 7 item 1 and § 8 item 8; deployment doc § 5
+and § 13). A release that validates JWTs against an OAuth 2.0 issuer fetches
+OIDC discovery and the JWKS at runtime, so a NetworkPolicy without an identity
+provider peer rejects every bearer token while the pods report Ready. The
+requirement is explicit (networkPolicy.identityEgress.required) or detected
+from an issuer or JWK set URI key in config or extraEnv. Returns "true" or
+"false".
+*/}}
+{{- define "open-finance-service.identityEgressRequired" -}}
+{{- $identity := .Values.networkPolicy.identityEgress | default dict -}}
+{{- $required := $identity.required | default false -}}
+{{- range $key, $value := .Values.config -}}
+{{- if and (regexMatch "(ISSUER_URI|JWK_SET_URI)$" (upper (toString $key))) (toString $value) -}}
+{{- $required = true -}}
+{{- end -}}
+{{- end -}}
+{{- range .Values.extraEnv -}}
+{{- if regexMatch "(ISSUER_URI|JWK_SET_URI)$" (upper (toString .name)) -}}
+{{- $required = true -}}
+{{- end -}}
+{{- end -}}
+{{- ternary "true" "false" (eq (toString $required) "true") -}}
+{{- end -}}
+
+{{/*
+Fails closed when identity egress is required but has no peer, and when a
+configured identity rule has no port (an empty port list admits every port).
+*/}}
+{{- define "open-finance-service.validateIdentityEgress" -}}
+{{- $identity := .Values.networkPolicy.identityEgress | default dict -}}
+{{- $peers := or $identity.namespaces $identity.cidrs -}}
+{{- if and (eq (include "open-finance-service.identityEgressRequired" .) "true") (not $peers) -}}
+{{- fail "networkPolicy.identityEgress needs namespaces or cidrs: this release validates JWTs against an OAuth 2.0 issuer and requires egress for OIDC discovery and JWKS (deployment doc section 13)" -}}
+{{- end -}}
+{{- if and $peers (not $identity.ports) -}}
+{{- fail "networkPolicy.identityEgress.ports must not be empty" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+One approved egress CIDR, quoted. A /0 prefix (0.0.0.0/0, ::/0) admits every
+address, so it fails the render even when schema validation is skipped
+(UAE-C36).
+*/}}
+{{- define "open-finance-service.approvedCidr" -}}
+{{- $cidr := toString . -}}
+{{- if regexMatch "/0+$" $cidr -}}
+{{- fail (printf "networkPolicy egress CIDR %s admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" $cidr) -}}
+{{- end -}}
+{{- $cidr | quote -}}
+{{- end -}}

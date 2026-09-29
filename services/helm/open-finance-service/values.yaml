@@ -111,12 +111,29 @@ networkPolicy:
     ports:
       - 53
       - 5353
+  # Neither list may be empty: an empty peer or port list would admit every
+  # destination or port on the rule, so the schema and the render reject it.
   egressNamespaces:
     - open-finance
     - observability
   egressPorts:
     - 443
     - 4318
+  # OIDC discovery and JWKS egress (DDD principles § 7 item 1 and § 8 item 8;
+  # deployment doc § 5 and § 13). A release that validates JWTs against an
+  # OAuth 2.0 issuer (required: true, or any config or extraEnv key ending in
+  # _ISSUER_URI or _JWK_SET_URI) must list the identity provider namespace(s)
+  # or approved CIDRs, or the render fails closed. additionalEgressCidrs does
+  # not satisfy it.
+  identityEgress:
+    required: false
+    namespaces: []
+    cidrs: []
+    ports:
+      - 443
+  # Approved external CIDRs, TCP 443. Every CIDR here and in
+  # identityEgress.cidrs must be specific: a /0 (0.0.0.0/0 or ::/0) fails the
+  # schema and the render (UAE-C36).
   additionalEgressCidrs: []
 
 observability:

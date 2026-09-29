@@ -226,6 +226,56 @@ for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
   done
 done
 
+# D10 (X-06, SEC-02): the services chart gets the provider's identity-egress
+# and CIDR controls. A release that validates JWTs against an OAuth 2.0 issuer
+# (any config or extraEnv key ending in _ISSUER_URI or _JWK_SET_URI, or
+# networkPolicy.identityEgress.required) fails closed without an identity
+# provider peer; additionalEgressCidrs does not satisfy it. A /0 CIDR, an empty
+# egress namespace list and an empty egress port list are rejected by the
+# schema and again by the template, because schema validation can be skipped;
+# a null removes the key, which only the template sees (DDD § 7 item 1, § 8
+# item 8; deployment doc § 5 and § 13; UAE-C36).
+SERVICES_IDENTITY_REQUIRED="networkPolicy.identityEgress needs namespaces or cidrs: this release validates JWTs against an OAuth 2.0 issuer and requires egress for OIDC discovery and JWKS (deployment doc section 13)"
+for schema_mode in "" "--skip-schema-validation"; do
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services identity egress fail-closed ${schema_mode:-with schema}" \
+    "${SERVICES_IDENTITY_REQUIRED}" \
+    --values "${CONSENT_VALUES}" ${schema_mode} \
+    --set-json 'networkPolicy.identityEgress.cidrs=[]' \
+    --set-json 'networkPolicy.additionalEgressCidrs=["198.51.100.0/28"]'
+  # The issuer key alone requires it, even when the explicit flag is off.
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services identity egress detected from the issuer ${schema_mode:-with schema}" \
+    "${SERVICES_IDENTITY_REQUIRED}" \
+    --values "${CONSENT_VALUES}" ${schema_mode} \
+    --set networkPolicy.identityEgress.required=false --set-json 'networkPolicy.identityEgress.cidrs=[]'
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services identity egress required by flag ${schema_mode:-with schema}" \
+    "${SERVICES_IDENTITY_REQUIRED}" \
+    --values "${ROOT_DIR}/services/${DEPLOYABLE_SERVICES[0]}/deploy/values.yaml" ${schema_mode} \
+    --set networkPolicy.identityEgress.required=true
+done
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services identity egress ports required" \
+  "networkPolicy.identityEgress.ports must not be empty" \
+  --values "${CONSENT_VALUES}" --skip-schema-validation --set-json 'networkPolicy.identityEgress.ports=[]'
+for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
+  for blanket_cidr in 0.0.0.0/0 ::/0; do
+    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
+      "at '/networkPolicy/${cidr_field//./\/}/0'" \
+      --values "${CONSENT_VALUES}" --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services no /0: template rejects ${cidr_field} ${blanket_cidr}" \
+      "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
+      --values "${CONSENT_VALUES}" --skip-schema-validation --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+  done
+done
+for egress_field in egressNamespaces egressPorts; do
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services ${egress_field} required: schema rejects []" \
+    "at '/networkPolicy/${egress_field}'" \
+    --values "${CONSENT_VALUES}" --set-json "networkPolicy.${egress_field}=[]"
+  for empty_egress in "--set-json=networkPolicy.${egress_field}=[]" "--set=networkPolicy.${egress_field}=null"; do
+    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services ${egress_field} required: template rejects ${empty_egress}" \
+      "networkPolicy.${egress_field} must not be empty" \
+      --values "${CONSENT_VALUES}" --skip-schema-validation "${empty_egress}"
+  done
+done
+
 # D10 (XD-08, XD-12): tenant.id and funds.reservationMode are required
 # environment values. The schema rejects a missing or malformed value, and the
 # template rejects it again because schema validation can be skipped. The
@@ -1008,6 +1058,19 @@ assertion("D10", "identity egress rendered") do |reasons|
     next reasons << "#{platform}: NetworkPolicy #{FULLNAME} is not rendered" unless policy
     unless (policy.dig("spec", "egress") || []).include?(IDENTITY_EGRESS_RULE)
       reasons << "#{platform}: NetworkPolicy #{FULLNAME} has no egress rule #{IDENTITY_EGRESS_RULE.inspect}"
+    end
+  end
+end
+
+# The consent release validates JWTs against its issuer, so its policy carries
+# the identity egress rule of deploy/values.yaml (the RFC 5737 placeholder
+# 192.0.2.10/32 on TCP 443) on both platforms.
+assertion("D10", "services identity egress rendered") do |reasons|
+  SERVICE_RENDERS.select { |name, _| name.start_with?("openfinance-consent-authorization-service-") }.each do |render, documents|
+    policy = resources(documents, "NetworkPolicy").first
+    next reasons << "#{render}: no NetworkPolicy rendered" unless policy
+    unless (policy.dig("spec", "egress") || []).include?(IDENTITY_EGRESS_RULE)
+      reasons << "#{render}: NetworkPolicy #{policy.dig('metadata', 'name')} has no egress rule #{IDENTITY_EGRESS_RULE.inspect}"
     end
   end
 end
