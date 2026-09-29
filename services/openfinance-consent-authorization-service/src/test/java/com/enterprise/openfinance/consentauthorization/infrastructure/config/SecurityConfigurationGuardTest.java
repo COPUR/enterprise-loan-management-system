@@ -44,15 +44,22 @@ class SecurityConfigurationGuardTest {
             context -> context.getEnvironment().getPropertySources()
                     .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
 
+    /**
+     * The internal JWT slice without the external Secret: the placeholder literal the lenient binder leaves behind
+     * must stop the context. The guard is the only content check (secret fields carry no bind-time pattern, see
+     * {@link SecretStartupFailureOutputTest}), so it is part of the slice.
+     */
     @Test
     void failsWhenSecretsUnset() {
         new ApplicationContextRunner()
                 .withInitializer(WITHOUT_OS_ENVIRONMENT)
                 .withInitializer(new ConfigDataApplicationContextInitializer())
-                .withUserConfiguration(InternalJwtConfiguration.class)
+                .withUserConfiguration(InternalJwtConfiguration.class, SecurityConfigurationGuard.class)
                 .run(context -> {
                     assertThat(context).hasFailed();
-                    assertThat(causeChainMessages(context.getStartupFailure())).contains("jwtHmacSecret");
+                    assertThat(causeChainMessages(context.getStartupFailure()))
+                            .contains("openfinance.internal.security.jwt-hmac-secret")
+                            .doesNotContain("${OPENFINANCE_INTERNAL_JWT_HMAC_SECRET}");
                 });
     }
 
@@ -72,7 +79,7 @@ class SecurityConfigurationGuardTest {
 
     @Test
     void acceptsCompleteExternallySuppliedConfiguration() {
-        assertThatCode(() -> guard(environment(VALID)).afterPropertiesSet()).doesNotThrowAnyException();
+        assertThatCode(() -> guard(environment(VALID)).verify()).doesNotThrowAnyException();
     }
 
     @ParameterizedTest(name = "{0} = [{1}]")
@@ -86,14 +93,39 @@ class SecurityConfigurationGuardTest {
         }
         SecurityConfigurationGuard guard = guard(environment(values));
 
-        assertThatThrownBy(guard::afterPropertiesSet)
+        assertThatThrownBy(guard::verify)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(key)
                 .satisfies(failure -> {
                     if (rejectedValue != null && !rejectedValue.isBlank()) {
-                        assertThat(failure.getMessage()).doesNotContain(rejectedValue);
+                        assertThat(failure.getMessage()).doesNotContain(rejectedValue.strip());
                     }
                 });
+    }
+
+    /**
+     * A value that is otherwise valid but carries surrounding whitespace or a control character, as a Secret
+     * created with {@code --from-file} or a wrapped {@code openssl rand -base64} does: refused, key named, value
+     * never echoed.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("valuesWithWhitespaceOrControlCharacters")
+    void failsOnSurroundingWhitespaceAndControlCharacters(String key, String variant, String rejectedValue) {
+        Map<String, String> values = new LinkedHashMap<>(VALID);
+        values.put(key, rejectedValue);
+
+        assertThatThrownBy(() -> guard(environment(values)).verify())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(key)
+                .satisfies(failure -> assertThat(failure.getMessage()).doesNotContain(VALID.get(key)));
+    }
+
+    @Test
+    void acceptsCommaSeparatedListsWithSpacesAfterTheSeparator() {
+        Map<String, String> values = new LinkedHashMap<>(VALID);
+        values.put("spring.security.oauth2.resourceserver.jwt.audiences", "consent-api, consent-api-secondary");
+
+        assertThatCode(() -> guard(environment(values)).verify()).doesNotThrowAnyException();
     }
 
     @Test
@@ -110,7 +142,7 @@ class SecurityConfigurationGuardTest {
         MockEnvironment embeddedFallback = environment(withoutDatasourceUrl);
 
         for (MockEnvironment environment : new MockEnvironment[]{h2Url, h2Driver, embeddedFallback}) {
-            assertThatThrownBy(() -> guard(environment).afterPropertiesSet())
+            assertThatThrownBy(() -> guard(environment).verify())
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("H2");
         }
@@ -123,7 +155,7 @@ class SecurityConfigurationGuardTest {
             environment.setProperty("spring.datasource.url", "jdbc:h2:mem:consentauth");
             environment.setActiveProfiles(profile);
 
-            assertThatCode(() -> guard(environment).afterPropertiesSet()).doesNotThrowAnyException();
+            assertThatCode(() -> guard(environment).verify()).doesNotThrowAnyException();
         }
     }
 
@@ -142,6 +174,20 @@ class SecurityConfigurationGuardTest {
         }
         cases.add(Arguments.of("spring.security.oauth2.resourceserver.jwt.audiences",
                 "consent-api,${OPENFINANCE_CA_OAUTH2_AUDIENCE}"));
+        return cases.build();
+    }
+
+    static Stream<Arguments> valuesWithWhitespaceOrControlCharacters() {
+        Stream.Builder<Arguments> cases = Stream.builder();
+        for (String key : SecurityConfigurationGuard.REQUIRED_VALUES) {
+            String valid = VALID.get(key);
+            cases.add(Arguments.of(key, "trailing newline", valid + "\n"));
+            cases.add(Arguments.of(key, "trailing CRLF", valid + "\r\n"));
+            cases.add(Arguments.of(key, "leading space", " " + valid));
+            cases.add(Arguments.of(key, "trailing space", valid + " "));
+            cases.add(Arguments.of(key, "embedded line break", valid.substring(0, 4) + "\n" + valid.substring(4)));
+            cases.add(Arguments.of(key, "embedded control character", valid.substring(0, 4) + "\u0007" + valid.substring(4)));
+        }
         return cases.build();
     }
 

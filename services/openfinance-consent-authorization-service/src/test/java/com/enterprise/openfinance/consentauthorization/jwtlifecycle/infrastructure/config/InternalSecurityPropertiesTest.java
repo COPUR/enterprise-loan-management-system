@@ -68,19 +68,34 @@ class InternalSecurityPropertiesTest {
                 .contains("jwtHmacSecret", "internalUsername", "internalPassword");
     }
 
+    /**
+     * Secret-bearing fields carry no content constraint: Spring Boot's bind-validation failure report prints the
+     * rejected value, so markers, placeholders, whitespace and control characters are refused by
+     * {@code SecurityConfigurationGuard}, which names keys only (outbox HLD section 18.3).
+     */
     @ParameterizedTest
     @ValueSource(strings = {
             "RUNTIME_MANAGED__USE_SYSTEM_SECRETS_API",
-            "RUNTIME_MANAGED_INTERNAL_PASSWORD",
             "${OPENFINANCE_INTERNAL_JWT_HMAC_SECRET}",
             "prefix-${OPENFINANCE_INTERNAL_PASSWORD}",
-            " "
+            "externally-supplied-signing-material-0123456789\n",
+            " externally-supplied-password"
     })
-    void rejectsRuntimeManagedMarkersAndUnresolvedPlaceholders(String committedValue) {
+    void secretFieldsHaveNoContentConstraintThatWouldEchoTheValue(String refusedByTheGuard) {
         InternalSecurityProperties properties = validProperties();
-        properties.setJwtHmacSecret(committedValue);
-        properties.setInternalUsername(committedValue);
-        properties.setInternalPassword(committedValue);
+        properties.setJwtHmacSecret(refusedByTheGuard);
+        properties.setInternalUsername(refusedByTheGuard);
+        properties.setInternalPassword(refusedByTheGuard);
+
+        assertThat(violatedFields(properties)).isEmpty();
+    }
+
+    @Test
+    void blankSecretsAreStillRejectedAtBindTime() {
+        InternalSecurityProperties properties = validProperties();
+        properties.setJwtHmacSecret(" ");
+        properties.setInternalUsername("");
+        properties.setInternalPassword("\t");
 
         assertThat(violatedFields(properties))
                 .containsExactlyInAnyOrder("jwtHmacSecret", "internalUsername", "internalPassword");

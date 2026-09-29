@@ -120,8 +120,12 @@ Internal OpenAPI contract:
 ## Configuration
 
 All runtime configuration comes from environment variables. Values marked **required** have no default. At
-startup the service refuses to run when any of them is missing or blank, is an unresolved `${...}` placeholder,
-or starts with `RUNTIME_MANAGED`, and it refuses an H2 datasource outside the `local` and `test` profiles.
+startup the service refuses to run when any of them is missing or blank, contains an unresolved `${...}`
+placeholder, starts with `RUNTIME_MANAGED`, has leading or trailing whitespace or contains a control character,
+and it refuses an H2 datasource outside the `local` and `test` profiles. The check runs before any bean is
+created, and the failure names the keys, never their values. A Secret created with `kubectl create secret
+--from-file` or from `openssl rand -base64` output keeps the trailing newline, so strip it (for example
+`openssl rand -base64 48 | tr -d '\n'`).
 
 Provision these from the service's External Secret: `OPENFINANCE_CA_DATASOURCE_USERNAME`,
 `OPENFINANCE_CA_DATASOURCE_PASSWORD`, `OPENFINANCE_INTERNAL_JWT_HMAC_SECRET` (at least 32 bytes),
