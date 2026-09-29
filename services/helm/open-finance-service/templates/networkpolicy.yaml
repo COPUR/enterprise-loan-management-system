@@ -24,7 +24,9 @@ spec:
         - protocol: TCP
           port: 8080
     {{- /* Only the monitoring namespaces scrape Actuator: on the management
-    port when one is set (XD-14), otherwise on port http. */}}
+    port when one is set (XD-14), otherwise on port http. An empty or null list
+    would render "from:" and admit every source. */}}
+    {{- if not .Values.networkPolicy.monitoringNamespaces }}{{ fail "networkPolicy.monitoringNamespaces must not be empty" }}{{ end }}
     - from:
         {{- range .Values.networkPolicy.monitoringNamespaces }}
         - namespaceSelector:

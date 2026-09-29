@@ -180,6 +180,20 @@ expect_render_failure "D3" "provider monitoring peers required: null with schema
   "${MONITORING_REQUIRED}" \
   --values "${VERIFY_VALUES}" --set 'networkPolicy.monitoringNamespaces=null'
 
+# The services chart admits Actuator (the consent management port 8081) only
+# from the monitoring namespaces (XD-14; UAE-C33), so the same guard applies.
+for empty_monitoring in "${EMPTY_MONITORING[@]}"; do
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D9" "services monitoring peers required: template rejects ${empty_monitoring}" \
+    "${MONITORING_REQUIRED}" \
+    --values "${CONSENT_VALUES}" --skip-schema-validation "${empty_monitoring}"
+done
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D9" "services monitoring peers required: schema rejects []" \
+  "at '/networkPolicy/monitoringNamespaces'" \
+  --values "${CONSENT_VALUES}" --set-json 'networkPolicy.monitoringNamespaces=[]'
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D9" "services monitoring peers required: null with schema" \
+  "${MONITORING_REQUIRED}" \
+  --values "${CONSENT_VALUES}" --set 'networkPolicy.monitoringNamespaces=null'
+
 # D10: the provider fetches OIDC discovery and the JWKS for identity.issuerUri,
 # so a render without identity egress fails closed, and additionalEgressCidrs
 # does not satisfy it. A /0 CIDR is rejected by the schema and again by the
