@@ -441,6 +441,8 @@ scripts/verify-open-finance-services.sh
 BUILD_IMAGES=true scripts/verify-open-finance-services.sh
 ```
 
+The Docker-backed suites are release evidence (XD-17): Consent Authorization's PostgreSQL `integrationTest` and the real-Redis and real-MongoDB container suites (`*ContainerIntegrationTest`) of Banking Metadata, Business Financial Data and Personal Financial Data. The gate fails when one of them has a skipped test or no report written by that run. With `CI=true` the suites fail, instead of being skipped, when Docker is unreachable: each service's GitLab `quality_gate` runs with a `docker:26.1.3-dind` service, and each Jenkinsfile exports `CI=true`, so its agent must provide Docker.
+
 Each deployable service uses the shared `services/helm/open-finance-service` chart and its own values file. Install each as a separate Helm release so upgrades, rollback, HPA, identity, Service DNS, and network policy remain independent:
 
 ```bash

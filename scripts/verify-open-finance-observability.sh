@@ -1104,6 +1104,41 @@ assertion("TRC-BLK-1", "provider durability suites gated") do |reasons|
     bullet.include?("integrationTest") && bullet.include?("skipped")
 end
 
+# TRC-BLK-2 (XD-17; UAE-C32; HLD § 23.1 Redis tests; deployment doc § 12 and
+# § 13): the Testcontainers suites of the standalone services are production
+# evidence. Their GitLab quality_gate has a Docker-in-Docker service, their
+# Jenkins pipeline exports CI=true (Jenkins does not set it), so a missing
+# Docker fails the suites instead of skipping them, and the services gate
+# requires docker-kind evidence from them: consent's PostgreSQL integrationTest
+# and the account-information services' container suites.
+CONTAINER_EVIDENCE_SERVICES = {
+  "openfinance-consent-authorization-service" => ["integrationTest", "TEST-*.xml"],
+  "openfinance-banking-metadata-service" => ["test", "TEST-*ContainerIntegrationTest.xml"],
+  "openfinance-business-financial-data-service" => ["test", "TEST-*ContainerIntegrationTest.xml"],
+  "openfinance-personal-financial-data-service" => ["test", "TEST-*ContainerIntegrationTest.xml"]
+}.freeze
+
+assertion("TRC-BLK-2", "service container suites gated") do |reasons|
+  gate = shell_commands(read(root, SERVICES_GATE))
+  CONTAINER_EVIDENCE_SERVICES.each do |service, (task, glob)|
+    gitlab = YAML.safe_load(read(root, "services/#{service}/.gitlab-ci.yml"), aliases: true) || {}
+    quality_gate = gitlab["quality_gate"] || {}
+    unless Array(quality_gate["services"]).any? { |entry| entry.to_s.match?(/\Adocker:[\w.]+-dind\z/) } &&
+           quality_gate.dig("variables", "DOCKER_HOST").to_s.start_with?("tcp://docker:")
+      reasons << "services/#{service}/.gitlab-ci.yml quality_gate has no docker:dind service with DOCKER_HOST tcp://docker:*"
+    end
+    jenkinsfile = read(root, "services/#{service}/Jenkinsfile")
+    environment = jenkinsfile[/environment\s*\{(.*?)\}/m, 1].to_s
+    reasons << "services/#{service}/Jenkinsfile does not export CI = 'true'" unless environment.match?(/^\s*CI\s*=\s*'true'\s*$/)
+    unless gate.match?(/^\s*#{Regexp.escape(service)}\) echo "#{task} #{Regexp.escape(glob)}[ "]/)
+      reasons << "#{SERVICES_GATE} container_evidence does not name #{service}'s #{task} #{glob}"
+    end
+  end
+  unless gate.match?(%r{^\s*require_test_evidence [^\n]*/build/test-results/\$evidence_task" "\$evidence_glob" docker\b})
+    reasons << "#{SERVICES_GATE} does not require docker-kind evidence from each service's container suites"
+  end
+end
+
 # MIN-D-OPS (K8S-02; deployment doc § 12): the deployment gate runs in CI, on
 # the Helm version it is verified with, not only by hand; a floating Helm
 # changes lint and render behaviour under the gate.

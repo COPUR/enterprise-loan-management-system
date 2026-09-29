@@ -224,12 +224,38 @@ require_test_evidence "provider durability suites (HLD § 23.2)" \
   PaymentIdempotencyBindingIntegrationTest IdempotencyLockMixedVersionRaceIntegrationTest \
   PaymentExecutionRetryRoutingIntegrationTest JdbcDltAuditTrailIntegrationTest
 
+# container_evidence <service> prints "<test task> <report glob> [required suite...]"
+# for a service with Docker-backed suites: Consent Authorization's PostgreSQL
+# integrationTest and the account-information services' real-Redis and
+# real-MongoDB container suites (HLD § 23.1 and § 23.2; XD-17; UAE-C32). A
+# skipped test in them is a missing proof, not a pass.
+container_evidence() {
+  case "$1" in
+    openfinance-consent-authorization-service) echo "integrationTest TEST-*.xml" ;;
+    openfinance-banking-metadata-service) echo "test TEST-*ContainerIntegrationTest.xml RealAdapterContainerIntegrationTest" ;;
+    openfinance-business-financial-data-service) echo "test TEST-*ContainerIntegrationTest.xml RealAdapterContainerIntegrationTest" ;;
+    openfinance-personal-financial-data-service) echo "test TEST-*ContainerIntegrationTest.xml RealAdapterContainerIntegrationTest" ;;
+  esac
+}
+
 for service in "${SERVICES[@]}"; do
   echo "==> Testing $service"
-  "$GRADLE" -p "$REPOSITORY_ROOT/services/$service" \
-    test --rerun jacocoTestCoverageVerification bootJar \
+  service_dir="$REPOSITORY_ROOT/services/$service"
+  evidence_task="" evidence_glob="" evidence_required=""
+  read -r evidence_task evidence_glob evidence_required <<<"$(container_evidence "$service")" || true
+  service_tasks=(test --rerun)
+  if [[ -n "$evidence_task" && "$evidence_task" != test ]]; then
+    service_tasks+=("$evidence_task" --rerun)
+  fi
+  "$GRADLE" -p "$service_dir" \
+    "${service_tasks[@]}" jacocoTestCoverageVerification bootJar \
     --no-daemon --no-configuration-cache
-  require_test_evidence "$service tests" "$REPOSITORY_ROOT/services/$service/build/test-results/test" "TEST-*.xml" local
+  require_test_evidence "$service tests" "$service_dir/build/test-results/test" "TEST-*.xml" local
+  if [[ -n "$evidence_task" ]]; then
+    # shellcheck disable=SC2086 # the required suite names are single words
+    require_test_evidence "$service container suites" \
+      "$service_dir/build/test-results/$evidence_task" "$evidence_glob" docker $evidence_required
+  fi
 done
 
 for service in "${PACKAGEABLE_SERVICES[@]}"; do
