@@ -3,23 +3,24 @@ package com.enterprise.openfinance.consentauthorization.jwtlifecycle.infrastruct
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
 
+/**
+ * Internal JWT lifecycle settings. The HMAC key and the internal client credentials have no built-in default.
+ * <p>
+ * The secret-bearing fields carry {@code @NotBlank} only, on purpose: when a field constraint fails, Spring Boot's
+ * startup failure report prints the rejected value, which would write the secret to stdout on every restart (outbox
+ * HLD section 18.3, no secrets in logs). Unresolved {@code ${...}} placeholders, {@code RUNTIME_MANAGED} markers,
+ * surrounding whitespace and control characters are refused by
+ * {@code com.enterprise.openfinance.consentauthorization.infrastructure.config.SecurityConfigurationGuard}, which
+ * names keys only.
+ */
 @Validated
 @ConfigurationProperties(prefix = "openfinance.internal.security")
 public class InternalSecurityProperties {
-
-    /**
-     * Rejects repository-committed markers and placeholders that the lenient configuration binder leaves
-     * unresolved when the backing environment variable is missing. Secrets have no built-in default.
-     */
-    static final String EXTERNALLY_SUPPLIED = "^(?!RUNTIME_MANAGED)(?![^$]*\\$\\{).+$";
-
-    static final String EXTERNALLY_SUPPLIED_MESSAGE = "must be supplied from the external secret store";
 
     @NotBlank
     private String issuer = "openfinance-internal-auth";
@@ -28,7 +29,6 @@ public class InternalSecurityProperties {
     private String audience = "openfinance-internal-clients";
 
     @NotBlank
-    @Pattern(regexp = EXTERNALLY_SUPPLIED, message = EXTERNALLY_SUPPLIED_MESSAGE)
     private String jwtHmacSecret;
 
     @NotNull
@@ -38,11 +38,9 @@ public class InternalSecurityProperties {
     private Duration allowedClockSkew = Duration.ofSeconds(30);
 
     @NotBlank
-    @Pattern(regexp = EXTERNALLY_SUPPLIED, message = EXTERNALLY_SUPPLIED_MESSAGE)
     private String internalUsername;
 
     @NotBlank
-    @Pattern(regexp = EXTERNALLY_SUPPLIED, message = EXTERNALLY_SUPPLIED_MESSAGE)
     private String internalPassword;
 
     @Min(1)

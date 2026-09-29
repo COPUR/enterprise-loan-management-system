@@ -14,16 +14,18 @@ import java.io.IOException;
 
 /**
  * Answers an authenticated Open Finance call that lacks the required scope with 403 and an
- * {@code insufficient_scope} DPoP challenge (RFC 6750 section 3.1, RFC 9449 section 7.1).
+ * {@code insufficient_scope} DPoP challenge (RFC 6750 section 3.1, RFC 9449 section 7.1) that advertises the
+ * configured proof algorithms.
  */
 public final class OpenFinanceAccessDeniedHandler implements AccessDeniedHandler {
 
-    static final String INSUFFICIENT_SCOPE_CHALLENGE = "DPoP error=\"insufficient_scope\", algs=\"PS256 ES256\"";
-
     private final ObjectMapper objectMapper;
+    private final String insufficientScopeChallenge;
 
-    public OpenFinanceAccessDeniedHandler(ObjectMapper objectMapper) {
+    public OpenFinanceAccessDeniedHandler(ObjectMapper objectMapper, DpopProofAlgorithms proofAlgorithms) {
         this.objectMapper = objectMapper;
+        this.insufficientScopeChallenge =
+                "DPoP error=\"insufficient_scope\", algs=\"" + proofAlgorithms.challengeValue() + "\"";
     }
 
     @Override
@@ -33,7 +35,7 @@ public final class OpenFinanceAccessDeniedHandler implements AccessDeniedHandler
             AccessDeniedException accessDeniedException
     ) throws IOException {
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, INSUFFICIENT_SCOPE_CHALLENGE);
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, insufficientScopeChallenge);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         ErrorResponse error = ErrorResponse.of(
                 "FORBIDDEN",

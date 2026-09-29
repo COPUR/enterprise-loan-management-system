@@ -1,8 +1,10 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.config;
 
-import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.EnvironmentAware;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
@@ -20,10 +22,21 @@ import java.util.stream.Stream;
  * Spring Boot binds configuration properties leniently: an unresolvable {@code ${VAR}} placeholder is kept as
  * literal text instead of failing startup. This guard closes that gap for the internal credentials, the
  * resource-server identity settings and the tenant, and it refuses an H2 datasource outside the {@code local}
- * and {@code test} profiles. Failure messages name the offending keys only and never echo values.
+ * and {@code test} profiles.
+ * <p>
+ * It is the only content check for secret-bearing values (outbox HLD section 18.3, DDD principles section 7
+ * item 6): a value is refused when it is missing or blank, contains an unresolved {@code ${} placeholder, starts
+ * with the {@code RUNTIME_MANAGED} marker, has leading or trailing whitespace (a Secret created with
+ * {@code --from-file} or a wrapped {@code openssl rand -base64} ends in a newline) or contains a control
+ * character. Failure messages name the offending keys only and never echo values; bind-time field constraints
+ * cannot give that guarantee, because Spring Boot's failure report prints the rejected value.
+ * <p>
+ * The check runs as a {@link BeanFactoryPostProcessor}, before any bean is created, so no secret consumer (the
+ * configuration-properties binding, the internal credential adapter behind the servlet filters that start with the
+ * web server, the JWT adapter) ever sees a refused value.
  */
 @Component
-public class SecurityConfigurationGuard implements InitializingBean {
+public class SecurityConfigurationGuard implements BeanFactoryPostProcessor, EnvironmentAware {
 
     static final List<String> REQUIRED_VALUES = List.of(
             "openfinance.internal.security.jwt-hmac-secret",
@@ -48,16 +61,35 @@ public class SecurityConfigurationGuard implements InitializingBean {
     private static final String PLACEHOLDER_PREFIX = "${";
     private static final String H2_DRIVER = "org.h2.Driver";
 
-    private final Environment environment;
-    private final Binder binder;
+    private Environment environment;
+    private Binder binder;
 
-    public SecurityConfigurationGuard(Environment environment) {
+    /**
+     * Used by the container, which supplies the environment through {@link #setEnvironment(Environment)}: a
+     * post-processor is created before constructor autowiring is available.
+     */
+    public SecurityConfigurationGuard() {
+    }
+
+    SecurityConfigurationGuard(Environment environment) {
+        setEnvironment(environment);
+    }
+
+    @Override
+    public void setEnvironment(Environment environment) {
         this.environment = environment;
         this.binder = Binder.get(environment);
     }
 
     @Override
-    public void afterPropertiesSet() {
+    public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
+        verify();
+    }
+
+    /**
+     * Fails with an {@link IllegalStateException} that names the offending keys, never their values.
+     */
+    void verify() {
         List<String> failures = new ArrayList<>();
 
         List<String> unsuppliedKeys = new ArrayList<>();
@@ -73,9 +105,9 @@ public class SecurityConfigurationGuard implements InitializingBean {
             }
         }
         if (!unsuppliedKeys.isEmpty()) {
-            failures.add("these keys are missing, blank, an unresolved ${...} placeholder or a RUNTIME_MANAGED "
-                    + "marker and must be supplied from the runtime environment or the external secret store: "
-                    + unsuppliedKeys);
+            failures.add("these keys are missing or blank, contain an unresolved ${...} placeholder, a "
+                    + "RUNTIME_MANAGED marker, leading or trailing whitespace or a control character, and must be "
+                    + "supplied from the runtime environment or the external secret store: " + unsuppliedKeys);
         }
 
         if (usesH2Datasource() && !environment.acceptsProfiles(Profiles.of("local", "test"))) {
@@ -101,7 +133,9 @@ public class SecurityConfigurationGuard implements InitializingBean {
 
     private static boolean isExternallySupplied(String value) {
         return StringUtils.hasText(value)
+                && value.equals(value.strip())
+                && value.chars().noneMatch(Character::isISOControl)
                 && !value.contains(PLACEHOLDER_PREFIX)
-                && !value.strip().startsWith(RUNTIME_MANAGED_MARKER);
+                && !value.startsWith(RUNTIME_MANAGED_MARKER);
     }
 }

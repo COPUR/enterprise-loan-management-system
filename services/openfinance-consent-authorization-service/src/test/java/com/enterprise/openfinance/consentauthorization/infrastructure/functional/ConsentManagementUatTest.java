@@ -159,7 +159,12 @@ class ConsentManagementUatTest {
     }
 
     @Test
-    void shouldReturnConflictForExpiredConsentAuthorizationAndPersistExpiredState() {
+    /**
+     * Over HTTP the GET derives the status at read time ({@code statusAt(now)}), so this journey proves what the
+     * PSU and TPP see, not what is stored; persisting EXPIRED is proven on PostgreSQL by
+     * {@code ConsentDurabilityPostgresIntegrationTest#authorizePastExpiryPersistsExpiredAndOneFactDespiteTheRejection}.
+     */
+    void shouldReturnConflictForExpiredConsentAuthorizationAndReportExpiredStatus() {
         String psuToken = tokens.psuAccessToken("CUST-UAT-1003").sign();
         Response created = asTpp("TPP-UAT-03", "POST", "/open-finance/v1/consents")
                 .body("""

@@ -4,12 +4,16 @@ import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.JWSSigner;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
@@ -42,6 +46,9 @@ public final class FapiTestTokens {
     public static final String TPP_CLIENT = "TPP-SEC-01";
     public static final String SCA_ACR = "urn:test:acr:sca";
 
+    private static final long TOKEN_LIFETIME_SECONDS = 300;
+    private static final JOSEObjectType DPOP_PROOF_TYPE = new JOSEObjectType("dpop+jwt");
+
     private final TestIssuerServer issuer;
     private final ECKey dpopKey;
 
@@ -66,8 +73,26 @@ public final class FapiTestTokens {
     }
 
     public static ECKey newDpopKey() {
+        return newDpopKey(Curve.P_256);
+    }
+
+    /**
+     * An EC proof key on the given curve (P-256 for ES256, P-384 for ES384, P-521 for ES512).
+     */
+    public static ECKey newDpopKey(Curve curve) {
         try {
-            return new ECKeyGenerator(Curve.P_256).keyID(UUID.randomUUID().toString()).generate();
+            return new ECKeyGenerator(curve).keyID(UUID.randomUUID().toString()).generate();
+        } catch (JOSEException exception) {
+            throw new IllegalStateException("Unable to generate a DPoP key", exception);
+        }
+    }
+
+    /**
+     * An RSA proof key, for the RS* and PS* proof algorithms.
+     */
+    public static RSAKey newRsaDpopKey() {
+        try {
+            return new RSAKeyGenerator(2048).keyID(UUID.randomUUID().toString()).generate();
         } catch (JOSEException exception) {
             throw new IllegalStateException("Unable to generate a DPoP key", exception);
         }
@@ -81,7 +106,10 @@ public final class FapiTestTokens {
         private String authorizedParty = TPP_CLIENT;
         private String acr;
         private boolean dpopBound = true;
+        private JWK confirmationKey = dpopKey;
         private JWSAlgorithm algorithm = JWSAlgorithm.PS256;
+        private Instant expiresAt;
+        private Instant notBefore;
 
         private AccessToken() {
         }
@@ -118,6 +146,28 @@ public final class FapiTestTokens {
 
         public AccessToken algorithm(JWSAlgorithm value) {
             this.algorithm = value;
+            return this;
+        }
+
+        /**
+         * Sets {@code exp} and moves {@code iat} with it (five minutes earlier), so the token stays well-formed
+         * ({@code iat} before {@code exp}) and only the expiry is under test.
+         */
+        public AccessToken expiresAt(Instant value) {
+            this.expiresAt = value;
+            return this;
+        }
+
+        public AccessToken notBefore(Instant value) {
+            this.notBefore = value;
+            return this;
+        }
+
+        /**
+         * Binds the token ({@code cnf.jkt}) to another proof key, for proofs signed with a different key type.
+         */
+        public AccessToken confirmationKey(JWK value) {
+            this.confirmationKey = value;
             return this;
         }
 
@@ -169,7 +219,8 @@ public final class FapiTestTokens {
         }
 
         private JWTClaimsSet claims() {
-            Instant now = Instant.now();
+            Instant expiry = expiresAt != null ? expiresAt : Instant.now().plusSeconds(TOKEN_LIFETIME_SECONDS);
+            Instant issued = expiry.minusSeconds(TOKEN_LIFETIME_SECONDS);
             try {
                 return new JWTClaimsSet.Builder()
                         .issuer(issuerValue)
@@ -179,11 +230,12 @@ public final class FapiTestTokens {
                         .claim("scope", scope)
                         .claim("acr", acr)
                         .claim("cnf", dpopBound
-                                ? Map.of("jkt", dpopKey.toPublicJWK().computeThumbprint().toString())
+                                ? Map.of("jkt", confirmationKey.toPublicJWK().computeThumbprint().toString())
                                 : null)
                         .jwtID(UUID.randomUUID().toString())
-                        .issueTime(Date.from(now))
-                        .expirationTime(Date.from(now.plusSeconds(300)))
+                        .issueTime(Date.from(issued))
+                        .expirationTime(Date.from(expiry))
+                        .notBeforeTime(notBefore == null ? null : Date.from(notBefore))
                         .build();
             } catch (JOSEException exception) {
                 throw new IllegalStateException("Unable to compute the DPoP key thumbprint", exception);
@@ -195,7 +247,12 @@ public final class FapiTestTokens {
         private String method;
         private String targetUri;
         private final String accessToken;
-        private ECKey signingKey = dpopKey;
+        private JWK signingKey = dpopKey;
+        private JWSAlgorithm algorithm = JWSAlgorithm.ES256;
+        private Instant issuedAt;
+        private String hashedAccessToken;
+        private JOSEObjectType type = DPOP_PROOF_TYPE;
+        private boolean withJti = true;
 
         private DpopProof(String method, String targetUri, String accessToken) {
             this.method = method;
@@ -213,31 +270,82 @@ public final class FapiTestTokens {
             return this;
         }
 
-        public DpopProof signingKey(ECKey value) {
+        public DpopProof signingKey(JWK value) {
             this.signingKey = value;
             return this;
         }
 
+        /**
+         * The proof's JWS algorithm (ES256 unless changed); it must suit the signing key's type and curve.
+         */
+        public DpopProof algorithm(JWSAlgorithm value) {
+            this.algorithm = value;
+            return this;
+        }
+
+        public DpopProof issuedAt(Instant value) {
+            this.issuedAt = value;
+            return this;
+        }
+
+        /**
+         * Puts another access token's hash in {@code ath}, as a proof minted for a different token would carry.
+         */
+        public DpopProof boundTo(String otherAccessToken) {
+            this.hashedAccessToken = otherAccessToken;
+            return this;
+        }
+
+        public DpopProof type(String value) {
+            this.type = new JOSEObjectType(value);
+            return this;
+        }
+
+        public DpopProof withoutJti() {
+            this.withJti = false;
+            return this;
+        }
+
+        /**
+         * The same claims as {@link #sign()} in an unsigned JWT ({@code alg: none}).
+         */
+        public String unsigned() {
+            return new PlainJWT(claims()).serialize();
+        }
+
         public String sign() {
             try {
-                JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256)
-                        .type(new JOSEObjectType("dpop+jwt"))
+                JWSHeader header = new JWSHeader.Builder(algorithm)
+                        .type(type)
                         .jwk(signingKey.toPublicJWK())
                         .build();
-                JWTClaimsSet claims = new JWTClaimsSet.Builder()
-                        .jwtID(UUID.randomUUID().toString())
-                        .claim("htm", method)
-                        .claim("htu", targetUri)
-                        .claim("ath", accessTokenHash(accessToken))
-                        .issueTime(new Date())
-                        .build();
-                SignedJWT proof = new SignedJWT(header, claims);
-                proof.sign(new ECDSASigner(signingKey));
+                SignedJWT proof = new SignedJWT(header, claims());
+                proof.sign(signer(signingKey));
                 return proof.serialize();
             } catch (JOSEException exception) {
                 throw new IllegalStateException("Unable to sign the DPoP proof", exception);
             }
         }
+
+        private JWTClaimsSet claims() {
+            return new JWTClaimsSet.Builder()
+                    .jwtID(withJti ? UUID.randomUUID().toString() : null)
+                    .claim("htm", method)
+                    .claim("htu", targetUri)
+                    .claim("ath", accessTokenHash(hashedAccessToken != null ? hashedAccessToken : accessToken))
+                    .issueTime(Date.from(issuedAt != null ? issuedAt : Instant.now()))
+                    .build();
+        }
+    }
+
+    private static JWSSigner signer(JWK key) throws JOSEException {
+        if (key instanceof ECKey ecKey) {
+            return new ECDSASigner(ecKey);
+        }
+        if (key instanceof RSAKey rsaKey) {
+            return new RSASSASigner(rsaKey);
+        }
+        throw new IllegalArgumentException("Unsupported DPoP key type " + key.getKeyType());
     }
 
     private static String accessTokenHash(String accessToken) {

@@ -27,13 +27,19 @@ Contract: `/api/openapi/consent-authorization-service.yaml`
 - The token must come from `OPENFINANCE_CA_OAUTH2_ISSUER_URI` (keys from its JWKS), name
   `OPENFINANCE_CA_OAUTH2_AUDIENCE`, be signed with an algorithm from `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS`
   (PS256 and ES256 by default) and carry the scope `OPENFINANCE_CA_REQUIRED_SCOPE`.
+- The proof must be signed with an algorithm from `OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS` (FAPI 2.0: PS256 and
+  ES256 by default); any other algorithm, RS256 included, is `401` with `error="invalid_dpop_proof"` before the
+  token or the consent is looked at. Every `WWW-Authenticate: DPoP` challenge advertises that set as `algs`.
 - The proof is checked for `htm`, `htu`, `iat`, `jti`, `ath` and the key binding. Behind the TLS-terminating edge,
   `OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY=native` makes `htu` match the public URL.
 - Residual risk (ADR-015 exception): the DPoP `jti` replay cache is per pod and no DPoP nonce is issued. The
   gateway's DPoP validation is the compensating control.
 
-A missing or invalid token is `401` with a `WWW-Authenticate: DPoP` challenge; a token without the required
-scope is `403`.
+A missing or invalid token or proof is `401` with a `WWW-Authenticate: DPoP` challenge; a token without the
+required scope is `403`. Both carry the JSON error body (`code` `UNAUTHORIZED` or `FORBIDDEN`, see below). The
+challenge names the OAuth error (`invalid_request`, `invalid_token`, `invalid_dpop_proof` or
+`insufficient_scope`; none when no credentials were sent) and the accepted proof algorithms (`algs`), and never
+carries an `error_description`, so validation detail such as "Jwt expired at ..." is not disclosed.
 
 ### Request context
 
@@ -120,8 +126,12 @@ Internal OpenAPI contract:
 ## Configuration
 
 All runtime configuration comes from environment variables. Values marked **required** have no default. At
-startup the service refuses to run when any of them is missing or blank, is an unresolved `${...}` placeholder,
-or starts with `RUNTIME_MANAGED`, and it refuses an H2 datasource outside the `local` and `test` profiles.
+startup the service refuses to run when any of them is missing or blank, contains an unresolved `${...}`
+placeholder, starts with `RUNTIME_MANAGED`, has leading or trailing whitespace or contains a control character,
+and it refuses an H2 datasource outside the `local` and `test` profiles. The check runs before any bean is
+created, and the failure names the keys, never their values. A Secret created with `kubectl create secret
+--from-file` or from `openssl rand -base64` output keeps the trailing newline, so strip it (for example
+`openssl rand -base64 48 | tr -d '\n'`).
 
 Provision these from the service's External Secret: `OPENFINANCE_CA_DATASOURCE_USERNAME`,
 `OPENFINANCE_CA_DATASOURCE_PASSWORD`, `OPENFINANCE_INTERNAL_JWT_HMAC_SECRET` (at least 32 bytes),
@@ -133,7 +143,8 @@ Provision these from the service's External Secret: `OPENFINANCE_CA_DATASOURCE_U
 |---|---|---|
 | `OPENFINANCE_CA_OAUTH2_ISSUER_URI` | **required** | Keycloak FAPI realm issuer; keys are read from its JWKS |
 | `OPENFINANCE_CA_OAUTH2_AUDIENCE` | **required** | Accepted audience(s), comma-separated |
-| `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS` | `PS256,ES256` | Accepted signature algorithms; override only for a controlled issuer migration |
+| `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS` | `PS256,ES256` | Accepted access-token signature algorithms; override only for a controlled issuer migration |
+| `OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS` | `PS256,ES256` | Accepted DPoP proof algorithms, advertised as `algs` (RSA or EC only); override only for a controlled client migration |
 | `OPENFINANCE_CA_REQUIRED_SCOPE` | **required** | Scope every consent API token must carry |
 | `OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS` | **required** | Client ids of the bank's own channel (PSU tokens) |
 | `OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR` | **required** | `acr` values that count as strong customer authentication |
@@ -263,6 +274,27 @@ startup. To run against PostgreSQL instead, start `postgres` from the repository
   evidence. CI agents running `check` need a Docker daemon (the GitLab quality gate uses a `docker:dind` service).
 - `test --tests '*ConsentAuthorizationOpenApiContractTest'` compares the implemented operations, headers and
   parameters with the canonical OpenAPI contract.
+
+## Known gaps
+
+Traceability items that this service does not close yet. Each has a target and an owner outside this change.
+
+- **Bearer in other OpenAPI contracts.** This contract declares `dpopAuth` as HTTP scheme `DPoP`, which is what
+  the service enforces (guardrails catalog section 2.B: DPoP token type for protected resource endpoints), and
+  `ConsentAuthorizationOpenApiContractTest` fails if it drifts. Ten other contracts under `api/openapi/` still
+  declare `dpopAuth` with `scheme: bearer`, each next to a separate `bearerAuth` scheme. The target is
+  `scheme: DPoP` in each, versioned under ADR-007 section Guardrails wherever the change breaks that service's
+  clients. The owners are those services' teams.
+- **Error responses still missing from the contract.** The contract lists 401 and 403 with `ErrorResponse` for
+  every operation, but not the 409 responses of authorize and revoke (`CONFLICT`, `CONCURRENT_MODIFICATION`),
+  the 400 responses of the operations other than create, or the 404 body. The OpenAPI owner adds them as backward
+  compatible additions.
+- **Authorization and revocation actors are not recorded.** A PSU revoke through the bank's channel and a TPP
+  revoke produce the same consent row and the same `ConsentRevoked` fact, and an authorization records no actor.
+  Outbox HLD section 17 (actor/workload identity), CMS HLD section 5 (`audit_trail.actor_id`) and TC-AUD-002/003
+  require that evidence. Backlog story: write an audit-trail record in the same transaction as the consent
+  change. It carries the actor type (PSU or TPP), the client id and a pseudonymous actor reference, never a raw
+  customer id. Add a Testcontainers test that tells a PSU revoke from a TPP revoke.
 
 ## Credential Handling and Data-at-Rest
 

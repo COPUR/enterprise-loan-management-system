@@ -49,9 +49,6 @@ class TransactionalBoundaryContractTest {
                 CreateConsentCommand.class, ConsentRequester.class), ConsentManagementService.class);
         assertReadWrite(method(ConsentManagementService.class, "revokeConsent",
                 String.class, String.class, ConsentRequester.class), ConsentManagementService.class);
-        // Joins the caller's transaction and takes a share lock, which a read-only transaction cannot render.
-        assertReadWrite(method(ConsentManagementService.class, "canIssueAuthorizationCode",
-                String.class, String.class, Set.class), ConsentManagementService.class);
         assertReadWrite(method(ConsentExpiryService.class, "expireNextDueConsent"), ConsentExpiryService.class);
         assertReadWrite(method(AuthorizationCodePkceService.class, "authorize", AuthorizeWithPkceCommand.class),
                 AuthorizationCodePkceService.class);
@@ -66,6 +63,21 @@ class TransactionalBoundaryContractTest {
         assertThat(authorize.rollbackOn(new ConsentAccessDeniedException()))
                 .as("a denied authorize changes nothing")
                 .isTrue();
+    }
+
+    /**
+     * The share lock that orders a code exchange against a concurrent revoke (UAE-C27) lasts only as long as the
+     * caller's transaction, so the check must join one and cannot start its own: a new caller without a
+     * transaction fails fast instead of silently reopening the revoke-versus-issue window. Read-write, because a
+     * read-only transaction cannot render the lock.
+     */
+    @Test
+    void authorizationCodeCheckRequiresTheCallersReadWriteTransaction() throws Exception {
+        TransactionAttribute attribute = attribute(method(ConsentManagementService.class, "canIssueAuthorizationCode",
+                String.class, String.class, Set.class), ConsentManagementService.class);
+
+        assertThat(attribute.getPropagationBehavior()).isEqualTo(TransactionAttribute.PROPAGATION_MANDATORY);
+        assertThat(attribute.isReadOnly()).isFalse();
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.enterprise.openfinance.consentauthorization.domain.port.in.ConsentMan
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -116,8 +117,12 @@ public class ConsentManagementService implements ConsentManagementUseCase {
      * Joins the caller's transaction and reads the consent under a share lock that lasts until that transaction
      * ends, so a concurrent revoke either commits first and is seen here, or waits until the caller has finished.
      * It never writes: a consent past its expiry is refused without persisting EXPIRED (the expiry sweep does that).
+     * <p>
+     * {@code MANDATORY}: a caller without a transaction fails fast. With {@code REQUIRED} it would get a transaction
+     * of its own that releases the lock on return and reopens the revoke-versus-issue window (UAE-C27).
      */
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public boolean canIssueAuthorizationCode(String consentId, String participantId, Set<String> requiredScopes) {
         if (consentId == null || consentId.isBlank() || participantId == null || participantId.isBlank()) {
             return false;

@@ -1,11 +1,18 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.integration;
 
 import com.enterprise.openfinance.consentauthorization.Application;
+import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
 import com.enterprise.openfinance.consentauthorization.support.FapiTestTokens;
 import com.enterprise.openfinance.consentauthorization.support.TestIssuerServer;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -25,7 +32,9 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -63,6 +72,8 @@ class ConsentApiSecurityIntegrationTest {
     private static final TestIssuerServer ISSUER = TestIssuerServer.shared();
     private static final String CONSENTS_PATH = "/open-finance/v1/consents";
     private static final String CONSENTS_URL = "http://localhost" + CONSENTS_PATH;
+    private static final String INVALID_PROOF_CHALLENGE = "DPoP error=\"invalid_dpop_proof\", algs=\"PS256 ES256\"";
+    private static final RSAKey RSA_PROOF_KEY = FapiTestTokens.newRsaDpopKey();
 
     @DynamicPropertySource
     static void issuer(DynamicPropertyRegistry registry) {
@@ -74,6 +85,9 @@ class ConsentApiSecurityIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ConsentStore consentStore;
 
     private final FapiTestTokens tokens = new FapiTestTokens(ISSUER);
 
@@ -90,15 +104,16 @@ class ConsentApiSecurityIntegrationTest {
     void rejectsRequestWithoutAccessToken() throws Exception {
         createConsent(null, null)
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("DPoP")))
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "DPoP algs=\"PS256 ES256\""))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
     }
 
     @Test
     void rejectsForgedTokenWithValidLookingDPoPPrefix() throws Exception {
         createConsent("DPoP forged", "x")
                 .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_token"));
+                .andExpect(wwwAuthenticateError("invalid_token"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
     }
 
     @Test
@@ -132,9 +147,64 @@ class ConsentApiSecurityIntegrationTest {
                 .signingKey(FapiTestTokens.newDpopKey())
                 .sign();
 
-        createConsent("DPoP " + accessToken, proof)
+        assertProofRejected(accessToken, proof);
+    }
+
+    /**
+     * FAPI 2.0 (guardrails catalog section 2.A, XD-15): a proof signed with any algorithm outside the configured
+     * PS256/ES256 set is refused before the access token or the consent is touched, even when it is otherwise
+     * valid and bound to a valid PS256 access token. ES256K and EdDSA are covered by DpopProofAlgorithmFilterTest:
+     * the JDK cannot sign secp256k1 or Ed25519 proofs for this test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("proofAlgorithmsOutsideTheFapiSet")
+    void rejectsProofSignedWithAlgorithmOutsideTheConfiguredSet(JWSAlgorithm algorithm, JWK proofKey)
+            throws Exception {
+        String customerId = uniqueCustomer();
+        String accessToken = tokens.accessToken().confirmationKey(proofKey).sign();
+        String proof = tokens.proof("POST", CONSENTS_URL, accessToken)
+                .signingKey(proofKey)
+                .algorithm(algorithm)
+                .sign();
+
+        createConsent(customerId, "DPoP " + accessToken, proof)
                 .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, INVALID_PROOF_CHALLENGE))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        assertThat(consentStore.findByCustomerId(customerId)).as("no consent is written").isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("proofAlgorithmsInTheFapiSet")
+    void acceptsProofSignedWithConfiguredAlgorithm(JWSAlgorithm algorithm, JWK proofKey) throws Exception {
+        String customerId = uniqueCustomer();
+        String accessToken = tokens.accessToken().confirmationKey(proofKey).sign();
+        String proof = tokens.proof("POST", CONSENTS_URL, accessToken)
+                .signingKey(proofKey)
+                .algorithm(algorithm)
+                .sign();
+
+        createConsent(customerId, "DPoP " + accessToken, proof)
+                .andExpect(status().isCreated());
+        assertThat(consentStore.findByCustomerId(customerId)).hasSize(1);
+    }
+
+    static Stream<Arguments> proofAlgorithmsOutsideTheFapiSet() {
+        return Stream.of(
+                Arguments.of(JWSAlgorithm.RS256, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.RS384, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.RS512, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.PS384, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.PS512, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.ES384, FapiTestTokens.newDpopKey(Curve.P_384)),
+                Arguments.of(JWSAlgorithm.ES512, FapiTestTokens.newDpopKey(Curve.P_521)));
+    }
+
+    static Stream<Arguments> proofAlgorithmsInTheFapiSet() {
+        return Stream.of(
+                Arguments.of(JWSAlgorithm.PS256, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.ES256, FapiTestTokens.newDpopKey(Curve.P_256)));
     }
 
     @Test
@@ -142,9 +212,7 @@ class ConsentApiSecurityIntegrationTest {
         String accessToken = tokens.accessToken().sign();
         String proof = tokens.proof("POST", CONSENTS_URL, accessToken).method("GET").sign();
 
-        createConsent("DPoP " + accessToken, proof)
-                .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+        assertProofRejected(accessToken, proof);
     }
 
     @Test
@@ -154,9 +222,105 @@ class ConsentApiSecurityIntegrationTest {
                 .targetUri("https://consent.open-finance.example.com" + CONSENTS_PATH)
                 .sign();
 
-        createConsent("DPoP " + accessToken, proof)
+        assertProofRejected(accessToken, proof);
+    }
+
+    /**
+     * Each case below changes one field of an otherwise valid token or proof and pins the OAuth error. The
+     * controls are Spring Security defaults (JwtTimestampValidator for the token; the DPoP proof validators for
+     * iat, ath, typ and jti), so these tests are the regression net if a custom decoder or proof verifier ever
+     * replaces them.
+     */
+    @Test
+    void rejectsExpiredToken() throws Exception {
+        assertTokenRejected(tokens.accessToken().expiresAt(Instant.now().minus(5, ChronoUnit.MINUTES)).sign());
+    }
+
+    @Test
+    void rejectsTokenNotYetValid() throws Exception {
+        assertTokenRejected(tokens.accessToken().notBefore(Instant.now().plus(5, ChronoUnit.MINUTES)).sign());
+    }
+
+    @Test
+    void rejectsStaleProofIat() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .issuedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .sign());
+    }
+
+    @Test
+    void rejectsFutureProofIat() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .issuedAt(Instant.now().plus(5, ChronoUnit.MINUTES))
+                .sign());
+    }
+
+    @Test
+    void acceptsProofIssuedWithinTheAllowedClockSkew() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        createConsent(uniqueCustomer(), "DPoP " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .issuedAt(Instant.now().minusSeconds(20))
+                .sign())
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void rejectsProofBoundToAnotherAccessToken() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+        String otherAccessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken)
+                .boundTo(otherAccessToken)
+                .sign());
+    }
+
+    @Test
+    void rejectsProofWithJwtTyp() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).type("JWT").sign());
+    }
+
+    @Test
+    void rejectsProofWithoutJti() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).withoutJti().sign());
+    }
+
+    /**
+     * An unsigned proof passes DpopProofAlgorithmFilter (not a readable JWS) and is refused by Spring's proof
+     * decoder; regression guard for that division of work.
+     */
+    @Test
+    void rejectsUnsignedProof() throws Exception {
+        String accessToken = tokens.accessToken().sign();
+
+        assertProofRejected(accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).unsigned());
+    }
+
+    @Test
+    void rejectsTwoDpopHeaders() throws Exception {
+        String customerId = uniqueCustomer();
+        String accessToken = tokens.accessToken().sign();
+
+        mockMvc.perform(post(CONSENTS_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
+                        .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                        .header("DPoP",
+                                tokens.proof("POST", CONSENTS_URL, accessToken).sign(),
+                                tokens.proof("POST", CONSENTS_URL, accessToken).sign())
+                        .content(consentPayload(customerId, FapiTestTokens.TPP_CLIENT)))
                 .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+                .andExpect(wwwAuthenticateError("invalid_request"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
+        assertThat(consentStore.findByCustomerId(customerId)).isEmpty();
     }
 
     @Test
@@ -191,7 +355,7 @@ class ConsentApiSecurityIntegrationTest {
         createConsent("DPoP " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).sign())
                 .andExpect(status().isForbidden())
                 .andExpect(wwwAuthenticateError("insufficient_scope"))
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(jsonErrorBody("FORBIDDEN"));
     }
 
     @Test
@@ -201,9 +365,7 @@ class ConsentApiSecurityIntegrationTest {
 
         createConsent("DPoP " + accessToken, proof)
                 .andExpect(status().isCreated());
-        createConsent("DPoP " + accessToken, proof)
-                .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+        assertProofRejected(accessToken, proof);
     }
 
     @Test
@@ -460,22 +622,26 @@ class ConsentApiSecurityIntegrationTest {
     private void assertTokenRejected(String accessToken) throws Exception {
         createConsent("DPoP " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).sign())
                 .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_token"));
+                .andExpect(wwwAuthenticateError("invalid_token"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
+    }
+
+    private void assertProofRejected(String accessToken, String proof) throws Exception {
+        createConsent("DPoP " + accessToken, proof)
+                .andExpect(status().isUnauthorized())
+                .andExpect(wwwAuthenticateError("invalid_dpop_proof"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
     }
 
     private ResultActions createConsent(String authorization, String proof) throws Exception {
+        return createConsent("CUST-SEC-001", authorization, proof);
+    }
+
+    private ResultActions createConsent(String customerId, String authorization, String proof) throws Exception {
         MockHttpServletRequestBuilder request = post(CONSENTS_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
-                .content("""
-                        {
-                          "customerId": "CUST-SEC-001",
-                          "participantId": "TPP-SEC-01",
-                          "scopes": ["ReadAccounts"],
-                          "purpose": "Security integration test",
-                          "expiresAt": "%s"
-                        }
-                        """.formatted(Instant.now().plus(2, ChronoUnit.DAYS)));
+                .content(consentPayload(customerId, FapiTestTokens.TPP_CLIENT));
         if (authorization != null) {
             request.header(HttpHeaders.AUTHORIZATION, authorization);
         }
@@ -485,8 +651,24 @@ class ConsentApiSecurityIntegrationTest {
         return mockMvc.perform(request);
     }
 
+    /**
+     * The whole challenge: the OAuth error code and the configured proof algorithms, never an
+     * {@code error_description} that would leak validation detail (README error contract, guardrails section 2.B).
+     */
     private static ResultMatcher wwwAuthenticateError(String error) {
         return header().string(HttpHeaders.WWW_AUTHENTICATE,
-                allOf(startsWith("DPoP"), containsString("error=\"" + error + "\"")));
+                "DPoP error=\"" + error + "\", algs=\"PS256 ES256\"");
+    }
+
+    /**
+     * The consent API's JSON error body, which every 401 and 403 carries (README section Validation and errors).
+     */
+    private static ResultMatcher jsonErrorBody(String code) {
+        return result -> {
+            content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON).match(result);
+            jsonPath("$.code").value(code).match(result);
+            jsonPath("$.message").isNotEmpty().match(result);
+            jsonPath("$.interactionId").isNotEmpty().match(result);
+        };
     }
 }

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -84,6 +85,7 @@ class JwtConsentRequesterMapperTest {
 
     private static ResourceServerAccessProperties properties(String customerClaim, String participantClaim,
                                                              Set<String> firstPartyClients, Set<String> acr) {
-        return new ResourceServerAccessProperties("consents", customerClaim, participantClaim, firstPartyClients, acr);
+        return new ResourceServerAccessProperties(
+                "consents", customerClaim, participantClaim, firstPartyClients, acr, List.of("PS256", "ES256"));
     }
 }

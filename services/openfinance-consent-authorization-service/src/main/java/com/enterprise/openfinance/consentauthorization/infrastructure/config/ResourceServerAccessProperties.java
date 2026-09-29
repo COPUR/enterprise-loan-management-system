@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -22,6 +23,8 @@ import java.util.Set;
  * @param firstPartyClientIds  client ids of the bank's own consent channels
  * @param authorizeRequiredAcr {@code acr} values that prove strong customer authentication; authorizing a
  *                             consent requires one of them
+ * @param dpopProofAlgorithms  JWS algorithms accepted for DPoP proofs and advertised as {@code algs}; FAPI 2.0
+ *                             PS256 and ES256 unless changed for a controlled client migration (RSA and EC only)
  */
 @Validated
 @ConfigurationProperties(prefix = "openfinance.security.resource-server")
@@ -30,12 +33,14 @@ public record ResourceServerAccessProperties(
         @DefaultValue("sub") @NotBlank String customerIdClaim,
         @DefaultValue("azp") @NotBlank String participantIdClaim,
         @DefaultValue Set<String> firstPartyClientIds,
-        @DefaultValue Set<String> authorizeRequiredAcr
+        @DefaultValue Set<String> authorizeRequiredAcr,
+        @DefaultValue({"PS256", "ES256"}) List<String> dpopProofAlgorithms
 ) {
 
     public ResourceServerAccessProperties {
         firstPartyClientIds = Set.copyOf(firstPartyClientIds);
         authorizeRequiredAcr = Set.copyOf(authorizeRequiredAcr);
+        dpopProofAlgorithms = List.copyOf(dpopProofAlgorithms);
     }
 
     public String requiredAuthority() {

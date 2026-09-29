@@ -5,6 +5,8 @@ import com.enterprise.openfinance.consentauthorization.domain.command.CreateCons
 import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAuthorizationCodeCommand;
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentEventType;
 import com.enterprise.openfinance.consentauthorization.domain.event.ConsentLifecycleEvent;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthError;
+import com.enterprise.openfinance.consentauthorization.domain.exception.OAuthGrantException;
 import com.enterprise.openfinance.consentauthorization.domain.model.Consent;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentRequester;
 import com.enterprise.openfinance.consentauthorization.domain.model.ConsentStatus;
@@ -15,7 +17,6 @@ import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthor
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentEventPort;
 import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.ConsentExceptionHandler;
-import com.enterprise.openfinance.consentauthorization.infrastructure.rest.OAuthException;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.ErrorResponse;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.model.InternalTokenSession;
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.port.out.InternalTokenSessionPort;
@@ -301,6 +302,34 @@ class ConsentDurabilityPostgresIntegrationTest {
         assertThat(expiredEventId(reloaded)).isEqualTo(expiredEventId(created));
     }
 
+    /**
+     * XD-16: an authorize attempt past expiry persists EXPIRED and its deterministic ConsentExpired fact, then reports
+     * the rejection; noRollbackFor keeps both. The sweep is disabled in this context, so only the authorize path can
+     * have written them, and the row is read over JDBC rather than through the adapter's mapping.
+     */
+    @Test
+    void authorizePastExpiryPersistsExpiredAndOneFactDespiteTheRejection() {
+        String customerId = "CUST-AUTHORIZE-EXPIRED";
+        Consent consent = consentManagement.createConsent(command(customerId), REGULATED_TPP);
+        moveExpiryIntoThePast(consent.getConsentId());
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            assertThatThrownBy(() -> consentManagement.authorizeConsent(consent.getConsentId(), psu(customerId)))
+                    .isExactlyInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("expired");
+        }
+
+        assertThat(storedStatus(consent.getConsentId())).as("the EXPIRED transition is committed").isEqualTo("EXPIRED");
+        Consent expired = consentStore.findById(consent.getConsentId()).orElseThrow();
+        assertThat(jdbc.queryForList(
+                "select id from consent_authorization.event_outbox where aggregate_id = ? "
+                        + "and event_type = 'ConsentExpired'",
+                java.util.UUID.class,
+                consent.getConsentId()))
+                .as("exactly one ConsentExpired fact, with the id derived from consentId, EXPIRED and expiresAt")
+                .containsExactly(ConsentLifecycleEvent.expired(expired).eventId());
+    }
+
     @Test
     void authorizeAndSweepRaceNeverReturns5xx() throws Exception {
         Consent consent = consentManagement.createConsent(command("CUST-SWEEP-RACE"), REGULATED_TPP);
@@ -382,6 +411,23 @@ class ConsentDurabilityPostgresIntegrationTest {
         assertThat(count("event_outbox")).isOne();
     }
 
+    /**
+     * The authorization-code check holds its share lock until the caller's transaction ends, so it refuses to run
+     * without one rather than taking and releasing the lock inside a transaction of its own.
+     */
+    @Test
+    void authorizationCodeCheckRefusesToRunOutsideTheCallersTransaction() {
+        Consent consent = authorizedConsent("CUST-MANDATORY-TX");
+        Set<String> scopes = Set.of("READACCOUNTS");
+
+        assertThatThrownBy(() -> consentManagement.canIssueAuthorizationCode(
+                consent.getConsentId(), "TPP-REGULATED", scopes))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        Boolean insideTransaction = transactions.execute(status -> consentManagement.canIssueAuthorizationCode(
+                consent.getConsentId(), "TPP-REGULATED", scopes));
+        assertThat(insideTransaction).isTrue();
+    }
+
     @Test
     void revokedConsentBlocksOutstandingAuthorizationCode() throws Exception {
         Consent consent = authorizedConsent("CUST-REVOKED-CODE");
@@ -390,8 +436,8 @@ class ConsentDurabilityPostgresIntegrationTest {
         consentManagement.revokeConsent(consent.getConsentId(), "Customer request", psu("CUST-REVOKED-CODE"));
 
         assertThatThrownBy(() -> pkceAuthorization.exchange(exchangeCommand(code)))
-                .isInstanceOfSatisfying(OAuthException.class,
-                        refused -> assertThat(refused.getError()).isEqualTo("invalid_grant"));
+                .isInstanceOfSatisfying(OAuthGrantException.class,
+                        refused -> assertThat(refused.getError()).isEqualTo(OAuthError.INVALID_GRANT));
         assertThat(consumed(code)).as("the refused code is not consumed").isFalse();
     }
 
@@ -421,8 +467,8 @@ class ConsentDurabilityPostgresIntegrationTest {
                 Throwable failure = catchThrowable(() -> exchange.get(30, TimeUnit.SECONDS));
 
                 assertThat(failure).isInstanceOf(ExecutionException.class);
-                assertThat(failure.getCause()).isInstanceOfSatisfying(OAuthException.class,
-                        refused -> assertThat(refused.getError()).isEqualTo("invalid_grant"));
+                assertThat(failure.getCause()).isInstanceOfSatisfying(OAuthGrantException.class,
+                        refused -> assertThat(refused.getError()).isEqualTo(OAuthError.INVALID_GRANT));
             } finally {
                 releaseRevoke.countDown();
             }
@@ -623,7 +669,7 @@ class ConsentDurabilityPostgresIntegrationTest {
         try {
             pkceAuthorization.exchange(command);
             return true;
-        } catch (OAuthException exception) {
+        } catch (OAuthGrantException exception) {
             assertThat(exception.getMessage()).contains("already been consumed");
             return false;
         }

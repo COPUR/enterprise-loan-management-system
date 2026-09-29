@@ -106,11 +106,13 @@ class ConsentManagementServiceTest {
         ), tpp("TPP-01"));
 
         clock.setInstant(NOW.plusSeconds(31));
+        int savesBefore = store.saves();
 
         assertThatThrownBy(() -> service.authorizeConsent(created.getConsentId(), psu("CUST-3002")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("expired");
 
+        assertThat(store.saves()).as("the EXPIRED transition is saved before the rejection").isEqualTo(savesBefore + 1);
         Consent persisted = store.findById(created.getConsentId()).orElseThrow();
         assertThat(persisted.getStatus()).isEqualTo(ConsentStatus.EXPIRED);
     }
@@ -395,6 +397,11 @@ class ConsentManagementServiceTest {
         return new ConsentRequester(customerId, "consent-portal", true, true);
     }
 
+    /**
+     * Stores and hands out snapshots, like the JPA adapter's detached copies: the service's aggregate is never the
+     * stored one, so a state change reaches the store only through {@link #save(Consent)} (Khorikov: a fake must
+     * not share mutable state with the system under test).
+     */
     private static final class InMemoryStore implements ConsentStore {
         private final ConcurrentHashMap<String, Consent> data = new ConcurrentHashMap<>();
         private final AtomicInteger saves = new AtomicInteger();
@@ -405,8 +412,27 @@ class ConsentManagementServiceTest {
         @Override
         public Consent save(Consent consent) {
             saves.incrementAndGet();
-            data.put(consent.getConsentId(), consent);
-            return consent;
+            data.put(consent.getConsentId(), snapshot(consent));
+            return snapshot(consent);
+        }
+
+        private static Consent snapshot(Consent consent) {
+            return Consent.restore(
+                    consent.getConsentId(),
+                    consent.getCustomerId(),
+                    consent.getParticipantId(),
+                    Set.copyOf(consent.getScopes()),
+                    consent.getPurpose(),
+                    consent.getCreatedAt(),
+                    consent.getExpiresAt(),
+                    consent.getStatus(),
+                    consent.getAuthorizedAt(),
+                    consent.getRevokedAt(),
+                    consent.getRevocationReason());
+        }
+
+        private Optional<Consent> stored(String consentId) {
+            return Optional.ofNullable(data.get(consentId)).map(InMemoryStore::snapshot);
         }
 
         int saves() {
@@ -428,19 +454,19 @@ class ConsentManagementServiceTest {
         @Override
         public Optional<Consent> findById(String consentId) {
             plainReads.incrementAndGet();
-            return Optional.ofNullable(data.get(consentId));
+            return stored(consentId);
         }
 
         @Override
         public Optional<Consent> findByIdForUpdate(String consentId) {
             lockingReads.incrementAndGet();
-            return Optional.ofNullable(data.get(consentId));
+            return stored(consentId);
         }
 
         @Override
         public Optional<Consent> findByIdForShare(String consentId) {
             shareReads.incrementAndGet();
-            return Optional.ofNullable(data.get(consentId));
+            return stored(consentId);
         }
 
         @Override
@@ -453,7 +479,7 @@ class ConsentManagementServiceTest {
             List<Consent> consents = new ArrayList<>();
             for (Consent consent : data.values()) {
                 if (customerId.equals(consent.getCustomerId())) {
-                    consents.add(consent);
+                    consents.add(snapshot(consent));
                 }
             }
             return consents;
