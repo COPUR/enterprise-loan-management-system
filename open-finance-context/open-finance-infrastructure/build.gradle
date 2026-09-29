@@ -304,7 +304,24 @@ performanceTest {
     ]
 }
 
+// Durability evidence gate (XD-17, UAE-C32; DDD principles section 10, HLD section 23.2): the
+// Testcontainers PostgreSQL and embedded-Kafka suites run under `check`, and every coverage gate
+// (jacocoTestCoverageVerification and validateBankingTestCoverage, which reads the jacocoTestReport
+// XML) depends on them and merges their execution data, so no gate can pass while the durability
+// proof is absent. RequireDockerInCi fails these suites, rather than skipping them, when CI=true.
+tasks.named('check') {
+    dependsOn testing.suites.integrationTest
+}
+
+// Unit and integration execution data only, each declared with its producing task.
+jacocoTestReport {
+    dependsOn testing.suites.integrationTest
+    executionData(tasks.named('test').get(), tasks.named('integrationTest').get())
+}
+
 jacocoTestCoverageVerification {
+    dependsOn testing.suites.integrationTest
+    executionData(tasks.named('test').get(), tasks.named('integrationTest').get())
     violationRules {
         rule {
             limit {
