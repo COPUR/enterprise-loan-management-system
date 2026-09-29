@@ -62,12 +62,14 @@ PROMTOOL_RULE_TESTS=(
   rules/tests/open-finance-alerts.test.yml
 )
 
-# Containers started by the exporter scrape probe; only these are removed.
+# Containers started by the gate's probes; only these are removed. -v also
+# removes their anonymous volumes (the PostgreSQL and Debezium images declare
+# VOLUMEs), so repeated runs do not fill the Docker disk.
 GATE_CONTAINERS=()
 
 cleanup() {
   if [[ "${#GATE_CONTAINERS[@]}" -gt 0 ]]; then
-    docker rm -f "${GATE_CONTAINERS[@]}" >/dev/null 2>&1 || true
+    docker rm -f -v "${GATE_CONTAINERS[@]}" >/dev/null 2>&1 || true
   fi
   rm -rf "${WORK_DIR}"
 }
