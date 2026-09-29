@@ -173,7 +173,11 @@ components:
   securitySchemes:
     dpopAuth:
       type: http
-      scheme: bearer
+      scheme: DPoP
+      description: >-
+        FAPI 2.0 sender-constrained access token (RFC 9449). Send `Authorization: DPoP <access-token>` and a
+        `DPoP` proof bound to the token (`cnf.jkt`, `ath`), signed with an algorithm the `WWW-Authenticate`
+        challenge lists in `algs` (PS256 and ES256 by default). The Bearer scheme is rejected with 401.
   schemas:
     ConsentCreateRequest:
       type: object

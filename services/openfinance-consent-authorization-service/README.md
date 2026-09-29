@@ -275,6 +275,23 @@ startup. To run against PostgreSQL instead, start `postgres` from the repository
 - `test --tests '*ConsentAuthorizationOpenApiContractTest'` compares the implemented operations, headers and
   parameters with the canonical OpenAPI contract.
 
+## Known gaps
+
+Traceability items that this service does not close yet. Each has a target and an owner outside this change.
+
+- **Bearer in other OpenAPI contracts.** This contract declares `dpopAuth` as HTTP scheme `DPoP`, which is what
+  the service enforces (guardrails catalog section 2.B: DPoP token type for protected resource endpoints), and
+  `ConsentAuthorizationOpenApiContractTest` fails if it drifts. Ten other contracts under `api/openapi/` still
+  declare `dpopAuth` with `scheme: bearer`, each next to a separate `bearerAuth` scheme. The target is
+  `scheme: DPoP` in each, versioned under ADR-007 section Guardrails wherever the change breaks that service's
+  clients. The owners are those services' teams.
+- **Authorization and revocation actors are not recorded.** A PSU revoke through the bank's channel and a TPP
+  revoke produce the same consent row and the same `ConsentRevoked` fact, and an authorization records no actor.
+  Outbox HLD section 17 (actor/workload identity), CMS HLD section 5 (`audit_trail.actor_id`) and TC-AUD-002/003
+  require that evidence. Backlog story: write an audit-trail record in the same transaction as the consent
+  change. It carries the actor type (PSU or TPP), the client id and a pseudonymous actor reference, never a raw
+  customer id. Add a Testcontainers test that tells a PSU revoke from a TPP revoke.
+
 ## Credential Handling and Data-at-Rest
 
 - Do not store real credentials in local `.env` files or source.
