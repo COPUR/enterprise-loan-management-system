@@ -22,7 +22,9 @@
 # contract SMT's KIP-877 counter opens a warning per connector and contract,
 # also when the task restarted by the entry drops the row before its first
 # scrape and the series is first seen at 1, on the same worker after a stale
-# gap longer than 15 minutes or on another worker (RD-04, born at 1).
+# gap longer than 15 minutes or on another worker (RD-04, born at 1); an
+# unchanged non-zero counter stays silent after a failed scrape or a short
+# Prometheus gap.
 #
 # Consumer lag and retry tiers (HLD § 21.3; XD-06): lag pages per group for
 # the command group and its derived retry-tier groups, never the DLT audit
@@ -748,9 +750,10 @@ tests:
         alertname: PaymentExecutionRetryTierStalled
         exp_alerts: []
 
-  # An approved quarantine entry drops exactly one outbox record (XD-07): the
+  # An approved quarantine entry drops its one outbox record (XD-07): the
   # KIP-877 counter, registered at 0 when the task starts, opens a warning for
-  # the connector and data-protection owner, per connector and contract.
+  # the connector and data-protection owner, per connector and contract. The
+  # counter counts drop deliveries; the WARN line confirms the entry.
   - name: quarantined outbox record opens a warning
     interval: 1m
     input_series:
@@ -854,6 +857,55 @@ tests:
         values: '0x30'
     alert_rule_test:
       - eval_time: 25m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts: []
+
+  # A counter that is already non-zero and unchanged is no new drop (RD-04
+  # integration): one failed scrape (a stale marker at 21m) or a Prometheus
+  # data gap longer than the 5-minute lookback (21m to 26m) must not re-open
+  # the warning 15 minutes later. The born-at-1 branches compare against the
+  # last sample of the hour before the window, and range functions skip stale
+  # markers.
+  - name: an unchanged non-zero quarantine counter after a scrape gap stays silent
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_open_finance_quarantined_records_total{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", transformation="contract", contract="openfinance.payment-submitted:1"}'
+        values: '1x20 stale 1x60'
+      - series: 'kafka_connect_open_finance_quarantined_records_total{job="debezium-jmx", instance="connect-b:9404", connector="openfinance-consent-outbox-postgres", task="0", transformation="contract", contract="openfinance.consent-authorized:1"}'
+        values: '1x20 _x6 1x60'
+    alert_rule_test:
+      - eval_time: 36m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts: []
+
+  # Same worker, triage shorter than the window: the last sample before the
+  # failure (0 at 10m) is exactly 15 minutes before 25m. The warning stays
+  # open from the first sample at 1 (17m) until 15 minutes after it, with no
+  # missed evaluation at the boundary.
+  - name: a quarantine drop after a short triage keeps the warning open without a gap
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_open_finance_quarantined_records_total{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", transformation="contract", contract="openfinance.payment-submitted:1"}'
+        values: '0x10 stale _x5 1x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: data-protection
+              connector: open-finance-outbox-postgres
+              contract: openfinance.payment-submitted:1
+            exp_annotations:
+              summary: Connector open-finance-outbox-postgres dropped a openfinance.payment-submitted:1 outbox record under an approved quarantine entry
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-failed-on-smt-rejection
+      - eval_time: 32m
         alertname: OpenFinanceConnectorRecordQuarantined
         exp_alerts: []
 

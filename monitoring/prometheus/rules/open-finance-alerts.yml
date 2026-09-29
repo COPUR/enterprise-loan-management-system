@@ -198,27 +198,35 @@ groups:
 
       # An approved quarantine entry dropped an outbox record (XD-07; HLD
       # § 14.2, § 17, § 21.1 and § 21.3). The drop is governed, so it opens a
-      # warning for the connector and data-protection owner, who confirm
-      # exactly one drop per approved entry and reconcile it (runbook,
-      # Connector FAILED on SMT Rejection, steps 5 and 8). First branch: the
-      # counter rose within 15 minutes. Second branch (RD-04): applying the
-      # entry restarts the failed task, which registers the counter at 0 and
-      # drops the re-delivered row before the first scrape. The failed task
-      # unregistered its metrics, so Prometheus first sees the series at 1
-      # (after a triage longer than the window, or on another worker's
-      # instance) and increase() is 0: a series that had no sample 15 minutes
-      # ago and is already non-zero fires too. A scrape gap of 15 minutes or
-      # more re-opens the warning for a counter that is already non-zero; the
-      # owner confirms the value is unchanged. The service label keeps a
-      # Debezium page from inhibiting this warning.
+      # warning for the connector and data-protection owner, who confirm the
+      # drop from the ids-only WARN line (event id and LSN) and reconcile it
+      # (runbook, Connector FAILED on SMT Rejection, steps 5 and 8). The
+      # counter counts drop deliveries, not entries: a replay before the offset
+      # flush counts the same entry again. First branch: the counter rose
+      # within 15 minutes. RD-04: applying the entry restarts the failed task,
+      # which registers the counter at 0 and drops the re-delivered row before
+      # the first scrape. The failed task unregistered its metrics, so
+      # Prometheus first sees the series at 1 (on the same worker or on
+      # another worker's instance) and increase() is 0. The second and third
+      # branches compare the counter with its last sample in the hour before
+      # the window: higher than that sample, or no sample at all in that hour,
+      # fires. Range functions skip stale markers, so a failed scrape or a
+      # Prometheus gap of up to an hour does not re-open the warning for an
+      # unchanged non-zero counter; a longer gap does. The service label
+      # keeps a Debezium page from inhibiting this warning.
       - alert: OpenFinanceConnectorRecordQuarantined
         expr: |
           sum by (connector, contract) (increase(kafka_connect_open_finance_quarantined_records_total[15m])) > 0
           or
           sum by (connector, contract) (
             kafka_connect_open_finance_quarantined_records_total
+            > last_over_time(kafka_connect_open_finance_quarantined_records_total[1h] offset 15m)
+          ) > 0
+          or
+          sum by (connector, contract) (
+            kafka_connect_open_finance_quarantined_records_total
             unless
-            kafka_connect_open_finance_quarantined_records_total offset 15m
+            last_over_time(kafka_connect_open_finance_quarantined_records_total[1h] offset 15m)
           ) > 0
         for: 0m
         labels:
