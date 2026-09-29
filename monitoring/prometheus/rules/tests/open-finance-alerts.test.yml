@@ -44,6 +44,9 @@
 # warning. Fixtures use both label shapes: a ServiceMonitor scrape, where
 # `service` is the Kubernetes Service and the application tag becomes
 # `exported_service`, and a static scrape that keeps the application tag.
+# The provider's idempotency cache (RC-02) counts cache="idempotency" with no
+# service tag: its pages keep job open-finance-provider and name it when the
+# local static scrape carries no service label.
 rule_files:
   - ../open-finance-alerts.yml
 
@@ -370,6 +373,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              job: openfinance-personal-financial-data
               service: openfinance-personal-financial-data
               cache: balances
             exp_annotations:
@@ -413,27 +417,30 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              job: openfinance-banking-metadata
               service: openfinance-banking-metadata
               cache: parties
               reason: deserialization
             exp_annotations:
-              summary: Read-cache deserialization failures on openfinance-banking-metadata cache parties; entries fall back to the read model
+              summary: Read-cache deserialization failures on openfinance-banking-metadata cache parties; entries are served from the authoritative store
               runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
           - exp_labels:
               severity: warning
+              job: openfinance-banking-metadata
               service: openfinance-banking-metadata
               cache: standing-orders
               reason: deserialization
             exp_annotations:
-              summary: Read-cache deserialization failures on openfinance-banking-metadata cache standing-orders; entries fall back to the read model
+              summary: Read-cache deserialization failures on openfinance-banking-metadata cache standing-orders; entries are served from the authoritative store
               runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
           - exp_labels:
               severity: warning
+              job: open-finance-ais
               service: openfinance-business-financial-data-service
               cache: etag
               reason: serialization
             exp_annotations:
-              summary: Read-cache serialization failures on openfinance-business-financial-data-service cache etag; entries fall back to the read model
+              summary: Read-cache serialization failures on openfinance-business-financial-data-service cache etag; entries are served from the authoritative store
               runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
 
   # Counters that stopped increasing (zero rate) fire nothing.
@@ -453,6 +460,88 @@ tests:
       - eval_time: 25m
         alertname: OpenFinanceReadCacheFallbackSurge
         exp_alerts: []
+
+  # The provider's idempotency cache (RC-02; XD-18) falls back to PostgreSQL
+  # and counts in the same metric with cache="idempotency" and no service tag.
+  # Under the provider ServiceMonitor, job is relabelled to
+  # open-finance-provider and service is the Kubernetes Service. Read, write
+  # and evict fallbacks of both pods add up to 8 per minute (0.13/s) and page
+  # at 14m; the series registered at 0 add nothing.
+  - name: provider idempotency-cache Redis outage pages under the ServiceMonitor
+    interval: 1m
+    input_series:
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", namespace="open-finance", service="open-finance-provider-open-finance-provider", endpoint="http", pod="provider-a", instance="10.0.0.31:8080", application="open-finance-provider", environment="production", cache="idempotency", operation="read", reason="redis_error"}'
+        values: '0+4x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", namespace="open-finance", service="open-finance-provider-open-finance-provider", endpoint="http", pod="provider-a", instance="10.0.0.31:8080", application="open-finance-provider", environment="production", cache="idempotency", operation="write", reason="redis_error"}'
+        values: '0+2x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", namespace="open-finance", service="open-finance-provider-open-finance-provider", endpoint="http", pod="provider-b", instance="10.0.0.32:8080", application="open-finance-provider", environment="production", cache="idempotency", operation="evict", reason="timeout"}'
+        values: '0+2x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", namespace="open-finance", service="open-finance-provider-open-finance-provider", endpoint="http", pod="provider-b", instance="10.0.0.32:8080", application="open-finance-provider", environment="production", cache="idempotency", operation="read", reason="timeout"}'
+        values: '0x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", namespace="open-finance", service="open-finance-provider-open-finance-provider", endpoint="http", pod="provider-b", instance="10.0.0.32:8080", application="open-finance-provider", environment="production", cache="idempotency", operation="write", reason="serialization"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: open-finance-provider
+              service: open-finance-provider-open-finance-provider
+              cache: idempotency
+            exp_annotations:
+              summary: 'Read-cache fallback surge on open-finance-provider-open-finance-provider cache idempotency: Redis errors or timeouts above 0.1 per second'
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+
+  # The local stack scrapes the provider statically (prometheus.yml job
+  # open-finance-provider) and the provider sets no service tag, so its series
+  # carry no service label. The pages still name the provider through the job:
+  # the unreadable-entry warning from 11m, the timeout page from 14m.
+  - name: provider idempotency-cache fallback under the local static scrape
+    interval: 1m
+    input_series:
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", instance="banking-app:8080", application="open-finance-provider", environment="local", cache="idempotency", operation="read", reason="timeout"}'
+        values: '0+8x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", instance="banking-app:8080", application="open-finance-provider", environment="local", cache="idempotency", operation="read", reason="deserialization"}'
+        values: '0+1x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-provider", instance="banking-app:8080", application="open-finance-provider", environment="local", cache="idempotency", operation="write", reason="serialization"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: open-finance-provider
+              cache: idempotency
+              reason: deserialization
+            exp_annotations:
+              summary: Read-cache deserialization failures on open-finance-provider cache idempotency; entries are served from the authoritative store
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+      - eval_time: 15m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: open-finance-provider
+              cache: idempotency
+            exp_annotations:
+              summary: 'Read-cache fallback surge on open-finance-provider cache idempotency: Redis errors or timeouts above 0.1 per second'
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+          - exp_labels:
+              severity: warning
+              job: open-finance-provider
+              cache: idempotency
+              reason: deserialization
+            exp_annotations:
+              summary: Read-cache deserialization failures on open-finance-provider cache idempotency; entries are served from the authoritative store
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
 
   # DLT arrival for a financial execution command pages (HLD § 21.3; KE-01).
   # The application counter can be registered lazily, so a pod's first

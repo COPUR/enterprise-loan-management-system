@@ -554,6 +554,37 @@ assertion("KE-01", "lazy DLT counter case") do |reasons|
   reasons << "no promtool test fires PaymentCommandsDeadLettered for a dlt counter that is absent first and born at 1" unless lazy
 end
 
+# RC-02 (HLD § 15.3, § 21.1 and § 21.3; XD-18): the provider counts its
+# idempotency-cache fallbacks in openfinance_cache_fallback_total with
+# cache="idempotency" and no service tag. A promtool case pages on them under
+# the provider ServiceMonitor (service label) and under the local static
+# scrape (no service label), and each page names job open-finance-provider.
+assertion("RC-02", "provider idempotency-cache promtool cases") do |reasons|
+  pages = PROMTOOL_TESTS.flat_map do |test|
+    inputs = (test["input_series"] || []).map { |input| input["series"].to_s }
+    provider = inputs.any? do |series|
+      series.start_with?("openfinance_cache_fallback_total{") && series.include?('cache="idempotency"') &&
+        series.include?('job="open-finance-provider"')
+    end
+    next [] unless provider
+    static_scrape = inputs.none? { |series| series.match?(/[{,\s]service="/) }
+    (test["alert_rule_test"] || []).select { |entry| entry["alertname"] == "OpenFinanceReadCacheFallbackSurge" }
+      .flat_map { |entry| Array(entry["exp_alerts"]) }
+      .select { |alert| alert.dig("exp_labels", "cache") == "idempotency" && alert.dig("exp_labels", "severity") == "critical" }
+      .map { |alert| [static_scrape, alert] }
+  end
+  { false => "under the provider ServiceMonitor (service label)", true => "under the local static scrape (no service label)" }
+    .each do |static_scrape, scrape|
+      next if pages.any? { |static, _| static == static_scrape }
+      reasons << "no promtool test pages OpenFinanceReadCacheFallbackSurge for the provider cache=\"idempotency\" #{scrape}"
+    end
+  pages.each do |_, alert|
+    reasons << "a provider idempotency-cache page does not keep job=open-finance-provider" unless alert.dig("exp_labels", "job") == "open-finance-provider"
+    summary = alert.dig("exp_annotations", "summary").to_s
+    reasons << "a provider idempotency-cache page summary does not name the provider: #{summary.inspect}" unless summary.include?("open-finance-provider")
+  end
+end
+
 # D8: one canonical Connect JMX rule set serves the chart sidecar and the local
 # exporter, it matches the MBeans Debezium and Kafka Connect register, and every
 # debezium_* and kafka_connect_* metric used by the rules and dashboards is
@@ -1015,6 +1046,13 @@ DOCUMENTED_PREREQUISITES = [
     /OPENFINANCE_<CTX>_REDIS_COMMAND_TIMEOUT/, /spring\.data\.redis\.timeout/,
     /OPENFINANCE_<CTX>_REDIS_CONNECTION_INIT_TIMEOUT/, /OPENFINANCE_<CTX>_REDIS_CONNECT_TIMEOUT/, /HELLO/,
     /reason="timeout"/, /reason="redis_error"/, /refuses to start/
+  ]],
+  # RC-02 (HLD § 15.3, § 21.1 and § 21.3; XD-18): the same procedure covers
+  # the provider's idempotency cache, whose fallback lands on PostgreSQL and
+  # the Hikari pool, not on MongoDB, with the provider's own Redis settings.
+  ["RC-02", "provider idempotency-cache fallback", OBSERVABILITY_RUNBOOK, "### Redis Cache Fallback Surge", false, [
+    /`cache="idempotency"`/, /PostgreSQL, not MongoDB/, /Hikari pool/, /OPF_REDIS_COMMAND_TIMEOUT/,
+    /OPF_REDIS_CONNECT_TIMEOUT/, /openfinance_cache_requests_total\{cache="idempotency"/, /names the job `open-finance-provider`/
   ]],
   ["GATE", "production gate list", DEPLOYMENT_GUIDE, "## 12. Production Gate", false, [
     %r{scripts/verify-open-finance-k8s-ocp\.sh}, %r{scripts/verify-open-finance-observability\.sh}, /promtool/, /amtool/,
