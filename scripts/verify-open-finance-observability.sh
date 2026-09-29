@@ -854,7 +854,11 @@ DOCUMENTED_PREREQUISITES = [
   ]],
   ["XD-06", "DLT retention precondition", DEPLOYMENT_GUIDE, "### 11.1 DLT Retention Change to 14 Days", true, [
     /kafka-get-offsets\.sh .*--time -2/m, /kafka-get-offsets\.sh .*--time "\$T"/m, /FROM open_finance\.event_dlt_audit/,
-    /retention\.ms=1209600000/, /2592000000/, /triage outcome/
+    /retention\.ms=1209600000/, /2592000000/, /triage outcome/,
+    # DLT-RETENTION: phase 1 holds 30 days through the release until the audit
+    # group has read the DLT; disabling strimziTopics would delete the topics.
+    /^\s*paymentExecutionDlt:\n\s*retentionMs: 2592000000$/m, /Phase 1/, /Phase 2/,
+    /open-finance-payment-execution-v1-dlt-audit/, /Never set `strimziTopics\.enabled=false`/
   ]],
   ["XD-23", "legacy outbox rows query", DEPLOYMENT_GUIDE, "### 11.2 Legacy Outbox Rows Before a Connector Redeploy", true, [
     Regexp.new(Regexp.escape(LEGACY_OUTBOX_QUERY).gsub("\\ ", "\\s+")), /quarantine/
@@ -911,8 +915,8 @@ assertion("XD-06", "DLT audit header names") do |reasons|
     .select { |preferred, _| preferred.match?(/\A(DLT_)?ORIGINAL_/) }
   reasons << "#{DLT_AUDIT_LISTENER} has #{lookups.size} original-header lookups, expected 3" unless lookups.size == 3
   section = markdown_section(read(root, DEPLOYMENT_GUIDE), "### 11.1 DLT Retention Change to 14 Days").to_s
-  step = section[/^3\. .*?(?=^\d+\. |\z)/m].to_s
-  next reasons << "#{DEPLOYMENT_GUIDE} § 11.1 has no step 3" if step.empty?
+  step = section[/^\d+\. [^\n]*original-record headers.*?(?=^\d+\. |\z)/m].to_s
+  next reasons << "#{DEPLOYMENT_GUIDE} § 11.1 has no step that reads the original-record headers" if step.empty?
   lookups.flatten.reject { |constant| KAFKA_HEADER_CONSTANTS.key?(constant) }.each do |constant|
     reasons << "the listener reads KafkaHeaders.#{constant}, which the gate table does not map"
   end
@@ -922,12 +926,31 @@ assertion("XD-06", "DLT audit header names") do |reasons|
     next unless first && second
     first_at = step.index("`#{first}`")
     second_at = step.index("`#{second}`")
-    reasons << "§ 11.1 step 3 does not name #{first}, which the listener reads first (KafkaHeaders.#{preferred})" unless first_at
-    reasons << "§ 11.1 step 3 does not name the fallback #{second} (KafkaHeaders.#{fallback})" unless second_at
-    reasons << "§ 11.1 step 3 names the fallback #{second} before #{first}" if first_at && second_at && second_at < first_at
+    reasons << "§ 11.1 header step does not name #{first}, which the listener reads first (KafkaHeaders.#{preferred})" unless first_at
+    reasons << "§ 11.1 header step does not name the fallback #{second} (KafkaHeaders.#{fallback})" unless second_at
+    reasons << "§ 11.1 header step names the fallback #{second} before #{first}" if first_at && second_at && second_at < first_at
   end
   ["4-byte big-endian int", "8-byte big-endian long"].each do |encoding|
-    reasons << "§ 11.1 step 3 does not state the #{encoding} encoding the listener accepts" unless step.include?(encoding)
+    reasons << "§ 11.1 header step does not state the #{encoding} encoding the listener accepts" unless step.include?(encoding)
+  end
+end
+
+# DLT-RETENTION (XD-06): every rollout path that can apply the chart's
+# 14-day DLT retention points to the § 11.1 two-phase procedure: the
+# Kubernetes and OpenShift installs (§ 6, § 7), the topic step of the
+# database and connector sequence (§ 8 step 3) and the production gate (§ 12).
+assertion("DLT-RETENTION", "section 11.1 referenced") do |reasons|
+  guide = read(root, DEPLOYMENT_GUIDE)
+  {
+    "## 6. Kubernetes Deployment" => nil,
+    "## 7. OpenShift Deployment" => nil,
+    "## 8. Database and Connector Sequence" => /^3\. .*?(?=^\d+\. |\z)/m,
+    "## 12. Production Gate" => nil
+  }.each do |heading, step|
+    section = markdown_section(guide, heading)
+    next reasons << "#{DEPLOYMENT_GUIDE} has no section '#{heading}'" unless section
+    text = step ? section[step].to_s : section
+    reasons << "#{DEPLOYMENT_GUIDE} '#{heading}'#{step ? ' step 3' : ''} does not reference § 11.1" unless text.include?("§ 11.1")
   end
 end
 

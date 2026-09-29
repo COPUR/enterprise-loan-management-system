@@ -147,6 +147,8 @@ helm upgrade --install open-finance-provider \
   --timeout 15m
 ```
 
+With `strimziTopics.enabled=true`, this release sets the DLT retention to 14 days. Where the DLT ran at 30 days, follow the two-phase procedure of § 11.1 before the first such upgrade, starting with its phase 1 override in the environment values file.
+
 Enable `ingress.enabled=true` only when the cluster ingress class and TLS secret are provisioned. Keep the Connect REST service internal.
 
 Connect REST controls (DDD principles § 7 items 2 and 7; HLD § 11.3 and § 18.2):
@@ -189,6 +191,8 @@ helm upgrade --install open-finance-provider \
   --timeout 15m
 ```
 
+The DLT retention rule of § 6 applies here as well: where the DLT ran at 30 days, follow § 11.1 before the first upgrade with `strimziTopics.enabled=true`.
+
 The workloads are compatible with `restricted-v2`: no fixed UID/GID, no privilege escalation, all capabilities dropped, runtime-default seccomp, read-only root filesystems, and writable `emptyDir` mounts only where needed. No privileged SCC is required.
 
 The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monitoring label and Route certificate model match the target cluster.
@@ -197,7 +201,7 @@ The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monit
 
 1. Apply backward-compatible Flyway migrations. Flyway locking serializes concurrent startup migration attempts.
 2. Confirm the `open_finance.event_outbox` table and publication user grants.
-3. Confirm Kafka domain, retry, DLT, and Connect internal topics. Enable `strimziTopics.enabled` only when the Strimzi Topic Operator owns them.
+3. Confirm Kafka domain, retry, DLT, and Connect internal topics. Enable `strimziTopics.enabled` only when the Strimzi Topic Operator owns them, and never disable it again afterwards (the Topic Operator deletes the topics of removed KafkaTopic resources). Where the DLT ran at 30 days, lower it only through § 11.1.
 4. Roll out Kafka Connect and verify both workers join the distributed group.
 5. The Helm hook waits for Connect and idempotently updates the Debezium connector configuration.
 6. Roll out provider pods and wait for database-backed readiness.
@@ -308,10 +312,32 @@ During Kafka or Connect outage, keep the provider API available, monitor retaine
 
 ### 11.1 DLT Retention Change to 14 Days
 
-HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and releases after XD-06 apply it. In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. Apply it only after each of those records has its audit evidence (HLD § 14.2 and § 22.3; XD-06). `dlt-audit.properties` is the client configuration of the restricted operations principal that the change record approves for this procedure, with DESCRIBE and READ on the DLT topic only; never use the provider's service credential (§ 8.1) for it.
+HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and the chart applies it by default (`strimziTopics.topics.paymentExecutionDlt.retentionMs: 1209600000`). In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. The release that first applies 14 days also first ships `event_dlt_audit` and the DLT audit listener (XD-13), so before that upgrade no legacy DLT record has an audit row. Lower the retention in two phases, and only after each older record has its audit evidence (HLD § 14.2 and § 22.3; XD-06). A new environment, or one whose DLT never ran at 30 days, takes the 14-day default directly.
 
-1. Fix the cut-off, in epoch milliseconds: `T=$(( ($(date +%s) - 14 * 24 * 3600) * 1000 ))`.
-2. Find the records the change would delete, per partition, without reading record values. Offsets from the earliest offset up to, but excluding, the first offset at or after `T` are older than 14 days:
+`dlt-audit.properties` is the client configuration of the restricted operations principal that the change record approves for this procedure, with DESCRIBE and READ on the DLT topic only; never use the provider's service credential (§ 8.1) for it.
+
+Phase 1, hold 30 days while the audit listener backfills:
+
+1. Upgrade the release with the DLT held at 30 days, in the environment values file (or with `--set strimziTopics.topics.paymentExecutionDlt.retentionMs=2592000000`). The topics are keyed by role, so this one override keeps every other KafkaTopic. An environment that manages the topic with platform tooling keeps `retention.ms=2592000000` there instead. Never set `strimziTopics.enabled=false` to hold the retention: deleting a KafkaTopic resource makes the Topic Operator delete the topic, including the DLT and the Connect internal topics.
+
+   ```yaml
+   strimziTopics:
+     topics:
+       paymentExecutionDlt:
+         retentionMs: 2592000000
+   ```
+
+2. Wait until the DLT audit listener has read the whole DLT: the group `open-finance-payment-execution-v1-dlt-audit` has lag 0 and neither `PaymentExecutionDltAuditConsumerMissing` nor `PaymentExecutionDltAuditConsumerLagging` fires (observability runbook, DLT Audit Consumer).
+
+   ```bash
+   kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties \
+     --describe --group open-finance-payment-execution-v1-dlt-audit
+   ```
+
+Phase 2, prove the precondition, then lower:
+
+3. Fix the cut-off, in epoch milliseconds: `T=$(( ($(date +%s) - 14 * 24 * 3600) * 1000 ))`.
+4. Find the records the change would delete, per partition, without reading record values. Offsets from the earliest offset up to, but excluding, the first offset at or after `T` are older than 14 days:
 
    ```bash
    kafka-get-offsets.sh --bootstrap-server "$BOOTSTRAP" --command-config dlt-audit.properties \
@@ -322,7 +348,7 @@ HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and
 
    A partition missing from the second output has no record at or after `T`, so all of its records are older; take its latest offset with `--time -1` instead.
 
-3. For each of those records, read only its original-record headers in the restricted operations tool, never the value, in the order the DLT audit listener reads them. The payment-execution retry-topic recoverer writes `kafka_original-topic` (UTF-8), `kafka_original-partition` (4-byte big-endian int) and `kafka_original-offset` (8-byte big-endian long), and the legacy 30-day records carry the same names. Only a record without them, written by a plain dead-letter recoverer, falls back to `kafka_dlt-original-topic`, `kafka_dlt-original-partition` and `kafka_dlt-original-offset`, with the same encodings. Confirm its audit row:
+5. For each of those records, read only its original-record headers in the restricted operations tool, never the value, in the order the DLT audit listener reads them. The payment-execution retry-topic recoverer writes `kafka_original-topic` (UTF-8), `kafka_original-partition` (4-byte big-endian int) and `kafka_original-offset` (8-byte big-endian long), and the legacy 30-day records carry the same names. Only a record without them, written by a plain dead-letter recoverer, falls back to `kafka_dlt-original-topic`, `kafka_dlt-original-partition` and `kafka_dlt-original-offset`, with the same encodings. Confirm its audit row:
 
    ```sql
    SELECT event_id, exception_type, observed_at
@@ -333,8 +359,8 @@ HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and
      AND original_offset = :original_offset;
    ```
 
-4. Confirm that the governed audit system records a triage outcome (replayed, discarded with approval, or closed as a business rejection) for every `event_id` found in step 3 (observability runbook, DLT Triage step 6).
-5. Only when steps 3 and 4 hold for every record, apply the 14-day retention through the release (`strimziTopics`) or the platform's topic tooling:
+6. Confirm that the governed audit system records a triage outcome (replayed, discarded with approval, or closed as a business rejection) for every `event_id` found in step 5 (observability runbook, DLT Triage step 6).
+7. Only when steps 5 and 6 hold for every record, apply the 14-day retention: remove the phase 1 override and upgrade the release (`strimziTopics`), or use the platform's topic tooling:
 
    ```bash
    kafka-configs.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --alter \
@@ -342,7 +368,7 @@ HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and
      --add-config retention.ms=1209600000
    ```
 
-6. Otherwise keep 30 days, triage the records without an audit row or outcome first, and record the deferral in the change record.
+8. Otherwise keep the phase 1 hold at 30 days, triage the records without an audit row or outcome first, and record the deferral in the change record.
 
 ### 11.2 Legacy Outbox Rows Before a Connector Redeploy
 
@@ -404,6 +430,7 @@ Deployment approval requires evidence links for every gate:
 - `scripts/verify-open-finance-services.sh` for the standalone services.
 - kind evidence: the release installed on a kind cluster whose CNI enforces NetworkPolicy, showing that the Connect image starts under `runAsNonRoot` with its numeric USER, and that Connect REST and JMX are unreachable from unlabelled pods.
 - The Gradle tests and coverage gates, connector/SMT contract tests, image scanning, admission-policy checks, migration compatibility, and a pre-production failure drill.
+- For an environment whose DLT ran at 30 days: the § 11.1 evidence (phase 1 hold, DLT audit group lag 0, the audit rows and triage outcomes of every record older than 14 days) before the 14-day retention is applied.
 
 ## 13. Standalone Bounded-Context Services
 

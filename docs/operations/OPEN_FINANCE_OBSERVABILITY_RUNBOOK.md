@@ -233,7 +233,7 @@ A group that never committed has no series at all, so only the first alert can p
 1. Read the group state through the approved Kafka tooling: `kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --describe --group open-finance-payment-execution-v1-dlt-audit`.
 2. No group, or no members: check the provider logs for authorization failures of the audit listener, and confirm the READ grants on the DLT topic and on the audit group for the provider principal (deployment guide § 8.1 step 2).
 3. Members with lag: the listener retries a failed audit insert without limit (backoff capped at 60 seconds). Check PostgreSQL reachability, the `open_finance.event_dlt_audit` table and the Hikari pool metrics.
-4. If the backlog will not clear before the oldest DLT record reaches the retention, hold the DLT at 30 days through the release (deployment guide § 11.1, phase 1) and record the change. Never delete or skip DLT records, and never move the audit group's offsets past records without an audit row.
+4. If the backlog will not clear before the oldest DLT record reaches the retention, hold the DLT at 30 days with the release override `strimziTopics.topics.paymentExecutionDlt.retentionMs=2592000000` (deployment guide § 11.1, phase 1; never by disabling `strimziTopics`) and record the change. Never delete or skip DLT records, and never move the audit group's offsets past records without an audit row.
 5. When the lag is 0, confirm with the dead-letter evidence query (Reconciliation) that the records of the incident window have audit rows, then triage them (DLT Triage).
 
 ## Reconciliation

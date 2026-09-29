@@ -516,15 +516,42 @@ render_pinned openshift-digests --values "${CHART}/values-openshift.yaml" --valu
 render_pinned kubernetes-mirrored --values "${VERIFY_VALUES}" \
   "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}" "${MIRRORED_TOOLING[@]}"
 
+# DLT-RETENTION (XD-06; HLD § 12.2, § 14.2 and § 22.3; deployment doc
+# § 11.1): an environment whose DLT ran at 30 days holds it there during the
+# § 11.1 phase 1 with one override of strimziTopics.topics.paymentExecutionDlt,
+# given with --set or in a values file. The topics are a map keyed by role,
+# which Helm merges; a list would be replaced by the override and render one
+# KafkaTopic, dropping the others, the Connect internal topics included.
+STRIMZI_RENDER_DIR="${WORK_DIR}/strimzi"
+mkdir -p "${STRIMZI_RENDER_DIR}"
+cat >"${STRIMZI_RENDER_DIR}/hold-dlt-values.yaml" <<'YAML'
+strimziTopics:
+  topics:
+    paymentExecutionDlt:
+      retentionMs: 2592000000
+YAML
+for strimzi_case in default set file; do
+  strimzi_args=(--values "${VERIFY_VALUES}" --set strimziTopics.enabled=true)
+  case "${strimzi_case}" in
+    set) strimzi_args+=(--set strimziTopics.topics.paymentExecutionDlt.retentionMs=2592000000) ;;
+    file) strimzi_args+=(--values "${STRIMZI_RENDER_DIR}/hold-dlt-values.yaml") ;;
+  esac
+  if ! helm template open-finance-provider "${CHART}" --namespace open-finance "${strimzi_args[@]}" \
+    >"${STRIMZI_RENDER_DIR}/${strimzi_case}.yaml" 2>"${STRIMZI_RENDER_DIR}/${strimzi_case}.err"; then
+    GATE_FAILURES+=("DLT-RETENTION: the ${strimzi_case} Strimzi render failed: $(head -n 1 "${STRIMZI_RENDER_DIR}/${strimzi_case}.err")")
+  fi
+done
+
 ruby_status=0
 ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
   "${PULL_SECRET_RENDER}" "${CHART}" "${EXPOSURE_RENDER_DIR}" "${MONITORING_RENDER_DIR}" \
-  "${SERVICES_CHART}" "${DIGEST_RENDER_DIR}" "${PROVIDER_DIGEST}" "${CONNECT_DIGEST}" "${MIRROR_DIGEST}" <<'RUBY' || ruby_status=$?
+  "${SERVICES_CHART}" "${DIGEST_RENDER_DIR}" "${PROVIDER_DIGEST}" "${CONNECT_DIGEST}" "${MIRROR_DIGEST}" \
+  "${STRIMZI_RENDER_DIR}" <<'RUBY' || ruby_status=$?
 require "json"
 require "yaml"
 
 kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir, exposure_dir,
-  monitoring_dir, services_chart_dir, digest_dir, provider_digest, connect_digest, mirror_digest = ARGV
+  monitoring_dir, services_chart_dir, digest_dir, provider_digest, connect_digest, mirror_digest, strimzi_dir = ARGV
 
 def load_render(path)
   documents = YAML.load_stream(File.read(path)).compact
@@ -1359,6 +1386,40 @@ assertion("K8S-03", "workloads under NetworkPolicy") do |reasons|
     next unless resource(documents, "Deployment", "#{FULLNAME}-connect")
     reasons << "#{platform}: the Connect Deployment is rendered without NetworkPolicy #{FULLNAME}-connect" unless
       resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+  end
+end
+
+# DLT-RETENTION: the DLT hold override changes only the DLT's retention.ms,
+# to 30 days, and keeps every other KafkaTopic of the default render as it is.
+DLT_TOPIC = "openfinance.command.payment-execution.v1.dlt".freeze
+
+def kafka_topics(path)
+  return nil unless File.file?(path) && !File.zero?(path)
+  YAML.load_stream(File.read(path)).compact.select { |document| document["kind"] == "KafkaTopic" }
+      .to_h { |topic| [topic.dig("spec", "topicName"), topic] }
+end
+
+assertion("DLT-RETENTION", "DLT hold override") do |reasons|
+  default = kafka_topics(File.join(strimzi_dir, "default.yaml"))
+  next reasons << "the default Strimzi render is missing" unless default
+  dlt = default[DLT_TOPIC]
+  next reasons << "the default render has no KafkaTopic for #{DLT_TOPIC}" unless dlt
+  unless dlt.dig("spec", "config", "retention.ms") == 1_209_600_000
+    reasons << "the default #{DLT_TOPIC} retention.ms is #{dlt.dig('spec', 'config', 'retention.ms').inspect}, expected 1209600000 (14 days, HLD § 12.2)"
+  end
+  %w[set file].each do |override|
+    held = kafka_topics(File.join(strimzi_dir, "#{override}.yaml"))
+    next reasons << "the #{override} override render is missing" unless held
+    unless held.keys.sort == default.keys.sort
+      reasons << "the #{override} override renders #{held.size} KafkaTopics (#{(default.keys - held.keys).join(', ')} missing), expected the #{default.size} of the default render"
+    end
+    unless held.dig(DLT_TOPIC, "spec", "config", "retention.ms") == 2_592_000_000
+      reasons << "the #{override} override renders #{DLT_TOPIC} retention.ms #{held.dig(DLT_TOPIC, 'spec', 'config', 'retention.ms').inspect}, expected 2592000000"
+    end
+    (default.keys & held.keys).each do |name|
+      expected = name == DLT_TOPIC ? deep_merge(default[name], "spec" => { "config" => { "retention.ms" => 2_592_000_000 } }) : default[name]
+      reasons << "the #{override} override changes KafkaTopic #{name} beyond the DLT retention" unless held[name] == expected
+    end
   end
 end
 
