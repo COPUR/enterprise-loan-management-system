@@ -1,4 +1,13 @@
 {{- if .Values.strimziTopics.enabled }}
+{{- /* HLD 12.2, 19.1: RF 1 locally, or RF >= 3 with min.insync.replicas >= 2; RF 2 is not approved. */}}
+{{- $rf := int .Values.strimziTopics.replicationFactor }}
+{{- $minIsr := int .Values.strimziTopics.minInSyncReplicas }}
+{{- if not (or (eq $rf 1) (ge $rf 3)) }}
+{{- fail (printf "strimziTopics.replicationFactor %d is not supported: use 1 (local) or >= 3 (production)" $rf) }}
+{{- end }}
+{{- if or (lt $minIsr 1) (gt $minIsr $rf) (and (ge $rf 3) (lt $minIsr 2)) }}
+{{- fail "strimziTopics.minInSyncReplicas must be between 1 and replicationFactor, and >= 2 when replicationFactor >= 3" }}
+{{- end }}
 {{- range .Values.strimziTopics.topics }}
 apiVersion: kafka.strimzi.io/v1beta2
 kind: KafkaTopic
@@ -14,7 +23,8 @@ spec:
   config:
     cleanup.policy: {{ .cleanupPolicy }}
     {{- if hasKey . "retentionMs" }}
-    retention.ms: {{ .retentionMs }}
+    {{- /* int64: values are float64, which would render 604800000 as 6.048e+08. */}}
+    retention.ms: {{ int64 .retentionMs }}
     {{- end }}
     min.insync.replicas: {{ $.Values.strimziTopics.minInSyncReplicas }}
 ---

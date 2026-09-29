@@ -1,0 +1,1 @@
+{"tppId": "TPP-0001", "amount": 123456789012345.6789, "status": "ACCEPTED_SETTLEMENT_IN_PROCESS", "currency": "AED", "consentId": "CONSENT-3B6E1A2C", "paymentId": "PAY-9F2C4D7E", "occurredAt": "2026-08-03T03:00:00.123456Z", "debtorAccountId": "AE000000000000000000001", "requestedExecutionDate": "2026-08-04", "creditorAccountIdentification": "AE000000000000000000002"}

@@ -2,8 +2,8 @@ package com.enterprise.openfinance.connect;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
@@ -14,9 +14,13 @@ import org.apache.kafka.common.config.ConfigDef;
 import org.apache.kafka.common.config.ConfigException;
 import org.apache.kafka.common.config.types.Password;
 import org.apache.kafka.connect.connector.ConnectRecord;
+import org.apache.kafka.connect.data.Date;
+import org.apache.kafka.connect.data.Decimal;
 import org.apache.kafka.connect.data.Field;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.Struct;
+import org.apache.kafka.connect.data.Time;
+import org.apache.kafka.connect.data.Timestamp;
 import org.apache.kafka.connect.errors.DataException;
 import org.apache.kafka.connect.header.Header;
 import org.apache.kafka.connect.transforms.Transformation;
@@ -24,6 +28,7 @@ import org.apache.kafka.connect.transforms.Transformation;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -46,6 +51,10 @@ import java.util.Set;
  * {@code MASK} or {@code HASH}. Paths support {@code *} for one segment and
  * {@code **} for zero or more segments, for example
  * {@code RESTRICTED|HASH|customers.*.nationalIdentityNumber}.</p>
+ *
+ * <p>Every violation throws {@link DataException} ending with {@code [eventId=..., lsn=...]}, taken
+ * from the EventRouter {@code id} header when it is a canonical UUID and from the numeric
+ * source-offset LSN; payload values are never included (HLD 11.5).</p>
  */
 public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
         implements Transformation<R> {
@@ -59,10 +68,11 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
     static final String HASH_SALT = "hash.salt";
 
     private static final String DEFAULT_CLASSIFICATION_HEADER = "dataClassification";
+    private static final String EVENT_ID_HEADER = "id";
     private static final String DEFAULT_MASK = "[REDACTED]";
     private static final String HASH_PREFIX = "sha256:";
     private static final int MINIMUM_SALT_BYTES = 16;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final JsonNodeFactory NODES = OpenFinanceJson.EXACT.getNodeFactory();
     private static final SchemaRegistry SCHEMA_REGISTRY =
             SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
 
@@ -101,6 +111,17 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
 
     @Override
     public R apply(R record) {
+        try {
+            return enforce(record);
+        } catch (DataException exception) {
+            Header eventId = record.headers().lastWithName(EVENT_ID_HEADER);
+            throw RecordDiagnostics.withContext(exception,
+                    eventId == null ? null : RecordDiagnostics.eventId(eventId.value()),
+                    RecordDiagnostics.sourceOffsetLsn(record));
+        }
+    }
+
+    private R enforce(R record) {
         if (record.value() == null) {
             return record;
         }
@@ -121,7 +142,7 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
         sanitize(sanitized, new ArrayList<>(), policy.rules().getOrDefault(classification, List.of()), policy);
         validateContract(policy.contract(), sanitized);
 
-        Object transformedValue = rebuild(record.value(), record.valueSchema(), sanitized);
+        Object transformedValue = rebuild(record.value(), sanitized);
         return record.newRecord(
                 record.topic(),
                 record.kafkaPartition(),
@@ -160,16 +181,16 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
     private static JsonNode payload(Object value) {
         try {
             if (value instanceof String json) {
-                return OBJECT_MAPPER.readTree(json);
+                return OpenFinanceJson.EXACT.readTree(json);
             }
             if (value instanceof byte[] json) {
-                return OBJECT_MAPPER.readTree(json);
+                return OpenFinanceJson.EXACT.readTree(json);
             }
             if (value instanceof Struct struct) {
                 return structNode(struct);
             }
             if (value instanceof Map<?, ?> || value instanceof List<?> || value instanceof JsonNode) {
-                return OBJECT_MAPPER.valueToTree(value);
+                return OpenFinanceJson.EXACT.valueToTree(value);
             }
         } catch (IOException | IllegalArgumentException exception) {
             throw new DataException("Open Finance payload is not valid JSON");
@@ -178,36 +199,64 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
     }
 
     private static JsonNode structNode(Struct struct) {
-        ObjectNode object = OBJECT_MAPPER.createObjectNode();
+        ObjectNode object = NODES.objectNode();
         for (Field field : struct.schema().fields()) {
-            object.set(field.name(), connectNode(struct.get(field)));
+            object.set(field.name(), connectNode(struct.get(field), field.schema()));
         }
         return object;
     }
 
-    private static JsonNode connectNode(Object value) {
+    /**
+     * Projects a Connect value the way {@code JsonConverter} with {@code schemas.enable=false} and
+     * {@code decimal.format=NUMERIC} would write it, so the contract validates the published shape.
+     */
+    private static JsonNode connectNode(Object value, Schema schema) {
         if (value == null) {
-            return OBJECT_MAPPER.nullNode();
+            return NODES.nullNode();
+        }
+        String logicalName = schema == null ? null : schema.name();
+        if (Decimal.LOGICAL_NAME.equals(logicalName)) {
+            return NODES.numberNode((BigDecimal) value);
+        }
+        if (Date.LOGICAL_NAME.equals(logicalName)) {
+            return NODES.numberNode(Date.fromLogical(schema, (java.util.Date) value));
+        }
+        if (Time.LOGICAL_NAME.equals(logicalName)) {
+            return NODES.numberNode(Time.fromLogical(schema, (java.util.Date) value));
+        }
+        if (Timestamp.LOGICAL_NAME.equals(logicalName)) {
+            return NODES.numberNode(Timestamp.fromLogical(schema, (java.util.Date) value));
         }
         if (value instanceof Struct struct) {
             return structNode(struct);
         }
         if (value instanceof Map<?, ?> map) {
-            ObjectNode object = OBJECT_MAPPER.createObjectNode();
+            Schema valueSchema = schema == null ? null : schema.valueSchema();
+            ObjectNode object = NODES.objectNode();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 if (!(entry.getKey() instanceof String key)) {
                     throw new DataException("JSON object keys must be strings");
                 }
-                object.set(key, connectNode(entry.getValue()));
+                object.set(key, connectNode(entry.getValue(), valueSchema));
             }
             return object;
         }
         if (value instanceof Iterable<?> iterable) {
-            ArrayNode array = OBJECT_MAPPER.createArrayNode();
-            iterable.forEach(item -> array.add(connectNode(item)));
+            Schema valueSchema = schema == null ? null : schema.valueSchema();
+            ArrayNode array = NODES.arrayNode();
+            iterable.forEach(item -> array.add(connectNode(item, valueSchema)));
             return array;
         }
-        return OBJECT_MAPPER.valueToTree(value);
+        if (value instanceof byte[] bytes) {
+            return NODES.binaryNode(bytes);
+        }
+        if (value instanceof ByteBuffer buffer) {
+            ByteBuffer view = buffer.duplicate();
+            byte[] bytes = new byte[view.remaining()];
+            view.get(bytes);
+            return NODES.binaryNode(bytes);
+        }
+        return OpenFinanceJson.EXACT.valueToTree(value);
     }
 
     private static void sanitize(
@@ -265,87 +314,94 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
         }
     }
 
-    private static Object rebuild(Object original, Schema schema, JsonNode sanitized) {
+    private static Object rebuild(Object original, JsonNode sanitized) {
         try {
             if (original instanceof String) {
-                return OBJECT_MAPPER.writeValueAsString(sanitized);
+                return OpenFinanceJson.EXACT.writeValueAsString(sanitized);
             }
             if (original instanceof byte[]) {
-                return OBJECT_MAPPER.writeValueAsBytes(sanitized);
+                return OpenFinanceJson.EXACT.writeValueAsBytes(sanitized);
             }
-            if (original instanceof Struct) {
-                return toConnectValue(sanitized, schema);
-            }
-            if (original instanceof JsonNode) {
-                return sanitized;
-            }
-            return OBJECT_MAPPER.convertValue(sanitized, Object.class);
-        } catch (JsonProcessingException | IllegalArgumentException exception) {
+        } catch (JsonProcessingException exception) {
             throw new DataException("Unable to serialize sanitized Open Finance payload");
         }
+        if (original instanceof JsonNode) {
+            return sanitized;
+        }
+        return overlay(original, sanitized);
     }
 
-    private static Object toConnectValue(JsonNode node, Schema schema) {
-        if (node == null || node.isNull()) {
+    /**
+     * Rebuilds a Struct, Map or List payload by overlaying the sanitized text values onto the
+     * original structure. Sanitizing only replaces textual values with textual values, so every
+     * other leaf keeps its original object (BigDecimal, java.util.Date, byte[], Double) exactly.
+     */
+    static Object overlay(Object original, JsonNode sanitized) {
+        return overlay(original, sanitized, new ArrayList<>());
+    }
+
+    private static Object overlay(Object original, JsonNode sanitized, List<String> path) {
+        if (original == null) {
             return null;
         }
-        if (schema == null) {
-            return OBJECT_MAPPER.convertValue(node, Object.class);
-        }
-        return switch (schema.type()) {
-            case STRUCT -> toStruct(node, schema);
-            case ARRAY -> toList(node, schema.valueSchema());
-            case MAP -> toMap(node, schema);
-            case STRING -> node.textValue();
-            case BOOLEAN -> node.booleanValue();
-            case INT8 -> (byte) node.intValue();
-            case INT16 -> (short) node.intValue();
-            case INT32 -> node.intValue();
-            case INT64 -> node.longValue();
-            case FLOAT32 -> node.floatValue();
-            case FLOAT64 -> node.doubleValue();
-            case BYTES -> bytes(node);
-        };
-    }
-
-    private static Struct toStruct(JsonNode node, Schema schema) {
-        if (!node.isObject()) {
-            throw new DataException("Sanitized value no longer matches the Connect struct schema");
-        }
-        Struct result = new Struct(schema);
-        for (Field field : schema.fields()) {
-            if (node.has(field.name())) {
-                result.put(field, toConnectValue(node.get(field.name()), field.schema()));
+        if (original instanceof Struct struct) {
+            ObjectNode object = objectAt(sanitized, path);
+            Struct result = new Struct(struct.schema());
+            for (Field field : struct.schema().fields()) {
+                path.add(field.name());
+                result.put(field, overlay(struct.get(field), object.get(field.name()), path));
+                path.remove(path.size() - 1);
             }
+            return result;
         }
-        return result;
+        if (original instanceof Map<?, ?> map) {
+            ObjectNode object = objectAt(sanitized, path);
+            Map<Object, Object> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (!(entry.getKey() instanceof String key)) {
+                    throw new DataException("JSON object keys must be strings");
+                }
+                path.add(key);
+                result.put(key, overlay(entry.getValue(), object.get(key), path));
+                path.remove(path.size() - 1);
+            }
+            return result;
+        }
+        if (original instanceof List<?> list) {
+            if (!(sanitized instanceof ArrayNode array) || array.size() != list.size()) {
+                throw shapeDrift(path);
+            }
+            List<Object> result = new ArrayList<>(list.size());
+            path.add("*");
+            for (int index = 0; index < list.size(); index++) {
+                result.add(overlay(list.get(index), array.get(index), path));
+            }
+            path.remove(path.size() - 1);
+            return result;
+        }
+        if (original instanceof String) {
+            if (sanitized == null || !sanitized.isTextual()) {
+                throw shapeDrift(path);
+            }
+            return sanitized.textValue();
+        }
+        // Any other leaf whose projection is text or a container could carry a sanitized value
+        // that the original object cannot hold; returning the original would publish it unmasked.
+        if (sanitized == null || sanitized.isTextual() || sanitized.isContainerNode()) {
+            throw shapeDrift(path);
+        }
+        return original;
     }
 
-    private static List<Object> toList(JsonNode node, Schema valueSchema) {
-        if (!(node instanceof ArrayNode array)) {
-            throw new DataException("Sanitized value no longer matches the Connect array schema");
+    private static ObjectNode objectAt(JsonNode sanitized, List<String> path) {
+        if (!(sanitized instanceof ObjectNode object)) {
+            throw shapeDrift(path);
         }
-        List<Object> result = new ArrayList<>(array.size());
-        array.forEach(item -> result.add(toConnectValue(item, valueSchema)));
-        return result;
+        return object;
     }
 
-    private static Map<Object, Object> toMap(JsonNode node, Schema schema) {
-        if (!node.isObject() || schema.keySchema().type() != Schema.Type.STRING) {
-            throw new DataException("Only string-keyed JSON maps are supported");
-        }
-        Map<Object, Object> result = new LinkedHashMap<>();
-        node.fields().forEachRemaining(entry -> result.put(
-                entry.getKey(), toConnectValue(entry.getValue(), schema.valueSchema())));
-        return result;
-    }
-
-    private static byte[] bytes(JsonNode node) {
-        try {
-            return node.binaryValue();
-        } catch (IOException exception) {
-            throw new DataException("Sanitized value no longer matches the Connect bytes schema");
-        }
+    private static DataException shapeDrift(List<String> path) {
+        return new DataException("Sanitized value no longer matches the source shape at " + displayPath(path));
     }
 
     private static String saltedHash(String value, byte[] salt) {
@@ -448,7 +504,7 @@ public final class OpenFinancePiiMasking<R extends ConnectRecord<R>>
     }
 
     private static String displayPath(List<String> path) {
-        return String.join(".", path);
+        return path.isEmpty() ? "$" : String.join(".", path);
     }
 
     private enum Action {

@@ -5,24 +5,109 @@ plugins {
 
 description = 'Kafka Connect SMT enforcing Open Finance event contracts and PII policy'
 
+// Unit tests run on the Jackson version the plugin jar ships; connect-json (test only) would
+// otherwise upgrade it on the test runtime classpath.
+java {
+    consistentResolution {
+        useRuntimeClasspathVersions()
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.release = 21
 }
 
 dependencies {
     compileOnly 'org.apache.kafka:connect-api:4.3.1'
+    // Provided by the Connect runtime, which loads org.slf4j parent-first.
+    compileOnly 'org.slf4j:slf4j-api:2.0.17'
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
     implementation('com.networknt:json-schema-validator:2.0.4') {
         exclude group: 'com.fasterxml.jackson.dataformat', module: 'jackson-dataformat-yaml'
     }
 
     testImplementation 'org.apache.kafka:connect-api:4.3.1'
+    testImplementation 'org.apache.kafka:connect-json:4.3.1'
+    // Reads the provider chart's values.yaml in TopicProvisioningContractTest.
+    testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.17.3'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.5'
     testImplementation 'org.assertj:assertj-core:3.27.7'
 }
 
+def repositoryRoot = isolated.rootProject.projectDirectory
+def eventContracts = repositoryRoot.dir('contracts/events/open-finance')
+// Every committed definition of the two outbox connectors; the tests read them as the wire contract.
+def connectorDefinitions = [
+        repositoryRoot.file('infrastructure/kafka-connect/connectors/open-finance-outbox-postgres.json'),
+        repositoryRoot.file('services/openfinance-consent-authorization-service/deploy/debezium-connector.json'),
+        repositoryRoot.file('open-finance-context/open-finance-infrastructure/helm/open-finance-provider/templates/connector-config.yaml')
+]
+// The topic catalogue as provisioned locally and by the provider chart (HLD 12.2).
+def topicDefinitions = [
+        repositoryRoot.file('infrastructure/kafka-connect/create-open-finance-topics.sh'),
+        repositoryRoot.file('open-finance-context/open-finance-infrastructure/helm/open-finance-provider/values.yaml')
+]
+
+// The canonical wire contracts are the single contract authority (HLD 10.2, 26). The jar carries
+// byte-identical copies under the resource names the connector definitions reference.
+processResources {
+    from(eventContracts) {
+        include '*.schema.json'
+        into 'open-finance/schemas'
+        rename { String name -> name.replace('.schema.json', '.json') }
+    }
+}
+
 test {
     useJUnitPlatform()
+    systemProperty 'openfinance.repositoryRoot', repositoryRoot.asFile.absolutePath
+    inputs.dir(eventContracts)
+            .withPropertyName('openFinanceEventContracts')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(connectorDefinitions)
+            .withPropertyName('openFinanceConnectorDefinitions')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(topicDefinitions)
+            .withPropertyName('openFinanceTopicDefinitions')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file('Dockerfile')
+            .withPropertyName('connectImageDefinition')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// Replays realistic Debezium records through the committed connector definitions with the real
+// EventRouter and converters. Isolated from the unit tests so that Debezium's dependencies never
+// change the Jackson version the unit tests and coverage run on. Debezium is pinned to the Connect
+// image tag in the Dockerfile.
+testing {
+    suites {
+        connectorChainTest(JvmTestSuite) {
+            useJUnitJupiter('5.10.5')
+            dependencies {
+                implementation project()
+                implementation sourceSets.test.output
+                implementation 'org.apache.kafka:connect-api:4.3.1'
+                implementation 'org.apache.kafka:connect-transforms:4.3.1'
+                implementation 'org.apache.kafka:connect-json:4.3.1'
+                // The worker's own transformation wiring (ConnectorConfig.transformationStages, KIP-877 plugin metrics).
+                implementation 'org.apache.kafka:connect-runtime:4.3.1'
+                implementation 'io.debezium:debezium-connect-plugins:3.6.0.Final'
+                implementation 'org.assertj:assertj-core:3.27.7'
+            }
+            targets.configureEach {
+                testTask.configure {
+                    systemProperty 'openfinance.repositoryRoot', repositoryRoot.asFile.absolutePath
+                    inputs.dir(eventContracts)
+                            .withPropertyName('openFinanceEventContracts')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    inputs.files(connectorDefinitions)
+                            .withPropertyName('openFinanceConnectorDefinitions')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    shouldRunAfter(test)
+                }
+            }
+        }
+    }
 }
 
 jacoco {
@@ -55,10 +140,18 @@ jacocoTestCoverageVerification {
     }
 }
 
+// networknt declares slf4j-api at compile scope, but Connect loads org.slf4j parent-first, so the
+// whole artifact (classes, pom metadata, licence) stays out of the plugin.
+def pluginClasspath = configurations.runtimeClasspath.incoming.artifactView {
+    componentFilter { component ->
+        !(component instanceof ModuleComponentIdentifier && component.group == 'org.slf4j')
+    }
+}.files
+
 jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from {
-        configurations.runtimeClasspath.collect { dependency ->
+        pluginClasspath.collect { dependency ->
             dependency.isDirectory() ? dependency : zipTree(dependency)
         }
     }
@@ -68,4 +161,24 @@ jar {
     }
 }
 
+// The Connect runtime provides org.apache.kafka and org.slf4j; a copy in the plugin is dead weight
+// and would misstate the plugin's SBOM (HLD 18.4).
+def verifyPluginJar = tasks.register('verifyPluginJar') {
+    description = 'Fails when the plugin jar bundles classes or metadata of runtime-provided libraries.'
+    group = 'verification'
+    def pluginJar = tasks.named('jar').flatMap { it.archiveFile }
+    inputs.file(pluginJar).withPropertyName('pluginJar').withPathSensitivity(PathSensitivity.NONE)
+    doLast {
+        def providedPrefixes = ['org/apache/kafka/', 'org/slf4j/', 'META-INF/maven/org.apache.kafka/', 'META-INF/maven/org.slf4j/']
+        def bundled = new java.util.zip.ZipFile(pluginJar.get().asFile).withCloseable { zip ->
+            zip.entries().collect { it.name }.findAll { name -> providedPrefixes.any { name.startsWith(it) } }
+        }
+        if (!bundled.isEmpty()) {
+            throw new GradleException("Plugin jar bundles ${bundled.size()} runtime-provided entries, e.g. ${bundled.take(3)}")
+        }
+    }
+}
+
 check.dependsOn jacocoTestCoverageVerification
+check.dependsOn testing.suites.connectorChainTest
+check.dependsOn verifyPluginJar

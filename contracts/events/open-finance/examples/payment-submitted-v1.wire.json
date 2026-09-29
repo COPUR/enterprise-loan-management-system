@@ -1,0 +1,11 @@
+{
+  "paymentId": "PAY-9F2C4D7E",
+  "consentId": "CONSENT-3B6E1A2C",
+  "status": "ACCEPTED_SETTLEMENT_IN_PROCESS",
+  "amount": 123456789012345.6789,
+  "currency": "AED",
+  "requestedExecutionDate": "2026-08-04",
+  "debtorAccountReference": "[REDACTED]",
+  "creditorAccountReference": "[REDACTED]",
+  "occurredAt": "2026-08-03T03:00:00.123456Z"
+}

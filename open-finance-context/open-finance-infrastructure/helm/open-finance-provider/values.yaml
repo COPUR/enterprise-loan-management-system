@@ -201,12 +201,25 @@ strimziTopics:
       topicName: openfinance.command.payment-execution.v1.retry.15m
       partitions: 12
       cleanupPolicy: delete
-      retentionMs: 86400000
+      retentionMs: 172800000
+    - name: openfinance-command-payment-execution-v1-retry-2h
+      topicName: openfinance.command.payment-execution.v1.retry.2h
+      partitions: 12
+      cleanupPolicy: delete
+      retentionMs: 604800000
+    # Before lowering an existing environment from 30 days, every DLT record older than 14 days
+    # needs an event_dlt_audit row and a triage outcome: the Topic Operator deletes them at once.
     - name: openfinance-command-payment-execution-v1-dlt
       topicName: openfinance.command.payment-execution.v1.dlt
       partitions: 12
       cleanupPolicy: delete
-      retentionMs: 2592000000
+      retentionMs: 1209600000
+    # Payment connector heartbeat; the consent topics ship with the consent service release.
+    - name: open-finance-connect-heartbeat-opf
+      topicName: open-finance-connect-heartbeat.opf
+      partitions: 1
+      cleanupPolicy: delete
+      retentionMs: 86400000
     - name: open-finance-connect-configs
       topicName: open-finance-connect-configs
       partitions: 1
