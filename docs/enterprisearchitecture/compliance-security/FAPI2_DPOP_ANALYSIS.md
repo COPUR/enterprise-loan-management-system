@@ -23,7 +23,7 @@
 - **Token Lifecycle Management**: Expiration, validation, and binding checks
 - **JWK Integration**: JSON Web Key validation and thumbprint calculation
 - **Access Token Binding**: SHA-256 hash calculation and verification
-- **Security Validation**: Algorithm validation (RS256, ES256, EdDSA)
+- **Security Validation**: Algorithm validation (`DPoPToken` accepts RS256 and ES256; FAPI 2.0 permits only PS256 and ES256, so RS256 acceptance here is a known gap. The consent authorization service accepts PS256 and ES256 only, XD-15 and API-SEC-01.)
 
 #### 3. **DPoP Validation Service** (`DPoPValidationService.java`)
 - **Full Validation Pipeline**: HTTP binding, token binding, JWK validation
@@ -93,7 +93,7 @@
 | **DPoP JWT Structure** | ✅ Complete | JWT header.payload.signature format |
 | **Required Claims** | ✅ Complete | jti, htm, htu, iat validation |
 | **Token Type** | ✅ Complete | `typ: "dpop+jwt"` enforcement |
-| **Algorithm Support** | ✅ Complete | RS256, ES256, EdDSA |
+| **Algorithm Support** | ✅ Complete | PS256, ES256 (FAPI 2.0; RS256 not permitted). The consent authorization service enforces this for access tokens and DPoP proofs (XD-15, API-SEC-01); `amanahfi-platform` `DPoPToken` still accepts RS256 (known gap). |
 | **JWK in Header** | ✅ Complete | Public key in JWT header |
 | **Token Binding** | ✅ Complete | SHA-256 hash binding |
 | **Replay Protection** | ✅ Complete | JTI uniqueness + nonce |

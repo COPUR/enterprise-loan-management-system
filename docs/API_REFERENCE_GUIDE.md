@@ -487,6 +487,8 @@ Content-Type: application/json
 
 ## 📊 Error Handling
 
+> **Note (MIN-C-TRACEABILITY):** the Open Finance consent authorization service does not use this shape. Its error body is `{code, message, interactionId, timestamp}` without `error_description` (see `services/openfinance-consent-authorization-service/README.md`, Validation and errors, and `api/openapi/consent-authorization-service.yaml` `ErrorResponse`). Aligning this guide with the per-service contracts is an open documentation item.
+
 ### Standard Error Response Format
 
 ```json

@@ -19,4 +19,11 @@
 | **Open Products Data** (Products) | Open Data Cache | `GET /products` | `OPEN_DATA_TEST_SUITE` | `TC-PRD-001` to `TC-PRD-003` |
 | **ATM Open Data** (ATM) | Geo-Spatial DB | `GET /atms` | `OPEN_DATA_TEST_SUITE` | `TC-ATM-001` to `TC-ATM-003` |
 
+## Known gaps (MIN-C-TRACEABILITY)
+
+| Gap | Requirement | Affected | Target | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `dpopAuth` declared as HTTP `bearer` in 10 contracts | Guardrails catalog § 2.B (DPoP token type); ADR-007 § Guardrails | `banking-metadata`, `business-financial-data`, `compliance-context`, `confirmation-of-payee`, `customer-context`, `loan-context`, `open-finance-context`, `payment-context`, `personal-financial-data`, `risk-context` | Scheme `DPoP`, versioned per ADR-007 § Guardrails (done for `consent-authorization-service.yaml`, commits 6ee90f18 and 94a38f61) | Open |
+| `TC-AUD-002`/`TC-AUD-003` consent authorization and revocation actor evidence not persisted | HLD § 17; consent-management-system-hld.md § 5 (`audit_trail.actor_id`) | Consent Authorization service | Same-transaction `audit_trail` with actor type, client id and pseudonymous actor reference (never a raw customer id); backlog story | Open |
+
 **Related:** finding-to-requirement-to-test traceability for the `ffe83796` review remediation: [REMEDIATION_TRACEABILITY_FFE83796.md](../../REMEDIATION_TRACEABILITY_FFE83796.md)
