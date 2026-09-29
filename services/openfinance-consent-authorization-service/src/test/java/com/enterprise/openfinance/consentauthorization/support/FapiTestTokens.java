@@ -1,0 +1,252 @@
+package com.enterprise.openfinance.consentauthorization.support;
+
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.ECDSASigner;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
+import com.nimbusds.jose.util.Base64URL;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.PlainJWT;
+import com.nimbusds.jwt.SignedJWT;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Mints FAPI 2.0 style DPoP-bound access tokens and DPoP proofs (RFC 9449) for API tests.
+ * <p>
+ * Every builder starts from a known-good value, so a negative test changes exactly one field. The default
+ * access token is a TPP client's token ({@code azp} = {@link #TPP_CLIENT}); {@link #psuAccessToken(String)}
+ * starts from the bank's first-party channel with an SCA {@code acr}. Keys are generated at runtime and each
+ * proof gets a fresh {@code jti}: Spring Security keeps DPoP replay state in a JVM-wide cache shared by every
+ * cached test context.
+ */
+public final class FapiTestTokens {
+
+    public static final String AUDIENCE = "consent-api-test";
+    public static final String REQUIRED_SCOPE = "consents";
+    public static final String FIRST_PARTY_CLIENT = "consent-portal-test";
+    public static final String TPP_CLIENT = "TPP-SEC-01";
+    public static final String SCA_ACR = "urn:test:acr:sca";
+
+    private final TestIssuerServer issuer;
+    private final ECKey dpopKey;
+
+    public FapiTestTokens(TestIssuerServer issuer) {
+        this.issuer = issuer;
+        this.dpopKey = newDpopKey();
+    }
+
+    public AccessToken accessToken() {
+        return new AccessToken();
+    }
+
+    /**
+     * A PSU token from the bank's first-party consent channel, authenticated with SCA.
+     */
+    public AccessToken psuAccessToken(String customerId) {
+        return new AccessToken().authorizedParty(FIRST_PARTY_CLIENT).subject(customerId).acr(SCA_ACR);
+    }
+
+    public DpopProof proof(String method, String targetUri, String accessToken) {
+        return new DpopProof(method, targetUri, accessToken);
+    }
+
+    public static ECKey newDpopKey() {
+        try {
+            return new ECKeyGenerator(Curve.P_256).keyID(UUID.randomUUID().toString()).generate();
+        } catch (JOSEException exception) {
+            throw new IllegalStateException("Unable to generate a DPoP key", exception);
+        }
+    }
+
+    public final class AccessToken {
+        private String issuerValue = issuer.issuer();
+        private List<String> audience = List.of(AUDIENCE);
+        private String scope = REQUIRED_SCOPE;
+        private String subject = "CUST-SEC-001";
+        private String authorizedParty = TPP_CLIENT;
+        private String acr;
+        private boolean dpopBound = true;
+        private JWSAlgorithm algorithm = JWSAlgorithm.PS256;
+
+        private AccessToken() {
+        }
+
+        public AccessToken issuer(String value) {
+            this.issuerValue = value;
+            return this;
+        }
+
+        public AccessToken audience(String value) {
+            this.audience = List.of(value);
+            return this;
+        }
+
+        public AccessToken scope(String value) {
+            this.scope = value;
+            return this;
+        }
+
+        public AccessToken subject(String value) {
+            this.subject = value;
+            return this;
+        }
+
+        public AccessToken authorizedParty(String value) {
+            this.authorizedParty = value;
+            return this;
+        }
+
+        public AccessToken acr(String value) {
+            this.acr = value;
+            return this;
+        }
+
+        public AccessToken algorithm(JWSAlgorithm value) {
+            this.algorithm = value;
+            return this;
+        }
+
+        /**
+         * Omits the {@code cnf.jkt} confirmation, as a plain (not sender-constrained) bearer token would.
+         */
+        public AccessToken withoutDpopBinding() {
+            this.dpopBound = false;
+            return this;
+        }
+
+        /**
+         * Signs with the issuer's RSA key using the configured algorithm (PS256 unless changed).
+         */
+        public String sign() {
+            try {
+                SignedJWT jwt = new SignedJWT(header(algorithm), claims());
+                jwt.sign(new RSASSASigner(issuer.signingKey()));
+                return jwt.serialize();
+            } catch (JOSEException exception) {
+                throw new IllegalStateException("Unable to sign the access token", exception);
+            }
+        }
+
+        /**
+         * Signs with HS256 and a random shared secret, as a confused or forged issuer would.
+         */
+        public String signWithHs256() {
+            try {
+                byte[] secret = new byte[32];
+                new SecureRandom().nextBytes(secret);
+                SignedJWT jwt = new SignedJWT(header(JWSAlgorithm.HS256), claims());
+                jwt.sign(new MACSigner(secret));
+                return jwt.serialize();
+            } catch (JOSEException exception) {
+                throw new IllegalStateException("Unable to sign the access token", exception);
+            }
+        }
+
+        public String unsigned() {
+            return new PlainJWT(claims()).serialize();
+        }
+
+        private JWSHeader header(JWSAlgorithm jwsAlgorithm) {
+            return new JWSHeader.Builder(jwsAlgorithm)
+                    .type(JOSEObjectType.JWT)
+                    .keyID(issuer.signingKey().getKeyID())
+                    .build();
+        }
+
+        private JWTClaimsSet claims() {
+            Instant now = Instant.now();
+            try {
+                return new JWTClaimsSet.Builder()
+                        .issuer(issuerValue)
+                        .audience(audience)
+                        .subject(subject)
+                        .claim("azp", authorizedParty)
+                        .claim("scope", scope)
+                        .claim("acr", acr)
+                        .claim("cnf", dpopBound
+                                ? Map.of("jkt", dpopKey.toPublicJWK().computeThumbprint().toString())
+                                : null)
+                        .jwtID(UUID.randomUUID().toString())
+                        .issueTime(Date.from(now))
+                        .expirationTime(Date.from(now.plusSeconds(300)))
+                        .build();
+            } catch (JOSEException exception) {
+                throw new IllegalStateException("Unable to compute the DPoP key thumbprint", exception);
+            }
+        }
+    }
+
+    public final class DpopProof {
+        private String method;
+        private String targetUri;
+        private final String accessToken;
+        private ECKey signingKey = dpopKey;
+
+        private DpopProof(String method, String targetUri, String accessToken) {
+            this.method = method;
+            this.targetUri = targetUri;
+            this.accessToken = accessToken;
+        }
+
+        public DpopProof method(String value) {
+            this.method = value;
+            return this;
+        }
+
+        public DpopProof targetUri(String value) {
+            this.targetUri = value;
+            return this;
+        }
+
+        public DpopProof signingKey(ECKey value) {
+            this.signingKey = value;
+            return this;
+        }
+
+        public String sign() {
+            try {
+                JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256)
+                        .type(new JOSEObjectType("dpop+jwt"))
+                        .jwk(signingKey.toPublicJWK())
+                        .build();
+                JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                        .jwtID(UUID.randomUUID().toString())
+                        .claim("htm", method)
+                        .claim("htu", targetUri)
+                        .claim("ath", accessTokenHash(accessToken))
+                        .issueTime(new Date())
+                        .build();
+                SignedJWT proof = new SignedJWT(header, claims);
+                proof.sign(new ECDSASigner(signingKey));
+                return proof.serialize();
+            } catch (JOSEException exception) {
+                throw new IllegalStateException("Unable to sign the DPoP proof", exception);
+            }
+        }
+    }
+
+    private static String accessTokenHash(String accessToken) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(accessToken.getBytes(StandardCharsets.US_ASCII));
+            return Base64URL.encode(digest).toString();
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+}

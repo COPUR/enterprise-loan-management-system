@@ -1,14 +1,7 @@
 spring:
   application:
     name: ${OPENFINANCE_CA_SERVICE_NAME:openfinance-consent-authorization-service}
-  datasource:
-    url: ${OPENFINANCE_CA_DATASOURCE_URL:jdbc:h2:mem:consentauth;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
-    driver-class-name: ${OPENFINANCE_CA_DATASOURCE_DRIVER:org.h2.Driver}
-    username: ${OPENFINANCE_CA_DATASOURCE_USERNAME:sa}
-    password: ${OPENFINANCE_CA_DATASOURCE_PASSWORD:}
   jpa:
-    hibernate:
-      ddl-auto: ${OPENFINANCE_CA_JPA_DDL_AUTO:update}
     open-in-view: false
     properties:
       hibernate:
@@ -17,16 +10,42 @@ spring:
           create_namespaces: true
   flyway:
     enabled: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OPENFINANCE_CA_OAUTH2_ISSUER_URI}
+          audiences: ${OPENFINANCE_CA_OAUTH2_AUDIENCE}
+          # FAPI 2.0 asymmetric algorithms; override only for a controlled issuer migration.
+          jws-algorithms: ${OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS:PS256,ES256}
 
 openfinance:
+  tenancy:
+    tenant-id: ${OPENFINANCE_CA_TENANT_ID}
   consent:
     persistence:
       mode: ${OPENFINANCE_CA_PERSISTENCE_MODE:database}
+    # Persists EXPIRED and its ConsentExpired fact for consents past expiry (XD-16). Every pod sweeps; the claim
+    # skips rows another pod holds, and each run stops after max-per-run expiries.
+    expiry-sweep:
+      enabled: ${OPENFINANCE_CA_EXPIRY_SWEEP_ENABLED:true}
+      interval: ${OPENFINANCE_CA_EXPIRY_SWEEP_INTERVAL:PT1M}
+      max-per-run: ${OPENFINANCE_CA_EXPIRY_SWEEP_MAX_PER_RUN:500}
   outbox:
     enabled: ${OPENFINANCE_CA_OUTBOX_ENABLED:true}
   security:
+    resource-server:
+      required-scope: ${OPENFINANCE_CA_REQUIRED_SCOPE}
+      customer-id-claim: ${OPENFINANCE_CA_CUSTOMER_ID_CLAIM:sub}
+      participant-id-claim: ${OPENFINANCE_CA_PARTICIPANT_ID_CLAIM:azp}
+      first-party-client-ids: ${OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS}
+      authorize-required-acr: ${OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR}
     oauth2:
-      authorization-code-ttl: ${OPENFINANCE_CA_AUTH_CODE_TTL:PT5M}
+      # Keycloak is the authorization server. The embedded /oauth2 endpoints are non-production tooling and
+      # need an ADR-015 exception plus registered clients (openfinance.security.oauth2.clients) to be enabled.
+      embedded-authorization-server-enabled: ${OPENFINANCE_CA_EMBEDDED_AS_ENABLED:false}
+      # FAPI 2.0: authorization codes live at most 60 seconds; longer values fail startup.
+      authorization-code-ttl: ${OPENFINANCE_CA_AUTH_CODE_TTL:PT60S}
       access-token-ttl: ${OPENFINANCE_CA_ACCESS_TOKEN_TTL:PT15M}
       refresh-token-ttl: ${OPENFINANCE_CA_REFRESH_TOKEN_TTL:PT12H}
     softhsm:
@@ -43,11 +62,11 @@ openfinance:
     security:
       issuer: ${OPENFINANCE_INTERNAL_ISSUER:openfinance-internal-auth}
       audience: ${OPENFINANCE_INTERNAL_AUDIENCE:openfinance-internal-clients}
-      jwt-hmac-secret: ${OPENFINANCE_INTERNAL_JWT_HMAC_SECRET:RUNTIME_MANAGED__USE_SYSTEM_SECRETS_API}
+      jwt-hmac-secret: ${OPENFINANCE_INTERNAL_JWT_HMAC_SECRET}
       access-token-ttl: ${OPENFINANCE_INTERNAL_ACCESS_TOKEN_TTL:PT15M}
       allowed-clock-skew: ${OPENFINANCE_INTERNAL_ALLOWED_CLOCK_SKEW:PT30S}
-      internal-username: ${OPENFINANCE_INTERNAL_USERNAME:RUNTIME_MANAGED_INTERNAL_USERNAME}
-      internal-password: ${OPENFINANCE_INTERNAL_PASSWORD:RUNTIME_MANAGED_INTERNAL_PASSWORD}
+      internal-username: ${OPENFINANCE_INTERNAL_USERNAME}
+      internal-password: ${OPENFINANCE_INTERNAL_PASSWORD}
       max-failed-attempts: ${OPENFINANCE_INTERNAL_MAX_FAILED_ATTEMPTS:5}
       failed-attempt-window: ${OPENFINANCE_INTERNAL_FAILED_ATTEMPT_WINDOW:PT15M}
       lock-duration: ${OPENFINANCE_INTERNAL_LOCK_DURATION:PT15M}
@@ -56,11 +75,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        # Only what the kubelet and Prometheus need (ADR-006 least privilege); the production profile moves
+        # both to the management port.
+        include: health,prometheus
   endpoint:
     health:
+      show-details: never
       probes:
         enabled: true
+        # Serves /livez and /readyz on the server port even when actuator runs on the management port.
+        add-additional-paths: true
   metrics:
     tags:
       service: ${spring.application.name}

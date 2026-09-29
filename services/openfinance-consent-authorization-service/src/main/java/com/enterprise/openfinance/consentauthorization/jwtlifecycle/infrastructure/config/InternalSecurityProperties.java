@@ -3,6 +3,7 @@ package com.enterprise.openfinance.consentauthorization.jwtlifecycle.infrastruct
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -12,6 +13,14 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "openfinance.internal.security")
 public class InternalSecurityProperties {
 
+    /**
+     * Rejects repository-committed markers and placeholders that the lenient configuration binder leaves
+     * unresolved when the backing environment variable is missing. Secrets have no built-in default.
+     */
+    static final String EXTERNALLY_SUPPLIED = "^(?!RUNTIME_MANAGED)(?![^$]*\\$\\{).+$";
+
+    static final String EXTERNALLY_SUPPLIED_MESSAGE = "must be supplied from the external secret store";
+
     @NotBlank
     private String issuer = "openfinance-internal-auth";
 
@@ -19,7 +28,8 @@ public class InternalSecurityProperties {
     private String audience = "openfinance-internal-clients";
 
     @NotBlank
-    private String jwtHmacSecret = "RUNTIME_MANAGED__USE_SYSTEM_SECRETS_API";
+    @Pattern(regexp = EXTERNALLY_SUPPLIED, message = EXTERNALLY_SUPPLIED_MESSAGE)
+    private String jwtHmacSecret;
 
     @NotNull
     private Duration accessTokenTtl = Duration.ofMinutes(15);
@@ -28,10 +38,12 @@ public class InternalSecurityProperties {
     private Duration allowedClockSkew = Duration.ofSeconds(30);
 
     @NotBlank
-    private String internalUsername = "RUNTIME_MANAGED_INTERNAL_USERNAME";
+    @Pattern(regexp = EXTERNALLY_SUPPLIED, message = EXTERNALLY_SUPPLIED_MESSAGE)
+    private String internalUsername;
 
     @NotBlank
-    private String internalPassword = "RUNTIME_MANAGED_INTERNAL_PASSWORD";
+    @Pattern(regexp = EXTERNALLY_SUPPLIED, message = EXTERNALLY_SUPPLIED_MESSAGE)
+    private String internalPassword;
 
     @Min(1)
     private int maxFailedAttempts = 5;

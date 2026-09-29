@@ -5,6 +5,7 @@ import com.enterprise.openfinance.consentauthorization.domain.command.ExchangeAu
 import com.enterprise.openfinance.consentauthorization.domain.port.in.PkceAuthorizationUseCase;
 import com.enterprise.openfinance.consentauthorization.infrastructure.rest.dto.OAuthTokenResponse;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -16,9 +17,17 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
 
+/**
+ * Embedded OAuth 2.0 authorization-code endpoints. Registered only when the embedded authorization server is
+ * enabled; otherwise {@code /oauth2/**} has no handler and the deny-by-default security chain answers.
+ */
 @RestController
 @Validated
 @RequestMapping("/oauth2")
+@ConditionalOnProperty(
+        prefix = "openfinance.security.oauth2",
+        name = "embedded-authorization-server-enabled",
+        havingValue = "true")
 public class PkceAuthorizationController {
 
     private final PkceAuthorizationUseCase pkceAuthorizationUseCase;

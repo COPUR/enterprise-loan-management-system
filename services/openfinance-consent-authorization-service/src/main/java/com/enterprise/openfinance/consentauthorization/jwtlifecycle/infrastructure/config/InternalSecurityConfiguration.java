@@ -4,6 +4,7 @@ import com.enterprise.openfinance.consentauthorization.jwtlifecycle.infrastructu
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.infrastructure.security.InternalTokenAuthenticationEntryPoint;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -14,13 +15,19 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @Configuration
 public class InternalSecurityConfiguration {
 
+    /**
+     * Internal system API only. Requests outside {@code /internal/**} are handled by the Open Finance and
+     * default-deny chains in {@code OpenFinanceSecurityConfiguration}.
+     */
     @Bean
-    public SecurityFilterChain securityFilterChain(
+    @Order(1)
+    public SecurityFilterChain internalApiSecurityFilterChain(
             HttpSecurity http,
             InternalBearerAuthenticationFilter internalBearerAuthenticationFilter,
             InternalTokenAuthenticationEntryPoint authenticationEntryPoint
     ) throws Exception {
         http
+                .securityMatcher("/internal/**")
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -30,7 +37,7 @@ public class InternalSecurityConfiguration {
                         .requestMatchers("/internal/v1/authenticate").permitAll()
                         .requestMatchers("/internal/v1/logout", "/internal/v1/business").authenticated()
                         .requestMatchers("/internal/v1/system/secrets/**").authenticated()
-                        .anyRequest().permitAll()
+                        .anyRequest().denyAll()
                 )
                 .addFilterBefore(internalBearerAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(authenticationEntryPoint))

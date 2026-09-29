@@ -53,4 +53,30 @@ class InternalSystemSecretRecordTest {
                 Instant.now()
         )).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void rejectsEachMissingOrBlankValueAndMissingTimestamps() {
+        Instant now = Instant.parse("2026-02-11T10:00:00Z");
+        for (String missing : new String[] {null, " "}) {
+            assertThatThrownBy(() -> secret(missing, "ab****yz", "hash", "salt", "INTERNAL", now, now))
+                    .hasMessage("Secret key is required");
+            assertThatThrownBy(() -> secret("KEY", missing, "hash", "salt", "INTERNAL", now, now))
+                    .hasMessage("Masked value is required");
+            assertThatThrownBy(() -> secret("KEY", "ab****yz", missing, "salt", "INTERNAL", now, now))
+                    .hasMessage("Secret hash is required");
+            assertThatThrownBy(() -> secret("KEY", "ab****yz", "hash", missing, "INTERNAL", now, now))
+                    .hasMessage("Hash salt is required");
+            assertThatThrownBy(() -> secret("KEY", "ab****yz", "hash", "salt", missing, now, now))
+                    .hasMessage("Classification is required");
+        }
+        assertThatThrownBy(() -> secret("KEY", "ab****yz", "hash", "salt", "INTERNAL", null, now))
+                .hasMessage("Timestamps are required");
+        assertThatThrownBy(() -> secret("KEY", "ab****yz", "hash", "salt", "INTERNAL", now, null))
+                .hasMessage("Timestamps are required");
+    }
+
+    private static InternalSystemSecretRecord secret(String key, String masked, String hash, String salt,
+                                                     String classification, Instant createdAt, Instant updatedAt) {
+        return new InternalSystemSecretRecord(key, masked, hash, salt, classification, 1, createdAt, updatedAt);
+    }
 }

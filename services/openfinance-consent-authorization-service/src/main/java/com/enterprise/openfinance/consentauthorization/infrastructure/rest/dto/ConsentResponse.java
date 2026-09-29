@@ -20,6 +20,10 @@ public record ConsentResponse(
         String revocationReason,
         boolean active
 ) {
+    /**
+     * Status and {@code active} are derived as of {@code now}, so a consent past its expiry reads as EXPIRED even
+     * before the transition is persisted, and building the response never changes the aggregate.
+     */
     public static ConsentResponse from(Consent consent, Instant now) {
         return new ConsentResponse(
                 consent.getConsentId(),
@@ -27,12 +31,12 @@ public record ConsentResponse(
                 consent.getParticipantId(),
                 consent.getScopes(),
                 consent.getPurpose(),
-                consent.getStatus(),
+                consent.statusAt(now),
                 consent.getCreatedAt(),
                 consent.getExpiresAt(),
                 consent.getAuthorizedAt(),
                 consent.getRevokedAt(),
                 consent.getRevocationReason(),
-                consent.isActive(now));
+                consent.isActiveAt(now));
     }
 }

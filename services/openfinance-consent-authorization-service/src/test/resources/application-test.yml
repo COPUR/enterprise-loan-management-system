@@ -1,0 +1,36 @@
+# Test-only profile. Secrets are random per JVM so no credential material is committed.
+spring:
+  datasource:
+    url: jdbc:h2:mem:consentauth-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: update
+  flyway:
+    enabled: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: https://issuer.test.invalid
+          audiences: consent-api-test
+
+openfinance:
+  tenancy:
+    tenant-id: TEST-LFI
+  consent:
+    expiry-sweep:
+      enabled: false
+  security:
+    softhsm:
+      enabled: false
+    resource-server:
+      required-scope: consents
+      first-party-client-ids: consent-portal-test
+      authorize-required-acr: urn:test:acr:sca
+  internal:
+    security:
+      jwt-hmac-secret: ${random.value}${random.value}
+      internal-username: test-internal-client
+      internal-password: ${random.uuid}

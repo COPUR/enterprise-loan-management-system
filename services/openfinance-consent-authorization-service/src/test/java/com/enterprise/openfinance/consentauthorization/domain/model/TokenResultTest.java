@@ -30,5 +30,19 @@ class TokenResultTest {
                 "ReadAccounts"
         )).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void rejectsEachMissingOrBlankValue() {
+        for (String missing : new String[] {null, " "}) {
+            assertThatThrownBy(() -> new TokenResult(missing, "Bearer", 900, "refresh", "ReadAccounts"))
+                    .hasMessage("accessToken is required");
+            assertThatThrownBy(() -> new TokenResult("access", missing, 900, "refresh", "ReadAccounts"))
+                    .hasMessage("tokenType is required");
+            assertThatThrownBy(() -> new TokenResult("access", "Bearer", 900, missing, "ReadAccounts"))
+                    .hasMessage("refreshToken is required");
+            assertThatThrownBy(() -> new TokenResult("access", "Bearer", 900, "refresh", missing))
+                    .hasMessage("scope is required");
+        }
+    }
 }
 

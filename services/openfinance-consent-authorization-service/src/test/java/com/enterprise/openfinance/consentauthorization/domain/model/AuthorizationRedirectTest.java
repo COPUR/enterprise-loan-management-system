@@ -30,5 +30,18 @@ class AuthorizationRedirectTest {
                 Instant.parse("2026-02-11T10:05:00Z")
         )).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void rejectsMissingCodeRedirectOrExpiry() {
+        Instant expiresAt = Instant.parse("2026-02-11T10:05:00Z");
+        for (String missing : new String[] {null, " "}) {
+            assertThatThrownBy(() -> new AuthorizationRedirect(missing, "state-1", "https://tpp.example/cb", expiresAt))
+                    .hasMessage("code is required");
+            assertThatThrownBy(() -> new AuthorizationRedirect("AUTH_CODE_1", "state-1", missing, expiresAt))
+                    .hasMessage("redirectUri is required");
+        }
+        assertThatThrownBy(() -> new AuthorizationRedirect("AUTH_CODE_1", null, "https://tpp.example/cb", null))
+                .hasMessage("expiresAt is required");
+    }
 }
 
