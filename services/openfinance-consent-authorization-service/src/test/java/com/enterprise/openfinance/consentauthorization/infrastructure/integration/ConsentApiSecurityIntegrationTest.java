@@ -104,15 +104,16 @@ class ConsentApiSecurityIntegrationTest {
     void rejectsRequestWithoutAccessToken() throws Exception {
         createConsent(null, null)
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("DPoP")))
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "DPoP algs=\"PS256 ES256\""))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
     }
 
     @Test
     void rejectsForgedTokenWithValidLookingDPoPPrefix() throws Exception {
         createConsent("DPoP forged", "x")
                 .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_token"));
+                .andExpect(wwwAuthenticateError("invalid_token"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
     }
 
     @Test
@@ -146,9 +147,7 @@ class ConsentApiSecurityIntegrationTest {
                 .signingKey(FapiTestTokens.newDpopKey())
                 .sign();
 
-        createConsent("DPoP " + accessToken, proof)
-                .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+        assertProofRejected(accessToken, proof);
     }
 
     /**
@@ -213,9 +212,7 @@ class ConsentApiSecurityIntegrationTest {
         String accessToken = tokens.accessToken().sign();
         String proof = tokens.proof("POST", CONSENTS_URL, accessToken).method("GET").sign();
 
-        createConsent("DPoP " + accessToken, proof)
-                .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+        assertProofRejected(accessToken, proof);
     }
 
     @Test
@@ -225,9 +222,7 @@ class ConsentApiSecurityIntegrationTest {
                 .targetUri("https://consent.open-finance.example.com" + CONSENTS_PATH)
                 .sign();
 
-        createConsent("DPoP " + accessToken, proof)
-                .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+        assertProofRejected(accessToken, proof);
     }
 
     @Test
@@ -262,7 +257,7 @@ class ConsentApiSecurityIntegrationTest {
         createConsent("DPoP " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).sign())
                 .andExpect(status().isForbidden())
                 .andExpect(wwwAuthenticateError("insufficient_scope"))
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(jsonErrorBody("FORBIDDEN"));
     }
 
     @Test
@@ -272,9 +267,7 @@ class ConsentApiSecurityIntegrationTest {
 
         createConsent("DPoP " + accessToken, proof)
                 .andExpect(status().isCreated());
-        createConsent("DPoP " + accessToken, proof)
-                .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+        assertProofRejected(accessToken, proof);
     }
 
     @Test
@@ -531,7 +524,15 @@ class ConsentApiSecurityIntegrationTest {
     private void assertTokenRejected(String accessToken) throws Exception {
         createConsent("DPoP " + accessToken, tokens.proof("POST", CONSENTS_URL, accessToken).sign())
                 .andExpect(status().isUnauthorized())
-                .andExpect(wwwAuthenticateError("invalid_token"));
+                .andExpect(wwwAuthenticateError("invalid_token"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
+    }
+
+    private void assertProofRejected(String accessToken, String proof) throws Exception {
+        createConsent("DPoP " + accessToken, proof)
+                .andExpect(status().isUnauthorized())
+                .andExpect(wwwAuthenticateError("invalid_dpop_proof"))
+                .andExpect(jsonErrorBody("UNAUTHORIZED"));
     }
 
     private ResultActions createConsent(String authorization, String proof) throws Exception {
@@ -552,8 +553,24 @@ class ConsentApiSecurityIntegrationTest {
         return mockMvc.perform(request);
     }
 
+    /**
+     * The whole challenge: the OAuth error code and the configured proof algorithms, never an
+     * {@code error_description} that would leak validation detail (README error contract, guardrails section 2.B).
+     */
     private static ResultMatcher wwwAuthenticateError(String error) {
         return header().string(HttpHeaders.WWW_AUTHENTICATE,
-                allOf(startsWith("DPoP"), containsString("error=\"" + error + "\"")));
+                "DPoP error=\"" + error + "\", algs=\"PS256 ES256\"");
+    }
+
+    /**
+     * The consent API's JSON error body, which every 401 and 403 carries (README section Validation and errors).
+     */
+    private static ResultMatcher jsonErrorBody(String code) {
+        return result -> {
+            content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON).match(result);
+            jsonPath("$.code").value(code).match(result);
+            jsonPath("$.message").isNotEmpty().match(result);
+            jsonPath("$.interactionId").isNotEmpty().match(result);
+        };
     }
 }

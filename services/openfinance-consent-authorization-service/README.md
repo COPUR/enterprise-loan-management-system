@@ -35,8 +35,11 @@ Contract: `/api/openapi/consent-authorization-service.yaml`
 - Residual risk (ADR-015 exception): the DPoP `jti` replay cache is per pod and no DPoP nonce is issued. The
   gateway's DPoP validation is the compensating control.
 
-A missing or invalid token is `401` with a `WWW-Authenticate: DPoP` challenge; a token without the required
-scope is `403`.
+A missing or invalid token or proof is `401` with a `WWW-Authenticate: DPoP` challenge; a token without the
+required scope is `403`. Both carry the JSON error body (`code` `UNAUTHORIZED` or `FORBIDDEN`, see below). The
+challenge names the OAuth error (`invalid_request`, `invalid_token`, `invalid_dpop_proof` or
+`insufficient_scope`; none when no credentials were sent) and the accepted proof algorithms (`algs`), and never
+carries an `error_description`, so validation detail such as "Jwt expired at ..." is not disclosed.
 
 ### Request context
 
