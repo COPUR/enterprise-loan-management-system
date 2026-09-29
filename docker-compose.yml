@@ -27,9 +27,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./src/main/resources/db/migration:/docker-entrypoint-initdb.d
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V1__create_outbox.sql:/docker-entrypoint-initdb.d/900-open-finance-outbox.sql:ro
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V2__create_payment_eventing_support.sql:/docker-entrypoint-initdb.d/901-open-finance-payment-support.sql:ro
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V3__create_event_dlt_audit.sql:/docker-entrypoint-initdb.d/902-open-finance-dlt-audit.sql:ro
+      # Open Finance migrations are applied by open-finance-flyway, not initdb.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-banking_user} -d ${DATABASE_NAME:-banking_system}"]
       interval: 30s
@@ -43,6 +41,32 @@ services:
       - "com.banking.service=database"
       - "com.banking.tier=data"
       - "com.banking.compliance=pci"
+
+  # One-shot Open Finance schema migration (deployment doc § 8 step 1). It uses
+  # the Flyway version the provider's Boot BOM manages and the default history
+  # table, so the provider's Flyway later reports the schema as up to date. New
+  # migrations in the mounted directory are applied automatically.
+  open-finance-flyway:
+    image: flyway/flyway:11.14.1
+    container_name: banking-open-finance-flyway
+    command: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-banking_system}
+      FLYWAY_USER: ${DATABASE_USER:-banking_user}
+      FLYWAY_PASSWORD: ${DATABASE_PASSWORD:-banking_secure_pass}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CONNECT_RETRIES: 30
+    volumes:
+      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance:/flyway/sql:ro
+    restart: "no"
+    networks:
+      - banking-backend
+    labels:
+      - "com.banking.service=open-finance-flyway"
+      - "com.banking.tier=data"
 
   # === CACHE TIER (12-Factor: Backing Services) ===
   
@@ -161,6 +185,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      open-finance-flyway:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
       kafka-topic-init:
@@ -178,9 +204,17 @@ services:
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       KEY_CONVERTER_SCHEMAS_ENABLE: "false"
       VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
-      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: All
+      # Same connector restrictions and producer defaults as the Helm chart (XD-05).
+      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: None
       CONNECT_CONFIG_PROVIDERS: env
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      # "$$" is Compose escaping for a literal "$".
+      CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN: '^OPF_(CONSENT_)?DB_(HOST|PORT|NAME|USER|PASSWORD|SSL_MODE|SSL_ROOT_CERT)$$|^OPF_PII_HASH_SALT$$'
+      CONNECT_PRODUCER_ACKS: all
+      CONNECT_PRODUCER_ENABLE_IDEMPOTENCE: "true"
+      CONNECT_PRODUCER_COMPRESSION_TYPE: lz4
+      CONNECT_PRODUCER_BATCH_SIZE: 65536
+      CONNECT_PRODUCER_LINGER_MS: 5
       KAFKA_CONNECT_PLUGINS_DIR: /kafka/connect,/kafka/connect/openfinance
       ADVERTISED_HOST_NAME: kafka-connect
       OPF_DB_HOST: postgres
@@ -199,7 +233,8 @@ services:
         -Djava.rmi.server.hostname=kafka-connect
         -Dcom.sun.management.jmxremote.rmi.port=9998
     ports:
-      - "${KAFKA_CONNECT_PORT:-8083}:8083"
+      # Connect REST is published on the loopback interface only.
+      - "127.0.0.1:${KAFKA_CONNECT_PORT:-8083}:8083"
     volumes:
       - ./integration-context/kafka-connect-open-finance-smt/build/libs:/kafka/connect/openfinance:ro
     healthcheck:
@@ -387,6 +422,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      open-finance-flyway:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       kafka:
@@ -451,7 +488,12 @@ services:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       OTEL_TRACES_SAMPLER_PROBABILITY: ${OTEL_TRACES_SAMPLER_PROBABILITY:-1.0}
       DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-local}
-      OPF_LOG_FILE: /app/logs/open-finance-provider.json
+      # Stdout-only ECS JSON; Alloy ships container logs (HLD § 21.5). The
+      # banking_logs volume keeps heap dumps only.
+      OPF_LOG_FILE: ""
+      # Local sandbox: single tenant and the simulator funds adapter (XD-08, XD-12).
+      OPF_TENANT_ID: local-lfi
+      OPF_FUNDS_RESERVATION_MODE: simulator
       
       # Application Metadata
       APP_NAME: "Enterprise Loan Management System"
@@ -501,6 +543,10 @@ services:
     container_name: banking-postgres-exporter
     environment:
       DATA_SOURCE_NAME: postgresql://${DATABASE_USER:-banking_user}:${DATABASE_PASSWORD:-banking_secure_pass}@postgres:5432/${DATABASE_NAME:-banking_system}?sslmode=disable
+      # Replication-slot WAL metrics used by the WAL retention alerts (UAE-C04).
+      PG_EXPORTER_EXTEND_QUERY_PATH: /etc/postgres-exporter/queries.yml
+    volumes:
+      - ./monitoring/postgres-exporter/queries.yml:/etc/postgres-exporter/queries.yml:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -528,8 +574,10 @@ services:
       - "com.banking.service=kafka-exporter"
       - "com.banking.tier=monitoring"
 
+  # jmx_prometheus_standalone 1.6.0, pinned by digest like the chart's
+  # kafkaConnect.jmxExporter.image. JMX_EXPORTER_IMAGE substitutes a mirror.
   kafka-jmx-exporter:
-    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+    image: ${JMX_EXPORTER_IMAGE:-bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd}
     container_name: banking-kafka-jmx-exporter
     command: ["9404", "/etc/jmx-exporter/config.yml"]
     volumes:
@@ -545,7 +593,7 @@ services:
       - "com.banking.tier=monitoring"
 
   connect-jmx-exporter:
-    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
+    image: ${JMX_EXPORTER_IMAGE:-bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd}
     container_name: banking-connect-jmx-exporter
     command: ["9405", "/etc/jmx-exporter/config.yml"]
     volumes:
@@ -640,6 +688,9 @@ services:
     volumes:
       - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager_data:/alertmanager
+    # The local receiver posts notifications to Alloy (loki.source.api on 3500).
+    depends_on:
+      - alloy
     restart: unless-stopped
     networks:
       - banking-backend

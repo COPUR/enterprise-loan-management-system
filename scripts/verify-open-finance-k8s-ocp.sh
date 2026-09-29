@@ -1,11 +1,42 @@
 #!/usr/bin/env bash
+# Open Finance Kubernetes and OpenShift deployment gate.
+#
+# Renders the provider chart with ci/verify-values.yaml for Kubernetes and
+# OpenShift, renders every deployable standalone service for both platforms,
+# runs the negative (fail-closed) renders and then one set of named render
+# assertions. Every failure is reported as "D<n>: <assertion>: <reason>".
+#
+# Requirements: docs/architecture/OPEN_FINANCE_DDD_EVENTING_PRINCIPLES.md § 10,
+# docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md § 12 and
+# ADR-015 Decision 8.
+#
+# Some assertions read files owned by other workstreams (SMT image, connector
+# definitions). The gate is expected to pass only after the Connect client and
+# override contract (XD-05) and the image user contract (XD-20) are merged and
+# the SMT jar is built.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHART="${ROOT_DIR}/open-finance-context/open-finance-infrastructure/helm/open-finance-provider"
+VERIFY_VALUES="${CHART}/ci/verify-values.yaml"
+SERVICES_CHART="${ROOT_DIR}/services/helm/open-finance-service"
 WORK_DIR="$(mktemp -d)"
 K8S_RENDER="${WORK_DIR}/kubernetes.yaml"
 OCP_RENDER="${WORK_DIR}/openshift.yaml"
+PULL_SECRET_RENDER="${WORK_DIR}/kubernetes-pull-secret.yaml"
+SERVICES_RENDER_DIR="${WORK_DIR}/services"
+EXPOSURE_RENDER_DIR="${WORK_DIR}/exposure"
+MONITORING_RENDER_DIR="${WORK_DIR}/servicemonitor"
+CONSENT_VALUES="${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml"
+
+DEPLOYABLE_SERVICES=(
+  openfinance-banking-metadata-service
+  openfinance-business-financial-data-service
+  openfinance-consent-authorization-service
+  openfinance-personal-financial-data-service
+)
+
+GATE_FAILURES=()
 
 cleanup() {
   rm -rf "${WORK_DIR}"
@@ -19,25 +50,85 @@ for command in helm ruby; do
   }
 done
 
-helm lint "${CHART}" --strict
-helm template open-finance-provider "${CHART}" \
-  --namespace open-finance >"${K8S_RENDER}"
+test -f "${VERIFY_VALUES}" || {
+  echo "Missing CI render values: ${VERIFY_VALUES}" >&2
+  exit 1
+}
+
+# expect_render_failure <finding> <assertion> <exact fail message> <helm template args...>
+# A fail-closed guard must reject the render with its documented message.
+# RENDER_CHART selects another chart (default: the provider chart).
+expect_render_failure() {
+  local finding="$1" assertion="$2" expected="$3"
+  shift 3
+  local output
+  if output="$(helm template open-finance-under-test "${RENDER_CHART:-${CHART}}" --namespace open-finance "$@" 2>&1)"; then
+    GATE_FAILURES+=("${finding}: ${assertion}: render unexpectedly succeeded")
+  elif ! grep -Fq -- "${expected}" <<<"${output}"; then
+    GATE_FAILURES+=("${finding}: ${assertion}: render failed without the message '${expected}'")
+  fi
+}
+
+helm lint "${CHART}" --strict --values "${VERIFY_VALUES}"
 helm template open-finance-provider "${CHART}" \
   --namespace open-finance \
-  --values "${CHART}/values-openshift.yaml" >"${OCP_RENDER}"
+  --values "${VERIFY_VALUES}" >"${K8S_RENDER}"
+helm template open-finance-provider "${CHART}" \
+  --namespace open-finance \
+  --values "${CHART}/values-openshift.yaml" \
+  --values "${VERIFY_VALUES}" \
+  --api-versions route.openshift.io/v1 \
+  --api-versions monitoring.coreos.com/v1 >"${OCP_RENDER}"
+# Documentation-only pull secret name: every pod the chart renders must carry it.
+helm template open-finance-provider "${CHART}" \
+  --namespace open-finance \
+  --values "${VERIFY_VALUES}" \
+  --set-json 'global.imagePullSecrets=[{"name":"open-finance-registry"}]' >"${PULL_SECRET_RENDER}"
 
-ruby -e '
-  require "yaml"
-  ARGV.each do |path|
-    documents = YAML.load_stream(File.read(path)).compact
-    abort "No Kubernetes resources rendered from #{path}" if documents.empty?
-    documents.each do |document|
-      %w[apiVersion kind metadata].each do |field|
-        abort "#{path}: rendered resource is missing #{field}" unless document.key?(field)
-      end
-    end
-  end
-' "${K8S_RENDER}" "${OCP_RENDER}"
+mkdir -p "${SERVICES_RENDER_DIR}"
+for service in "${DEPLOYABLE_SERVICES[@]}"; do
+  values="${ROOT_DIR}/services/${service}/deploy/values.yaml"
+  helm template "${service}" "${SERVICES_CHART}" \
+    --namespace open-finance \
+    -f "${values}" >"${SERVICES_RENDER_DIR}/${service}-kubernetes.yaml"
+  helm template "${service}" "${SERVICES_CHART}" \
+    --namespace open-finance \
+    -f "${values}" \
+    -f "${SERVICES_CHART}/values-openshift.yaml" \
+    --api-versions route.openshift.io/v1 \
+    --api-versions monitoring.coreos.com/v1 >"${SERVICES_RENDER_DIR}/${service}-openshift.yaml"
+done
+
+# Kubernetes renders with the Ingress enabled; the OpenShift renders above carry
+# the Routes. Assertion "D8: public paths only" reads both.
+mkdir -p "${EXPOSURE_RENDER_DIR}"
+helm template open-finance-provider "${CHART}" \
+  --namespace open-finance \
+  --values "${VERIFY_VALUES}" \
+  --set ingress.enabled=true >"${EXPOSURE_RENDER_DIR}/provider-kubernetes-ingress.yaml"
+for service in "${DEPLOYABLE_SERVICES[@]}"; do
+  helm template "${service}" "${SERVICES_CHART}" \
+    --namespace open-finance \
+    -f "${ROOT_DIR}/services/${service}/deploy/values.yaml" \
+    --set ingress.enabled=true >"${EXPOSURE_RENDER_DIR}/services-${service}-kubernetes-ingress.yaml"
+done
+
+# The services overlays do not enable ServiceMonitors, so the consent
+# ServiceMonitor is rendered explicitly for both platforms. Assertion
+# "D9: consent management port" reads these renders and the default ones.
+mkdir -p "${MONITORING_RENDER_DIR}"
+helm template openfinance-consent-authorization-service "${SERVICES_CHART}" \
+  --namespace open-finance \
+  -f "${CONSENT_VALUES}" \
+  --set observability.serviceMonitor.enabled=true \
+  --api-versions monitoring.coreos.com/v1 >"${MONITORING_RENDER_DIR}/consent-kubernetes-servicemonitor.yaml"
+helm template openfinance-consent-authorization-service "${SERVICES_CHART}" \
+  --namespace open-finance \
+  -f "${CONSENT_VALUES}" \
+  -f "${SERVICES_CHART}/values-openshift.yaml" \
+  --set observability.serviceMonitor.enabled=true \
+  --api-versions route.openshift.io/v1 \
+  --api-versions monitoring.coreos.com/v1 >"${MONITORING_RENDER_DIR}/consent-openshift-servicemonitor.yaml"
 
 grep -q 'kind: Deployment' "${K8S_RENDER}"
 grep -q 'kind: NetworkPolicy' "${K8S_RENDER}"
@@ -45,12 +136,1297 @@ grep -q 'kind: Route' "${OCP_RENDER}"
 grep -q 'runAsNonRoot: true' "${K8S_RENDER}"
 grep -q 'readOnlyRootFilesystem: true' "${K8S_RENDER}"
 grep -q 'drop: \["ALL"\]' "${K8S_RENDER}"
-if grep -q 'runAsUser:' "${K8S_RENDER}"; then
-  echo "Fixed runAsUser is forbidden because OpenShift assigns an arbitrary UID." >&2
-  exit 1
-fi
+# Fixed runAsUser, runAsGroup and fsGroup are rejected in every render by the
+# named assertion "D4: no fixed UID".
 if grep -q '^kind: Secret$' "${K8S_RENDER}"; then
   echo "The chart must reference externally managed secrets, not render credentials." >&2
+  exit 1
+fi
+
+expect_render_failure "D9" "provider allowlist required" \
+  "kafkaConnect.configProviderAllowlistPattern is required" \
+  --values "${VERIFY_VALUES}" \
+  --set kafkaConnect.configProviderAllowlistPattern=
+
+# An empty DNS peer or port list would render an egress rule that admits every
+# destination or every port. The template guard holds even without the schema.
+for dns_field in namespaces ports; do
+  expect_render_failure "D3" "provider DNS ${dns_field} required" \
+    "networkPolicy.dns.${dns_field} must not be empty" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation \
+    --set-json "networkPolicy.dns.${dns_field}=[]"
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D3" "services DNS ${dns_field} required" \
+    "networkPolicy.dns.${dns_field} must not be empty" \
+    --values "${ROOT_DIR}/services/${DEPLOYABLE_SERVICES[0]}/deploy/values.yaml" --skip-schema-validation \
+    --set-json "networkPolicy.dns.${dns_field}=[]"
+done
+
+# An empty or null monitoring peer list would render "from: []" or "from:" on
+# the provider 8080 and Connect 9404 rules, which admits every source (DDD § 8
+# item 8). The schema rejects an empty list; the template rejects it again, and
+# also a null that removes the key, because schema validation can be skipped.
+MONITORING_REQUIRED="networkPolicy.monitoringNamespaces must not be empty"
+EMPTY_MONITORING=("--set-json=networkPolicy.monitoringNamespaces=[]" "--set=networkPolicy.monitoringNamespaces=null")
+for empty_monitoring in "${EMPTY_MONITORING[@]}"; do
+  expect_render_failure "D3" "provider monitoring peers required: template rejects ${empty_monitoring}" \
+    "${MONITORING_REQUIRED}" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation "${empty_monitoring}"
+done
+expect_render_failure "D3" "provider monitoring peers required: schema rejects []" \
+  "at '/networkPolicy/monitoringNamespaces'" \
+  --values "${VERIFY_VALUES}" --set-json 'networkPolicy.monitoringNamespaces=[]'
+# A null removes the key, which the schema cannot see; the template still fails.
+expect_render_failure "D3" "provider monitoring peers required: null with schema" \
+  "${MONITORING_REQUIRED}" \
+  --values "${VERIFY_VALUES}" --set 'networkPolicy.monitoringNamespaces=null'
+
+# The services chart admits Actuator (the consent management port 8081) only
+# from the monitoring namespaces (XD-14; UAE-C33), so the same guard applies.
+for empty_monitoring in "${EMPTY_MONITORING[@]}"; do
+  RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D9" "services monitoring peers required: template rejects ${empty_monitoring}" \
+    "${MONITORING_REQUIRED}" \
+    --values "${CONSENT_VALUES}" --skip-schema-validation "${empty_monitoring}"
+done
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D9" "services monitoring peers required: schema rejects []" \
+  "at '/networkPolicy/monitoringNamespaces'" \
+  --values "${CONSENT_VALUES}" --set-json 'networkPolicy.monitoringNamespaces=[]'
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D9" "services monitoring peers required: null with schema" \
+  "${MONITORING_REQUIRED}" \
+  --values "${CONSENT_VALUES}" --set 'networkPolicy.monitoringNamespaces=null'
+
+# D10: the provider fetches OIDC discovery and the JWKS for identity.issuerUri,
+# so a render without identity egress fails closed, and additionalEgressCidrs
+# does not satisfy it. A /0 CIDR is rejected by the schema and again by the
+# template, because schema validation can be skipped (DDD § 7 item 1, § 8
+# item 8; deployment doc § 5; UAE-C36).
+if helm template open-finance-under-test "${CHART}" --namespace open-finance >/dev/null 2>&1; then
+  GATE_FAILURES+=("D10: defaults fail closed: the render with chart defaults unexpectedly succeeded")
+fi
+IDENTITY_EGRESS_REQUIRED="networkPolicy.identityEgress needs namespaces or cidrs: identity.issuerUri requires egress for OIDC discovery and JWKS (deployment doc section 5)"
+expect_render_failure "D10" "identity egress fail-closed" "${IDENTITY_EGRESS_REQUIRED}" \
+  --values "${VERIFY_VALUES}" \
+  --set-json 'networkPolicy.identityEgress.namespaces=[]' \
+  --set-json 'networkPolicy.identityEgress.cidrs=[]' \
+  --set-json 'networkPolicy.additionalEgressCidrs=["198.51.100.0/28"]'
+expect_render_failure "D10" "identity egress ports required" \
+  "networkPolicy.identityEgress.ports must not be empty" \
+  --values "${VERIFY_VALUES}" --skip-schema-validation \
+  --set-json 'networkPolicy.identityEgress.ports=[]'
+for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
+  for blanket_cidr in 0.0.0.0/0 ::/0; do
+    expect_render_failure "D10" "no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
+      "at '/networkPolicy/${cidr_field//./\/}/0'" \
+      --values "${VERIFY_VALUES}" \
+      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+    expect_render_failure "D10" "no /0: template rejects ${cidr_field} ${blanket_cidr}" \
+      "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
+      --values "${VERIFY_VALUES}" --skip-schema-validation \
+      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+  done
+done
+
+# D10 (XD-08, XD-12): tenant.id and funds.reservationMode are required
+# environment values. The schema rejects a missing or malformed value, and the
+# template rejects it again because schema validation can be skipped. The
+# simulator funds adapter never renders for a production environment (HLD § 3
+# principle 5; implementation plan, Data parity; deployment doc § 5).
+tenant_rejected() {
+  printf 'tenant.id "%s" must match ^[A-Za-z0-9._:-]{1,120}$: set the deployment-configured tenant (XD-08)' "$1"
+}
+funds_mode_rejected() {
+  printf 'funds.reservationMode "%s" must be unavailable or simulator (XD-12)' "$1"
+}
+for bad_tenant in "" "tenant with space" "tenant/slash"; do
+  expect_render_failure "D10" "tenant required: schema rejects '${bad_tenant}'" "at '/tenant/id'" \
+    --values "${VERIFY_VALUES}" --set-string "tenant.id=${bad_tenant}"
+  expect_render_failure "D10" "tenant required: template rejects '${bad_tenant}'" "$(tenant_rejected "${bad_tenant}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation --set-string "tenant.id=${bad_tenant}"
+done
+for bad_mode in "" "memory"; do
+  expect_render_failure "D10" "funds mode: schema rejects '${bad_mode}'" "at '/funds/reservationMode'" \
+    --values "${VERIFY_VALUES}" --set-string "funds.reservationMode=${bad_mode}"
+  expect_render_failure "D10" "funds mode: template rejects '${bad_mode}'" "$(funds_mode_rejected "${bad_mode}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation --set-string "funds.reservationMode=${bad_mode}"
+done
+for production_environment in production prod prd PROD; do
+  expect_render_failure "D10" "funds mode: simulator rejected for ${production_environment}" \
+    "funds.reservationMode=simulator is not allowed when global.environment is ${production_environment}; production uses unavailable (XD-12)" \
+    --values "${VERIFY_VALUES}" --set-string "global.environment=${production_environment}" \
+    --set-string funds.reservationMode=simulator
+done
+# The guard is scoped to production: a sandbox environment may use the simulator.
+if ! sandbox_render="$(helm template open-finance-under-test "${CHART}" --namespace open-finance \
+  --values "${VERIFY_VALUES}" --set-string global.environment=sandbox \
+  --set-string funds.reservationMode=simulator 2>&1)"; then
+  GATE_FAILURES+=("D10: funds mode: simulator does not render for global.environment=sandbox")
+elif ! grep -A1 -- '- name: OPF_FUNDS_RESERVATION_MODE' <<<"${sandbox_render}" | grep -Fq 'value: "simulator"'; then
+  GATE_FAILURES+=("D10: funds mode: the sandbox render does not set OPF_FUNDS_RESERVATION_MODE to simulator")
+fi
+
+# D8: Route and Ingress publish only the public API prefix in both charts. The
+# guard has no switch, so neither values-openshift.yaml nor a skipped schema
+# can relax it (XD-14; UAE-C25, UAE-C26, UAE-C33).
+public_path_rejected() {
+  printf '%s "%s" is not a public API path: Route and Ingress must not publish /, /actuator, /internal or /oauth2' "$1" "$2"
+}
+for exposure in route ingress; do
+  for bad_path in "/" "/actuator" "/actuator/prometheus" "/internal/v1" "/oauth2/authorize" ""; do
+    expected="$(public_path_rejected "${exposure}.path" "${bad_path}")"
+    expect_render_failure "D8" "guard: provider ${exposure}.path '${bad_path}'" "${expected}" \
+      --values "${CHART}/values-openshift.yaml" --values "${VERIFY_VALUES}" --skip-schema-validation \
+      --set "${exposure}.enabled=true" --set-string "${exposure}.path=${bad_path}"
+    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services ${exposure}.path '${bad_path}'" "${expected}" \
+      --values "${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml" \
+      --values "${SERVICES_CHART}/values-openshift.yaml" --skip-schema-validation \
+      --set "${exposure}.enabled=true" --set-string "${exposure}.path=${bad_path}"
+  done
+done
+# The same rejections with schema validation on.
+expect_render_failure "D8" "guard: provider route.path=/ with schema" "$(public_path_rejected route.path /)" \
+  --values "${CHART}/values-openshift.yaml" --values "${VERIFY_VALUES}" --set-string route.path=/
+expect_render_failure "D8" "guard: provider ingress.path=/actuator with schema" "$(public_path_rejected ingress.path /actuator)" \
+  --values "${VERIFY_VALUES}" --set ingress.enabled=true --set-string ingress.path=/actuator
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services route.path=/ with schema" \
+  "$(public_path_rejected route.path /)" \
+  --values "${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml" \
+  --values "${SERVICES_CHART}/values-openshift.yaml" --set-string route.path=/
+RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D8" "guard: services ingress.path=/actuator with schema" \
+  "$(public_path_rejected ingress.path /actuator)" \
+  --values "${ROOT_DIR}/services/openfinance-consent-authorization-service/deploy/values.yaml" \
+  --set ingress.enabled=true --set-string ingress.path=/actuator
+
+# D12: global.imagePolicy.requireDigest=true makes every rendered image an
+# immutable digest reference (deployment doc § 3 and § 5; HLD § 18.4). Each
+# negative render pins every other image, so one guard's exact message is
+# asserted; "): " anchors the key at the start of Helm's message. The schema
+# rejects a malformed digest, and the template rejects it again because schema
+# validation can be skipped. Documentation-only digests, never real images.
+PROVIDER_DIGEST="sha256:$(printf '1%.0s' $(seq 64))"
+CONNECT_DIGEST="sha256:$(printf '2%.0s' $(seq 64))"
+MIRROR_DIGEST="sha256:$(printf '3%.0s' $(seq 64))"
+REQUIRE_DIGEST=(--set global.imagePolicy.requireDigest=true)
+PROVIDER_PINNED=(--set-string "image.digest=${PROVIDER_DIGEST}")
+CONNECT_PINNED=(--set-string "kafkaConnect.image.digest=${CONNECT_DIGEST}")
+MIRRORED_TOOLING=(
+  --set-string "kafkaConnect.jmxExporter.image=registry.example.com/mirror/jmx-exporter@${MIRROR_DIGEST}"
+  --set-string "tests.image=registry.example.com/mirror/kafka-connect-open-finance@${MIRROR_DIGEST}"
+  --set-string "kafkaConnect.connector.registrationImage=registry.example.com/mirror/kafka-connect-open-finance@${MIRROR_DIGEST}"
+)
+digest_required() {
+  printf '): %s.digest is required when global.imagePolicy.requireDigest=true (deployment doc section 3)' "$1"
+}
+digest_malformed() {
+  printf '): %s.digest "%s" must be sha256:<64 hex> when global.imagePolicy.requireDigest=true (deployment doc section 3)' "$1" "$2"
+}
+image_unpinned() {
+  printf '): %s "%s" must be pinned by digest (<repository>@sha256:<64 hex>) when global.imagePolicy.requireDigest=true (deployment doc section 3)' "$1" "$2"
+}
+expect_render_failure "D12" "digest policy: CI values without digests" \
+  "is required when global.imagePolicy.requireDigest=true (deployment doc section 3)" \
+  --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}"
+expect_render_failure "D12" "digest policy: image.digest required" "$(digest_required image)" \
+  --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}" "${CONNECT_PINNED[@]}"
+expect_render_failure "D12" "digest policy: kafkaConnect.image.digest required" "$(digest_required kafkaConnect.image)" \
+  --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}"
+for malformed in "sha256:abc" "sha256:$(printf 'A%.0s' $(seq 64))" "md5:$(printf '1%.0s' $(seq 32))"; do
+  expect_render_failure "D12" "digest policy: template rejects image.digest '${malformed}'" \
+    "$(digest_malformed image "${malformed}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation "${REQUIRE_DIGEST[@]}" "${CONNECT_PINNED[@]}" \
+    --set-string "image.digest=${malformed}"
+  expect_render_failure "D12" "digest policy: template rejects kafkaConnect.image.digest '${malformed}'" \
+    "$(digest_malformed kafkaConnect.image "${malformed}")" \
+    --values "${VERIFY_VALUES}" --skip-schema-validation "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" \
+    --set-string "kafkaConnect.image.digest=${malformed}"
+done
+for image_key in kafkaConnect.jmxExporter.image tests.image kafkaConnect.connector.registrationImage; do
+  for unpinned in "registry.example.com/mirror/tool:1.0" "registry.example.com/mirror/tool@sha256:abc"; do
+    expect_render_failure "D12" "digest policy: ${image_key} '${unpinned}'" "$(image_unpinned "${image_key}" "${unpinned}")" \
+      --values "${VERIFY_VALUES}" "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}" \
+      --set-string "${image_key}=${unpinned}"
+  done
+done
+for digest_key in image kafkaConnect.image; do
+  expect_render_failure "D12" "digest policy: schema rejects ${digest_key}.digest sha256:abc" \
+    "at '/${digest_key//./\/}/digest'" \
+    --values "${VERIFY_VALUES}" --set-string "${digest_key}.digest=sha256:abc"
+done
+expect_render_failure "D12" "digest policy: schema requires a boolean requireDigest" \
+  "at '/global/imagePolicy/requireDigest'" \
+  --values "${VERIFY_VALUES}" --set-string global.imagePolicy.requireDigest=yes
+if helm lint "${CHART}" --strict --values "${VERIFY_VALUES}" --set-string image.digest=sha256:abc >/dev/null 2>&1; then
+  GATE_FAILURES+=("D12: digest policy: helm lint --strict accepts the malformed digest sha256:abc")
+fi
+# Positive renders: the two digests alone (the tooling images default to the
+# Connect image and the jmx-exporter default is digest-pinned), on both
+# platforms, and every configured image mirrored by digest.
+DIGEST_RENDER_DIR="${WORK_DIR}/digest"
+mkdir -p "${DIGEST_RENDER_DIR}"
+render_pinned() {
+  local name="$1"
+  shift
+  if ! helm template open-finance-provider "${CHART}" --namespace open-finance "$@" \
+    >"${DIGEST_RENDER_DIR}/${name}.yaml" 2>"${DIGEST_RENDER_DIR}/${name}.err"; then
+    GATE_FAILURES+=("D12: digest policy: the pinned ${name} render failed: $(head -n 1 "${DIGEST_RENDER_DIR}/${name}.err")")
+  fi
+}
+render_pinned kubernetes-digests --values "${VERIFY_VALUES}" \
+  "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}"
+render_pinned openshift-digests --values "${CHART}/values-openshift.yaml" --values "${VERIFY_VALUES}" \
+  --api-versions route.openshift.io/v1 --api-versions monitoring.coreos.com/v1 \
+  "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}"
+render_pinned kubernetes-mirrored --values "${VERIFY_VALUES}" \
+  "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}" "${MIRRORED_TOOLING[@]}"
+
+ruby_status=0
+ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
+  "${PULL_SECRET_RENDER}" "${CHART}" "${EXPOSURE_RENDER_DIR}" "${MONITORING_RENDER_DIR}" \
+  "${SERVICES_CHART}" "${DIGEST_RENDER_DIR}" "${PROVIDER_DIGEST}" "${CONNECT_DIGEST}" "${MIRROR_DIGEST}" <<'RUBY' || ruby_status=$?
+require "json"
+require "yaml"
+
+kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir, exposure_dir,
+  monitoring_dir, services_chart_dir, digest_dir, provider_digest, connect_digest, mirror_digest = ARGV
+
+def load_render(path)
+  documents = YAML.load_stream(File.read(path)).compact
+  abort "No Kubernetes resources rendered from #{path}" if documents.empty?
+  documents.each do |document|
+    %w[apiVersion kind metadata].each do |field|
+      abort "#{path}: rendered resource is missing #{field}" unless document.key?(field)
+    end
+  end
+  documents
+end
+
+FULLNAME = "open-finance-provider-open-finance-provider".freeze
+PROVIDER_RENDERS = {
+  "kubernetes" => load_render(kubernetes_path),
+  "openshift" => load_render(openshift_path)
+}.freeze
+SERVICE_RENDERS = Dir.glob(File.join(services_dir, "*.yaml")).sort.map do |path|
+  [File.basename(path, ".yaml"), load_render(path)]
+end.to_h.freeze
+expected_service_renders = Integer(service_count) * 2
+unless SERVICE_RENDERS.size == expected_service_renders
+  abort "Expected #{expected_service_renders} services renders, found #{SERVICE_RENDERS.size}"
+end
+
+$failures = []
+
+# Runs one named assertion; every reason it collects is reported as
+# "<finding>: <assertion>: <reason>".
+def assertion(finding, name)
+  reasons = []
+  yield reasons
+  reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
+end
+
+def resources(documents, kind)
+  documents.select { |document| document["kind"] == kind }
+end
+
+def resource(documents, kind, name)
+  documents.find { |document| document["kind"] == kind && document.dig("metadata", "name") == name }
+end
+
+def containers(workload)
+  workload.dig("spec", "template", "spec", "containers") || []
+end
+
+def container(workload, name)
+  containers(workload).find { |candidate| candidate["name"] == name }
+end
+
+def env_entries(container)
+  (container && container["env"] || []).map { |entry| [entry["name"], entry] }.to_h
+end
+
+def connect_worker(documents)
+  deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
+  deployment && container(deployment, "kafka-connect")
+end
+
+def connect_selector(documents)
+  deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
+  deployment && deployment.dig("spec", "selector", "matchLabels")
+end
+
+def rule_ports(rule)
+  (rule["ports"] || []).map { |port| [port["protocol"] || "TCP", port["port"]] }
+end
+
+def exact_pod_peer?(peer, labels)
+  peer.keys == ["podSelector"] &&
+    peer["podSelector"].keys == ["matchLabels"] &&
+    peer.dig("podSelector", "matchLabels") == labels
+end
+
+# Named assertions are added by the change that fixes each finding.
+
+# D1: worker, producer, consumer and admin Kafka clients share one transport
+# security posture, and producer durability is a worker default (HLD § 9,
+# § 18.1, § 20; deployment doc § 5).
+KAFKA_CLIENT_PREFIXES = ["", "PRODUCER_", "CONSUMER_", "ADMIN_"].freeze
+# SENSITIVE_PROPERTIES replaces the Debezium image default list, so the
+# defaults must stay covered.
+IMAGE_DEFAULT_SENSITIVE_PROPERTIES = %w[
+  CONNECT_SASL_JAAS_CONFIG CONNECT_CONSUMER_SASL_JAAS_CONFIG CONNECT_PRODUCER_SASL_JAAS_CONFIG
+  CONNECT_SSL_KEYSTORE_PASSWORD CONNECT_PRODUCER_SSL_KEYSTORE_PASSWORD
+  CONNECT_SSL_TRUSTSTORE_PASSWORD CONNECT_PRODUCER_SSL_TRUSTSTORE_PASSWORD
+  CONNECT_SSL_KEY_PASSWORD CONNECT_PRODUCER_SSL_KEY_PASSWORD
+  CONNECT_CONSUMER_SSL_TRUSTSTORE_PASSWORD CONNECT_CONSUMER_SSL_KEYSTORE_PASSWORD CONNECT_CONSUMER_SSL_KEY_PASSWORD
+].freeze
+
+assertion("D1", "client security parity") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker = connect_worker(documents)
+    next reasons << "#{platform}: no kafka-connect container rendered" unless worker
+    env = env_entries(worker)
+    KAFKA_CLIENT_PREFIXES.each do |prefix|
+      {
+        "SECURITY_PROTOCOL" => "SASL_SSL",
+        "SASL_MECHANISM" => "SCRAM-SHA-512",
+        "SSL_TRUSTSTORE_LOCATION" => "/etc/open-finance/kafka-tls/truststore.p12",
+        "SSL_TRUSTSTORE_TYPE" => "PKCS12",
+        "SSL_ENDPOINT_IDENTIFICATION_ALGORITHM" => "https"
+      }.each do |suffix, expected|
+        name = "CONNECT_#{prefix}#{suffix}"
+        actual = env.dig(name, "value")
+        reasons << "#{platform}: #{name} is #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+      end
+      {
+        "SASL_JAAS_CONFIG" => "kafka-sasl-jaas-config",
+        "SSL_TRUSTSTORE_PASSWORD" => "kafka-truststore-password"
+      }.each do |suffix, key|
+        name = "CONNECT_#{prefix}#{suffix}"
+        reference = env.dig(name, "valueFrom", "secretKeyRef") || {}
+        unless reference["name"] == "open-finance-provider-secrets" && reference["key"] == key && !env[name].key?("value")
+          reasons << "#{platform}: #{name} must come only from secret open-finance-provider-secrets key #{key}"
+        end
+      end
+    end
+  end
+end
+
+assertion("D1", "producer durability defaults") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    env = env_entries(connect_worker(documents))
+    {
+      "CONNECT_PRODUCER_ACKS" => "all",
+      "CONNECT_PRODUCER_ENABLE_IDEMPOTENCE" => "true",
+      "CONNECT_PRODUCER_COMPRESSION_TYPE" => "lz4",
+      "CONNECT_PRODUCER_BATCH_SIZE" => "65536",
+      "CONNECT_PRODUCER_LINGER_MS" => "5"
+    }.each do |name, expected|
+      actual = env.dig(name, "value")
+      reasons << "#{platform}: #{name} is #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+    end
+  end
+end
+
+assertion("D1", "no secret echo") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    env = env_entries(connect_worker(documents))
+    tokens = env.dig("SENSITIVE_PROPERTIES", "value").to_s.split(",", -1)
+    next reasons << "#{platform}: SENSITIVE_PROPERTIES is not rendered" if tokens.empty?
+    malformed = tokens.reject { |token| token.match?(/\ACONNECT_[A-Z0-9_]+\z/) }
+    reasons << "#{platform}: SENSITIVE_PROPERTIES has malformed tokens #{malformed.inspect}" unless malformed.empty?
+    secret_backed = env.select do |name, entry|
+      name.start_with?("CONNECT_") && entry.dig("valueFrom", "secretKeyRef")
+    end.keys
+    (secret_backed - tokens).each do |name|
+      reasons << "#{platform}: secret-backed #{name} is not an exact SENSITIVE_PROPERTIES token"
+    end
+    (IMAGE_DEFAULT_SENSITIVE_PROPERTIES - tokens).each do |name|
+      reasons << "#{platform}: SENSITIVE_PROPERTIES drops the image default #{name}"
+    end
+  end
+end
+
+# D2: the connector registration Job has its own isolation domain. Its pods
+# carry the connector-registration component, so no Service, PDB, Deployment,
+# topology spread or Connect NetworkPolicy selects them. Their own policy
+# admits no ingress and only DNS and Connect REST egress, workers can forward
+# REST writes to the group leader, and every run is traceable to the release
+# revision and the connector checksum (deployment doc § 8 step 5; DDD § 7
+# item 7; HLD § 3 principle 10, § 18.4, § 19.1).
+REGISTRATION_JOB = "#{FULLNAME}-register-connector".freeze
+REGISTRATION_POLICY = "#{FULLNAME}-connector-registration".freeze
+RELEASE_REVISION_ANNOTATION = "open-finance.example.com/release-revision".freeze
+CONNECTOR_CHECKSUM_ANNOTATION = "checksum/connector".freeze
+
+def expression_matches?(expression, labels)
+  key = expression["key"]
+  values = expression["values"] || []
+  case expression["operator"]
+  when "In" then labels.key?(key) && values.include?(labels[key])
+  when "NotIn" then !labels.key?(key) || !values.include?(labels[key])
+  when "Exists" then labels.key?(key)
+  when "DoesNotExist" then !labels.key?(key)
+  else false
+  end
+end
+
+# LabelSelector semantics: a null selector selects nothing, an empty one
+# selects every pod.
+def label_selector_matches?(selector, labels)
+  return false if selector.nil?
+  (selector["matchLabels"] || {}).all? { |key, value| labels[key] == value } &&
+    (selector["matchExpressions"] || []).all? { |expression| expression_matches?(expression, labels) }
+end
+
+# Every pod selector in a render as [description, predicate on pod labels].
+def pod_selectors(documents)
+  documents.flat_map do |document|
+    kind = document["kind"]
+    name = document.dig("metadata", "name")
+    spec = document["spec"] || {}
+    case kind
+    when "Service"
+      selector = spec["selector"] || {}
+      next [] if selector.empty?
+      [["Service #{name} selector", ->(labels) { selector.all? { |key, value| labels[key] == value } }]]
+    when "PodDisruptionBudget"
+      [["PodDisruptionBudget #{name} selector", ->(labels) { label_selector_matches?(spec["selector"], labels) }]]
+    when "NetworkPolicy"
+      [["NetworkPolicy #{name} podSelector", ->(labels) { label_selector_matches?(spec["podSelector"], labels) }]]
+    when "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"
+      constraints = spec.dig("template", "spec", "topologySpreadConstraints") || []
+      [["#{kind} #{name} selector", ->(labels) { label_selector_matches?(spec["selector"], labels) }]] +
+        constraints.map do |constraint|
+          ["#{kind} #{name} topologySpreadConstraints labelSelector",
+           ->(labels) { label_selector_matches?(constraint["labelSelector"], labels) }]
+        end
+    else
+      []
+    end
+  end
+end
+
+def job_script(job)
+  register = container(job, "register")
+  register ? [register["command"], register["args"]].flatten.compact.join("\n") : ""
+end
+
+def dns_rule?(rule)
+  peers = rule["to"] || []
+  ports = rule_ports(rule)
+  !peers.empty? && !ports.empty? &&
+    peers.all? { |peer| peer.keys == ["namespaceSelector"] } &&
+    ports.all? { |protocol, port| %w[UDP TCP].include?(protocol) && [53, 5353].include?(port) }
+end
+
+def connect_rest_rule?(rule, worker_labels)
+  peers = rule["to"] || []
+  !peers.empty? && peers.all? { |peer| exact_pod_peer?(peer, worker_labels) } && rule_ports(rule) == [["TCP", 8083]]
+end
+
+assertion("D2", "job isolation") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    job = resource(documents, "Job", REGISTRATION_JOB)
+    next reasons << "#{platform}: the Job #{REGISTRATION_JOB} is not rendered" unless job
+    labels = job.dig("spec", "template", "metadata", "labels") || {}
+    component = labels["app.kubernetes.io/component"]
+    unless component == "connector-registration"
+      reasons << "#{platform}: the Job pod component is #{component.inspect}, expected \"connector-registration\""
+    end
+    own_policy = "NetworkPolicy #{REGISTRATION_POLICY} podSelector"
+    selecting = pod_selectors(documents).select { |_, selects| selects.call(labels) }.map(&:first)
+    (selecting - [own_policy]).each { |description| reasons << "#{platform}: #{description} selects the Job pod" }
+    reasons << "#{platform}: #{own_policy} does not select the Job pod" unless selecting.include?(own_policy)
+  end
+end
+
+assertion("D2", "job egress") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker_labels = connect_selector(documents)
+    policy = resource(documents, "NetworkPolicy", REGISTRATION_POLICY)
+    next reasons << "#{platform}: NetworkPolicy #{REGISTRATION_POLICY} or the Connect Deployment is not rendered" unless worker_labels && policy
+    spec = policy["spec"] || {}
+    registration_labels = worker_labels.merge("app.kubernetes.io/component" => "connector-registration")
+    unless spec["podSelector"] == { "matchLabels" => registration_labels }
+      reasons << "#{platform}: podSelector is #{spec['podSelector'].inspect}, expected exactly #{registration_labels.inspect}"
+    end
+    reasons << "#{platform}: policyTypes must be Ingress and Egress" unless (spec["policyTypes"] || []).sort == %w[Egress Ingress]
+    reasons << "#{platform}: the policy admits ingress" unless (spec["ingress"] || []).empty?
+    egress = spec["egress"] || []
+    reasons << "#{platform}: no DNS egress rule" unless egress.any? { |rule| dns_rule?(rule) }
+    unless egress.any? { |rule| connect_rest_rule?(rule, worker_labels) }
+      reasons << "#{platform}: no egress rule to the exact Connect pod selector on TCP 8083"
+    end
+    egress.reject { |rule| dns_rule?(rule) || connect_rest_rule?(rule, worker_labels) }.each do |rule|
+      reasons << "#{platform}: egress rule #{rule.inspect} is neither DNS nor Connect REST"
+    end
+  end
+end
+
+assertion("D2", "worker forwarding") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker_labels = connect_selector(documents)
+    policy = resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: the Connect NetworkPolicy or Deployment is not rendered" unless worker_labels && policy
+    { "ingress" => "from", "egress" => "to" }.each do |direction, peers_key|
+      forwarding = (policy.dig("spec", direction) || []).any? do |rule|
+        rule_ports(rule).include?(["TCP", 8083]) &&
+          (rule[peers_key] || []).any? { |peer| exact_pod_peer?(peer, worker_labels) }
+      end
+      reasons << "#{platform}: no #{direction} rule between Connect workers on TCP 8083" unless forwarding
+    end
+  end
+end
+
+assertion("D2", "registration traceability") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    job = resource(documents, "Job", REGISTRATION_JOB)
+    connect = resource(documents, "Deployment", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: the Job or the Connect Deployment is not rendered" unless job && connect
+    annotations = job.dig("spec", "template", "metadata", "annotations") || {}
+    revision = annotations[RELEASE_REVISION_ANNOTATION]
+    # `helm template` renders release revision 1.
+    reasons << "#{platform}: #{RELEASE_REVISION_ANNOTATION} is #{revision.inspect}, expected \"1\"" unless revision == "1"
+    checksum = annotations[CONNECTOR_CHECKSUM_ANNOTATION]
+    worker_checksum = connect.dig("spec", "template", "metadata", "annotations", CONNECTOR_CHECKSUM_ANNOTATION)
+    unless checksum.to_s.match?(/\A[0-9a-f]{64}\z/) && checksum == worker_checksum
+      reasons << "#{platform}: #{CONNECTOR_CHECKSUM_ANNOTATION} is #{checksum.inspect}, the Connect workers carry #{worker_checksum.inspect}"
+    end
+    env = env_entries(container(job, "register"))
+    script = job_script(job)
+    put_at = script.index("-X PUT")
+    next reasons << "#{platform}: the Job script sends no PUT" unless put_at
+    echoes = script[0...put_at].scan(/\b(?:echo|printf)\b[^;\n]*/)
+    [RELEASE_REVISION_ANNOTATION, CONNECTOR_CHECKSUM_ANNOTATION].each do |annotation|
+      field_path = "metadata.annotations['#{annotation}']"
+      variable = env.keys.find { |name| env.dig(name, "valueFrom", "fieldRef", "fieldPath") == field_path }
+      next reasons << "#{platform}: no env variable reads #{field_path} through the Downward API" unless variable
+      unless echoes.any? { |statement| statement.match?(/\$\{?#{variable}\b/) }
+        reasons << "#{platform}: the Job does not echo #{variable} before the PUT"
+      end
+    end
+  end
+end
+
+# The deployment doc runs `helm upgrade --atomic --timeout 15m`; the hook must
+# fail with a clear Job status well before that, and no call may hang.
+assertion("D2", "bounded hook") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    job = resource(documents, "Job", REGISTRATION_JOB)
+    next reasons << "#{platform}: the Job #{REGISTRATION_JOB} is not rendered" unless job
+    deadline = job.dig("spec", "activeDeadlineSeconds")
+    unless deadline.is_a?(Integer) && deadline.positive? && deadline <= 600
+      reasons << "#{platform}: activeDeadlineSeconds is #{deadline.inspect}, expected 1..600 (below the 15m Helm timeout)"
+    end
+    calls = job_script(job).scan(/\bcurl\b[^;]*/)
+    reasons << "#{platform}: the Job script makes no curl call" if calls.empty?
+    calls.reject { |call| call.match?(/--max-time\s+10\b/) }.each do |call|
+      reasons << "#{platform}: curl call without --max-time 10: #{call.split.first(4).join(' ')} ..."
+    end
+  end
+end
+
+# D3: one NetworkPolicy rule set serves Kubernetes and OpenShift (ADR-015
+# Consequences and Rejected alternatives; DDD § 8 item 8). DNS egress admits
+# CoreDNS in kube-system and dns-default in openshift-dns on the pod ports 53
+# and 5353 (NetworkPolicy applies after Service DNAT), and every monitoring
+# ingress rule admits the OpenShift user-workload Prometheus.
+ALL_RENDERS = PROVIDER_RENDERS.merge(SERVICE_RENDERS.map { |name, documents| ["services/#{name}", documents] }.to_h).freeze
+DNS_NAMESPACES = %w[kube-system openshift-dns].freeze
+DNS_PORTS = [53, 5353].product(%w[UDP TCP]).map { |port, protocol| [protocol, port] }.freeze
+MONITORING_NAMESPACES = %w[monitoring openshift-monitoring].freeze
+USER_WORKLOAD_MONITORING = "openshift-user-workload-monitoring".freeze
+
+def peer_namespace(peer)
+  return nil unless peer.keys == ["namespaceSelector"] && peer["namespaceSelector"].keys == ["matchLabels"]
+  labels = peer.dig("namespaceSelector", "matchLabels")
+  labels.keys == ["kubernetes.io/metadata.name"] ? labels["kubernetes.io/metadata.name"] : nil
+end
+
+assertion("D3", "DNS portability") do |reasons|
+  ALL_RENDERS.each do |render, documents|
+    policies = resources(documents, "NetworkPolicy")
+    reasons << "#{render}: no NetworkPolicy rendered" if policies.empty?
+    policies.each do |policy|
+      name = policy.dig("metadata", "name")
+      egress = policy.dig("spec", "egress") || []
+      portable = egress.any? do |rule|
+        namespaces = (rule["to"] || []).map { |peer| peer_namespace(peer) }
+        ports = rule_ports(rule)
+        (DNS_NAMESPACES - namespaces).empty? && (DNS_PORTS - ports).empty?
+      end
+      unless portable
+        reasons << "#{render}: NetworkPolicy #{name} has no egress rule to #{DNS_NAMESPACES.join(' and ')} on UDP and TCP 53 and 5353"
+      end
+      egress.each do |rule|
+        namespaces = (rule["to"] || []).map { |peer| peer_namespace(peer) }
+        next if (namespaces & DNS_NAMESPACES).empty?
+        extra = rule_ports(rule) - DNS_PORTS
+        reasons << "#{render}: NetworkPolicy #{name} opens #{extra.inspect} to a DNS namespace" unless extra.empty? && !rule_ports(rule).empty?
+      end
+    end
+  end
+end
+
+assertion("D3", "user-workload monitoring") do |reasons|
+  expected_policies = {
+    "kubernetes" => [FULLNAME, "#{FULLNAME}-connect"],
+    "openshift" => [FULLNAME, "#{FULLNAME}-connect"]
+  }
+  ALL_RENDERS.each do |render, documents|
+    policies = resources(documents, "NetworkPolicy")
+    monitored = []
+    policies.each do |policy|
+      name = policy.dig("metadata", "name")
+      (policy.dig("spec", "ingress") || []).each do |rule|
+        namespaces = (rule["from"] || []).map { |peer| peer_namespace(peer) }
+        next if (namespaces & MONITORING_NAMESPACES).empty?
+        monitored << name
+        ports = rule_ports(rule).map(&:last)
+        unless namespaces.include?(USER_WORKLOAD_MONITORING)
+          reasons << "#{render}: NetworkPolicy #{name} admits monitoring on #{ports.inspect} without #{USER_WORKLOAD_MONITORING}"
+        end
+      end
+    end
+    required = expected_policies.fetch(render) { policies.map { |policy| policy.dig("metadata", "name") } }
+    (required - monitored).each { |name| reasons << "#{render}: NetworkPolicy #{name} admits no monitoring namespace" }
+  end
+end
+
+# D4 and D12: images run as a numeric non-root USER and no manifest fixes a
+# UID or GID, so kubelet can verify runAsNonRoot and OpenShift restricted-v2 can
+# assign an arbitrary UID (DDD § 8 items 2 and 3; HLD § 28; deployment doc § 7).
+# Tooling pods use the Connect image (/bin/sh and curl) instead of an unpinned
+# third-party image (HLD § 18.4; XD-20).
+FORBIDDEN_IDENTITY_KEYS = %w[runAsUser runAsGroup fsGroup].freeze
+DIGEST_IMAGE = /@sha256:[0-9a-f]{64}\z/.freeze
+
+def forbidden_identity_paths(node, path = [])
+  case node
+  when Hash
+    node.flat_map do |key, value|
+      here = path + [key]
+      (FORBIDDEN_IDENTITY_KEYS.include?(key) ? [here.join(".")] : []) + forbidden_identity_paths(value, here)
+    end
+  when Array
+    node.each_with_index.flat_map { |value, index| forbidden_identity_paths(value, path + [index]) }
+  else
+    []
+  end
+end
+
+def deep_merge(base, overlay)
+  base.merge(overlay) { |_, left, right| left.is_a?(Hash) && right.is_a?(Hash) ? deep_merge(left, right) : right }
+end
+
+def image_reference(image)
+  digest = image["digest"].to_s
+  digest.empty? ? "#{image['repository']}:#{image['tag']}" : "#{image['repository']}@#{digest}"
+end
+
+def pod_specs(documents)
+  documents.map do |document|
+    spec = case document["kind"]
+           when "Deployment", "StatefulSet", "DaemonSet", "Job" then document.dig("spec", "template", "spec")
+           when "Pod" then document["spec"]
+           end
+    spec && ["#{document['kind']} #{document.dig('metadata', 'name')}", spec]
+  end.compact
+end
+
+def pod_images(spec)
+  ((spec["initContainers"] || []) + (spec["containers"] || [])).map { |entry| [entry["name"], entry["image"]] }
+end
+
+CHART_VALUES = YAML.safe_load(File.read(File.join(chart_dir, "values.yaml")))
+PLATFORM_VALUES = {
+  "kubernetes" => [File.join(chart_dir, "ci/verify-values.yaml")],
+  "openshift" => [File.join(chart_dir, "values-openshift.yaml"), File.join(chart_dir, "ci/verify-values.yaml")]
+}.freeze
+
+assertion("D4", "no fixed UID") do |reasons|
+  ALL_RENDERS.each do |render, documents|
+    documents.each do |document|
+      forbidden_identity_paths(document).each do |path|
+        reasons << "#{render}: #{document['kind']} #{document.dig('metadata', 'name')} sets #{path}"
+      end
+    end
+  end
+end
+
+assertion("D4", "image provenance") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    values = PLATFORM_VALUES.fetch(platform).reduce(CHART_VALUES) do |merged, path|
+      deep_merge(merged, YAML.safe_load(File.read(path)) || {})
+    end
+    provider_image = image_reference(values.fetch("image"))
+    connect_image = image_reference(values.fetch("kafkaConnect").fetch("image"))
+    reasons << "#{platform}: the render references curlimages/curl" if documents.to_yaml.include?("curlimages/curl")
+    pod_specs(documents).each do |workload, spec|
+      pod_images(spec).each do |name, image|
+        next if [provider_image, connect_image].include?(image) || image.to_s.match?(DIGEST_IMAGE)
+        reasons << "#{platform}: #{workload} container #{name} uses #{image.inspect}, which is neither the provider image, the Connect image nor a digest"
+      end
+    end
+    {
+      ["Job", REGISTRATION_JOB, "register"] => connect_image,
+      ["Pod", "#{FULLNAME}-health-test", "health"] => connect_image
+    }.each do |(kind, name, container_name), expected|
+      workload = resource(documents, kind, name)
+      next reasons << "#{platform}: #{kind} #{name} is not rendered" unless workload
+      spec = kind == "Pod" ? workload["spec"] : workload.dig("spec", "template", "spec")
+      actual = pod_images(spec).to_h[container_name]
+      reasons << "#{platform}: #{kind} #{name} uses #{actual.inspect}, expected the Connect image #{expected}" unless actual == expected
+    end
+  end
+end
+
+assertion("D4", "image pull secrets") do |reasons|
+  expected = [{ "name" => "open-finance-registry" }]
+  pod_specs(load_render(pull_secret_path)).each do |workload, spec|
+    reasons << "#{workload} does not use global.imagePullSecrets" unless spec["imagePullSecrets"] == expected
+  end
+end
+
+# The kubelet verifies runAsNonRoot only for a numeric USER; the last USER of
+# the final stage counts, and a final stage without USER fails. The SMT image
+# is owned by the connector workstream (XD-20).
+USER_DOCKERFILES = [
+  "open-finance-context/open-finance-infrastructure/Dockerfile",
+  *Dir.glob(File.join(root_dir, "services/*/Dockerfile")).sort.map { |path| path.sub("#{root_dir}/", "") },
+  "integration-context/kafka-connect-open-finance-smt/Dockerfile"
+].freeze
+
+def dockerfile_instructions(path)
+  instructions = []
+  buffer = +""
+  File.readlines(path).each do |line|
+    stripped = line.strip
+    next if stripped.start_with?("#") || (buffer.empty? && stripped.empty?)
+    if stripped.end_with?("\\")
+      buffer << stripped.chomp("\\") << " "
+    else
+      instructions << (buffer << stripped).strip
+      buffer = +""
+    end
+  end
+  instructions << buffer.strip unless buffer.strip.empty?
+  instructions
+end
+
+assertion("D4", "numeric USER") do |reasons|
+  USER_DOCKERFILES.each do |path|
+    full_path = File.join(root_dir, path)
+    next reasons << "#{path} is missing" unless File.file?(full_path)
+    instructions = dockerfile_instructions(full_path)
+    last_from = instructions.rindex { |instruction| instruction.match?(/\AFROM\s/i) }
+    next reasons << "#{path} has no FROM instruction" unless last_from
+    user = instructions[(last_from + 1)..-1].select { |instruction| instruction.match?(/\AUSER\s/i) }.last
+    next reasons << "#{path}: the final stage declares no USER" unless user
+    unless user.match?(/\AUSER\s+[1-9][0-9]*(:[0-9]+)?\z/i)
+      reasons << "#{path}: the final stage ends with #{user.inspect}, not a numeric non-root USER"
+    end
+  end
+end
+
+# D9: Connect REST is cluster-internal and constrained by NetworkPolicy, and
+# connectors can neither override worker client settings nor resolve worker
+# secrets through the env ConfigProvider (DDD § 7 items 2 and 7; HLD § 11.3,
+# § 18.2).
+assertion("D9", "REST ingress") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    worker_labels = connect_selector(documents)
+    policy = resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: the Connect NetworkPolicy or Deployment is not rendered" unless worker_labels && policy
+    registration_labels = worker_labels.merge("app.kubernetes.io/component" => "connector-registration")
+    allowed = [registration_labels, worker_labels]
+    rest_rules = (policy.dig("spec", "ingress") || []).select do |rule|
+      ports = rule["ports"] || []
+      ports.empty? || ports.any? { |port| [8083, "connect"].include?(port["port"]) }
+    end
+    reasons << "#{platform}: no ingress rule admits the registration Job to 8083" if rest_rules.empty?
+    peers = rest_rules.flat_map { |rule| rule["from"] || [] }
+    reasons << "#{platform}: an 8083 ingress rule has no peers, which admits every source" if rest_rules.any? { |rule| (rule["from"] || []).empty? }
+    peers.each do |peer|
+      exact = peer.keys == ["podSelector"] &&
+              peer["podSelector"].keys == ["matchLabels"] &&
+              allowed.include?(peer.dig("podSelector", "matchLabels"))
+      reasons << "#{platform}: 8083 peer #{peer.inspect} is not an exact registration or Connect pod selector" unless exact
+    end
+    allowed.each do |labels|
+      unless peers.any? { |peer| peer.dig("podSelector", "matchLabels") == labels }
+        reasons << "#{platform}: no 8083 peer selects #{labels['app.kubernetes.io/component']} pods"
+      end
+    end
+  end
+end
+
+assertion("D9", "override policy") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    actual = env_entries(connect_worker(documents)).dig("CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY", "value")
+    reasons << "#{platform}: CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY is #{actual.inspect}, expected \"None\"" unless actual == "None"
+  end
+end
+
+# Mirrors EnvVarConfigProvider, which admits a variable only when the whole
+# name matches allowlist.pattern (java.util.regex Matcher#matches).
+def allowlisted?(pattern, name)
+  Regexp.new("\\A(?:#{pattern})\\z").match?(name)
+end
+
+assertion("D9", "provider allowlist") do |reasons|
+  consent_connector = JSON.parse(File.read(File.join(root_dir,
+    "services/openfinance-consent-authorization-service/deploy/debezium-connector.json")))
+  consent_references = consent_connector.fetch("config").values.join("\n").scan(/\$\{env:([A-Za-z0-9_]+)\}/).flatten
+  PROVIDER_RENDERS.each do |platform, documents|
+    env = env_entries(connect_worker(documents))
+    pattern = env.dig("CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN", "value")
+    next reasons << "#{platform}: CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN is not rendered" if pattern.to_s.empty?
+    connector = resource(documents, "ConfigMap", "#{FULLNAME}-connector")
+    provider_references = connector.to_h.fetch("data", {}).values.join("\n").scan(/\$\{env:([A-Za-z0-9_]+)\}/).flatten
+    required = %w[OPF_DB_PASSWORD OPF_PII_HASH_SALT OPF_CONSENT_DB_USER] |
+               env.keys.grep(/\AOPF_/) | provider_references | consent_references
+    required.each do |name|
+      reasons << "#{platform}: the allowlist does not admit #{name}" unless allowlisted?(pattern, name)
+    end
+    (%w[CONNECT_SASL_JAAS_CONFIG CONNECT_SSL_TRUSTSTORE_PASSWORD] | env.keys.reject { |name| name.start_with?("OPF_") }).each do |name|
+      reasons << "#{platform}: the allowlist admits the worker variable #{name}" if allowlisted?(pattern, name)
+    end
+  end
+end
+
+# D10: the provider reaches the identity provider for OIDC discovery and JWKS
+# only through the approved identity egress, and no NetworkPolicy in any render
+# opens a blanket route (DDD § 7 item 1 and § 8 item 8; deployment doc § 5;
+# UAE-C36). ci/verify-values.yaml uses the RFC 5737 address 192.0.2.10/32.
+IDENTITY_EGRESS_RULE = {
+  "to" => [{ "ipBlock" => { "cidr" => "192.0.2.10/32" } }],
+  "ports" => [{ "protocol" => "TCP", "port" => 443 }]
+}.freeze
+
+assertion("D10", "identity egress rendered") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    policy = resource(documents, "NetworkPolicy", FULLNAME)
+    next reasons << "#{platform}: NetworkPolicy #{FULLNAME} is not rendered" unless policy
+    unless (policy.dig("spec", "egress") || []).include?(IDENTITY_EGRESS_RULE)
+      reasons << "#{platform}: NetworkPolicy #{FULLNAME} has no egress rule #{IDENTITY_EGRESS_RULE.inspect}"
+    end
+  end
+end
+
+assertion("D10", "no blanket egress") do |reasons|
+  ALL_RENDERS.each do |render, documents|
+    resources(documents, "NetworkPolicy").each do |policy|
+      name = policy.dig("metadata", "name")
+      (policy.dig("spec", "egress") || []).each do |rule|
+        peers = rule["to"] || []
+        next reasons << "#{render}: NetworkPolicy #{name} has an egress rule without peers, which admits every destination" if peers.empty?
+        peers.each do |peer|
+          cidr = peer.dig("ipBlock", "cidr").to_s
+          reasons << "#{render}: NetworkPolicy #{name} opens #{cidr}" if cidr.match?(%r{/0+\z})
+        end
+      end
+    end
+  end
+end
+
+# D5 (XD-09): the provider logs ECS JSON to stdout only; an empty OPF_LOG_FILE
+# disables the file appender, and the writable emptyDir volumes stay below the
+# container ephemeral-storage limit together with kubelet log rotation (HLD
+# § 21.5; DDD § 8 item 2; observability runbook, Production Controls).
+def provider_container(documents)
+  deployment = resource(documents, "Deployment", FULLNAME)
+  [deployment, deployment && container(deployment, "provider")]
+end
+
+QUANTITY_FACTORS = {
+  "" => 1, "k" => 1000, "M" => 1000**2, "G" => 1000**3, "T" => 1000**4,
+  "Ki" => 1024, "Mi" => 1024**2, "Gi" => 1024**3, "Ti" => 1024**4
+}.freeze
+
+def quantity_bytes(quantity)
+  match = /\A(\d+)(Ki|Mi|Gi|Ti|k|M|G|T)?\z/.match(quantity.to_s)
+  match && Integer(match[1]) * QUANTITY_FACTORS.fetch(match[2].to_s)
+end
+
+assertion("D5", "stdout logging") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    _, provider = provider_container(documents)
+    next reasons << "#{platform}: no provider container rendered" unless provider
+    entry = env_entries(provider)["OPF_LOG_FILE"]
+    unless entry && entry.keys.sort == %w[name value] && entry["value"] == ""
+      reasons << "#{platform}: OPF_LOG_FILE is #{entry.inspect}, expected the explicit empty value \"\""
+    end
+  end
+end
+
+assertion("D5", "ephemeral budget") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    deployment, provider = provider_container(documents)
+    next reasons << "#{platform}: no provider container rendered" unless provider
+    limit = quantity_bytes(provider.dig("resources", "limits", "ephemeral-storage"))
+    next reasons << "#{platform}: the provider container has no parseable ephemeral-storage limit" unless limit
+    empty_dirs = (deployment.dig("spec", "template", "spec", "volumes") || []).select { |volume| volume.key?("emptyDir") }
+    total = empty_dirs.sum do |volume|
+      size = quantity_bytes((volume["emptyDir"] || {})["sizeLimit"])
+      reasons << "#{platform}: emptyDir #{volume['name']} has no parseable sizeLimit" unless size
+      size.to_i
+    end
+    unless total < limit
+      reasons << "#{platform}: emptyDir sizeLimits total #{total} bytes, not below the ephemeral-storage limit #{limit} bytes"
+    end
+  end
+end
+
+# D10 (XD-08, XD-12, XD-13): the deployment-configured tenant, the funds
+# reservation posture and the DLT audit consumer group reach the provider.
+# ci/verify-values.yaml models a production environment.
+def provider_env_value(documents, name)
+  _, provider = provider_container(documents)
+  provider && env_entries(provider).dig(name, "value")
+end
+
+assertion("D10", "tenant required") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    actual = provider_env_value(documents, "OPF_TENANT_ID")
+    reasons << "#{platform}: OPF_TENANT_ID is #{actual.inspect}, expected \"LFI-CI\"" unless actual == "LFI-CI"
+  end
+end
+
+assertion("D10", "funds mode") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    actual = provider_env_value(documents, "OPF_FUNDS_RESERVATION_MODE")
+    reasons << "#{platform}: OPF_FUNDS_RESERVATION_MODE is #{actual.inspect}, expected \"unavailable\"" unless actual == "unavailable"
+  end
+end
+
+assertion("D10", "dlt audit group env present") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    audit_group = provider_env_value(documents, "OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID")
+    unless audit_group == "open-finance-payment-execution-v1-dlt-audit"
+      reasons << "#{platform}: OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID is #{audit_group.inspect}, expected \"open-finance-payment-execution-v1-dlt-audit\""
+    end
+    if audit_group && audit_group == provider_env_value(documents, "OPF_PAYMENT_EXECUTION_GROUP_ID")
+      reasons << "#{platform}: the DLT audit consumer group equals the main payment-execution group"
+    end
+  end
+end
+
+# D8 (JMX): the exporter sidecar reads the Connect worker's remote JMX on the
+# pod loopback (JMXHOST=127.0.0.1, hostPort 127.0.0.1:<JMXPORT>) with the
+# chart-configured, digest-pinned image, and no NetworkPolicy admits the
+# unauthenticated JMX port (HLD § 18.4, § 21.1 and § 21.5; DDD § 7 item 7).
+JMX_CONFIG_MAP = "#{FULLNAME}-connect-jmx".freeze
+JMX_EXPORTER_PORT = "9404".freeze
+
+def platform_values(platform)
+  PLATFORM_VALUES.fetch(platform).reduce(CHART_VALUES) do |merged, path|
+    deep_merge(merged, YAML.safe_load(File.read(path)) || {})
+  end
+end
+
+def rendered_jmx_port(documents)
+  env_entries(connect_worker(documents)).dig("JMXPORT", "value")
+end
+
+assertion("D8", "jmx target") do |reasons|
+  PROVIDER_RENDERS.each do |platform, documents|
+    values = platform_values(platform)
+    deployment = resource(documents, "Deployment", "#{FULLNAME}-connect")
+    worker = connect_worker(documents)
+    exporter = deployment && container(deployment, "jmx-exporter")
+    next reasons << "#{platform}: the Connect worker or its jmx-exporter container is not rendered" unless worker && exporter
+    env = env_entries(worker)
+    jmx_host = env.dig("JMXHOST", "value")
+    jmx_port = rendered_jmx_port(documents)
+    expected_port = values.dig("kafkaConnect", "jmx", "port").to_s
+    reasons << "#{platform}: JMXHOST is #{jmx_host.inspect}, expected \"127.0.0.1\"" unless jmx_host == "127.0.0.1"
+    unless !expected_port.empty? && jmx_port == expected_port
+      reasons << "#{platform}: JMXPORT is #{jmx_port.inspect}, expected kafkaConnect.jmx.port #{expected_port.inspect}"
+    end
+    config_map = resource(documents, "ConfigMap", JMX_CONFIG_MAP)
+    next reasons << "#{platform}: ConfigMap #{JMX_CONFIG_MAP} is not rendered" unless config_map
+    config = begin
+      YAML.safe_load(config_map.dig("data", "config.yml").to_s)
+    rescue Psych::Exception => error
+      reasons << "#{platform}: #{JMX_CONFIG_MAP} config.yml is not YAML: #{error.message}"
+      nil
+    end
+    next reasons << "#{platform}: #{JMX_CONFIG_MAP} config.yml is not a mapping" unless config.is_a?(Hash)
+    unless config["hostPort"] == "127.0.0.1:#{jmx_port}"
+      reasons << "#{platform}: hostPort is #{config['hostPort'].inspect}, expected \"127.0.0.1:#{jmx_port}\""
+    end
+    reasons << "#{platform}: #{JMX_CONFIG_MAP} config.yml has no rules" if Array(config["rules"]).empty?
+    image = values.dig("kafkaConnect", "jmxExporter", "image")
+    unless exporter["image"] == image && image.to_s.match?(DIGEST_IMAGE)
+      reasons << "#{platform}: jmx-exporter image is #{exporter['image'].inspect}, expected the digest-pinned kafkaConnect.jmxExporter.image #{image.inspect}"
+    end
+    unless exporter["args"] == [JMX_EXPORTER_PORT, "/etc/jmx/config.yml"]
+      reasons << "#{platform}: jmx-exporter args are #{exporter['args'].inspect}, expected [#{JMX_EXPORTER_PORT}, /etc/jmx/config.yml]"
+    end
+    unless (exporter["volumeMounts"] || []).any? { |mount| mount["name"] == "jmx-config" && mount["mountPath"] == "/etc/jmx" }
+      reasons << "#{platform}: jmx-exporter does not mount jmx-config at /etc/jmx"
+    end
+    volumes = deployment.dig("spec", "template", "spec", "volumes") || []
+    unless volumes.any? { |volume| volume["name"] == "jmx-config" && volume.dig("configMap", "name") == JMX_CONFIG_MAP }
+      reasons << "#{platform}: volume jmx-config does not use ConfigMap #{JMX_CONFIG_MAP}"
+    end
+    annotations = deployment.dig("spec", "template", "metadata", "annotations") || {}
+    unless annotations["prometheus.io/port"] == JMX_EXPORTER_PORT
+      reasons << "#{platform}: prometheus.io/port is #{annotations['prometheus.io/port'].inspect}, expected #{JMX_EXPORTER_PORT}"
+    end
+    # A rule change must roll the pod: the standalone exporter reads its config once.
+    unless annotations["checksum/jmx-config"].to_s.match?(/\A[0-9a-f]{64}\z/)
+      reasons << "#{platform}: the Connect pod template has no checksum/jmx-config annotation"
+    end
+  end
+end
+
+assertion("D8", "ports present and no 9998") do |reasons|
+  jmx_ports = PROVIDER_RENDERS.values.map { |documents| rendered_jmx_port(documents) }.compact.map(&:to_i)
+  forbidden = ([9998, "jmx"] | jmx_ports).freeze
+  PROVIDER_RENDERS.each do |platform, documents|
+    policy = resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+    next reasons << "#{platform}: NetworkPolicy #{FULLNAME}-connect is not rendered" unless policy
+    (policy.dig("spec", "ingress") || []).each do |rule|
+      reasons << "#{platform}: a Connect ingress rule has no ports, which admits every port including JMX: #{rule.inspect}" if rule_ports(rule).empty?
+    end
+  end
+  ALL_RENDERS.each do |render, documents|
+    resources(documents, "NetworkPolicy").each do |policy|
+      (policy.dig("spec", "ingress") || []).each do |rule|
+        admitted = rule_ports(rule).map(&:last) & forbidden
+        next if admitted.empty?
+        reasons << "#{render}: NetworkPolicy #{policy.dig('metadata', 'name')} admits the JMX port #{admitted.inspect}"
+      end
+    end
+  end
+end
+
+# D8: Route and Ingress are presentation adapters around the ClusterIP Service
+# that publish only the public API prefix. The root, Actuator, internal and
+# OAuth 2.0 paths are never routed (DDD § 8 item 9; HLD § 5; ADR-006
+# principles 1 and 2; XD-14; UAE-C25, UAE-C26, UAE-C33).
+PUBLIC_API_PATH = "/open-finance/".freeze
+EXPOSURE_RENDERS = ALL_RENDERS.merge(
+  Dir.glob(File.join(exposure_dir, "*.yaml")).sort.map { |path| [File.basename(path, ".yaml"), load_render(path)] }.to_h
+).freeze
+
+assertion("D8", "public paths only") do |reasons|
+  counts = Hash.new(0)
+  EXPOSURE_RENDERS.each do |render, documents|
+    resources(documents, "Route").each do |route|
+      counts["Route"] += 1
+      path = route.dig("spec", "path")
+      unless path == PUBLIC_API_PATH
+        reasons << "#{render}: Route #{route.dig('metadata', 'name')} path is #{path.inspect}, expected #{PUBLIC_API_PATH.inspect}"
+      end
+    end
+    resources(documents, "Ingress").each do |ingress|
+      counts["Ingress"] += 1
+      name = ingress.dig("metadata", "name")
+      reasons << "#{render}: Ingress #{name} has a defaultBackend, which routes every path" if ingress.dig("spec", "defaultBackend")
+      paths = (ingress.dig("spec", "rules") || []).flat_map { |rule| rule.dig("http", "paths") || [] }
+      reasons << "#{render}: Ingress #{name} has no HTTP paths" if paths.empty?
+      paths.each do |entry|
+        next if entry["path"] == PUBLIC_API_PATH && entry["pathType"] == "Prefix"
+        reasons << "#{render}: Ingress #{name} path is #{entry['path'].inspect} (#{entry['pathType']}), expected #{PUBLIC_API_PATH.inspect} (Prefix)"
+      end
+    end
+  end
+  # The provider and every deployable service: one Route (OpenShift) and one Ingress each.
+  expected = 1 + Integer(service_count)
+  %w[Route Ingress].each do |kind|
+    reasons << "expected #{expected} #{kind} resources across the renders, found #{counts[kind]}" unless counts[kind] == expected
+  end
+end
+
+# D9 (XD-14): the consent service serves Actuator on the management port. Only
+# the monitoring namespaces reach it, the ServiceMonitor scrapes it there, the
+# kubelet probes /livez and /readyz on port http, and every configuration key
+# the consent service requires is rendered; secrets come only from the external
+# Secret (DDD § 8 items 5 and 8; HLD § 21.5; deployment doc § 5 and § 13;
+# UAE-C31, UAE-C33).
+CONSENT_SERVICE = "openfinance-consent-authorization-service".freeze
+CONSENT_FULLNAME = "openfinance-consent-authorization".freeze
+CONSENT_MANAGEMENT_PORT = 8081
+SERVICES_MONITORING = YAML.safe_load(File.read(File.join(services_chart_dir, "values.yaml")))
+  .dig("networkPolicy", "monitoringNamespaces").freeze
+CONSENT_RENDERS = SERVICE_RENDERS.select { |name, _| name.start_with?("#{CONSENT_SERVICE}-") }.merge(
+  Dir.glob(File.join(monitoring_dir, "*.yaml")).sort.map { |path| [File.basename(path, ".yaml"), load_render(path)] }.to_h
+).freeze
+CONSENT_REQUIRED_CONFIG = {
+  "SPRING_PROFILES_ACTIVE" => "production",
+  "OPENFINANCE_CA_MANAGEMENT_PORT" => CONSENT_MANAGEMENT_PORT.to_s,
+  "OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY" => "native",
+  "OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS" => "PS256,ES256",
+  "OPENFINANCE_CA_EMBEDDED_AS_ENABLED" => "false",
+  "OPENFINANCE_CA_TENANT_ID" => /\A[A-Za-z0-9._:-]{1,120}\z/,
+  "OPENFINANCE_CA_OAUTH2_ISSUER_URI" => %r{\Ahttps://[^/\s]+/\S*\z},
+  "OPENFINANCE_CA_OAUTH2_AUDIENCE" => /\A\S+\z/,
+  "OPENFINANCE_CA_REQUIRED_SCOPE" => /\A\S+\z/,
+  "OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS" => /\A\S+\z/,
+  "OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR" => /\A\S+\z/
+}.freeze
+CONSENT_SECRET_KEYS = %w[OPENFINANCE_INTERNAL_JWT_HMAC_SECRET OPENFINANCE_INTERNAL_USERNAME OPENFINANCE_INTERNAL_PASSWORD].freeze
+
+def admits_port?(rule, number, name)
+  ports = rule["ports"] || []
+  ports.empty? || ports.any? { |entry| [number, name].include?(entry["port"]) }
+end
+
+# Plain env values plus the data of every ConfigMap the container reads through envFrom.
+def rendered_config(documents, workload_container)
+  config = {}
+  (workload_container["envFrom"] || []).each do |source|
+    name = source.dig("configMapRef", "name")
+    config.merge!(resource(documents, "ConfigMap", name).to_h.fetch("data", {})) if name
+  end
+  (workload_container["env"] || []).each { |entry| config[entry["name"]] = entry["value"] if entry.key?("value") }
+  config
+end
+
+def consent_workload(documents)
+  deployment = resource(documents, "Deployment", CONSENT_FULLNAME)
+  [deployment, deployment && container(deployment, "service")]
+end
+
+assertion("D9", "consent management port") do |reasons|
+  reasons << "expected 4 consent renders, found #{CONSENT_RENDERS.size}" unless CONSENT_RENDERS.size == 4
+  CONSENT_RENDERS.each do |render, documents|
+    deployment, service_container = consent_workload(documents)
+    next reasons << "#{render}: Deployment #{CONSENT_FULLNAME} is not rendered" unless service_container
+    management = { "name" => "management", "containerPort" => CONSENT_MANAGEMENT_PORT, "protocol" => "TCP" }
+    unless (service_container["ports"] || []).include?(management)
+      reasons << "#{render}: the service container has no port #{management.inspect}"
+    end
+    scrape_port = deployment.dig("spec", "template", "metadata", "annotations", "prometheus.io/port")
+    unless scrape_port.nil? || scrape_port == CONSENT_MANAGEMENT_PORT.to_s
+      reasons << "#{render}: prometheus.io/port is #{scrape_port.inspect}, expected \"#{CONSENT_MANAGEMENT_PORT}\""
+    end
+    service_port = { "name" => "management", "port" => CONSENT_MANAGEMENT_PORT, "targetPort" => "management", "protocol" => "TCP" }
+    service = resource(documents, "Service", CONSENT_FULLNAME)
+    unless service && (service.dig("spec", "ports") || []).include?(service_port)
+      reasons << "#{render}: Service #{CONSENT_FULLNAME} has no port #{service_port.inspect}"
+    end
+    policy = resource(documents, "NetworkPolicy", CONSENT_FULLNAME)
+    next reasons << "#{render}: NetworkPolicy #{CONSENT_FULLNAME} is not rendered" unless policy
+    rules = (policy.dig("spec", "ingress") || []).select { |rule| admits_port?(rule, CONSENT_MANAGEMENT_PORT, "management") }
+    reasons << "#{render}: no ingress rule admits the management port #{CONSENT_MANAGEMENT_PORT}" if rules.empty?
+    rules.each do |rule|
+      namespaces = (rule["from"] || []).map { |peer| peer_namespace(peer) }
+      if namespaces.empty? || namespaces.include?(nil) || !(namespaces - SERVICES_MONITORING).empty?
+        reasons << "#{render}: an ingress rule admits #{CONSENT_MANAGEMENT_PORT} from #{rule['from'].inspect}, not only the monitoring namespaces"
+      end
+      (SERVICES_MONITORING - namespaces).each do |namespace|
+        reasons << "#{render}: the management port rule does not admit the monitoring namespace #{namespace}"
+      end
+    end
+    next unless render.end_with?("-servicemonitor")
+    monitors = resources(documents, "ServiceMonitor")
+    next reasons << "#{render}: expected one ServiceMonitor, found #{monitors.size}" unless monitors.size == 1
+    endpoints = (monitors.first.dig("spec", "endpoints") || []).map { |endpoint| [endpoint["port"], endpoint["path"]] }
+    unless endpoints == [["management", "/actuator/prometheus"]]
+      reasons << "#{render}: ServiceMonitor endpoints are #{endpoints.inspect}, expected only management /actuator/prometheus"
+    end
+  end
+end
+
+assertion("D9", "consent probes") do |reasons|
+  CONSENT_RENDERS.each do |render, documents|
+    _, service_container = consent_workload(documents)
+    next reasons << "#{render}: Deployment #{CONSENT_FULLNAME} is not rendered" unless service_container
+    { "startupProbe" => "/livez", "livenessProbe" => "/livez", "readinessProbe" => "/readyz" }.each do |probe, path|
+      get = service_container.dig(probe, "httpGet") || {}
+      unless get["path"] == path && get["port"] == "http"
+        reasons << "#{render}: #{probe} is #{get.inspect}, expected #{path} on port http"
+      end
+    end
+  end
+end
+
+assertion("D9", "consent required config") do |reasons|
+  CONSENT_RENDERS.each do |render, documents|
+    _, service_container = consent_workload(documents)
+    next reasons << "#{render}: Deployment #{CONSENT_FULLNAME} is not rendered" unless service_container
+    config = rendered_config(documents, service_container)
+    CONSENT_REQUIRED_CONFIG.each do |key, expected|
+      actual = config[key]
+      matches = expected.is_a?(Regexp) ? actual.is_a?(String) && expected.match?(actual) : actual == expected
+      reasons << "#{render}: #{key} is #{actual.inspect}, expected #{expected.inspect}" unless matches
+    end
+    (CONSENT_SECRET_KEYS & config.keys).each do |key|
+      reasons << "#{render}: #{key} is rendered as a plain value; it must come only from the external Secret"
+    end
+    secrets = (service_container["envFrom"] || []).map { |source| source.dig("secretRef", "name") }.compact
+    reasons << "#{render}: the container reads no external Secret through envFrom" if secrets.empty?
+  end
+end
+
+# The other standalone services keep Actuator on port http (no management port).
+assertion("D9", "services without management port") do |reasons|
+  SERVICE_RENDERS.reject { |name, _| name.start_with?("#{CONSENT_SERVICE}-") }.each do |render, documents|
+    documents.each do |document|
+      ports = case document["kind"]
+              when "Deployment" then containers(document).flat_map { |entry| entry["ports"] || [] }
+              when "Service" then document.dig("spec", "ports") || []
+              else []
+              end
+      next unless ports.any? { |port| port["name"] == "management" }
+      reasons << "#{render}: #{document['kind']} #{document.dig('metadata', 'name')} renders a management port"
+    end
+  end
+end
+
+# D12: with global.imagePolicy.requireDigest=true and every image pinned, every
+# rendered container image is a digest reference, and each workload uses the
+# digest configured for it (deployment doc § 3; HLD § 18.4).
+assertion("D12", "digest policy") do |reasons|
+  provider_image = "registry.example.com/open-finance/open-finance-provider@#{provider_digest}"
+  connect_image = "registry.example.com/open-finance/kafka-connect-open-finance@#{connect_digest}"
+  mirrored_tool = "registry.example.com/mirror/kafka-connect-open-finance@#{mirror_digest}"
+  jmx_default = CHART_VALUES.dig("kafkaConnect", "jmxExporter", "image")
+  {
+    "kubernetes-digests" => [jmx_default, connect_image, connect_image],
+    "openshift-digests" => [jmx_default, connect_image, connect_image],
+    "kubernetes-mirrored" => ["registry.example.com/mirror/jmx-exporter@#{mirror_digest}", mirrored_tool, mirrored_tool]
+  }.each do |render, (jmx_image, test_image, registration_image)|
+    path = File.join(digest_dir, "#{render}.yaml")
+    next reasons << "#{render}: nothing rendered" unless File.file?(path) && !File.zero?(path)
+    documents = YAML.load_stream(File.read(path)).compact
+    specs = pod_specs(documents)
+    reasons << "#{render}: no pod specs rendered" if specs.empty?
+    specs.each do |workload, spec|
+      pod_images(spec).each do |name, image|
+        reasons << "#{render}: #{workload} container #{name} uses #{image.inspect}, not a digest reference" unless image.to_s.match?(DIGEST_IMAGE)
+      end
+    end
+    {
+      ["Deployment", FULLNAME, "provider"] => provider_image,
+      ["Deployment", "#{FULLNAME}-connect", "kafka-connect"] => connect_image,
+      ["Deployment", "#{FULLNAME}-connect", "jmx-exporter"] => jmx_image,
+      ["Job", REGISTRATION_JOB, "register"] => registration_image,
+      ["Pod", "#{FULLNAME}-health-test", "health"] => test_image
+    }.each do |(kind, name, container_name), expected|
+      workload = resource(documents, kind, name)
+      next reasons << "#{render}: #{kind} #{name} is not rendered" unless workload
+      spec = kind == "Pod" ? workload["spec"] : workload.dig("spec", "template", "spec")
+      actual = pod_images(spec).to_h[container_name]
+      reasons << "#{render}: #{kind} #{name} container #{container_name} uses #{actual.inspect}, expected #{expected}" unless actual == expected
+    end
+  end
+end
+
+if $failures.empty?
+  puts "Render assertions passed."
+else
+  $failures.each { |failure| warn failure }
+  exit 1
+end
+RUBY
+
+if [[ "${ruby_status}" -ne 0 || "${#GATE_FAILURES[@]}" -gt 0 ]]; then
+  if [[ "${#GATE_FAILURES[@]}" -gt 0 ]]; then
+    printf '%s\n' "${GATE_FAILURES[@]}" >&2
+  fi
+  echo "Open Finance Kubernetes and OpenShift deployment gates FAILED." >&2
   exit 1
 fi
 

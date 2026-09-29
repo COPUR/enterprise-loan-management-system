@@ -22,7 +22,12 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ toJson .Values.config | sha256sum }}
-        {{- with .Values.podAnnotations }}
+        {{- $podAnnotations := deepCopy (.Values.podAnnotations | default dict) }}
+        {{- if and .Values.management.port (hasKey $podAnnotations "prometheus.io/port") }}
+        {{- /* Actuator is scraped on the management port (XD-14). */}}
+        {{- $_ := set $podAnnotations "prometheus.io/port" (toString .Values.management.port) }}
+        {{- end }}
+        {{- with $podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
@@ -70,6 +75,11 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            {{- with .Values.management.port }}
+            - name: management
+              containerPort: {{ . }}
+              protocol: TCP
+            {{- end }}
           {{- if or .Values.config .Values.existingSecret.name }}
           envFrom:
             {{- if .Values.config }}

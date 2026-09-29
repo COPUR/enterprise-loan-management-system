@@ -36,6 +36,13 @@ service:
   type: ClusterIP
   port: 8080
 
+# Optional Actuator management port (XD-14). When set, the chart renders it as
+# the container and Service port "management", the ServiceMonitor and the
+# prometheus.io/port annotation scrape /actuator/prometheus there, and only the
+# monitoring namespaces may reach it. Probes stay on port http.
+management:
+  port: null
+
 config:
   SPRING_PROFILES_ACTIVE: production
 
@@ -89,9 +96,21 @@ networkPolicy:
   ingressNamespaces:
     - ingress-nginx
     - open-finance
+  # openshift-user-workload-monitoring scrapes the ServiceMonitors enabled by
+  # values-openshift.yaml.
   monitoringNamespaces:
     - monitoring
     - openshift-monitoring
+    - openshift-user-workload-monitoring
+  # One rule set for Kubernetes and OpenShift (ADR-015): CoreDNS in kube-system
+  # serves on pod port 53, OpenShift dns-default in openshift-dns on 5353.
+  dns:
+    namespaces:
+      - kube-system
+      - openshift-dns
+    ports:
+      - 53
+      - 5353
   egressNamespaces:
     - open-finance
     - observability
@@ -106,17 +125,20 @@ observability:
     interval: 30s
     labels: {}
 
+# Route and Ingress publish only the public API prefix. The chart rejects /,
+# /actuator, /internal and /oauth2 (XD-14), whatever the overlay sets.
 ingress:
   enabled: false
   className: nginx
   annotations: {}
   host: service.open-finance.example.com
-  path: /
+  path: /open-finance/
   tlsSecretName: open-finance-service-tls
 
 route:
   enabled: false
   host: service.open-finance.example.com
+  path: /open-finance/
   annotations: {}
   tls:
     termination: edge

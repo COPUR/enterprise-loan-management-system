@@ -1,0 +1,371 @@
+# promtool unit tests for open-finance-alerts.yml, run by
+# scripts/verify-open-finance-observability.sh:
+#   promtool test rules rules/tests/open-finance-alerts.test.yml
+# This folder is not matched by the Prometheus rule_files glob
+# (/etc/prometheus/rules/*.yml).
+#
+# Logical-slot WAL retention (HLD § 21.1 and § 21.3; UAE-C04): 512 MiB warning,
+# 1 GiB critical, per slot, for both Open Finance slots; invalidation and a
+# missing slot series page as well.
+#
+# Connector and task state (HLD § 21.1 and § 21.3; XD-07): a connector or task
+# that is not running for 1 minute pages, and so do failed tasks reported by
+# any worker.
+#
+# Read-cache fallback (HLD § 21.1, § 21.3 and ADR-007; XD-18; UAE-C39): Redis
+# errors and timeouts above 0.1 fallbacks per second per service and cache for
+# 10 minutes page; sustained deserialization or serialization failures open a
+# warning. Fixtures use both label shapes: a ServiceMonitor scrape, where
+# `service` is the Kubernetes Service and the application tag becomes
+# `exported_service`, and a static scrape that keeps the application tag.
+rule_files:
+  - ../open-finance-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 400 MiB on both slots: no alert. A slot outside the Open Finance naming
+  # scope retaining 2 GiB does not page either.
+  - name: WAL retention below the warning threshold
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="reporting_replica", slot_type="physical"}'
+        values: '2147483648x20'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotWalRetentionHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotInvalidatedOrUnreserved
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+
+  # 700 MiB on the consent slot: the warning only, after 10 minutes.
+  - name: WAL retention above the warning threshold
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '734003200x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: postgres
+              slot_name: open_finance_consent_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_consent_outbox_v1 retains more than 512 MiB WAL
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionHigh
+        exp_alerts: []
+
+  # 2 GiB on the outbox slot: warning and critical.
+  - name: WAL retention above the critical threshold
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '2147483648x20'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: postgres
+              slot_name: open_finance_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_outbox_v1 retains more than 512 MiB WAL
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotWalRetentionHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_outbox_v1 retains more than 1 GiB WAL
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+  # An invalidated slot (wal_status lost, restart_lsn NULL, so the exporter
+  # reports -1 retained bytes) and an unreserved slot page; the series stays
+  # present, so the retention alerts cannot resolve as a false recovery.
+  - name: slot invalidated or unreserved
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '-1x10'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '1x10'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_consent_outbox_v1", slot_type="logical"}'
+        values: '0x10'
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x10'
+      - series: 'pg_replication_slots_wal_status_lost{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '0x10'
+      - series: 'pg_replication_slots_wal_status_unreserved{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PostgreSQLLogicalSlotInvalidatedOrUnreserved
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_consent_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_consent_outbox_v1 is lost or unreserved; its WAL is no longer guaranteed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_outbox_v1 is lost or unreserved; its WAL is no longer guaranteed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+      - eval_time: 2m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts: []
+
+  # The consent slot series is missing: absent() pages after 10 minutes.
+  - name: consent slot series missing
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_consent_outbox_v1
+            exp_annotations:
+              summary: No WAL retention metric for Open Finance logical slot open_finance_consent_outbox_v1
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+  # A FAILED task keeps its connector-task-metrics MBean with status failed,
+  # while the Debezium streaming MBean and its lag series disappear, so only the
+  # state alerts page (runtime shape verified by the Connect JMX scrape probe).
+  - name: connector task failed
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_task_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", status="failed"}'
+        values: '1x10'
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", status="running"}'
+        values: '1x10'
+      - series: 'kafka_connect_worker_connector_failed_task_count{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres"}'
+        values: '1x10'
+      - series: 'kafka_connect_worker_connector_failed_task_count{job="debezium-jmx", instance="connect-b:9404", connector="open-finance-outbox-postgres"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: debezium
+              connector: open-finance-outbox-postgres
+              task: "0"
+              status: failed
+            exp_annotations:
+              summary: Kafka Connect connector open-finance-outbox-postgres task 0 is failed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+      - eval_time: 2m
+        alertname: OpenFinanceConnectorFailedTasks
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: debezium
+              connector: open-finance-outbox-postgres
+            exp_annotations:
+              summary: Kafka Connect workers report failed tasks for connector open-finance-outbox-postgres
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+      - eval_time: 2m
+        alertname: DebeziumSourceLagHigh
+        exp_alerts: []
+
+  # A connector that fails before it creates tasks has no task series; its
+  # connector-metrics status pages instead.
+  - name: connector failed without tasks
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-b:9404", connector="openfinance-consent-outbox-postgres", status="failed"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: debezium
+              connector: openfinance-consent-outbox-postgres
+              status: failed
+            exp_annotations:
+              summary: Kafka Connect connector openfinance-consent-outbox-postgres is failed
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+
+  # Running connector and task: no state alert. A task that restarts and runs
+  # again within the minute does not page either.
+  - name: connector and task running
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", status="running"}'
+        values: '1x10'
+      - series: 'kafka_connect_task_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", status="restarting"}'
+        values: '1 stale'
+      - series: 'kafka_connect_task_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", status="running"}'
+        values: '_ 1x9'
+      - series: 'kafka_connect_worker_connector_failed_task_count{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres"}'
+        values: '0x10'
+      - series: 'debezium_milliseconds_behind_source{job="debezium-jmx", instance="connect-a:9404", server="opf"}'
+        values: '100x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OpenFinanceConnectorTaskNotRunning
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OpenFinanceConnectorFailedTasks
+        exp_alerts: []
+
+  # Redis errors and timeouts on one cache, summed over reasons and pods: 8 per
+  # minute (0.13/s) pages. Each pod alone (0.07/s) would not, and the accounts
+  # cache at 0.05/s does not page. The 5m rate crosses 0.1/s at 4m, while the
+  # window fills, so the alert fires 10 minutes later, at 14m.
+  - name: read-cache Redis errors and timeouts page
+    interval: 1m
+    input_series:
+      - series: 'openfinance_cache_fallback_total{job="openfinance-personal-financial-data", namespace="open-finance", service="openfinance-personal-financial-data", exported_service="openfinance-personal-financial-data-service", pod="pfd-a", instance="10.0.0.11:8080", cache="balances", operation="read", reason="redis_error"}'
+        values: '0+4x30'
+      - series: 'openfinance_cache_fallback_total{job="openfinance-personal-financial-data", namespace="open-finance", service="openfinance-personal-financial-data", exported_service="openfinance-personal-financial-data-service", pod="pfd-b", instance="10.0.0.12:8080", cache="balances", operation="read", reason="timeout"}'
+        values: '0+4x30'
+      - series: 'openfinance_cache_fallback_total{job="openfinance-personal-financial-data", namespace="open-finance", service="openfinance-personal-financial-data", exported_service="openfinance-personal-financial-data-service", pod="pfd-a", instance="10.0.0.11:8080", cache="accounts", operation="read", reason="redis_error"}'
+        values: '0+3x30'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: openfinance-personal-financial-data
+              cache: balances
+            exp_annotations:
+              summary: 'Read-cache fallback surge on openfinance-personal-financial-data cache balances: Redis errors or timeouts above 0.1 per second'
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+
+  # Exactly 0.1/s (6 per minute) does not page, and neither does a 3-minute
+  # burst: the rate must stay above the threshold for 10 minutes.
+  - name: read-cache fallback at the threshold or in a short burst
+    interval: 1m
+    input_series:
+      - series: 'openfinance_cache_fallback_total{job="open-finance-ais", instance="bfd:8080", service="openfinance-business-financial-data-service", cache="accounts", operation="read", reason="redis_error"}'
+        values: '0+6x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-ais", instance="pfd:8080", service="openfinance-personal-financial-data-service", cache="transactions", operation="read", reason="timeout"}'
+        values: '0+60x3 180x27'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+
+  # Unreadable or unwritable entries are a defect signal: a warning per
+  # service, cache and reason, never a page, whatever the rate.
+  - name: read-cache deserialization and serialization failures warn
+    interval: 1m
+    input_series:
+      - series: 'openfinance_cache_fallback_total{job="openfinance-banking-metadata", namespace="open-finance", service="openfinance-banking-metadata", exported_service="openfinance-banking-metadata-service", pod="bm-a", instance="10.0.0.21:8080", cache="parties", operation="read", reason="deserialization"}'
+        values: '0+1x30'
+      - series: 'openfinance_cache_fallback_total{job="openfinance-banking-metadata", namespace="open-finance", service="openfinance-banking-metadata", exported_service="openfinance-banking-metadata-service", pod="bm-a", instance="10.0.0.21:8080", cache="standing-orders", operation="read", reason="deserialization"}'
+        values: '0+30x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-ais", instance="bfd:8080", service="openfinance-business-financial-data-service", cache="etag", operation="write", reason="serialization"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: openfinance-banking-metadata
+              cache: parties
+              reason: deserialization
+            exp_annotations:
+              summary: Read-cache deserialization failures on openfinance-banking-metadata cache parties; entries fall back to the read model
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+          - exp_labels:
+              severity: warning
+              service: openfinance-banking-metadata
+              cache: standing-orders
+              reason: deserialization
+            exp_annotations:
+              summary: Read-cache deserialization failures on openfinance-banking-metadata cache standing-orders; entries fall back to the read model
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+          - exp_labels:
+              severity: warning
+              service: openfinance-business-financial-data-service
+              cache: etag
+              reason: serialization
+            exp_annotations:
+              summary: Read-cache serialization failures on openfinance-business-financial-data-service cache etag; entries fall back to the read model
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#redis-cache-fallback-surge
+
+  # Counters that stopped increasing (zero rate) fire nothing.
+  - name: read-cache fallback counters at zero rate
+    interval: 1m
+    input_series:
+      - series: 'openfinance_cache_fallback_total{job="open-finance-ais", instance="pfd:8080", service="openfinance-personal-financial-data-service", cache="balances", operation="read", reason="redis_error"}'
+        values: '42x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-ais", instance="pfd:8080", service="openfinance-personal-financial-data-service", cache="balances", operation="write", reason="timeout"}'
+        values: '7x30'
+      - series: 'openfinance_cache_fallback_total{job="open-finance-ais", instance="pfd:8080", service="openfinance-personal-financial-data-service", cache="accounts", operation="read", reason="deserialization"}'
+        values: '3x30'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: OpenFinanceReadCacheFallbackSurge
+        exp_alerts: []

@@ -27,10 +27,44 @@
         "port": {"type": "integer", "minimum": 1, "maximum": 65535}
       }
     },
+    "management": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "description": "Optional Actuator management port; it must differ from the http port 8080 (XD-14).",
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 65535,
+          "not": {"const": 8080}
+        }
+      }
+    },
     "existingSecret": {
       "type": "object",
       "required": ["name"],
       "properties": {"name": {"type": "string"}}
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "dns": {
+          "type": "object",
+          "required": ["namespaces", "ports"],
+          "properties": {
+            "namespaces": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+            "ports": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 65535}}
+          }
+        },
+        "monitoringNamespaces": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {"path": {"type": "string", "pattern": "^/"}}
+    },
+    "route": {
+      "type": "object",
+      "properties": {"path": {"type": "string", "pattern": "^/"}}
     },
     "resources": {"type": "object"},
     "probes": {"type": "object"}

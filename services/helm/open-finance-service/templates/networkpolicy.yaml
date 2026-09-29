@@ -23,6 +23,10 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    {{- /* Only the monitoring namespaces scrape Actuator: on the management
+    port when one is set (XD-14), otherwise on port http. An empty or null list
+    would render "from:" and admit every source. */}}
+    {{- if not .Values.networkPolicy.monitoringNamespaces }}{{ fail "networkPolicy.monitoringNamespaces must not be empty" }}{{ end }}
     - from:
         {{- range .Values.networkPolicy.monitoringNamespaces }}
         - namespaceSelector:
@@ -31,15 +35,24 @@ spec:
         {{- end }}
       ports:
         - protocol: TCP
-          port: 8080
+          port: {{ .Values.management.port | default 8080 }}
   egress:
+    # One DNS rule for Kubernetes (kube-system, pod port 53) and OpenShift
+    # (openshift-dns, pod port 5353); NetworkPolicy applies after Service DNAT.
+    {{- $dns := .Values.networkPolicy.dns }}
+    {{- if not $dns.namespaces }}{{ fail "networkPolicy.dns.namespaces must not be empty" }}{{ end }}
+    {{- if not $dns.ports }}{{ fail "networkPolicy.dns.ports must not be empty" }}{{ end }}
     - to:
+        {{- range $dns.namespaces }}
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
       ports:
-        - {protocol: UDP, port: 53}
-        - {protocol: TCP, port: 53}
+        {{- range $dns.ports }}
+        - {protocol: UDP, port: {{ . }}}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
     - to:
         {{- range .Values.networkPolicy.egressNamespaces }}
         - namespaceSelector:

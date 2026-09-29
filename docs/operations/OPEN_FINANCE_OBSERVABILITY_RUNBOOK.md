@@ -32,6 +32,7 @@ Raw customer IDs, account IDs, IBANs, national identifiers, and payment payloads
 | Loki API | `http://localhost:3100` |
 | Alloy UI | `http://localhost:12345` |
 | OTel HTTP receiver | `http://localhost:4318` |
+| Kafka Connect REST | `http://127.0.0.1:8083` (`docker-compose.yml`) or `http://127.0.0.1:18083` (`docker-compose.open-finance-eventing.yml`), loopback only |
 
 The provisioned Grafana dashboard is **Open Finance / Open Finance Unified Observability**. Grafana links a trace ID found in an ECS JSON log to Tempo. Tempo links a selected span back to Loki logs for the same trace.
 
@@ -83,23 +84,124 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
 ### Debezium Lag
 
-1. Check connector task state through Kafka Connect REST.
+1. Check connector and task state through Kafka Connect REST using the approved operator path. The Connect NetworkPolicy admits port 8083 only from the connector-registration Job and the Connect workers, so namespace pods cannot reach it. Use either path; both need namespace RBAC for `pods/portforward` or `pods/exec` and are recorded by Kubernetes API audit logging:
+   - `kubectl -n open-finance port-forward svc/open-finance-provider-open-finance-provider-connect 18083:8083`, then `curl --silent --max-time 10 http://127.0.0.1:18083/connectors/open-finance-outbox-postgres/status`.
+   - `kubectl -n open-finance exec deploy/open-finance-provider-open-finance-provider-connect -c kafka-connect -- curl --silent --max-time 10 http://localhost:8083/connectors/open-finance-outbox-postgres/status`.
+
+   Use read-only `GET` requests during triage. Connector configuration changes go through the Helm registration hook or the governed procedure in the deployment guide.
 2. Inspect `MilliSecondsBehindSource`, erroneous events, and queue remaining capacity.
-3. Confirm the custom contract and privacy SMT did not fail closed on a contract violation.
+3. Confirm the custom contract and privacy SMT did not fail closed on a contract violation. A failed task follows [Connector Not Running](#connector-not-running).
 4. Check PostgreSQL logical slot WAL retention before restarting or resnapshotting.
+
+### Connector Not Running
+
+`OpenFinanceConnectorTaskNotRunning` pages when a connector or task reports a state other than `running` for 1 minute. `OpenFinanceConnectorFailedTasks` pages when any worker reports failed tasks for a connector. Both use the canonical Connect JMX rules (`monitoring/jmx/debezium.yml` and the chart's `connect-jmx-config.yaml`). A failed Debezium task stops reading its replication slot and unregisters its streaming MBean, so `DebeziumSourceLagHigh` goes silent while retained WAL grows.
+
+1. Read the connector and task state through the approved operator path (Debezium Lag step 1): `GET /connectors/<name>/status`. The `trace` of a failed task names the exception.
+2. `paused`: confirm that an approved change paused it. Otherwise resume it through the governed procedure.
+3. A `DataException` from `OpenFinanceContractPiiTransform` or `OpenFinancePiiMasking` (for example `Contract is not allowed: <contract> [eventId=<id>, lsn=<lsn>]`) is an SMT rejection: follow [Connector FAILED on SMT Rejection](#connector-failed-on-smt-rejection).
+4. Any other failure (database reachability or credentials, Kafka authentication or ACLs, worker resources): repair the dependency, then restart the failed task through the approved operator path with `POST /connectors/<name>/tasks/<id>/restart`, and record the action.
+5. Watch the slot's WAL retention alerts until the task runs again ([WAL Retention](#wal-retention)).
+
+### Connector FAILED on SMT Rejection
+
+The pipeline stays fail-closed (HLD § 11.2 and § 19.2; UAE-C03; XD-07): the task stopped before anything unsafe was published, and the slot retains WAL from the rejected row on. The only recovery paths are a forward-fix or an approved quarantine entry for that one row.
+
+Forbidden in every environment: `errors.tolerance=all`, rewinding or deleting connector offsets, dropping or recreating the replication slot, and updating or deleting outbox rows.
+
+1. Triage from the status trace only. Take the rule and the `[eventId=<id>, lsn=<lsn>]` context from the task `trace` of `GET /connectors/<name>/status`. Record the event id, LSN, rule and contract. Do not paste payloads or full traces into tickets or chat.
+2. Look up the row by id, selecting metadata columns only:
+
+   ```sql
+   SELECT id, aggregate_type, event_type, contract_name, contract_version,
+          data_classification, occurred_at, created_at
+   FROM open_finance.event_outbox
+   WHERE id = :event_id;
+   ```
+
+3. Open the approval record in the governed audit system: event id, LSN, rule, root cause, chosen path, requester, approvers and timestamps (HLD § 14.2 and § 17).
+4. Forward-fix when the row is valid and the contract or policy bundle is wrong: release the corrected SMT policy through controlled promotion (HLD § 18.4). The restarted task re-reads the row from the slot.
+5. Quarantine when the row itself cannot be published. It needs four-eyes approval (support authorization plus a second approver) and is allowed only where the Connect REST lockdown is deployed (deployment guide § 6). Add exactly one entry `<eventId>|<lsn>|<approvalRef>` for that row to `kafkaConnect.connector.quarantineEntries` in the reviewed environment values file (at most 50 entries), and apply it with `helm upgrade`, so the registration hook updates the connector:
+
+   ```yaml
+   kafkaConnect:
+     connector:
+       quarantineEntries:
+         - "<eventId>|<lsn>|<approvalRef>"
+   ```
+
+   Confirm the task is `RUNNING`; restart it as in Connector Not Running step 4 if it is still `FAILED`. The SMT drops only that record at that LSN, logs the ids and counts the drop. The row stays in PostgreSQL.
+6. Resnapshot caveat: a resnapshot re-emits rows at new LSNs, so the entry stops matching and the task fails closed again on the same row. Triage and approve a new entry for the new LSN; never widen an entry.
+7. Remove the entry in a reviewed change once the connector's committed offset LSN is past it. Read the offset through the operator path; `offset.lsn` must be greater than the entry's LSN:
+
+   ```bash
+   curl --silent --max-time 10 \
+     http://127.0.0.1:18083/connectors/open-finance-outbox-postgres/offsets
+   ```
+
+8. Reconcile (HLD § 21.4). The quarantined fact was never published. The corrective fact must be a new outbox event (new id and idempotency key, `causation_id` = the quarantined id) written through the producer's normal path. Until the producer can emit one, the row stays an open reconciliation item:
+
+   ```sql
+   SELECT q.id AS quarantined_event_id, q.contract_name, q.contract_version, q.occurred_at,
+          c.id AS corrective_event_id, c.occurred_at AS corrective_occurred_at,
+          (SELECT count(*) FROM open_finance.event_inbox i WHERE i.event_id = q.id) AS inbox_claims
+   FROM open_finance.event_outbox q
+   LEFT JOIN open_finance.event_outbox c ON c.causation_id = q.id::text
+   WHERE q.id = :event_id;
+   ```
+
+   Expect the quarantined row, no inbox claim, and either a corrective event or an open reconciliation item. Record the outcome in the approval record.
 
 ### WAL Retention
 
-1. Check whether `open_finance_outbox_v1` is active and whether `confirmed_flush_lsn` advances.
+The provider slot `open_finance_outbox_v1` and the consent slot `open_finance_consent_outbox_v1` are both monitored. `monitoring/postgres-exporter/queries.yml` emits, per `slot_name`:
+
+| Metric | Meaning |
+|---|---|
+| `pg_replication_slots_retained_wal_bytes` | Current LSN minus `restart_lsn`; `-1` when `restart_lsn` is NULL (an invalidated slot) |
+| `pg_replication_slots_confirmed_flush_lag_bytes` | Current LSN minus `confirmed_flush_lsn` (confirmed LSN progress); `-1` when NULL |
+| `pg_replication_slots_safe_wal_size` | WAL bytes that can still be written before `max_slot_wal_keep_size` invalidates the slot; NaN when lost |
+| `pg_replication_slots_wal_status_{reserved,extended,unreserved,lost}` | 1 for the current `wal_status` |
+| `pg_replication_slots_active` | 1 while a connector task reads the slot |
+
+| Alert | Condition | Severity |
+|---|---|---|
+| `PostgreSQLLogicalSlotWalRetentionWarning` | Retained WAL above 512 MiB for 10 minutes | warning |
+| `PostgreSQLLogicalSlotWalRetentionHigh` | Retained WAL above 1 GiB for 10 minutes | critical |
+| `PostgreSQLLogicalSlotInvalidatedOrUnreserved` | `wal_status` is `lost` or `unreserved` for 1 minute | critical |
+| `PostgreSQLLogicalSlotMissing` | No series for one of the two slots for 10 minutes | critical |
+
+In the local stack, `docker-compose.yml` registers only the provider connector, so `PostgreSQLLogicalSlotMissing` fires for `open_finance_consent_outbox_v1` until the consent connector is registered.
+
+1. Check whether the slot is active, whether `confirmed_flush_lag_bytes` shrinks, and how much `safe_wal_size` remains.
 2. Correlate retained WAL growth with Debezium source lag and connector task state.
 3. Restore CDC before pruning any outbox data. Table cleanup does not release WAL retained by a stalled slot.
-4. Never drop the production replication slot without an approved recovery and resnapshot plan.
+4. `unreserved` means the next checkpoint may invalidate the slot. Restore the connector at once and prepare the incident plan.
+5. A `lost` (invalidated) slot has stopped guaranteeing its WAL. Invoke the approved resnapshot and reconciliation procedure: reconcile outbox event IDs against Kafka and inbox evidence (deployment guide § 11). Never drop, recreate, or rewind a production slot or connector offsets ad hoc.
+6. A missing slot series means the slot, the connector registration, or the exporter is gone. Check the exporter scrape before assuming the slot was dropped. Do not recreate a slot without the approved recovery and resnapshot plan.
 
 ### Database Pool
 
 1. Check active, idle, pending, timeout, and acquisition-time Hikari metrics.
 2. Correlate pending connections with command concurrency and slow PostgreSQL queries.
 3. Reduce listener concurrency or repair slow queries before increasing the pool.
+
+### Redis Cache Fallback Surge
+
+`OpenFinanceReadCacheFallbackSurge` reads `openfinance_cache_fallback_total`. The account information services (personal financial data, business financial data and banking metadata) increment it whenever a Redis cache read, write or evict fails and the request continues against the authoritative MongoDB read model (HLD ADR-007). Its labels are `cache`, `operation`, `reason` (`redis_error`, `timeout`, `deserialization` or `serialization`) and `service`, never a key, consent or account value. Under a ServiceMonitor, `service` is the Kubernetes Service and the application's `management.metrics.tags.service` value moves to `exported_service`. A static or annotation-based scrape keeps the application tag as `service`.
+
+| Severity | Condition | Meaning |
+|---|---|---|
+| critical | `redis_error` or `timeout` fallbacks above 0.1 per second for one service and cache, for 10 minutes | Redis outage or latency surge: reads land on the read model |
+| warning | any sustained `deserialization` or `serialization` failure, for 10 minutes | Defect: cached entries do not match the service's DTOs |
+
+Responses stay correct while Redis fails: a failed or unreadable entry is a cache miss, and an ETag cache failure returns a full `200` without an ETag. The risk is read-model load and latency.
+
+1. Read the service, cache and reason from the alert, and confirm the rate with `sum by (service, cache, reason) (rate(openfinance_cache_fallback_total[5m]))`.
+2. `redis_error` or `timeout`: check Redis health (availability, latency, memory, evictions and client connections), TLS (certificate validity and trust store) and authentication (credential rotation and ACLs) for that service's Redis connection. Timeouts point to Redis or network latency above the service's bounded Redis timeout.
+3. `deserialization` or `serialization`: check the latest deployment of that service for a change to a cached DTO or to its Jackson configuration. During a rolling update, old and new pods may read each other's entries. Unreadable entries are evicted on read, so drift from a rollout settles as entries are rewritten. A persisting rate is a defect: open a ticket with the service, cache and reason only, never a cached payload or key.
+4. In every case, confirm MongoDB read-model capacity, because the fallback traffic lands there: query latency, connection pool use and CPU of the read-model cluster, and the service's read latency against its NFR. Scale the read model or shed load before it saturates.
+5. Flushing Redis is safe for correctness (ADR-007), but it moves every read onto the read model. Check read-model capacity before a flush.
 
 ### DLT Triage
 
@@ -146,8 +248,9 @@ Do not compare the three row counts as if they represented the same event popula
 
 ## Production Controls
 
-- Replace the empty local Alertmanager receiver with the approved on-call integration and load its secret from the platform secret store.
+- The local receiver forwards notifications to Loki through Alloy for drill evidence; query `{service_name="alertmanager", source="alert-notification"}` for the alert and incident timeline. Production replaces it with the approved on-call integration whose secret comes from the platform secret store.
 - Run Grafana, Prometheus, Tempo, Loki, and Alertmanager behind SSO, RBAC, TLS, encrypted storage, immutable retention, and access auditing.
 - The local Alloy container reads the Docker socket and is for developer use only. Production collectors must use restricted service accounts and platform-native discovery.
 - Keep telemetry in a separate security zone from statutory audit storage. Access to one must not imply access to the other.
 - Apply deletion holds, legal retention, tenant isolation, and regional residency independently to logs, traces, metrics, and audit records.
+- Export OTLP traces, Loki logs and Prometheus remote-write only to approved in-region backends. Container logs go to stdout only: the provider writes no log file (`OPF_LOG_FILE=""`), and the platform-native collector ships stdout (deployment guide § 5).

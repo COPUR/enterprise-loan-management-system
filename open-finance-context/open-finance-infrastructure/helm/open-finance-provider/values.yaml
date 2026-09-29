@@ -1,6 +1,10 @@
 global:
   environment: production
   imagePullSecrets: []
+  # Controlled environments set requireDigest=true: every image must then be a
+  # signed, immutable @sha256 digest reference (deployment doc § 3 and § 5).
+  imagePolicy:
+    requireDigest: false
 
 nameOverride: ""
 fullnameOverride: ""
@@ -100,10 +104,25 @@ kafka:
     enabled: true
     topic: openfinance.command.payment-execution.v1
     groupId: open-finance-payment-execution-v1
+    # Byte-level DLT audit listener (XD-13). Its Kafka principal needs READ on
+    # openfinance.command.payment-execution.v1.dlt and on this group only.
+    dltAuditGroupId: open-finance-payment-execution-v1-dlt-audit
     concurrency: 8
 
 identity:
   issuerUri: https://identity.example.com/realms/open-finance
+
+# Deployment-configured tenant (XD-08), rendered as OPF_TENANT_ID. Required:
+# the environment values file sets it, pattern ^[A-Za-z0-9._:-]{1,120}$.
+tenant:
+  id: ""
+
+# Funds reservation posture (XD-12), rendered as OPF_FUNDS_RESERVATION_MODE.
+# Required: unavailable or simulator. The chart rejects simulator when
+# global.environment is production, prod or prd; production uses unavailable
+# until a core-banking ACL adapter is specified.
+funds:
+  reservationMode: ""
 
 observability:
   otlpEndpoint: http://otel-collector.observability.svc:4318/v1/traces
@@ -122,17 +141,20 @@ existingSecret:
   kafkaSaslJaasConfigKey: kafka-sasl-jaas-config
   kafkaTruststorePasswordKey: kafka-truststore-password
 
+# Route and Ingress publish only the public API prefix. The chart rejects /,
+# /actuator, /internal and /oauth2 (XD-14), whatever the overlay sets.
 ingress:
   enabled: false
   className: nginx
   annotations: {}
   host: open-finance.example.com
-  path: /
+  path: /open-finance/
   tlsSecretName: open-finance-provider-tls
 
 route:
   enabled: false
   host: open-finance.example.com
+  path: /open-finance/
   annotations: {}
   tls:
     termination: edge
@@ -140,6 +162,33 @@ route:
 
 networkPolicy:
   enabled: true
+  # One rule set for Kubernetes and OpenShift (ADR-015): CoreDNS in kube-system
+  # serves on pod port 53, OpenShift dns-default in openshift-dns on 5353.
+  dns:
+    namespaces:
+      - kube-system
+      - openshift-dns
+    ports:
+      - 53
+      - 5353
+  # openshift-user-workload-monitoring scrapes the ServiceMonitors enabled by
+  # values-openshift.yaml.
+  monitoringNamespaces:
+    - monitoring
+    - openshift-monitoring
+    - openshift-user-workload-monitoring
+  # OIDC discovery and JWKS for identity.issuerUri: the in-cluster identity
+  # provider namespace(s) or the approved identity provider CIDRs. The
+  # environment values file must set one of them, or the render fails closed
+  # (deployment doc § 5). additionalEgressCidrs does not satisfy it.
+  identityEgress:
+    namespaces: []
+    cidrs: []
+    ports:
+      - 443
+  # Approved managed-dependency CIDRs outside this namespace. Every CIDR here
+  # and in identityEgress.cidrs must be specific: a /0 (0.0.0.0/0 or ::/0)
+  # fails the schema and the render.
   additionalEgressCidrs: []
 
 topologySpreadConstraints:
@@ -154,11 +203,36 @@ kafkaConnect:
     digest: ""
     pullPolicy: IfNotPresent
   groupId: open-finance-connect-cluster
+  # Worker-level producer defaults for every source connector on this worker
+  # (HLD § 9 and § 20). The worker, producer, consumer and admin clients all
+  # use the kafka.security transport settings. The connector client override
+  # policy is None, so connectors cannot weaken them.
+  producer:
+    acks: all
+    enableIdempotence: "true"
+    compressionType: lz4
+    batchSize: 65536
+    lingerMs: 5
+  # EnvVarConfigProvider allowlist.pattern: connectors may resolve only the
+  # database and PII-salt variables through ${env:...}, never the worker's
+  # CONNECT_* Kafka credentials. The NetworkPolicy on Connect REST remains the
+  # primary control for the database password and the PII hash salt.
+  configProviderAllowlistPattern: "^OPF_(CONSENT_)?DB_(HOST|PORT|NAME|USER|PASSWORD|SSL_MODE|SSL_ROOT_CERT)$|^OPF_PII_HASH_SALT$"
   database:
     host: open-finance-postgresql
     port: 5432
     name: openfinance
     sslMode: verify-full
+  # Remote JMX of the Connect worker, read only by the jmx-exporter sidecar on
+  # 127.0.0.1 inside the pod. It is unauthenticated, so no NetworkPolicy may
+  # admit it; Prometheus scrapes the exporter on 9404.
+  jmx:
+    port: 9998
+  # jmx_prometheus_standalone 1.6.0, pinned by digest (HLD § 18.4). Controlled
+  # environments mirror this image to the approved registry and set the mirrored
+  # digest reference here.
+  jmxExporter:
+    image: bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd
   resources:
     requests:
       cpu: 500m
@@ -174,7 +248,12 @@ kafkaConnect:
   connector:
     register: true
     name: open-finance-outbox-postgres
-    registrationImage: curlimages/curl:8.17.0
+    # Empty uses the Connect image (/bin/sh and curl, numeric non-root USER).
+    registrationImage: ""
+
+tests:
+  # Image for `helm test`; empty uses the Connect image, which ships curl.
+  image: ""
 
 strimziTopics:
   enabled: false

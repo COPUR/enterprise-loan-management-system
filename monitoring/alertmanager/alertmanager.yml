@@ -14,7 +14,17 @@ route:
       repeat_interval: 30m
 
 receivers:
+  # Local only. Every notification, and its resolution, is posted to Alloy,
+  # which writes it to Loki as {service_name="alertmanager",
+  # source="alert-notification"}: the drill alert and incident timeline
+  # (ST-039 Drill B). Production replaces this receiver with the approved
+  # on-call integration and loads its secret from the platform secret store
+  # (HLD § 21.5).
   - name: local-operations
+    webhook_configs:
+      - url: http://alloy:3500/loki/api/v1/raw
+        send_resolved: true
+        max_alerts: 20
 
 inhibit_rules:
   - source_matchers:

@@ -1,0 +1,25 @@
+# Render values for the production gates:
+#   scripts/verify-open-finance-k8s-ocp.sh
+#   scripts/verify-open-finance-observability.sh
+#   helm lint --strict --values ci/verify-values.yaml
+#
+# They model an environment-owned production values file
+# (docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md § 5) using
+# documentation-only placeholders: example.com hosts and RFC 5737 addresses.
+# Never place credentials, secret values or real environment endpoints here.
+global:
+  environment: production
+
+tenant:
+  id: LFI-CI
+
+# Production posture until a core-banking ACL adapter is specified (XD-12).
+funds:
+  reservationMode: unavailable
+
+networkPolicy:
+  # Stands in for the approved identity provider CIDR that serves OIDC
+  # discovery and the JWKS for identity.issuerUri (RFC 5737, render only).
+  identityEgress:
+    cidrs:
+      - 192.0.2.10/32

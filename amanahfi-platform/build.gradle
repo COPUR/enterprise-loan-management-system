@@ -33,6 +33,16 @@ subprojects {
         testcontainersVersion = '1.19.3'
     }
 
+    // In the root build the Boot plugin comes from buildSrc (4.x, needed by the
+    // Open Finance provider bootJar) and imports the Boot 4 BOM. AmanahFi stays
+    // on its declared Boot 3.3.6 line (settings.gradle pluginManagement); the
+    // last imported BOM wins, and subproject BOMs such as Spring Cloud follow.
+    dependencyManagement {
+        imports {
+            mavenBom "org.springframework.boot:spring-boot-dependencies:${springBootVersion}"
+        }
+    }
+
     dependencies {
         // Spring Boot Core
         implementation 'org.springframework.boot:spring-boot-starter'

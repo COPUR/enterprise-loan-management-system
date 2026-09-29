@@ -8,6 +8,25 @@ image:
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
+# Actuator runs on the management port only; the monitoring namespaces scrape
+# /actuator/prometheus there (XD-14). The kubelet probes /livez and /readyz on
+# port http.
+management:
+  port: 8081
+
+probes:
+  startup:
+    path: /livez
+  liveness:
+    path: /livez
+  readiness:
+    path: /readyz
+
+# The environment-owned values file replaces the example.com placeholders
+# (deployment doc § 5 and § 13). The consent service fails startup when a
+# required key is missing. OPENFINANCE_INTERNAL_JWT_HMAC_SECRET,
+# OPENFINANCE_INTERNAL_USERNAME and OPENFINANCE_INTERNAL_PASSWORD come only
+# from the external Secret, never from these values.
 config:
   SPRING_PROFILES_ACTIVE: production
   OPENFINANCE_CA_SERVICE_NAME: openfinance-consent-authorization-service
@@ -16,6 +35,16 @@ config:
   OPENFINANCE_CA_SOFTHSM_ENABLED: "false"
   OPENFINANCE_INTERNAL_TOKENS_STORAGE: database
   OPENFINANCE_INTERNAL_SECRETS_STORAGE: database
+  OPENFINANCE_CA_MANAGEMENT_PORT: "8081"
+  OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY: native
+  OPENFINANCE_CA_TENANT_ID: example-lfi
+  OPENFINANCE_CA_OAUTH2_ISSUER_URI: https://identity.example.com/realms/open-finance
+  OPENFINANCE_CA_OAUTH2_AUDIENCE: https://consent.open-finance.example.com
+  OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS: "PS256,ES256"
+  OPENFINANCE_CA_REQUIRED_SCOPE: consents
+  OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS: example-consent-portal
+  OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR: urn:example.com:acr:sca
+  OPENFINANCE_CA_EMBEDDED_AS_ENABLED: "false"
 
 existingSecret:
   name: openfinance-consent-authorization-secrets

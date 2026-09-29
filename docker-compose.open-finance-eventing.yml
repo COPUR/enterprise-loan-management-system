@@ -19,12 +19,31 @@ services:
       - "${OPF_DB_HOST_PORT:-55432}:5432"
     volumes:
       - opf_postgres_data:/var/lib/postgresql/data
-      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${OPF_DB_USER:-openfinance} -d ${OPF_DB_NAME:-openfinance}"]
       interval: 5s
       timeout: 3s
       retries: 20
+    networks: [opf-eventing]
+
+  # One-shot Open Finance schema migration (deployment doc § 8 step 1): the
+  # provider's Flyway version and default history table, so the provider later
+  # finds the schema up to date. New migrations in the directory apply automatically.
+  opf-flyway:
+    image: flyway/flyway:11.14.1
+    command: migrate
+    depends_on:
+      opf-postgres:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://opf-postgres:5432/${OPF_DB_NAME:-openfinance}
+      FLYWAY_USER: ${OPF_DB_USER:-openfinance}
+      FLYWAY_PASSWORD: ${OPF_DB_PASSWORD:-openfinance-local-only}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CONNECT_RETRIES: 30
+    volumes:
+      - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance:/flyway/sql:ro
+    restart: "no"
     networks: [opf-eventing]
 
   opf-redis:
@@ -94,6 +113,8 @@ services:
     depends_on:
       opf-postgres:
         condition: service_healthy
+      opf-flyway:
+        condition: service_completed_successfully
       opf-kafka:
         condition: service_healthy
       opf-topic-init:
@@ -111,9 +132,17 @@ services:
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       KEY_CONVERTER_SCHEMAS_ENABLE: "false"
       VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
-      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: All
+      # Same connector restrictions and producer defaults as the Helm chart (XD-05).
+      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: None
       CONNECT_CONFIG_PROVIDERS: env
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      # "$$" is Compose escaping for a literal "$".
+      CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN: '^OPF_(CONSENT_)?DB_(HOST|PORT|NAME|USER|PASSWORD|SSL_MODE|SSL_ROOT_CERT)$$|^OPF_PII_HASH_SALT$$'
+      CONNECT_PRODUCER_ACKS: all
+      CONNECT_PRODUCER_ENABLE_IDEMPOTENCE: "true"
+      CONNECT_PRODUCER_COMPRESSION_TYPE: lz4
+      CONNECT_PRODUCER_BATCH_SIZE: 65536
+      CONNECT_PRODUCER_LINGER_MS: 5
       KAFKA_CONNECT_PLUGINS_DIR: /kafka/connect,/kafka/connect/openfinance
       OPF_DB_HOST: opf-postgres
       OPF_DB_PORT: 5432
@@ -123,7 +152,8 @@ services:
       OPF_DB_SSL_MODE: disable
       OPF_PII_HASH_SALT: ${OPF_PII_HASH_SALT:-open-finance-local-pii-salt-change-me}
     ports:
-      - "${OPF_CONNECT_HOST_PORT:-18083}:8083"
+      # Connect REST is published on the loopback interface only.
+      - "127.0.0.1:${OPF_CONNECT_HOST_PORT:-18083}:8083"
     volumes:
       - ./integration-context/kafka-connect-open-finance-smt/build/libs:/kafka/connect/openfinance:ro
     healthcheck:
