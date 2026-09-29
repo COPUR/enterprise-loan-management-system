@@ -49,6 +49,11 @@ def connectWorkerDefinitions = [
         repositoryRoot.file('docker-compose.yml'),
         repositoryRoot.file('docker-compose.open-finance-eventing.yml')
 ]
+// The outbox schemas the connectors capture, applied by the connect-runtime suite's PostgreSQL.
+def outboxMigrations = [
+        repositoryRoot.dir('open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance'),
+        repositoryRoot.dir('services/openfinance-consent-authorization-service/src/main/resources/db/migration')
+]
 // The topic catalogue as provisioned locally and by the provider chart (HLD 12.2).
 def topicDefinitions = [
         repositoryRoot.file('infrastructure/kafka-connect/create-open-finance-topics.sh'),
@@ -114,6 +119,41 @@ testing {
                             .withPropertyName('openFinanceConnectorDefinitions')
                             .withPathSensitivity(PathSensitivity.RELATIVE)
                     shouldRunAfter(test)
+                }
+            }
+        }
+        // Registers every committed connector definition on the real Connect image built from the
+        // Dockerfile and the plugin jar, and fails when a secret the worker resolves (the PII hash
+        // salt, the database password) appears in the container log, /kafka/logs or Connect REST
+        // (HLD 11.3, 11.5, 18.3). Needs Docker; it fails, never skips, without it.
+        connectRuntimeTest(JvmTestSuite) {
+            useJUnitJupiter('5.10.5')
+            dependencies {
+                implementation sourceSets.test.output
+                implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
+                implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.17.3'
+                implementation 'org.testcontainers:testcontainers:1.21.4'
+                implementation 'org.assertj:assertj-core:3.27.7'
+            }
+            targets.configureEach {
+                testTask.configure {
+                    systemProperty 'openfinance.repositoryRoot', repositoryRoot.asFile.absolutePath
+                    inputs.file(tasks.named('jar').flatMap { it.archiveFile })
+                            .withPropertyName('pluginJar')
+                            .withPathSensitivity(PathSensitivity.NONE)
+                    inputs.file('Dockerfile')
+                            .withPropertyName('connectImageDefinition')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    inputs.files(connectorDefinitions)
+                            .withPropertyName('openFinanceConnectorDefinitions')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    inputs.files(connectWorkerDefinitions)
+                            .withPropertyName('openFinanceConnectWorkerDefinitions')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    inputs.files(outboxMigrations)
+                            .withPropertyName('openFinanceOutboxMigrations')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
+                    shouldRunAfter(tasks.named('connectorChainTest'))
                 }
             }
         }
@@ -191,4 +231,5 @@ def verifyPluginJar = tasks.register('verifyPluginJar') {
 
 check.dependsOn jacocoTestCoverageVerification
 check.dependsOn testing.suites.connectorChainTest
+check.dependsOn testing.suites.connectRuntimeTest
 check.dependsOn verifyPluginJar

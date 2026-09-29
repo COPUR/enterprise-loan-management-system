@@ -22,6 +22,9 @@ final class ChainFixtures {
     /** At least 16 UTF-8 bytes, as the privacy SMT requires for HASH rules. */
     static final String HASH_SALT = "chain-test-salt-0123456789abcdef";
 
+    /** The test value of both database passwords. */
+    static final String DATABASE_PASSWORD = "chain-test-only";
+
     /** Reads JSON numbers as exact decimals and keeps trailing zeros, like the SMTs. */
     static final ObjectMapper EXACT = JsonMapper.builder()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
@@ -32,14 +35,14 @@ final class ChainFixtures {
             Map.entry("OPF_DB_HOST", "postgres.test"),
             Map.entry("OPF_DB_PORT", "5432"),
             Map.entry("OPF_DB_USER", "chain_test"),
-            Map.entry("OPF_DB_PASSWORD", "chain-test-only"),
+            Map.entry("OPF_DB_PASSWORD", DATABASE_PASSWORD),
             Map.entry("OPF_DB_NAME", "openfinance"),
             Map.entry("OPF_DB_SSL_MODE", "verify-full"),
             Map.entry("OPF_DB_SSL_ROOT_CERT", "/etc/opf/ca.crt"),
             Map.entry("OPF_CONSENT_DB_HOST", "postgres.test"),
             Map.entry("OPF_CONSENT_DB_PORT", "5432"),
             Map.entry("OPF_CONSENT_DB_USER", "chain_test"),
-            Map.entry("OPF_CONSENT_DB_PASSWORD", "chain-test-only"),
+            Map.entry("OPF_CONSENT_DB_PASSWORD", DATABASE_PASSWORD),
             Map.entry("OPF_CONSENT_DB_NAME", "consent_authorization"),
             Map.entry("OPF_CONSENT_DB_SSL_MODE", "verify-full"),
             Map.entry("OPF_CONSENT_DB_SSL_ROOT_CERT", "/etc/opf/consent-ca.crt"),

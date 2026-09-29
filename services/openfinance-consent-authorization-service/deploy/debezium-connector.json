@@ -61,6 +61,7 @@
     "transforms.privacy.policy.rules": "RESTRICTED|HASH|**.customerReference,RESTRICTED|MASK|**.revocationReason",
     "transforms.privacy.contract.schema.resource": "open-finance/schemas/consent-lifecycle-v1.json",
     "transforms.privacy.hash.salt": "${env:OPF_PII_HASH_SALT}",
+    "custom.sanitize.pattern": ".*secret$|.*password$|.*sasl\\.jaas\\.config$|.*basic\\.auth\\.user\\.info|.*registry\\.auth\\.client-secret|.*credentials\\.json$|.*\\.hash\\.salt$",
     "errors.tolerance": "none",
     "errors.log.enable": "true",
     "errors.log.include.messages": "false"

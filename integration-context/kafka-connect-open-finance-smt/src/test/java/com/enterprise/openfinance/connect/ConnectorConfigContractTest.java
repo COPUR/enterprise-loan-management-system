@@ -37,6 +37,10 @@ class ConnectorConfigContractTest {
     private static final String CHART_VALUES =
             "open-finance-context/open-finance-infrastructure/helm/open-finance-provider/values.yaml";
     private static final String ALLOWLIST_VARIABLE = "CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN";
+    private static final String SANITIZE_PATTERN = "custom.sanitize.pattern";
+    /** References whose resolved value is a secret: a database password or the PII hash salt. */
+    private static final Pattern SECRET_REFERENCE =
+            Pattern.compile("\\$\\{env:(OPF_PII_HASH_SALT|[A-Z0-9_]*PASSWORD)}");
     /** The local Connect workers: compose file and service. */
     private static final Map<String, String> COMPOSE_CONNECT_WORKERS = Map.of(
             "docker-compose.yml", "kafka-connect",
@@ -185,6 +189,36 @@ class ConnectorConfigContractTest {
         helm.keySet().removeAll(HELM_ONLY_DIFFERENCES);
 
         assertThat(helm).as("rendered Helm connector.json without %s", HELM_ONLY_DIFFERENCES).isEqualTo(local);
+    }
+
+    /**
+     * Kafka Connect resolves {@code ${env:...}} before a task starts, and Debezium then logs every task
+     * setting at INFO ("Starting PostgresConnectorTask with configuration"), masking only the keys that
+     * match custom.sanitize.pattern in full. The default pattern does not match
+     * transforms.privacy.hash.salt, so every definition sets the pattern and it must match every setting
+     * that references a secret; otherwise the resolved salt or database password reaches the log
+     * pipeline (HLD 11.3, 11.5, 18.3; UAE-C10). The connector-chain suite checks the pattern against
+     * Debezium's own masking and the connect-runtime suite against the real worker log.
+     */
+    @ParameterizedTest
+    @EnumSource(Definition.class)
+    void debeziumTaskLogMasksEverySettingThatReferencesASecret(Definition definition) {
+        Map<String, String> config = definition.load();
+        Set<String> secretSettings = new TreeSet<>();
+        config.forEach((key, value) -> {
+            if (SECRET_REFERENCE.matcher(value).find()) {
+                secretSettings.add(key);
+            }
+        });
+
+        assertThat(secretSettings)
+                .as("%s settings that reference a secret", definition.name())
+                .contains("database.password", "transforms.privacy.hash.salt");
+        assertThat(config).as(definition.name()).containsKey(SANITIZE_PATTERN);
+        Pattern masked = Pattern.compile(config.get(SANITIZE_PATTERN));
+        assertThat(secretSettings).allSatisfy(key -> assertThat(masked.matcher(key).matches())
+                .as("%s %s masks %s", definition.name(), SANITIZE_PATTERN, key)
+                .isTrue());
     }
 
     /**

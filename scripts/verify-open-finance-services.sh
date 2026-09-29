@@ -44,7 +44,9 @@ if [[ "${CI:-false}" == "true" && "${ALLOW_MISSING_DURABILITY_EVIDENCE:-false}" 
   echo "ALLOW_MISSING_DURABILITY_EVIDENCE is for local runs only and is rejected when CI=true." >&2
   exit 1
 fi
+docker_available=true
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  docker_available=false
   if [[ "${CI:-false}" == "true" ]]; then
     echo "Docker is required when CI=true: Testcontainers durability evidence must run, not skip." >&2
     exit 1
@@ -98,11 +100,20 @@ for candidate in "${ignore_candidates[@]}"; do
 done
 
 echo "==> Testing Open Finance Kafka Connect contract and privacy SMTs"
-gradle -p "$REPOSITORY_ROOT" \
-  :integration-context:kafka-connect-open-finance-smt:test \
-  :integration-context:kafka-connect-open-finance-smt:connectorChainTest \
-  :integration-context:kafka-connect-open-finance-smt:jacocoTestCoverageVerification \
-  --no-daemon --no-configuration-cache
+smt_tasks=(
+  :integration-context:kafka-connect-open-finance-smt:test
+  :integration-context:kafka-connect-open-finance-smt:connectorChainTest
+  :integration-context:kafka-connect-open-finance-smt:jacocoTestCoverageVerification
+)
+# connectRuntimeTest registers the committed connectors on the real Connect image
+# and fails when a resolved secret reaches the worker logs (HLD § 18.3). It needs
+# Docker, which CI always has.
+if [[ "$docker_available" == "true" ]]; then
+  smt_tasks+=(:integration-context:kafka-connect-open-finance-smt:connectRuntimeTest)
+else
+  echo "WARNING (non-production run): the Connect runtime secret-logging gate needs Docker and is not run." >&2
+fi
+gradle -p "$REPOSITORY_ROOT" "${smt_tasks[@]}" --no-daemon --no-configuration-cache
 
 for service in "${SERVICES[@]}"; do
   echo "==> Testing $service"
