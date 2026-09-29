@@ -249,23 +249,30 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
     }
 
     /**
-     * Explicit consumer group per retry tier, instead of the framework-derived "<group>.retry-60000"
-     * and "<group>.retry-900000", so ACL grants and lag alerts can name every group the provider
-     * uses (HLD 18.2, 21.3). The framework DLT endpoint is never started (the byte-level audit
-     * listener reads the DLT under its own group) but is named consistently.
+     * Explicit consumer group per retry tier, so ACL grants and lag alerts can name every group the
+     * provider uses (HLD 18.2, 21.3), and a spring-kafka upgrade cannot rename them silently.
+     *
+     * <p>The ids are pinned to the ones ffe83796 derived (main group + ".retry-" + delay in ms, and
+     * ".dlt"). A retry group is keyed by its committed offsets: a renamed group starts at the earliest
+     * retained offset (auto.offset.reset=earliest) and would execute again commands that exhausted
+     * their retries and were dead-lettered, whose payments are still executable because a failed
+     * attempt rolls the inbox claim back. That bypasses the governed DLT replay (HLD 14.2) and breaks
+     * rollback to the previous consumer path (HLD 24). Renaming these ids, or the main group id,
+     * needs a governed offset migration first (deployment guide § 8.1). The framework DLT endpoint is
+     * never started (the byte-level audit listener reads the DLT under its own group).
      */
     static String groupId(String mainGroup, DestinationTopic.Properties properties) {
         if (properties.isMainEndpoint()) {
             return mainGroup;
         }
         if (properties.isDltTopic()) {
-            return mainGroup + "-dlt";
+            return mainGroup + ".dlt";
         }
         if (properties.isRetryTopic() && properties.delay() == ONE_MINUTE_MILLIS) {
-            return mainGroup + "-retry-1m";
+            return mainGroup + ".retry-60000";
         }
         if (properties.isRetryTopic() && properties.delay() == FIFTEEN_MINUTES_MILLIS) {
-            return mainGroup + "-retry-15m";
+            return mainGroup + ".retry-900000";
         }
         throw new IllegalStateException("Unsupported payment execution retry delay: " + properties.delay());
     }

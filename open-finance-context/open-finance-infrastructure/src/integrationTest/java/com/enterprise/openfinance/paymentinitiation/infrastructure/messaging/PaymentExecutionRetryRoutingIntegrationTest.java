@@ -178,9 +178,11 @@ class PaymentExecutionRetryRoutingIntegrationTest {
     }
 
     /**
-     * KE-04: the retry tiers consume under explicit, documented group ids, so the section 8.1 ACL
-     * grants and the consumer-lag alerts can name them; the framework would otherwise derive
-     * "<group>.retry-60000" and "<group>.retry-900000". The framework DLT container is never started.
+     * KE-04: the retry tiers consume under explicit group ids that the section 8.1 ACL grants and
+     * the consumer-lag alerts can name. They are pinned to the ids the previous release (ffe83796)
+     * derived, so an upgrade or rollback keeps the committed offsets instead of starting new groups
+     * at the earliest offset (PaymentExecutionRetryGroupUpgradeIntegrationTest). The framework DLT
+     * container is registered but never started.
      */
     @Test
     @Order(4)
@@ -191,9 +193,9 @@ class PaymentExecutionRetryRoutingIntegrationTest {
 
         assertThat(groupIds).containsExactlyInAnyOrder(
                 GROUP,
-                GROUP + "-retry-1m",
-                GROUP + "-retry-15m",
-                GROUP + "-dlt",
+                GROUP + ".retry-60000",
+                GROUP + ".retry-900000",
+                GROUP + ".dlt",
                 "open-finance-payment-execution-v1-dlt-audit"
         );
     }
