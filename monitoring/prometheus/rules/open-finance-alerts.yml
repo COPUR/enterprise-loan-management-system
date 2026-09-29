@@ -89,14 +89,55 @@ groups:
 
   - name: open-finance-eventing
     rules:
+      # The payment-execution command group and its retry-tier groups, whose
+      # names the retry framework derives from the main group id
+      # (<group>.retry-<delay> or an explicit <group>-retry-<tier>). The DLT
+      # audit group has its own alerts (PaymentExecutionDltAuditConsumer*).
       - alert: KafkaConsumerLagHigh
-        expr: sum(kafka_consumergroup_lag{consumergroup="open-finance-payment-execution-v1"}) > 1000
+        expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"open-finance-payment-execution-v1([.-]retry.*)?"}) > 1000
         for: 5m
         labels:
           severity: critical
           service: payment-execution
         annotations:
-          summary: Payment execution consumer lag exceeds 1000 records
+          summary: Payment execution consumer group {{ $labels.consumergroup }} lag exceeds 1000 records
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
+
+      # Oldest command/retry age beyond the workflow objective (HLD § 21.3), for
+      # the consumed retry tiers retry.1m and retry.15m (XD-06; retry.2h is
+      # provisioned but not consumed). The objective is 20 minutes, more than
+      # the longest designed delay of 15 minutes; the HLD names no number.
+      # First branch: a partition whose lag stayed above 0 for 20 minutes while
+      # its group committed nothing, so its oldest command is older than that
+      # (the offset-20m guard needs 20 minutes of history). Second branch: a
+      # tier that retained commands for 20 minutes while no retry group ever
+      # committed an offset on it (for example an ACL denial before the first
+      # commit), which has no lag series.
+      - alert: PaymentExecutionRetryTierStalled
+        expr: |
+          max by (topic) (
+            (min_over_time(kafka_consumergroup_lag{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"}[20m]) > 0)
+            and on (consumergroup, topic, partition)
+            (kafka_consumergroup_lag{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} offset 20m)
+            unless on (consumergroup, topic, partition)
+            (changes(kafka_consumergroup_current_offset{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"}[20m]) > 0)
+          )
+          or
+          (
+            max by (topic) (
+              min_over_time((kafka_topic_partition_current_offset{topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} - kafka_topic_partition_oldest_offset{topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"})[20m:1m])
+              and on (topic, partition)
+              (kafka_topic_partition_current_offset{topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} offset 20m)
+            ) > 0
+            unless on (topic)
+            count by (topic) (kafka_consumergroup_current_offset{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} >= 0)
+          )
+        for: 0m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: Payment execution retry tier {{ $labels.topic }} has a backlog without consumer progress for 20 minutes
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
 
       - alert: KafkaUnderReplicatedPartitions

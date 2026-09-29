@@ -248,7 +248,27 @@ Topic and group ACLs deny by default, and Connect and each consumer use their ow
 
    Known gap (HLD § 14.2, XD-13): DLT access is separated from normal consumption by consumer group and ACL, not yet by principal. A dedicated credential used only by the DLT audit consumer is a follow-up of the provider workstream; until it ships, record this gap as an accepted exception in the change record.
 
-3. Confirm the grants with `kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --list --topic <topic>` and attach the output to the rollout evidence.
+3. The payment-execution command consumer reads the command topic and the two consumed retry tiers, `.retry.1m` and `.retry.15m`, and its retry and dead-letter publishing writes both tiers and the DLT (HLD § 12.2 and § 14.1; XD-06). It uses the same provider credential as step 2. The retry framework derives one consumer group per retry tier from `kafka.paymentExecution.groupId` (default `open-finance-payment-execution-v1`), and those group names appear in no values file. Grant READ on groups by PREFIXED pattern on that group id, so every derived group is covered. A literal grant on the main group alone denies the retry containers: they stop while readiness stays green, and commands in the retry topics expire unconsumed at their 1- and 2-day retention, with no DLT record and no audit row. `.retry.2h` is provisioned but not consumed, so it gets no grant.
+
+   ```bash
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<provider-principal>" --operation Read \
+     --resource-pattern-type prefixed --group open-finance-payment-execution-v1
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<provider-principal>" --operation Read \
+     --topic openfinance.command.payment-execution.v1 \
+     --topic openfinance.command.payment-execution.v1.retry.1m \
+     --topic openfinance.command.payment-execution.v1.retry.15m
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<provider-principal>" --operation Write \
+     --topic openfinance.command.payment-execution.v1.retry.1m \
+     --topic openfinance.command.payment-execution.v1.retry.15m \
+     --topic openfinance.command.payment-execution.v1.dlt
+   ```
+
+   The PREFIXED group grant also covers the DLT audit group of step 2, which uses the same principal. `KafkaConsumerLagHigh` and `PaymentExecutionRetryTierStalled` watch the retry-tier groups (observability runbook, Consumer Lag).
+
+4. Confirm the grants with `kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --list --topic <topic>` and `--list --group <group> --resource-pattern-type prefixed`, and attach the output to the rollout evidence.
 
 ## 9. Verification
 

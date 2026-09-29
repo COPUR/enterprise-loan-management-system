@@ -18,6 +18,11 @@
 # 1; the audit group pages when it never committed while the DLT holds
 # records, or when it lags for 15 minutes.
 #
+# Consumer lag and retry tiers (HLD § 21.3; XD-06): lag pages per group for
+# the command group and its derived retry-tier groups, never the DLT audit
+# group; a consumed retry tier with a command older than 20 minutes pages,
+# with or without committed offsets, and never without 20 minutes of history.
+#
 # Read-cache fallback (HLD § 21.1, § 21.3 and ADR-007; XD-18; UAE-C39): Redis
 # errors and timeouts above 0.1 fallbacks per second per service and cache for
 # 10 minutes page; sustained deserialization or serialization failures open a
@@ -585,4 +590,147 @@ tests:
         exp_alerts: []
       - eval_time: 30m
         alertname: PaymentExecutionDltAuditConsumerMissing
+        exp_alerts: []
+
+  # Consumer lag covers the retry-tier groups (KE-04). The retry framework
+  # derives their names from the main group id, so the alert selects the main
+  # group and its retry groups, never the DLT audit group, and pages per group.
+  - name: retry-tier consumer group lag pages
+    interval: 1m
+    input_series:
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1", topic="openfinance.command.payment-execution.v1", partition="0"}'
+        values: '10x20'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-60000", topic="openfinance.command.payment-execution.v1.retry.1m", partition="0"}'
+        values: '800x20'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-60000", topic="openfinance.command.payment-execution.v1.retry.1m", partition="1"}'
+        values: '700x20'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '0x20'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-reporting", topic="openfinance.provider.payment.v1", partition="0"}'
+        values: '5000x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+              consumergroup: open-finance-payment-execution-v1.retry-60000
+            exp_annotations:
+              summary: Payment execution consumer group open-finance-payment-execution-v1.retry-60000 lag exceeds 1000 records
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
+
+  # The DLT audit group has its own alerts (DLT Audit Consumer); an explicitly
+  # named retry group (<group>-retry-15m) is still covered.
+  - name: DLT audit lag is not consumer lag
+    interval: 1m
+    input_series:
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
+        values: '5000x20'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-retry-15m", topic="openfinance.command.payment-execution.v1.retry.15m", partition="0"}'
+        values: '1500x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+              consumergroup: open-finance-payment-execution-v1-retry-15m
+            exp_annotations:
+              summary: Payment execution consumer group open-finance-payment-execution-v1-retry-15m lag exceeds 1000 records
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
+
+  # Oldest retry age beyond the workflow objective (HLD § 21.3; KE-04): a
+  # consumed retry tier whose backlog saw no committed progress, so its oldest
+  # command is older than 20 minutes, more than the longest designed delay
+  # (15 minutes). A stopped retry container (for example after an ACL denial)
+  # keeps its committed offsets and its lag.
+  - name: retry tier stalled with committed offsets
+    interval: 1m
+    input_series:
+      - series: 'kafka_consumergroup_current_offset{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-60000", topic="openfinance.command.payment-execution.v1.retry.1m", partition="0"}'
+        values: '7x45'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-60000", topic="openfinance.command.payment-execution.v1.retry.1m", partition="0"}'
+        values: '0x4 1 2 3x39'
+    alert_rule_test:
+      - eval_time: 23m
+        alertname: PaymentExecutionRetryTierStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PaymentExecutionRetryTierStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+              topic: openfinance.command.payment-execution.v1.retry.1m
+            exp_annotations:
+              summary: Payment execution retry tier openfinance.command.payment-execution.v1.retry.1m has a backlog without consumer progress for 20 minutes
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
+
+  # A retry group that was never authorized has no committed offsets on its
+  # tier while the tier retains commands: the tier pages as well. The
+  # provisioned but unconsumed retry.2h tier (XD-06) is out of scope.
+  - name: retry tier without any committed consumer
+    interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.retry.15m", partition="2"}'
+        values: '0x2 3x40'
+      - series: 'kafka_topic_partition_oldest_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.retry.15m", partition="2"}'
+        values: '0x42'
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.retry.2h", partition="0"}'
+        values: '0x2 3x40'
+      - series: 'kafka_topic_partition_oldest_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.retry.2h", partition="0"}'
+        values: '0x42'
+      - series: 'kafka_consumergroup_current_offset{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1", topic="openfinance.command.payment-execution.v1", partition="0"}'
+        values: '40x42'
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: PaymentExecutionRetryTierStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PaymentExecutionRetryTierStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-execution
+              topic: openfinance.command.payment-execution.v1.retry.15m
+            exp_annotations:
+              summary: Payment execution retry tier openfinance.command.payment-execution.v1.retry.15m has a backlog without consumer progress for 20 minutes
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
+
+  # A healthy 15-minute tier: the first command waits its delay and is then
+  # consumed; steady retry traffic keeps lag above zero while the committed
+  # offset advances. Neither pages.
+  - name: retry tiers progressing
+    interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.retry.15m", partition="0"}'
+        values: '0x2 1x60'
+      - series: 'kafka_topic_partition_oldest_offset{job="kafka", instance="kafka-exporter:9308", topic="openfinance.command.payment-execution.v1.retry.15m", partition="0"}'
+        values: '0x62'
+      - series: 'kafka_consumergroup_current_offset{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-900000", topic="openfinance.command.payment-execution.v1.retry.15m", partition="0"}'
+        values: '_x18 1x44'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-900000", topic="openfinance.command.payment-execution.v1.retry.15m", partition="0"}'
+        values: '_x18 0x44'
+      - series: 'kafka_consumergroup_current_offset{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-60000", topic="openfinance.command.payment-execution.v1.retry.1m", partition="0"}'
+        values: '0+2x62'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-60000", topic="openfinance.command.payment-execution.v1.retry.1m", partition="0"}'
+        values: '2x62'
+    alert_rule_test:
+      # Without 20 minutes of history nothing pages, even for a lagging group.
+      - eval_time: 0m
+        alertname: PaymentExecutionRetryTierStalled
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: PaymentExecutionRetryTierStalled
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: PaymentExecutionRetryTierStalled
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PaymentExecutionRetryTierStalled
         exp_alerts: []

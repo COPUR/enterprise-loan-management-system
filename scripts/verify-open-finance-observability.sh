@@ -518,7 +518,8 @@ PROMTOOL_TESTS = promtool_rule_tests.split.map do |relative|
 end.flatten(1).freeze
 PROMTOOL_CASES = PROMTOOL_TESTS.flat_map { |test| test["alert_rule_test"] || [] }.freeze
 PROMTOOL_TESTED_ALERTS = {
-  "KE-01" => %w[PaymentCommandsDeadLettered PaymentExecutionDltAuditConsumerMissing PaymentExecutionDltAuditConsumerLagging]
+  "KE-01" => %w[PaymentCommandsDeadLettered PaymentExecutionDltAuditConsumerMissing PaymentExecutionDltAuditConsumerLagging],
+  "KE-04" => %w[KafkaConsumerLagHigh PaymentExecutionRetryTierStalled]
 }.freeze
 
 PROMTOOL_TESTED_ALERTS.each do |finding, alerts|
@@ -936,6 +937,49 @@ assertion("XD-13", "DLT audit principal") do |reasons|
     (credentials - ["OPF_KAFKA_SASL_JAAS_CONFIG"]).each do |credential|
       reasons << "§ 8.1 step 2 does not name the rendered DLT-audit credential #{credential}" unless step.include?(credential)
     end
+  end
+end
+
+# KE-04 (deployment doc § 8.1 step 3; HLD § 12.2, § 14.1 and § 18.2; XD-06):
+# topic and group ACLs deny by default, and the retry framework derives the
+# retry-tier consumer groups from the rendered main group id, so the step
+# grants READ on groups by PREFIXED pattern on that id, READ on the consumed
+# retry tiers and WRITE on the tiers and the DLT, all to the provider
+# principal. A literal grant on the main group alone leaves the retry
+# containers unauthorized, and their commands expire unconsumed.
+RETRY_TIERS = %w[retry.1m retry.15m].freeze
+
+assertion("KE-04", "retry tier grants") do |reasons|
+  deployment = RENDER.find do |document|
+    document["kind"] == "Deployment" &&
+      (document.dig("spec", "template", "spec", "containers") || []).any? { |entry| entry["name"] == "provider" }
+  end
+  next reasons << "the provider Deployment is not rendered" unless deployment
+  provider = deployment.dig("spec", "template", "spec", "containers").find { |entry| entry["name"] == "provider" }
+  env = (provider["env"] || []).map { |entry| [entry["name"], entry["value"]] }.to_h
+  topic = env["OPF_PAYMENT_EXECUTION_TOPIC"].to_s
+  group = env["OPF_PAYMENT_EXECUTION_GROUP_ID"].to_s
+  section = markdown_section(read(root, DEPLOYMENT_GUIDE), "### 8.1 Kafka ACL Prerequisites").to_s
+  step = section[/^3\. .*?(?=^\d+\. |\z)/m].to_s
+  next reasons << "#{DEPLOYMENT_GUIDE} § 8.1 has no step 3" if step.empty?
+  commands = step.scan(/^\s*kafka-acls\.sh .*?(?=^\s*kafka-acls\.sh |^\s*```)/m).map { |command| command.gsub(/\\\n\s*/, " ") }
+  grant = lambda do |operation, pattern, kind, name|
+    commands.any? do |command|
+      command.include?('--allow-principal "User:<provider-principal>"') &&
+        command.include?("--operation #{operation}") &&
+        command.match?(/--#{kind} #{Regexp.escape(name)}(?=\s|\z)/) &&
+        (pattern == "prefixed") == command.include?("--resource-pattern-type prefixed")
+    end
+  end
+  reasons << "§ 8.1 step 3 grants no PREFIXED READ on group #{group}" unless grant.call("Read", "prefixed", "group", group)
+  RETRY_TIERS.each do |tier|
+    reasons << "§ 8.1 step 3 grants no literal READ on topic #{topic}.#{tier}" unless grant.call("Read", "literal", "topic", "#{topic}.#{tier}")
+  end
+  (RETRY_TIERS + ["dlt"]).each do |tier|
+    reasons << "§ 8.1 step 3 grants no literal WRITE on topic #{topic}.#{tier}" unless grant.call("Write", "literal", "topic", "#{topic}.#{tier}")
+  end
+  if commands.any? { |command| command.include?("#{topic}.retry.2h") }
+    reasons << "§ 8.1 step 3 grants access to #{topic}.retry.2h, which is provisioned but not consumed (XD-06)"
   end
 end
 

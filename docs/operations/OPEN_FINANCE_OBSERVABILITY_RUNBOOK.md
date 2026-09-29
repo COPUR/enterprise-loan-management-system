@@ -71,10 +71,15 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
 ### Consumer Lag
 
+`KafkaConsumerLagHigh` pages per consumer group when the payment-execution command group or one of its retry-tier groups lags by more than 1000 records for 5 minutes. The retry framework derives the retry-tier group names from the main group id (`open-finance-payment-execution-v1.retry-<delay>`, or an explicit `open-finance-payment-execution-v1-retry-<tier>`). The DLT audit group has its own alerts ([DLT Audit Consumer](#dlt-audit-consumer)).
+
+`PaymentExecutionRetryTierStalled` pages when a consumed retry tier (`.retry.1m` or `.retry.15m`) holds a command older than 20 minutes: a partition's lag stayed above 0 for 20 minutes while its group committed nothing, or the tier retained commands for 20 minutes while no retry-tier group ever committed an offset on it. The HLD names no numeric workflow objective (HLD § 21.3, "oldest command/retry age"); 20 minutes is more than the longest designed delay of 15 minutes. A retry container that failed authorization stops while provider readiness stays green, so this alert is often the only signal before the tier's retention deletes the commands.
+
 1. Identify whether lag is on the primary, 1-minute retry, or 15-minute retry topic.
 2. Confirm consumer group membership and partition assignment.
-3. Check database saturation before increasing listener concurrency.
-4. Scale only up to the topic partition count and the database capacity envelope.
+3. A retry tier without members or without committed offsets: check the provider logs for authorization failures, and confirm the PREFIXED READ grant on the main group id and the retry-topic grants (deployment guide § 8.1 step 3).
+4. Check database saturation before increasing listener concurrency.
+5. Scale only up to the topic partition count and the database capacity envelope.
 
 ### Kafka Replication
 
