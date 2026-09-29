@@ -14,6 +14,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -94,6 +96,18 @@ public final class ConnectorConfigs {
             resolved.put(key, result.toString());
         });
         return resolved;
+    }
+
+    /** The names of the environment variables {@code config} references through {@code ${env:NAME}}. */
+    public static Set<String> environmentReferences(Map<String, String> config) {
+        Set<String> names = new TreeSet<>();
+        config.values().forEach(value -> {
+            Matcher matcher = ENV_REFERENCE.matcher(value);
+            while (matcher.find()) {
+                names.add(matcher.group(1));
+            }
+        });
+        return names;
     }
 
     /** The entries under {@code prefix}, with the prefix removed, like {@code originalsWithPrefix}. */

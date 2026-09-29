@@ -1,15 +1,21 @@
 package com.enterprise.openfinance.connect;
 
 import com.enterprise.openfinance.connect.ConnectorConfigs.Definition;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -28,6 +34,13 @@ class ConnectorConfigContractTest {
     private static final String HEARTBEAT_PREFIX = "open-finance-connect-heartbeat";
     private static final Pattern CLIENT_OVERRIDE = Pattern.compile("^(producer|consumer|admin)\\.override\\.");
     private static final Set<String> HELM_ONLY_DIFFERENCES = Set.of("database.sslrootcert", "custom.metric.tags");
+    private static final String CHART_VALUES =
+            "open-finance-context/open-finance-infrastructure/helm/open-finance-provider/values.yaml";
+    private static final String ALLOWLIST_VARIABLE = "CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN";
+    /** The local Connect workers: compose file and service. */
+    private static final Map<String, String> COMPOSE_CONNECT_WORKERS = Map.of(
+            "docker-compose.yml", "kafka-connect",
+            "docker-compose.open-finance-eventing.yml", "opf-kafka-connect");
 
     /**
      * The key is the raw UTF-8 aggregate id, the value is the sanitized contract JSON exactly as the
@@ -175,6 +188,50 @@ class ConnectorConfigContractTest {
     }
 
     /**
+     * The chart's payment connector and the consent connector run on the same Kubernetes Connect
+     * workers (deployment doc 13), where PostgreSQL must use sslmode=verify-full (deployment doc 5,
+     * HLD 18.1). Without database.sslrootcert pgjdbc falls back to ~/.postgresql/root.crt and cannot
+     * verify the server, so both definitions carry the same database connection and TLS settings, each
+     * resolved from its own variable family.
+     */
+    @Test
+    void kubernetesDefinitionsCarryTheSameDatabaseConnectionAndTlsSettings() {
+        Map<String, String> payment = databaseSettings(Definition.PAYMENT_HELM.load());
+        Map<String, String> consent = databaseSettings(Definition.CONSENT.load());
+        Map<String, String> expectedConsent = new TreeMap<>();
+        payment.forEach((key, value) ->
+                expectedConsent.put(key, value.replace("${env:OPF_DB_", "${env:OPF_CONSENT_DB_")));
+
+        assertThat(payment)
+                .as("chart payment connector database settings")
+                .containsEntry("database.sslmode", "${env:OPF_DB_SSL_MODE}")
+                .containsEntry("database.sslrootcert", "${env:OPF_DB_SSL_ROOT_CERT}");
+        assertThat(consent).as("consent connector database settings").isEqualTo(expectedConsent);
+    }
+
+    /**
+     * The workers' EnvVarConfigProvider admits exactly the variables the committed connectors
+     * reference (XD-05): every reference resolves, and a connector registered on the workers can
+     * resolve no other variable. The chart and both local compose workers use the same allowlist.
+     */
+    @Test
+    void configProviderAllowlistAdmitsExactlyTheReferencedVariables() throws IOException {
+        Set<String> referenced = new TreeSet<>();
+        for (Definition definition : Definition.values()) {
+            referenced.addAll(ConnectorConfigs.environmentReferences(definition.load()));
+        }
+        Map<String, String> allowlists = workerAllowlists();
+
+        assertThat(allowlists).as("Connect worker allowlists").hasSize(1 + COMPOSE_CONNECT_WORKERS.size());
+        assertThat(allowlists).allSatisfy((worker, pattern) -> {
+            assertThat(pattern).as("%s %s", worker, ALLOWLIST_VARIABLE).isNotBlank();
+            assertThat(FiniteRegex.language(pattern))
+                    .as("variables %s admits", worker)
+                    .isEqualTo(referenced);
+        });
+    }
+
+    /**
      * A contract or privacy violation stops the task (HLD 11.2). Quarantine entries are approved
      * per environment and never committed, so the committed definitions carry the key empty and keep
      * the fail-closed error settings (XD-07).
@@ -189,6 +246,28 @@ class ConnectorConfigContractTest {
                 .containsEntry("errors.log.enable", "true")
                 .containsEntry("errors.log.include.messages", "false")
                 .containsEntry("errors.max.retries", "-1");
+    }
+
+    private static Map<String, String> databaseSettings(Map<String, String> config) {
+        Map<String, String> result = new TreeMap<>(config);
+        result.keySet().removeIf(key -> !key.startsWith("database."));
+        return result;
+    }
+
+    /** The env ConfigProvider allowlist of the chart and of each compose Connect worker. */
+    private static Map<String, String> workerAllowlists() throws IOException {
+        ObjectMapper yaml = new ObjectMapper(new YAMLFactory());
+        Map<String, String> allowlists = new LinkedHashMap<>();
+        JsonNode values = yaml.readTree(ConnectorConfigs.repositoryRoot().resolve(CHART_VALUES).toFile());
+        allowlists.put(CHART_VALUES, values.path("kafkaConnect").path("configProviderAllowlistPattern").asText());
+        for (Map.Entry<String, String> worker : new TreeMap<>(COMPOSE_CONNECT_WORKERS).entrySet()) {
+            JsonNode compose = yaml.readTree(ConnectorConfigs.repositoryRoot().resolve(worker.getKey()).toFile());
+            String escaped = compose.path("services").path(worker.getValue())
+                    .path("environment").path(ALLOWLIST_VARIABLE).asText();
+            // "$$" is Compose escaping for a literal "$".
+            allowlists.put(worker.getKey() + " " + worker.getValue(), escaped.replace("$$", "$"));
+        }
+        return allowlists;
     }
 
     /** Protection strength per classification and path: MASK 2, HASH 1, none 0. */

@@ -9,6 +9,7 @@
     "database.password": "${env:OPF_CONSENT_DB_PASSWORD}",
     "database.dbname": "${env:OPF_CONSENT_DB_NAME}",
     "database.sslmode": "${env:OPF_CONSENT_DB_SSL_MODE}",
+    "database.sslrootcert": "${env:OPF_CONSENT_DB_SSL_ROOT_CERT}",
     "topic.prefix": "opf-consent",
     "plugin.name": "pgoutput",
     "slot.name": "open_finance_consent_outbox_v1",

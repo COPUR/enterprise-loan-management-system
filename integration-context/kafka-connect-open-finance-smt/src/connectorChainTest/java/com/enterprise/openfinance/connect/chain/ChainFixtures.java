@@ -42,6 +42,7 @@ final class ChainFixtures {
             Map.entry("OPF_CONSENT_DB_PASSWORD", "chain-test-only"),
             Map.entry("OPF_CONSENT_DB_NAME", "consent_authorization"),
             Map.entry("OPF_CONSENT_DB_SSL_MODE", "verify-full"),
+            Map.entry("OPF_CONSENT_DB_SSL_ROOT_CERT", "/etc/opf/consent-ca.crt"),
             Map.entry("OPF_PII_HASH_SALT", HASH_SALT)
     );
 

@@ -42,6 +42,13 @@ def connectorDefinitions = [
         repositoryRoot.file('services/openfinance-consent-authorization-service/deploy/debezium-connector.json'),
         repositoryRoot.file('open-finance-context/open-finance-infrastructure/helm/open-finance-provider/templates/connector-config.yaml')
 ]
+// The Connect workers' env ConfigProvider allowlist, which must admit exactly the variables the
+// connector definitions reference (XD-05).
+def connectWorkerDefinitions = [
+        repositoryRoot.file('open-finance-context/open-finance-infrastructure/helm/open-finance-provider/values.yaml'),
+        repositoryRoot.file('docker-compose.yml'),
+        repositoryRoot.file('docker-compose.open-finance-eventing.yml')
+]
 // The topic catalogue as provisioned locally and by the provider chart (HLD 12.2).
 def topicDefinitions = [
         repositoryRoot.file('infrastructure/kafka-connect/create-open-finance-topics.sh'),
@@ -69,6 +76,9 @@ test {
             .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(topicDefinitions)
             .withPropertyName('openFinanceTopicDefinitions')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(connectWorkerDefinitions)
+            .withPropertyName('openFinanceConnectWorkerDefinitions')
             .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file('Dockerfile')
             .withPropertyName('connectImageDefinition')

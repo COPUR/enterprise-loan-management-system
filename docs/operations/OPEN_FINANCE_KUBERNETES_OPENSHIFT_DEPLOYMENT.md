@@ -460,5 +460,5 @@ jq '.config' services/openfinance-consent-authorization-service/deploy/debezium-
         http://localhost:8083/connectors/openfinance-consent-outbox-postgres/config
 ```
 
-Before registering, confirm that the Connect workers expose the `OPF_CONSENT_DB_*` variables from the external Secret. The provider chart does not render them yet, so do not register the consent connector on workers that lack them. The definition must not contain `producer.override.*`, `consumer.override.*` or `admin.override.*` keys, because the workers reject client overrides.
+Before registering, confirm that the Connect workers expose the `OPF_CONSENT_DB_*` variables from the external Secret, including `OPF_CONSENT_DB_SSL_ROOT_CERT`: the path of the mounted consent database CA certificate, which `sslmode=verify-full` needs (§ 5). The provider chart does not render these variables or mount that CA yet, so do not register the consent connector on workers that lack them. The definition must not contain `producer.override.*`, `consumer.override.*` or `admin.override.*` keys, because the workers reject client overrides.
 
