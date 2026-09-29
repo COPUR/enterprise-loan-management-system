@@ -15,7 +15,8 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnDurablePersistence;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -45,9 +46,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Primary
 @Component
-@ConditionalOnExpression("('${open-finance.persistence.mode:memory}' == 'jdbc' || "
-        + "'${open-finance.persistence.mode:memory}' == 'jpa') && "
-        + "'${open-finance.cache.idempotency-enabled:false}' == 'true'")
+@ConditionalOnDurablePersistence
+@ConditionalOnProperty(prefix = "open-finance.cache", name = "idempotency-enabled", havingValue = "true")
 public class RedisBackedPaymentIdempotencyAdapter implements PaymentIdempotencyPort {
 
     static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";

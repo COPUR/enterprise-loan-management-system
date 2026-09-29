@@ -1,7 +1,5 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.config;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -20,7 +18,6 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.TYPE, ElementType.METHOD})
 @Documented
-@ConditionalOnExpression("'${open-finance.persistence.mode:memory}' == 'jdbc' || "
-        + "'${open-finance.persistence.mode:memory}' == 'jpa'")
+@ConditionalOnPersistenceMode({PersistenceMode.JDBC, PersistenceMode.JPA})
 public @interface ConditionalOnDurablePersistence {
 }

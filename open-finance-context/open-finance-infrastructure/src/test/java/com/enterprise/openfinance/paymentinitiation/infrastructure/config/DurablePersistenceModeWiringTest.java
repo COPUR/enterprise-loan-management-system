@@ -90,6 +90,40 @@ class DurablePersistenceModeWiringTest {
         });
     }
 
+    /**
+     * One parser for open-finance.persistence.mode: an unknown value fails startup naming the key,
+     * instead of wiring neither the memory nor the durable adapters.
+     */
+    @Test
+    void unknownModeFailsStartupNamingTheKey() {
+        adapters.withPropertyValues("open-finance.persistence.mode=postgres").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure())
+                    .hasStackTraceContaining("open-finance.persistence.mode");
+        });
+    }
+
+    /**
+     * Enum binding is case-insensitive, so every condition must agree: JDBC wires the whole durable
+     * set, not the JDBC aggregate adapter without the outbox, inbox and DLT audit.
+     */
+    @Test
+    void upperCaseModeWiresTheSameDurableAdaptersAsLowerCase() {
+        adapters.withPropertyValues("open-finance.persistence.mode=JDBC").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(PaymentEventPort.class);
+            assertThat(context.getBean(PaymentEventPort.class))
+                    .isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);
+            assertThat(context).hasSingleBean(JdbcEventInbox.class);
+            assertThat(context).hasSingleBean(IdempotentKafkaMessageExecutor.class);
+            assertThat(context).hasSingleBean(JdbcDltAuditTrail.class);
+            assertThat(context.getBean(PaymentTransactionPort.class))
+                    .isInstanceOf(JdbcPaymentTransactionAdapter.class);
+            assertThat(context.getBean(PaymentIdempotencyPort.class))
+                    .isInstanceOf(JdbcPaymentIdempotencyAdapter.class);
+        });
+    }
+
     @Test
     void consumerEnabledInMemoryModeFailsFastWithExplicitMessage() {
         List<String> registeredListeners = new CopyOnWriteArrayList<>();

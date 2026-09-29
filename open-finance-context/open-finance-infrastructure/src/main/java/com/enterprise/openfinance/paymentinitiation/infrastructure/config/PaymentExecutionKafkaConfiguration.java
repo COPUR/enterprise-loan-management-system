@@ -44,7 +44,7 @@ import java.util.function.Consumer;
 
 @Configuration(proxyBeanMethods = false)
 @EnableKafka
-@EnableConfigurationProperties(KafkaClientSecurityProperties.class)
+@EnableConfigurationProperties({KafkaClientSecurityProperties.class, PersistenceProperties.class})
 @ConditionalOnProperty(
         prefix = "open-finance.kafka.payment-execution",
         name = "enabled",
@@ -64,11 +64,9 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
      * a missing inbox bean.
      */
     @Bean(PERSISTENCE_GUARD)
-    InitializingBean paymentExecutionPersistenceGuard(
-            @Value("${open-finance.persistence.mode:memory}") String persistenceMode
-    ) {
+    InitializingBean paymentExecutionPersistenceGuard(PersistenceProperties persistence) {
         return () -> {
-            if (!"jdbc".equals(persistenceMode) && !"jpa".equals(persistenceMode)) {
+            if (!persistence.mode().isDurable()) {
                 throw new IllegalStateException(
                         "open-finance.kafka.payment-execution.enabled=true requires open-finance.persistence.mode="
                                 + "jdbc or jpa (durable inbox, HLD 13)");

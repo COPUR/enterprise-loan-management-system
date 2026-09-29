@@ -1,9 +1,13 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.security;
 
 import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PaymentInitiationConfiguration;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PersistenceMode;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PersistenceProperties;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -65,29 +69,29 @@ class TenantBindingTest {
     @ValueSource(strings = {"   "})
     void shouldDefaultTheSandboxTenantOnlyInMemoryMode(String configured) {
         TenantBinding binding = new PaymentInitiationConfiguration()
-                .tenantBinding(properties(configured), "memory");
+                .tenantBinding(properties(configured), mode(PersistenceMode.MEMORY));
 
         assertThat(binding.tenantId()).isEqualTo("default");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"jpa", "jdbc"})
-    void shouldFailStartupWhenADurableModeHasNoConfiguredTenant(String persistenceMode) {
+    @EnumSource(value = PersistenceMode.class, names = {"JPA", "JDBC"})
+    void shouldFailStartupWhenADurableModeHasNoConfiguredTenant(PersistenceMode persistenceMode) {
         assertThatThrownBy(() -> new PaymentInitiationConfiguration()
-                .tenantBinding(properties(""), persistenceMode))
+                .tenantBinding(properties(""), mode(persistenceMode)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("OPF_TENANT_ID");
         assertThatThrownBy(() -> new PaymentInitiationConfiguration()
-                .tenantBinding(properties(null), persistenceMode))
+                .tenantBinding(properties(null), mode(persistenceMode)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("OPF_TENANT_ID");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"jpa", "jdbc"})
-    void shouldNeverEmitTheSandboxTenantInADurableMode(String persistenceMode) {
+    @EnumSource(value = PersistenceMode.class, names = {"JPA", "JDBC"})
+    void shouldNeverEmitTheSandboxTenantInADurableMode(PersistenceMode persistenceMode) {
         assertThatThrownBy(() -> new PaymentInitiationConfiguration()
-                .tenantBinding(properties("default"), persistenceMode))
+                .tenantBinding(properties("default"), mode(persistenceMode)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("OPF_TENANT_ID");
     }
@@ -96,14 +100,40 @@ class TenantBindingTest {
     void shouldBindTheConfiguredTenantInEveryMode() {
         PaymentInitiationConfiguration configuration = new PaymentInitiationConfiguration();
 
-        assertThat(configuration.tenantBinding(properties(" tenant-it "), "jpa").tenantId())
+        assertThat(configuration.tenantBinding(properties(" tenant-it "), mode(PersistenceMode.JPA)).tenantId())
                 .isEqualTo("tenant-it");
-        assertThat(configuration.tenantBinding(properties("tenant-it"), "jdbc").tenantId())
+        assertThat(configuration.tenantBinding(properties("tenant-it"), mode(PersistenceMode.JDBC)).tenantId())
                 .isEqualTo("tenant-it");
-        assertThat(configuration.tenantBinding(properties("tenant-it"), "memory").tenantId())
+        assertThat(configuration.tenantBinding(properties("tenant-it"), mode(PersistenceMode.MEMORY)).tenantId())
                 .isEqualTo("tenant-it");
-        assertThatThrownBy(() -> configuration.tenantBinding(properties("ops@bank.ae"), "memory"))
+        assertThatThrownBy(() -> configuration.tenantBinding(properties("ops@bank.ae"), mode(PersistenceMode.MEMORY)))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    /**
+     * The tenant rule reads the same bound mode as every adapter condition, so a durable deployment
+     * with a differently cased mode still requires a tenant, and an unknown mode never reaches it.
+     */
+    @Test
+    void shouldBindTheModeCaseInsensitivelyAndRejectUnknownModesNamingTheKey() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PaymentInitiationConfiguration.class)
+                .withPropertyValues("open-finance.persistence.mode=JPA")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasStackTraceContaining("OPF_TENANT_ID"));
+        new ApplicationContextRunner()
+                .withUserConfiguration(PaymentInitiationConfiguration.class)
+                .withPropertyValues("open-finance.persistence.mode=postgres", "open-finance.tenant.id=tenant-it")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasStackTraceContaining("open-finance.persistence.mode"));
+        new ApplicationContextRunner()
+                .withUserConfiguration(PaymentInitiationConfiguration.class)
+                .withPropertyValues("open-finance.persistence.mode=Memory")
+                .run(context -> assertThat(context.getBean(TenantBinding.class).tenantId()).isEqualTo("default"));
+    }
+
+    private static PersistenceProperties mode(PersistenceMode mode) {
+        return new PersistenceProperties(mode);
     }
 
     private static TenantBindingProperties properties(String id) {

@@ -3,7 +3,8 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnPersistenceMode;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PersistenceMode;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -13,7 +14,7 @@ import java.sql.Timestamp;
 import java.util.Optional;
 
 @Repository
-@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "jdbc")
+@ConditionalOnPersistenceMode(PersistenceMode.JDBC)
 public class JdbcPaymentTransactionAdapter implements PaymentTransactionPort {
 
     private final JdbcTemplate jdbc;
