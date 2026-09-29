@@ -93,6 +93,13 @@ topologySpreadConstraints:
 
 networkPolicy:
   enabled: true
+  # Disabling NetworkPolicy removes the primary control on the service API and Actuator (deployment
+  # doc § 13; ADR-015 Compliance). In a production-like environment (every
+  # global.environment that is not sandbox-class: local, dev, test, ci or
+  # sandbox) the render then fails unless this records an ARB-approved ADR-015
+  # exception: id, owner, compensatingControl and expires (YYYY-MM-DD, not
+  # passed).
+  disabledException: {}
   ingressNamespaces:
     - ingress-nginx
     - open-finance

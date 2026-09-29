@@ -106,3 +106,52 @@ address, so it fails the render even when schema validation is skipped
 {{- end -}}
 {{- $cidr | quote -}}
 {{- end -}}
+
+{{/*
+Environment class (K8S-04; XD-12 "sandbox only"; implementation plan, Data
+parity). An allow-list, not a deny-list: global.environment is sandbox-class
+only when, trimmed and lowercased, it is local, dev, test, ci or sandbox with
+optional -<suffix> tokens, and no token is a production word (prod, prd,
+production, live, dr, preprod). Every other name, including DR, regional,
+staging and unknown names, is production-like, so a new environment name fails
+closed. Returns "true" for a sandbox-class environment, otherwise "". Keep it
+identical in both charts (the k8s gate compares the bodies).
+*/}}
+{{- define "open-finance-service.sandboxEnvironment" -}}
+{{- $environment := .Values.global.environment | default "" | toString | trim | lower -}}
+{{- if and (regexMatch "^(local|dev|test|ci|sandbox)(-[a-z0-9]+)*$" $environment) (not (regexMatch "(^|-)(prod|prd|production|live|dr|preprod)(-|$)" $environment)) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+NetworkPolicy posture (K8S-03; ADR-015 Compliance; deployment doc section 13).
+NetworkPolicy is the primary control for Connect REST, the JMX port and
+Actuator, and the compensating control of the Connect REST exception, so a
+production-like release (not sandbox-class) may disable it only with an
+ARB-approved ADR-015 exception in networkPolicy.disabledException: id, owner,
+compensatingControl and an expires date (YYYY-MM-DD) that has not passed. It is
+checked here as well as in the schema, because schema validation can be
+skipped. Keep it identical in both charts apart from the chart prefix and the
+section number (the k8s gate compares the bodies).
+*/}}
+{{- define "open-finance-service.validateNetworkPolicyPosture" -}}
+{{- $policy := .Values.networkPolicy | default dict -}}
+{{- if and (not $policy.enabled) (not (include "open-finance-service.sandboxEnvironment" .)) -}}
+{{- $exception := $policy.disabledException | default dict -}}
+{{- $missing := list -}}
+{{- range $key := list "id" "owner" "compensatingControl" "expires" -}}
+{{- if not (get $exception $key) -}}{{- $missing = append $missing $key -}}{{- end -}}
+{{- end -}}
+{{- if $missing -}}
+{{- fail (printf "networkPolicy.enabled=false is not allowed when global.environment is %q: NetworkPolicy is the primary control for Connect REST, JMX and Actuator (deployment doc section 13). Record an ARB-approved ADR-015 exception in networkPolicy.disabledException (id, owner, compensatingControl, expires); missing: %s" (.Values.global.environment | default "" | toString) (join ", " $missing)) -}}
+{{- end -}}
+{{- $expires := toString $exception.expires -}}
+{{- if not (regexMatch "^[0-9]{4}-[0-9]{2}-[0-9]{2}" $expires) -}}
+{{- fail (printf "networkPolicy.disabledException.expires %q must be a YYYY-MM-DD date" $expires) -}}
+{{- end -}}
+{{- if lt (substr 0 10 $expires) (now | date "2006-01-02") -}}
+{{- fail (printf "networkPolicy.disabledException %q expired on %s; renew it with the ARB or enable networkPolicy (ADR-015 Compliance)" (toString $exception.id) (substr 0 10 $expires)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

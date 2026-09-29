@@ -328,6 +328,80 @@ for sandbox_environment in sandbox local dev test ci dev-2 sandbox-eu " Sandbox 
   fi
 done
 
+# K8S-03 (ADR-015 § Compliance; deployment doc § 6 and § 13; XD-19;
+# XD-24(b); DDD § 7 item 7 and § 8 item 8): NetworkPolicy is the primary
+# control for Connect REST, the JMX port and Actuator, and the compensating
+# control of the Connect REST exception, so neither chart renders a
+# production-like release without it (the K8S-04 environment class), unless
+# networkPolicy.disabledException records an ADR-015 exception with an id, an
+# owner, a compensating control and an expiry date that has not passed. The
+# template guard holds with schema validation on and off. A sandbox-class
+# environment may disable it.
+network_policy_exception_missing() {
+  printf 'networkPolicy.enabled=false is not allowed when global.environment is "%s": NetworkPolicy is the primary control for Connect REST, JMX and Actuator (deployment doc section %s). Record an ARB-approved ADR-015 exception in networkPolicy.disabledException (id, owner, compensatingControl, expires); missing: %s' "$1" "$2" "$3"
+}
+NETWORK_POLICY_EXCEPTION=(
+  --set-string networkPolicy.disabledException.id=ADR-015-EX-GATE
+  --set-string networkPolicy.disabledException.owner=platform-deployment
+  --set-string "networkPolicy.disabledException.compensatingControl=gate render only"
+)
+for schema_mode in "" "--skip-schema-validation"; do
+  for chart_case in provider services; do
+    if [[ "${chart_case}" == provider ]]; then
+      chart_path="${CHART}"; chart_values="${VERIFY_VALUES}"; doc_section=6
+    else
+      chart_path="${SERVICES_CHART}"; chart_values="${CONSENT_VALUES}"; doc_section=13
+    fi
+    for environment in production prod-dr acme; do
+      RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+        "${chart_case} NetworkPolicy disabled for '${environment}' ${schema_mode:-with schema}" \
+        "$(network_policy_exception_missing "${environment}" "${doc_section}" "id, owner, compensatingControl, expires")" \
+        --values "${chart_values}" ${schema_mode} --set-string "global.environment=${environment}" \
+        --set networkPolicy.enabled=false
+    done
+    RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+      "${chart_case} NetworkPolicy exception without an expiry ${schema_mode:-with schema}" \
+      "$(network_policy_exception_missing production "${doc_section}" expires)" \
+      --values "${chart_values}" ${schema_mode} --set networkPolicy.enabled=false "${NETWORK_POLICY_EXCEPTION[@]}"
+    RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+      "${chart_case} NetworkPolicy exception expired ${schema_mode:-with schema}" \
+      'networkPolicy.disabledException "ADR-015-EX-GATE" expired on 2000-01-01; renew it with the ARB or enable networkPolicy (ADR-015 Compliance)' \
+      --values "${chart_values}" ${schema_mode} --set networkPolicy.enabled=false "${NETWORK_POLICY_EXCEPTION[@]}" \
+      --set-string networkPolicy.disabledException.expires=2000-01-01
+    if [[ -z "${schema_mode}" ]]; then
+      expiry_format_rejected="at '/networkPolicy/disabledException/expires'"
+    else
+      expiry_format_rejected='networkPolicy.disabledException.expires "next sprint" must be a YYYY-MM-DD date'
+    fi
+    RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+      "${chart_case} NetworkPolicy exception expiry format ${schema_mode:-with schema}" "${expiry_format_rejected}" \
+      --values "${chart_values}" ${schema_mode} --set networkPolicy.enabled=false "${NETWORK_POLICY_EXCEPTION[@]}" \
+      --set-string "networkPolicy.disabledException.expires=next sprint"
+  done
+done
+# A recorded, unexpired exception and a sandbox-class environment may render
+# without NetworkPolicy; the enabled default renders the Connect policy.
+for chart_case in provider services; do
+  if [[ "${chart_case}" == provider ]]; then
+    chart_path="${CHART}"; chart_values="${VERIFY_VALUES}"
+  else
+    chart_path="${SERVICES_CHART}"; chart_values="${CONSENT_VALUES}"
+  fi
+  for allowed in "exception" "sandbox"; do
+    if [[ "${allowed}" == exception ]]; then
+      allowed_args=("${NETWORK_POLICY_EXCEPTION[@]}" --set-string networkPolicy.disabledException.expires=2999-12-31)
+    else
+      allowed_args=(--set-string global.environment=sandbox --set-string funds.reservationMode=unavailable)
+    fi
+    if ! allowed_render="$(helm template open-finance-under-test "${chart_path}" --namespace open-finance \
+      --values "${chart_values}" --set networkPolicy.enabled=false "${allowed_args[@]}" 2>&1)"; then
+      GATE_FAILURES+=("K8S-03: ${chart_case} NetworkPolicy disabled with ${allowed}: render failed: $(head -n 1 <<<"${allowed_render}")")
+    elif grep -q '^kind: NetworkPolicy$' <<<"${allowed_render}"; then
+      GATE_FAILURES+=("K8S-03: ${chart_case} NetworkPolicy disabled with ${allowed}: a NetworkPolicy is still rendered")
+    fi
+  done
+done
+
 # D8: Route and Ingress publish only the public API prefix in both charts. The
 # guard has no switch, so neither values-openshift.yaml nor a skipped schema
 # can relax it (XD-14; UAE-C25, UAE-C26, UAE-C33).
@@ -1265,6 +1339,26 @@ assertion("D8", "jmx target") do |reasons|
     unless annotations["checksum/jmx-config"].to_s.match?(/\A[0-9a-f]{64}\z/)
       reasons << "#{platform}: the Connect pod template has no checksum/jmx-config annotation"
     end
+  end
+end
+
+# K8S-03: a rendered Connect worker always has its own NetworkPolicy, and
+# every rendered provider or service Deployment is selected by one.
+assertion("K8S-03", "workloads under NetworkPolicy") do |reasons|
+  (PROVIDER_RENDERS.to_a + SERVICE_RENDERS.to_a).each do |render, documents|
+    policies = resources(documents, "NetworkPolicy")
+    resources(documents, "Deployment").each do |deployment|
+      labels = deployment.dig("spec", "template", "metadata", "labels") || {}
+      selected = policies.any? do |policy|
+        (policy.dig("spec", "podSelector", "matchLabels") || {}).all? { |key, value| labels[key] == value }
+      end
+      reasons << "#{render}: Deployment #{deployment.dig('metadata', 'name')} is selected by no NetworkPolicy" unless selected
+    end
+  end
+  PROVIDER_RENDERS.each do |platform, documents|
+    next unless resource(documents, "Deployment", "#{FULLNAME}-connect")
+    reasons << "#{platform}: the Connect Deployment is rendered without NetworkPolicy #{FULLNAME}-connect" unless
+      resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
   end
 end
 
