@@ -3,6 +3,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.event;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentInitiation;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
@@ -22,7 +23,8 @@ import static org.mockito.Mockito.when;
 class MdcOutboxEventMetadataProviderTest {
 
     private final Tracer tracer = mock(Tracer.class);
-    private final MdcOutboxEventMetadataProvider provider = new MdcOutboxEventMetadataProvider(tracer);
+    private final MdcOutboxEventMetadataProvider provider =
+            new MdcOutboxEventMetadataProvider(tracer, new TenantBinding("tenant-a"));
 
     @AfterEach
     void clearMdc() {
@@ -33,14 +35,25 @@ class MdcOutboxEventMetadataProviderTest {
     void shouldPromoteRequestContextAndProvideSafeFallbacks() {
         PaymentTransaction payment = payment();
         assertThat(provider.metadataFor(payment.submittedEvent()))
-                .isEqualTo(new OutboxEventMetadata("default", payment.paymentId(), null, null));
+                .isEqualTo(new OutboxEventMetadata("tenant-a", payment.paymentId(), null, null));
 
-        MDC.put("tenantId", "tenant-1");
-        MDC.put("correlationId", "corr-1");
-        MDC.put("causationId", "cause-1");
-        MDC.put("traceparent", "trace-1");
+        MDC.put("correlationId", "0f6c1d2e-3b4a-4c5d-8e9f-a0b1c2d3e4f5");
+        MDC.put("causationId", "87396a5c-3acf-41bf-a82c-c5b01a3f7d15");
+        MDC.put("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
         assertThat(provider.metadataFor(payment.submittedEvent()))
-                .isEqualTo(new OutboxEventMetadata("tenant-1", "corr-1", "cause-1", "trace-1"));
+                .isEqualTo(new OutboxEventMetadata(
+                        "tenant-a",
+                        "0f6c1d2e-3b4a-4c5d-8e9f-a0b1c2d3e4f5",
+                        "87396a5c-3acf-41bf-a82c-c5b01a3f7d15",
+                        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                ));
+    }
+
+    @Test
+    void shouldUseDeploymentBoundTenantAndIgnoreMdc() {
+        MDC.put("tenantId", "attacker");
+
+        assertThat(provider.metadataFor(payment().submittedEvent()).tenantId()).isEqualTo("tenant-a");
     }
 
     @Test

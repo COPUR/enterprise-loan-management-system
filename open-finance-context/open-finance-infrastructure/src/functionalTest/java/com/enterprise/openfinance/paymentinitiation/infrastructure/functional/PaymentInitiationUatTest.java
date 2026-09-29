@@ -148,7 +148,7 @@ class PaymentInitiationUatTest {
                 .accept("application/json")
                 .header("Authorization", "DPoP functional-token")
                 .header("DPoP", "functional-proof")
-                .header("X-FAPI-Interaction-ID", "ix-payment-initiation-functional")
+                .header("X-FAPI-Interaction-ID", "5d0c7e1a-9b2f-4c3d-8e6a-7f1b2c3d4e5f")
                 .header("x-fapi-financial-id", "TPP-FUNCTIONAL");
     }
 

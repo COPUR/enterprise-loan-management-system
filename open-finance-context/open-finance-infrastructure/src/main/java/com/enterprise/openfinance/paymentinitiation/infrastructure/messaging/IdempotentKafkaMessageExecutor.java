@@ -1,6 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.messaging;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnDurablePersistence;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -8,7 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 
 @Component
-@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "jpa")
+@ConditionalOnDurablePersistence
 public class IdempotentKafkaMessageExecutor {
 
     private final JdbcEventInbox inbox;

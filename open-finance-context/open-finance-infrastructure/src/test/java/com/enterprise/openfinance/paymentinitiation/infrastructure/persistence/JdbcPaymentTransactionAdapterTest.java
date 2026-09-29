@@ -1,9 +1,11 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -15,6 +17,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -34,6 +37,31 @@ class JdbcPaymentTransactionAdapterTest {
 
         jdbc.resultSet = null;
         assertThat(adapter.findByPaymentId("MISSING")).isEmpty();
+    }
+
+    @Test
+    void shouldTranslateDuplicateIdempotencyKeyToConflict() {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(null);
+        jdbc.failure = new DuplicateKeyException("PreparedStatementCallback",
+                new java.sql.SQLException("ERROR: duplicate key value violates unique constraint "
+                        + "\"payment_transaction_tpp_id_idempotency_key_key\"", "23505"));
+        JdbcPaymentTransactionAdapter adapter = new JdbcPaymentTransactionAdapter(jdbc);
+
+        assertThatThrownBy(() -> adapter.save(payment()))
+                .isInstanceOf(IdempotencyConflictException.class)
+                .hasMessage("Idempotency conflict")
+                .hasCause(jdbc.failure);
+    }
+
+    @Test
+    void shouldNotMaskOtherDuplicateKeyViolations() {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(null);
+        jdbc.failure = new DuplicateKeyException("PreparedStatementCallback",
+                new java.sql.SQLException("ERROR: duplicate key value violates unique constraint "
+                        + "\"some_other_key\"", "23505"));
+        JdbcPaymentTransactionAdapter adapter = new JdbcPaymentTransactionAdapter(jdbc);
+
+        assertThatThrownBy(() -> adapter.save(payment())).isSameAs(jdbc.failure);
     }
 
     private static ResultSet paymentResultSet() throws Exception {
@@ -66,6 +94,7 @@ class JdbcPaymentTransactionAdapterTest {
     private static final class MappingJdbcTemplate extends JdbcTemplate {
         private ResultSet resultSet;
         private boolean updated;
+        private RuntimeException failure;
 
         private MappingJdbcTemplate(ResultSet resultSet) {
             this.resultSet = resultSet;
@@ -73,6 +102,9 @@ class JdbcPaymentTransactionAdapterTest {
 
         @Override
         public int update(String sql, Object... args) {
+            if (failure != null) {
+                throw failure;
+            }
             updated = true;
             return 1;
         }

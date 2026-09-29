@@ -1,14 +1,19 @@
 package com.enterprise.openfinance.paymentinitiation;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentInitiationUseCase;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentIdempotencyAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
+import com.enterprise.openfinance.paymentinitiation.support.RequireDockerInCi;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,16 +23,22 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import java.math.BigDecimal;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@ExtendWith(RequireDockerInCi.class)
+@Testcontainers
 @Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
         classes = OpenFinanceProviderApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
                 "spring.profiles.active=open-finance-provider",
                 "open-finance.cache.idempotency-enabled=false",
+                "open-finance.tenant.id=tenant-it",
+                "open-finance.funds.reservation.mode=unavailable",
                 "open-finance.kafka.payment-execution.enabled=false",
                 "management.opentelemetry.tracing.export.otlp.enabled=false",
                 "management.otlp.metrics.export.enabled=false"
@@ -61,7 +72,13 @@ class OpenFinanceProviderApplicationIntegrationTest {
     private PaymentEventPort paymentEventPort;
 
     @Autowired
+    private FundsReservationPort fundsReservationPort;
+
+    @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private TenantBinding tenantBinding;
 
     @Test
     void shouldBootTheDeployableProviderWithAuthoritativeAdaptersAndMigrations() {
@@ -69,6 +86,12 @@ class OpenFinanceProviderApplicationIntegrationTest {
         assertThat(paymentTransactionPort).isInstanceOf(JpaPaymentTransactionAdapter.class);
         assertThat(paymentIdempotencyPort).isInstanceOf(JdbcPaymentIdempotencyAdapter.class);
         assertThat(paymentEventPort).isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);
+        assertThat(tenantBinding.tenantId())
+                .as("durable modes stamp events with the configured tenant, never 'default'")
+                .isEqualTo("tenant-it");
+        assertThatThrownBy(() -> fundsReservationPort.reserve("ACC-DEBTOR-001", BigDecimal.ONE, "AED", "BOOT-PROBE"))
+                .as("the durable profile never falls back to the seeded in-memory balances")
+                .isInstanceOf(FundsReservationUnavailableException.class);
 
         Integer migratedTables = jdbc.queryForObject("""
                 SELECT count(*)

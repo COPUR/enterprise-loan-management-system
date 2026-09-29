@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +41,44 @@ class JdbcPaymentIdempotencyAdapterTest {
         jdbc.resultSet = null;
         assertThat(adapter.find("MISSING", "TPP-1", Instant.parse("2026-08-02T10:00:00Z")))
                 .isEmpty();
+    }
+
+    @Test
+    void shouldReturnExpiredBindingSoReplayOrConflictIsDeterministic() throws Exception {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(resultSet());
+        JdbcPaymentIdempotencyAdapter adapter = new JdbcPaymentIdempotencyAdapter(jdbc);
+        IdempotencyRecord record = record();
+        Instant afterRetentionFloor = record.expiresAt().plusSeconds(3_600);
+
+        assertThat(adapter.find("KEY-1", "TPP-1", afterRetentionFloor)).contains(record);
+        assertThat(jdbc.queryArgs)
+                .as("the durable binding is looked up by (idempotency_key, tpp_id) only, never by expiry")
+                .containsExactly("KEY-1", "TPP-1");
+    }
+
+    @Test
+    void shouldFailClosedWhenInsertDoesNotBindTheKey() throws Exception {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(resultSet());
+        jdbc.updateCount = 0;
+        JdbcPaymentIdempotencyAdapter adapter = new JdbcPaymentIdempotencyAdapter(jdbc);
+
+        assertThatThrownBy(() -> adapter.save(record()))
+                .isInstanceOf(IdempotencyConflictException.class)
+                .hasMessage("Idempotency conflict");
+    }
+
+    @Test
+    void shouldLockOnUnambiguousScopeKey() throws Exception {
+        MappingJdbcTemplate jdbc = new MappingJdbcTemplate(resultSet());
+        JdbcPaymentIdempotencyAdapter adapter = new JdbcPaymentIdempotencyAdapter(jdbc);
+
+        adapter.acquireProcessingLock("c", "a:b");
+        List<Object> colonInTpp = jdbc.lockArgs;
+        adapter.acquireProcessingLock("b:c", "a");
+        List<Object> colonInKey = jdbc.lockArgs;
+
+        assertThat(colonInTpp).containsExactly("3:a:b:c");
+        assertThat(colonInKey).containsExactly("1:a:b:c");
     }
 
     private static ResultSet resultSet() throws Exception {
@@ -74,6 +114,9 @@ class JdbcPaymentIdempotencyAdapterTest {
         private ResultSet resultSet;
         private boolean locked;
         private boolean updated;
+        private int updateCount = 1;
+        private List<Object> queryArgs = List.of();
+        private List<Object> lockArgs = List.of();
 
         private MappingJdbcTemplate(ResultSet resultSet) {
             this.resultSet = resultSet;
@@ -82,16 +125,18 @@ class JdbcPaymentIdempotencyAdapterTest {
         @Override
         public void query(String sql, RowCallbackHandler rowCallbackHandler, Object... args) {
             locked = true;
+            lockArgs = List.of(args);
         }
 
         @Override
         public int update(String sql, Object... args) {
             updated = true;
-            return 1;
+            return updateCount;
         }
 
         @Override
         public <T> List<T> query(String sql, RowMapper<T> rowMapper, Object... args) {
+            queryArgs = List.of(args);
             if (resultSet == null) {
                 return List.of();
             }

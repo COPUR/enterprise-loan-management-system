@@ -175,6 +175,12 @@ test-data.*
 !open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V2__create_payment_eventing_support.sql
 !services/openfinance-consent-authorization-service/src/main/resources/application-production.yml
 !services/openfinance-consent-authorization-service/src/main/resources/db/migration/V1__create_consent_authorization_schema.sql
+# Versioned Flyway migrations are schema source; the obsolete V20260802_01 file stays ignored.
+!open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V[0-9]__*.sql
+!open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V[0-9][0-9]__*.sql
+!services/openfinance-consent-authorization-service/src/main/resources/db/migration/V[0-9]__*.sql
+!services/openfinance-consent-authorization-service/src/main/resources/db/migration/V[0-9][0-9]__*.sql
+!**/src/connectorChainTest/java/**
 
 # Banking File Formats
 *.ach

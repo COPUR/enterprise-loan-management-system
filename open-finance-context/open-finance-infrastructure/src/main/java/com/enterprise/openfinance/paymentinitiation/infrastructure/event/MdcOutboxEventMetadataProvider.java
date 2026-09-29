@@ -1,27 +1,31 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.event;
 
 import com.enterprise.openfinance.paymentinitiation.domain.event.PaymentSubmittedEvent;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnDurablePersistence;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
 import org.slf4j.MDC;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "jpa")
+@ConditionalOnDurablePersistence
 public class MdcOutboxEventMetadataProvider implements OutboxEventMetadataProvider {
 
     private final Tracer tracer;
+    private final TenantBinding tenantBinding;
 
-    public MdcOutboxEventMetadataProvider(Tracer tracer) {
+    public MdcOutboxEventMetadataProvider(Tracer tracer, TenantBinding tenantBinding) {
         this.tracer = tracer;
+        this.tenantBinding = tenantBinding;
     }
 
+    /** The tenant is the deployment binding, never the MDC, which request code could influence. */
     @Override
     public OutboxEventMetadata metadataFor(PaymentSubmittedEvent event) {
         return new OutboxEventMetadata(
-                valueOrDefault("tenantId", "default"),
+                tenantBinding.tenantId(),
                 valueOrDefault("correlationId", event.paymentId()),
                 MDC.get("causationId"),
                 currentTraceparent()

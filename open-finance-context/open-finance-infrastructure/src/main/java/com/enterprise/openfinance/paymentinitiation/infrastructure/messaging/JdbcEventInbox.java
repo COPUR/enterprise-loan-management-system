@@ -1,7 +1,7 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.messaging;
 
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnDurablePersistence;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
@@ -10,7 +10,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Repository
-@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "jpa")
+@ConditionalOnDurablePersistence
 public class JdbcEventInbox {
 
     private final JdbcTemplate jdbc;

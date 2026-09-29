@@ -3,6 +3,7 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -17,9 +18,17 @@ public class JpaPaymentTransactionAdapter implements PaymentTransactionPort {
         this.repository = repository;
     }
 
+    /**
+     * Flushes inside the adapter so a duplicate (tpp_id, idempotency_key) surfaces here, where it
+     * is translated into an idempotency conflict, instead of at commit as an unexpected error.
+     */
     @Override
     public PaymentTransaction save(PaymentTransaction transaction) {
-        return repository.save(PaymentTransactionJpaEntity.fromDomain(transaction)).toDomain();
+        try {
+            return repository.saveAndFlush(PaymentTransactionJpaEntity.fromDomain(transaction)).toDomain();
+        } catch (DataIntegrityViolationException exception) {
+            throw IdempotencyBindingConflict.translate(exception);
+        }
     }
 
     @Override

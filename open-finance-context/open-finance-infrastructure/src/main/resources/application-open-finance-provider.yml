@@ -1,16 +1,16 @@
 open-finance:
   persistence:
     mode: jpa
-  outbox:
-    retry:
-      max-retries: ${OPF_OUTBOX_RETRY_MAX_RETRIES:2}
-      delay: ${OPF_OUTBOX_RETRY_DELAY:25ms}
-      jitter: ${OPF_OUTBOX_RETRY_JITTER:10ms}
-      multiplier: ${OPF_OUTBOX_RETRY_MULTIPLIER:2.0}
-      max-delay: ${OPF_OUTBOX_RETRY_MAX_DELAY:250ms}
-      timeout: ${OPF_OUTBOX_RETRY_TIMEOUT:1s}
+  tenant:
+    # Required in durable modes: the deployment-bound tenant stamped on every outbox event.
+    # A request X-Tenant-ID is only checked against it (403 on mismatch), never promoted.
+    id: ${OPF_TENANT_ID:}
   cache:
     idempotency-enabled: ${OPF_IDEMPOTENCY_CACHE_ENABLED:true}
+  funds:
+    reservation:
+      # Required in durable modes: 'unavailable' (fail closed, 503) or 'simulator' (sandbox only).
+      mode: ${OPF_FUNDS_RESERVATION_MODE:}
   kafka:
     security:
       protocol: ${OPF_KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
@@ -24,6 +24,8 @@ open-finance:
       enabled: ${OPF_PAYMENT_EXECUTION_CONSUMER_ENABLED:true}
       topic: ${OPF_PAYMENT_EXECUTION_TOPIC:openfinance.command.payment-execution.v1}
       group-id: ${OPF_PAYMENT_EXECUTION_GROUP_ID:open-finance-payment-execution-v1}
+      # Separate group (and ACL: READ on the .dlt topic) for the byte-level DLT audit consumer.
+      dlt-audit-group-id: ${OPF_PAYMENT_EXECUTION_DLT_AUDIT_GROUP_ID:open-finance-payment-execution-v1-dlt-audit}
       concurrency: ${OPF_PAYMENT_EXECUTION_CONCURRENCY:8}
       partitions: ${OPF_TOPIC_PARTITIONS:12}
 
@@ -118,7 +120,8 @@ management:
 
 logging:
   file:
-    name: ${OPF_LOG_FILE:logs/open-finance-provider.json}
+    # Containers log to stdout only (shipped by the platform collector). A file is a local opt-in.
+    name: ${OPF_LOG_FILE:}
   structured:
     format:
       console: ecs
@@ -138,10 +141,12 @@ logging:
         include-common-frames: false
         include-hashes: true
   logback:
+    # Opt-in file worst case (cap + active file) stays inside the pod's bounded /tmp emptyDir.
     rollingpolicy:
-      max-file-size: 100MB
-      max-history: 14
-      total-size-cap: 5GB
+      max-file-size: ${OPF_LOG_MAX_FILE_SIZE:50MB}
+      max-history: ${OPF_LOG_MAX_HISTORY:3}
+      total-size-cap: ${OPF_LOG_TOTAL_SIZE_CAP:256MB}
+      clean-history-on-start: true
 
 server:
   shutdown: graceful

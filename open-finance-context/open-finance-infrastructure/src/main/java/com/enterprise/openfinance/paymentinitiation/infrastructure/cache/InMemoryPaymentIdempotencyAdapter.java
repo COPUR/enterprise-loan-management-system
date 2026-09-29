@@ -1,6 +1,8 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.cache;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
+import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PaymentInitiationIdempotencyProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,26 +24,21 @@ public class InMemoryPaymentIdempotencyAdapter implements PaymentIdempotencyPort
         this.maxEntries = properties.getMaxEntries();
     }
 
+    /** Same semantics as the durable store: expiry is a retention floor and never hides a binding. */
     @Override
     public Optional<IdempotencyRecord> find(String idempotencyKey, String tppId, Instant now) {
-        String key = key(idempotencyKey, tppId);
-        IdempotencyRecord record = data.get(key);
-        if (record == null) {
-            return Optional.empty();
-        }
-        if (record.isExpired(now)) {
-            data.remove(key);
-            return Optional.empty();
-        }
-        return Optional.of(record);
+        return Optional.ofNullable(data.get(key(idempotencyKey, tppId)));
     }
 
     @Override
     public void save(IdempotencyRecord record) {
-        if (data.size() >= maxEntries) {
+        String key = key(record.idempotencyKey(), record.tppId());
+        if (!data.containsKey(key) && data.size() >= maxEntries) {
             evictOne();
         }
-        data.put(key(record.idempotencyKey(), record.tppId()), record);
+        if (data.putIfAbsent(key, record) != null) {
+            throw new IdempotencyConflictException();
+        }
     }
 
     private void evictOne() {
@@ -52,6 +49,6 @@ public class InMemoryPaymentIdempotencyAdapter implements PaymentIdempotencyPort
     }
 
     private static String key(String idempotencyKey, String tppId) {
-        return idempotencyKey + ":" + tppId;
+        return new IdempotencyScope(tppId, idempotencyKey).canonicalKey();
     }
 }

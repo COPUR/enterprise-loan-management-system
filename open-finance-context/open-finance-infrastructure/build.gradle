@@ -42,6 +42,11 @@ configurations.configureEach {
             details.useVersion '7.0.6'
             details.because 'Keep Spring Security aligned with the Spring Boot 4.0.7 dependency set'
         }
+        if (details.requested.group == 'ch.qos.logback') {
+            details.useVersion '1.5.34'
+            details.because 'Boot 4.0.7 logging needs logback-classic and logback-core from one 1.5.x line; ' +
+                    'the conventions pin classic 1.4.14, which fails at startup against core 1.5.34'
+        }
     }
 }
 
@@ -198,6 +203,9 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security:4.0.7'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test:4.0.7'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test:4.0.7'
+    integrationTestImplementation 'org.springframework.kafka:spring-kafka'
+    integrationTestImplementation 'org.springframework.kafka:spring-kafka-test'
+    integrationTestImplementation 'io.micrometer:micrometer-core'
     integrationTestImplementation 'org.springframework:spring-web'
     integrationTestImplementation 'org.springframework:spring-jdbc'
     integrationTestImplementation 'com.zaxxer:HikariCP'
@@ -235,6 +243,12 @@ test {
     systemProperty 'spring.jpa.hibernate.ddl-auto', 'validate'
     systemProperty 'logging.level.org.testcontainers', 'INFO'
     systemProperty 'logging.level.com.github.dockerjava', 'WARN'
+
+    // Event contracts and their fixtures are read-only inputs owned by the contract authority.
+    systemProperty 'openfinance.repositoryRoot', rootDir.absolutePath
+    inputs.files(fileTree("${rootDir}/contracts/events/open-finance"))
+            .withPropertyName('openFinanceContracts')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Configure test tasks created by banking conventions

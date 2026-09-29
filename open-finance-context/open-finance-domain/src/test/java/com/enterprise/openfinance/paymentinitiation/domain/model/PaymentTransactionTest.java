@@ -1,5 +1,6 @@
 package com.enterprise.openfinance.paymentinitiation.domain.model;
 
+import com.enterprise.openfinance.paymentinitiation.domain.exception.PaymentNotExecutableException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -23,18 +24,39 @@ class PaymentTransactionTest {
     }
 
     @Test
-    void shouldRejectExecutionFromAnInvalidStateOrTimestamp() {
+    void shouldRejectExecutionOfPendingOrRejectedWithDomainException() {
         Instant createdAt = Instant.parse("2026-08-02T10:00:00Z");
 
-        assertThatThrownBy(() -> payment(PaymentStatus.REJECTED, createdAt)
-                .markExecutionCompleted(createdAt.plusSeconds(1)))
-                .isInstanceOf(IllegalStateException.class);
+        for (PaymentStatus notExecutable : new PaymentStatus[]{PaymentStatus.PENDING, PaymentStatus.REJECTED}) {
+            assertThatThrownBy(() -> payment(notExecutable, createdAt)
+                    .markExecutionCompleted(createdAt.plusSeconds(1)))
+                    .as("a business rejection, not a retryable state error: %s", notExecutable)
+                    .isInstanceOf(PaymentNotExecutableException.class)
+                    .hasMessageContaining("not ready for execution")
+                    .hasMessageNotContaining("PAY-001");
+        }
+    }
+
+    @Test
+    void shouldRejectExecutionWithAnInvalidTimestamp() {
+        Instant createdAt = Instant.parse("2026-08-02T10:00:00Z");
+
         assertThatThrownBy(() -> payment(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS, createdAt)
                 .markExecutionCompleted(createdAt.minusSeconds(1)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> payment(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS, createdAt)
                 .markExecutionCompleted(null))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void requiresFundsReservationOnlyWhenAcceptedInProcess() {
+        Instant createdAt = Instant.parse("2026-08-02T10:00:00Z");
+
+        assertThat(payment(PaymentStatus.ACCEPTED_SETTLEMENT_IN_PROCESS, createdAt).requiresFundsReservation()).isTrue();
+        assertThat(payment(PaymentStatus.PENDING, createdAt).requiresFundsReservation()).isFalse();
+        assertThat(payment(PaymentStatus.REJECTED, createdAt).requiresFundsReservation()).isFalse();
+        assertThat(payment(PaymentStatus.ACCEPTED_SETTLEMENT_COMPLETED, createdAt).requiresFundsReservation()).isFalse();
     }
 
     private static PaymentTransaction payment(PaymentStatus status, Instant createdAt) {

@@ -1,26 +1,54 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.config;
 
 import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.PaymentExecutionCommandMessage;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerGroupMetadata;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.header.Headers;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.ListenerExecutionFailedException;
+import org.springframework.kafka.retrytopic.DeadLetterPublishingRecovererFactory;
 import org.springframework.kafka.retrytopic.DestinationTopic;
+import org.springframework.kafka.retrytopic.DestinationTopicResolver;
 import org.springframework.kafka.retrytopic.RetryTopicNamesProviderFactory;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.backoff.BackOffExecution;
+import org.springframework.util.backoff.ExponentialBackOff;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atMostOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
@@ -60,6 +88,95 @@ class PaymentExecutionKafkaConfigurationTest {
             producerFactory.reset();
         } finally {
             executor.close();
+        }
+    }
+
+    @Test
+    void shouldBuildAByteLevelDltAuditConsumerUnderItsOwnGroup() {
+        PaymentExecutionKafkaConfiguration configuration = new PaymentExecutionKafkaConfiguration();
+
+        ConsumerFactory<String, byte[]> consumerFactory = configuration.paymentExecutionDltAuditConsumerFactory(
+                "localhost:9092", "payment-worker-dlt-audit", new KafkaClientSecurityProperties()
+        );
+        ConcurrentKafkaListenerContainerFactory<String, byte[]> factory =
+                configuration.paymentExecutionDltAuditContainerFactory(consumerFactory);
+        ConcurrentMessageListenerContainer<String, byte[]> container = factory.createContainer("payment.dlt");
+
+        assertThat(consumerFactory.getConfigurationProperties())
+                .containsEntry(ConsumerConfig.GROUP_ID_CONFIG, "payment-worker-dlt-audit")
+                .containsEntry(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
+                .containsEntry(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
+                .containsEntry(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
+                .containsEntry(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 50)
+                .containsEntry("security.protocol", "PLAINTEXT");
+        assertThat(consumerFactory.getKeyDeserializer()).isInstanceOf(StringDeserializer.class);
+        assertThat(consumerFactory.getValueDeserializer())
+                .as("raw bytes can never fail to deserialize, so a poison pill cannot loop in the audit consumer")
+                .isInstanceOf(ByteArrayDeserializer.class);
+        assertThat(container.getConcurrency()).isEqualTo(1);
+        assertThat(container.getContainerProperties().getAckMode()).isEqualTo(ContainerProperties.AckMode.RECORD);
+        assertThat(container.getContainerProperties().isObservationEnabled()).isTrue();
+        assertThat(container.getCommonErrorHandler()).isInstanceOf(DefaultErrorHandler.class);
+    }
+
+    @Test
+    void dltAuditBackOffRetriesUntilTheDatabaseReturnsAndStaysBelowThePollInterval() {
+        ExponentialBackOff backOff = PaymentExecutionKafkaConfiguration.dltAuditBackOff();
+        BackOffExecution execution = backOff.start();
+
+        assertThat(execution.nextBackOff()).isEqualTo(1_000L);
+        assertThat(execution.nextBackOff()).isEqualTo(2_000L);
+        for (int attempt = 0; attempt < 1_000; attempt++) {
+            assertThat(execution.nextBackOff())
+                    .as("audit evidence is never skipped while the database is down")
+                    .isNotEqualTo(BackOffExecution.STOP)
+                    .isLessThanOrEqualTo(60_000L);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void dltRecovererExcludesMessageAndStacktraceHeaders() throws Exception {
+        DeadLetterPublishingRecovererFactory recovererFactory =
+                spy(new DeadLetterPublishingRecovererFactory(mock(DestinationTopicResolver.class)));
+        // Invoked the way RetryTopicConfigurationSupport applies it when it builds the retry topology.
+        Consumer<DeadLetterPublishingRecovererFactory> configurer = ReflectionTestUtils.invokeMethod(
+                new PaymentExecutionKafkaConfiguration(), "configureDeadLetterPublishingContainerFactory"
+        );
+        configurer.accept(recovererFactory);
+        ArgumentCaptor<Consumer<DeadLetterPublishingRecoverer>> customizers = ArgumentCaptor.captor();
+        verify(recovererFactory, atMostOnce()).setDeadLetterPublishingRecovererCustomizer(customizers.capture());
+
+        KafkaOperations<Object, Object> template = mock(KafkaOperations.class);
+        when(template.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
+        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
+                template, (record, exception) -> new TopicPartition("payment.dlt", 0)
+        );
+        customizers.getAllValues().forEach(customizer -> customizer.accept(recoverer));
+        org.apache.kafka.clients.consumer.Consumer<String, byte[]> consumer =
+                mock(org.apache.kafka.clients.consumer.Consumer.class);
+        when(consumer.groupMetadata()).thenReturn(new ConsumerGroupMetadata("payment-worker"));
+
+        recoverer.accept(
+                new ConsumerRecord<>("payment", 0, 42L, "PAY-1", "{}".getBytes(StandardCharsets.UTF_8)),
+                consumer,
+                new ListenerExecutionFailedException(
+                        "listener failed", new IllegalStateException("debtor AE120001000000123456789 rejected")
+                )
+        );
+
+        ArgumentCaptor<ProducerRecord<Object, Object>> published = ArgumentCaptor.captor();
+        verify(template).send(published.capture());
+        Headers headers = published.getValue().headers();
+        assertThat(headers.lastHeader(KafkaHeaders.DLT_EXCEPTION_FQCN)).isNotNull();
+        assertThat(headers.lastHeader(KafkaHeaders.DLT_EXCEPTION_CAUSE_FQCN)).isNotNull();
+        assertThat(headers.lastHeader(KafkaHeaders.DLT_ORIGINAL_TOPIC)).isNotNull();
+        assertThat(headers.lastHeader(KafkaHeaders.DLT_ORIGINAL_OFFSET)).isNotNull();
+        assertThat(headers.lastHeader(KafkaHeaders.DLT_EXCEPTION_MESSAGE)).isNull();
+        assertThat(headers.lastHeader(KafkaHeaders.DLT_EXCEPTION_STACKTRACE)).isNull();
+        for (Header header : headers) {
+            assertThat(header.key()).doesNotContain("message").doesNotContain("stacktrace");
+            assertThat(new String(header.value(), StandardCharsets.UTF_8)).doesNotContain("AE120001000000123456789");
         }
     }
 
