@@ -18,3 +18,5 @@
 | **Request to Pay** (RtP) | Notification Gateway | `POST /par` | `REQUEST_TO_PAY_TEST_SUITE` | `TC-RTP-001` to `TC-RTP-006` |
 | **Open Products Data** (Products) | Open Data Cache | `GET /products` | `OPEN_DATA_TEST_SUITE` | `TC-PRD-001` to `TC-PRD-003` |
 | **ATM Open Data** (ATM) | Geo-Spatial DB | `GET /atms` | `OPEN_DATA_TEST_SUITE` | `TC-ATM-001` to `TC-ATM-003` |
+
+**Related:** finding-to-requirement-to-test traceability for the `ffe83796` review remediation: [REMEDIATION_TRACEABILITY_FFE83796.md](../../REMEDIATION_TRACEABILITY_FFE83796.md)
