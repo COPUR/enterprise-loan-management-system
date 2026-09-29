@@ -64,7 +64,7 @@ class CreateConsentCommandTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1' OR '1'='1", "CUST;DROP", "CUST 1", "-CUST", "CUST%27", "CÜST"})
+    @ValueSource(strings = {"1' OR '1'='1", "CUST;DROP", "CUST 1", "-CUST", "CUST%27", "C\u00DCST"})
     void rejectsIdentifierWithSqlMetacharacters(String identifier) {
         assertThatThrownBy(() -> new CreateConsentCommand(identifier, "TPP-1", Set.of("ReadAccounts"), "PFM", EXPIRES_AT))
                 .isInstanceOf(IllegalArgumentException.class)
