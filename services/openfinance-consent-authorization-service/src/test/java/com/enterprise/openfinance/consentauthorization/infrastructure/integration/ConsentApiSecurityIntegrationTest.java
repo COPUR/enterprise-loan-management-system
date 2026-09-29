@@ -1,11 +1,18 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.integration;
 
 import com.enterprise.openfinance.consentauthorization.Application;
+import com.enterprise.openfinance.consentauthorization.domain.port.out.ConsentStore;
 import com.enterprise.openfinance.consentauthorization.support.FapiTestTokens;
 import com.enterprise.openfinance.consentauthorization.support.TestIssuerServer;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -25,7 +32,9 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -63,6 +72,8 @@ class ConsentApiSecurityIntegrationTest {
     private static final TestIssuerServer ISSUER = TestIssuerServer.shared();
     private static final String CONSENTS_PATH = "/open-finance/v1/consents";
     private static final String CONSENTS_URL = "http://localhost" + CONSENTS_PATH;
+    private static final String INVALID_PROOF_CHALLENGE = "DPoP error=\"invalid_dpop_proof\", algs=\"PS256 ES256\"";
+    private static final RSAKey RSA_PROOF_KEY = FapiTestTokens.newRsaDpopKey();
 
     @DynamicPropertySource
     static void issuer(DynamicPropertyRegistry registry) {
@@ -74,6 +85,9 @@ class ConsentApiSecurityIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ConsentStore consentStore;
 
     private final FapiTestTokens tokens = new FapiTestTokens(ISSUER);
 
@@ -135,6 +149,63 @@ class ConsentApiSecurityIntegrationTest {
         createConsent("DPoP " + accessToken, proof)
                 .andExpect(status().isUnauthorized())
                 .andExpect(wwwAuthenticateError("invalid_dpop_proof"));
+    }
+
+    /**
+     * FAPI 2.0 (guardrails catalog section 2.A, XD-15): a proof signed with any algorithm outside the configured
+     * PS256/ES256 set is refused before the access token or the consent is touched, even when it is otherwise
+     * valid and bound to a valid PS256 access token. ES256K and EdDSA are covered by DpopProofAlgorithmFilterTest:
+     * the JDK cannot sign secp256k1 or Ed25519 proofs for this test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("proofAlgorithmsOutsideTheFapiSet")
+    void rejectsProofSignedWithAlgorithmOutsideTheConfiguredSet(JWSAlgorithm algorithm, JWK proofKey)
+            throws Exception {
+        String customerId = uniqueCustomer();
+        String accessToken = tokens.accessToken().confirmationKey(proofKey).sign();
+        String proof = tokens.proof("POST", CONSENTS_URL, accessToken)
+                .signingKey(proofKey)
+                .algorithm(algorithm)
+                .sign();
+
+        createConsent(customerId, "DPoP " + accessToken, proof)
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, INVALID_PROOF_CHALLENGE))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        assertThat(consentStore.findByCustomerId(customerId)).as("no consent is written").isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("proofAlgorithmsInTheFapiSet")
+    void acceptsProofSignedWithConfiguredAlgorithm(JWSAlgorithm algorithm, JWK proofKey) throws Exception {
+        String customerId = uniqueCustomer();
+        String accessToken = tokens.accessToken().confirmationKey(proofKey).sign();
+        String proof = tokens.proof("POST", CONSENTS_URL, accessToken)
+                .signingKey(proofKey)
+                .algorithm(algorithm)
+                .sign();
+
+        createConsent(customerId, "DPoP " + accessToken, proof)
+                .andExpect(status().isCreated());
+        assertThat(consentStore.findByCustomerId(customerId)).hasSize(1);
+    }
+
+    static Stream<Arguments> proofAlgorithmsOutsideTheFapiSet() {
+        return Stream.of(
+                Arguments.of(JWSAlgorithm.RS256, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.RS384, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.RS512, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.PS384, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.PS512, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.ES384, FapiTestTokens.newDpopKey(Curve.P_384)),
+                Arguments.of(JWSAlgorithm.ES512, FapiTestTokens.newDpopKey(Curve.P_521)));
+    }
+
+    static Stream<Arguments> proofAlgorithmsInTheFapiSet() {
+        return Stream.of(
+                Arguments.of(JWSAlgorithm.PS256, RSA_PROOF_KEY),
+                Arguments.of(JWSAlgorithm.ES256, FapiTestTokens.newDpopKey(Curve.P_256)));
     }
 
     @Test
@@ -464,18 +535,14 @@ class ConsentApiSecurityIntegrationTest {
     }
 
     private ResultActions createConsent(String authorization, String proof) throws Exception {
+        return createConsent("CUST-SEC-001", authorization, proof);
+    }
+
+    private ResultActions createConsent(String customerId, String authorization, String proof) throws Exception {
         MockHttpServletRequestBuilder request = post(CONSENTS_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
-                .content("""
-                        {
-                          "customerId": "CUST-SEC-001",
-                          "participantId": "TPP-SEC-01",
-                          "scopes": ["ReadAccounts"],
-                          "purpose": "Security integration test",
-                          "expiresAt": "%s"
-                        }
-                        """.formatted(Instant.now().plus(2, ChronoUnit.DAYS)));
+                .content(consentPayload(customerId, FapiTestTokens.TPP_CLIENT));
         if (authorization != null) {
             request.header(HttpHeaders.AUTHORIZATION, authorization);
         }

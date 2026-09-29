@@ -27,6 +27,9 @@ Contract: `/api/openapi/consent-authorization-service.yaml`
 - The token must come from `OPENFINANCE_CA_OAUTH2_ISSUER_URI` (keys from its JWKS), name
   `OPENFINANCE_CA_OAUTH2_AUDIENCE`, be signed with an algorithm from `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS`
   (PS256 and ES256 by default) and carry the scope `OPENFINANCE_CA_REQUIRED_SCOPE`.
+- The proof must be signed with an algorithm from `OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS` (FAPI 2.0: PS256 and
+  ES256 by default); any other algorithm, RS256 included, is `401` with `error="invalid_dpop_proof"` before the
+  token or the consent is looked at. Every `WWW-Authenticate: DPoP` challenge advertises that set as `algs`.
 - The proof is checked for `htm`, `htu`, `iat`, `jti`, `ath` and the key binding. Behind the TLS-terminating edge,
   `OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY=native` makes `htu` match the public URL.
 - Residual risk (ADR-015 exception): the DPoP `jti` replay cache is per pod and no DPoP nonce is issued. The
@@ -137,7 +140,8 @@ Provision these from the service's External Secret: `OPENFINANCE_CA_DATASOURCE_U
 |---|---|---|
 | `OPENFINANCE_CA_OAUTH2_ISSUER_URI` | **required** | Keycloak FAPI realm issuer; keys are read from its JWKS |
 | `OPENFINANCE_CA_OAUTH2_AUDIENCE` | **required** | Accepted audience(s), comma-separated |
-| `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS` | `PS256,ES256` | Accepted signature algorithms; override only for a controlled issuer migration |
+| `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS` | `PS256,ES256` | Accepted access-token signature algorithms; override only for a controlled issuer migration |
+| `OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS` | `PS256,ES256` | Accepted DPoP proof algorithms, advertised as `algs` (RSA or EC only); override only for a controlled client migration |
 | `OPENFINANCE_CA_REQUIRED_SCOPE` | **required** | Scope every consent API token must carry |
 | `OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS` | **required** | Client ids of the bank's own channel (PSU tokens) |
 | `OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR` | **required** | `acr` values that count as strong customer authentication |

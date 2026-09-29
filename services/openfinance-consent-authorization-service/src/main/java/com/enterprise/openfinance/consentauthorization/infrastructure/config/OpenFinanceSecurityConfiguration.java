@@ -1,5 +1,7 @@
 package com.enterprise.openfinance.consentauthorization.infrastructure.config;
 
+import com.enterprise.openfinance.consentauthorization.infrastructure.security.DpopProofAlgorithmFilter;
+import com.enterprise.openfinance.consentauthorization.infrastructure.security.DpopProofAlgorithms;
 import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAccessDeniedHandler;
 import com.enterprise.openfinance.consentauthorization.infrastructure.security.OpenFinanceAuthenticationEntryPoint;
 import jakarta.servlet.DispatcherType;
@@ -18,6 +20,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationFilter;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import tools.jackson.databind.ObjectMapper;
 
@@ -35,7 +38,9 @@ import java.util.List;
  * resolver is disabled, so a token presented with the {@code Bearer} scheme is never resolved; Spring
  * Security 7 applies its DPoP authentication automatically for the {@code DPoP} scheme and validates the proof
  * ({@code typ}, {@code jwk}, {@code htm}, {@code htu}, {@code iat}, {@code jti}, {@code ath}) and the
- * {@code cnf.jkt} binding.
+ * {@code cnf.jkt} binding. Spring accepts every RSA and EC proof algorithm, so {@link DpopProofAlgorithmFilter}
+ * runs first and refuses a proof signed with an algorithm outside {@code dpop-proof-algorithms} (FAPI 2.0: PS256
+ * and ES256 by default). Every challenge advertises that configured set as {@code algs}.
  * <p>
  * Residual risk (ADR-015 exception, XD-24): Spring's DPoP {@code jti} replay cache is per JVM and bounded to
  * 1000 entries, and no DPoP nonce is issued. Cross-pod replay protection relies on the gateway's DPoP
@@ -53,7 +58,9 @@ public class OpenFinanceSecurityConfiguration {
             ResourceServerAccessProperties access,
             ObjectMapper objectMapper
     ) throws Exception {
-        OpenFinanceAuthenticationEntryPoint entryPoint = new OpenFinanceAuthenticationEntryPoint(objectMapper);
+        DpopProofAlgorithms proofAlgorithms = DpopProofAlgorithms.of(access.dpopProofAlgorithms());
+        OpenFinanceAuthenticationEntryPoint entryPoint =
+                new OpenFinanceAuthenticationEntryPoint(objectMapper, proofAlgorithms);
         http
                 .securityMatcher(OPEN_FINANCE_API)
                 .csrf(AbstractHttpConfigurer::disable)
@@ -68,7 +75,8 @@ public class OpenFinanceSecurityConfiguration {
                         .authenticationEntryPoint(entryPoint))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(entryPoint)
-                        .accessDeniedHandler(new OpenFinanceAccessDeniedHandler(objectMapper)))
+                        .accessDeniedHandler(new OpenFinanceAccessDeniedHandler(objectMapper, proofAlgorithms)))
+                .addFilterBefore(new DpopProofAlgorithmFilter(proofAlgorithms, entryPoint), AuthenticationFilter.class)
                 .headers(Customizer.withDefaults());
         return http.build();
     }
@@ -106,8 +114,11 @@ public class OpenFinanceSecurityConfiguration {
      */
     @Bean
     @Order(4)
-    public SecurityFilterChain managementSecurityFilterChain(HttpSecurity http, ObjectMapper objectMapper)
-            throws Exception {
+    public SecurityFilterChain managementSecurityFilterChain(
+            HttpSecurity http,
+            ResourceServerAccessProperties access,
+            ObjectMapper objectMapper
+    ) throws Exception {
         http
                 .securityMatcher(new OrRequestMatcher(
                         EndpointRequest.toAnyEndpoint(),
@@ -123,7 +134,7 @@ public class OpenFinanceSecurityConfiguration {
                         .permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint(new OpenFinanceAuthenticationEntryPoint(objectMapper)))
+                        .authenticationEntryPoint(entryPoint(objectMapper, access)))
                 .headers(Customizer.withDefaults());
         return http.build();
     }
@@ -134,8 +145,11 @@ public class OpenFinanceSecurityConfiguration {
      */
     @Bean
     @Order(Ordered.LOWEST_PRECEDENCE)
-    public SecurityFilterChain defaultDenySecurityFilterChain(HttpSecurity http, ObjectMapper objectMapper)
-            throws Exception {
+    public SecurityFilterChain defaultDenySecurityFilterChain(
+            HttpSecurity http,
+            ResourceServerAccessProperties access,
+            ObjectMapper objectMapper
+    ) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -146,7 +160,7 @@ public class OpenFinanceSecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint(new OpenFinanceAuthenticationEntryPoint(objectMapper)))
+                        .authenticationEntryPoint(entryPoint(objectMapper, access)))
                 .headers(Customizer.withDefaults());
         return http.build();
     }
@@ -170,6 +184,13 @@ public class OpenFinanceSecurityConfiguration {
             configured.clear();
             configured.addAll(algorithms);
         });
+    }
+
+    private static OpenFinanceAuthenticationEntryPoint entryPoint(
+            ObjectMapper objectMapper,
+            ResourceServerAccessProperties access
+    ) {
+        return new OpenFinanceAuthenticationEntryPoint(objectMapper, DpopProofAlgorithms.of(access.dpopProofAlgorithms()));
     }
 
     private static SignatureAlgorithm signatureAlgorithm(String name) {

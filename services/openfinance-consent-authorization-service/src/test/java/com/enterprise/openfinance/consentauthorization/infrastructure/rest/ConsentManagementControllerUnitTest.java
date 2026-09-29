@@ -38,7 +38,8 @@ class ConsentManagementControllerUnitTest {
     private static final String SCA = "urn:test:acr:sca";
 
     private static final JwtConsentRequesterMapper MAPPER = new JwtConsentRequesterMapper(
-            new ResourceServerAccessProperties("consents", "sub", "azp", Set.of("consent-portal"), Set.of(SCA)));
+            new ResourceServerAccessProperties(
+                    "consents", "sub", "azp", Set.of("consent-portal"), Set.of(SCA), List.of("PS256", "ES256")));
     private static final Jwt TPP_JWT = jwt("CUST-1", "TPP-1", null);
     private static final ConsentRequester TPP = new ConsentRequester("CUST-1", "TPP-1", false, false);
     private static final Jwt PSU_JWT = jwt("CUST-2", "consent-portal", SCA);
