@@ -301,6 +301,34 @@ class ConsentDurabilityPostgresIntegrationTest {
         assertThat(expiredEventId(reloaded)).isEqualTo(expiredEventId(created));
     }
 
+    /**
+     * XD-16: an authorize attempt past expiry persists EXPIRED and its deterministic ConsentExpired fact, then reports
+     * the rejection; noRollbackFor keeps both. The sweep is disabled in this context, so only the authorize path can
+     * have written them, and the row is read over JDBC rather than through the adapter's mapping.
+     */
+    @Test
+    void authorizePastExpiryPersistsExpiredAndOneFactDespiteTheRejection() {
+        String customerId = "CUST-AUTHORIZE-EXPIRED";
+        Consent consent = consentManagement.createConsent(command(customerId), REGULATED_TPP);
+        moveExpiryIntoThePast(consent.getConsentId());
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            assertThatThrownBy(() -> consentManagement.authorizeConsent(consent.getConsentId(), psu(customerId)))
+                    .isExactlyInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("expired");
+        }
+
+        assertThat(storedStatus(consent.getConsentId())).as("the EXPIRED transition is committed").isEqualTo("EXPIRED");
+        Consent expired = consentStore.findById(consent.getConsentId()).orElseThrow();
+        assertThat(jdbc.queryForList(
+                "select id from consent_authorization.event_outbox where aggregate_id = ? "
+                        + "and event_type = 'ConsentExpired'",
+                java.util.UUID.class,
+                consent.getConsentId()))
+                .as("exactly one ConsentExpired fact, with the id derived from consentId, EXPIRED and expiresAt")
+                .containsExactly(ConsentLifecycleEvent.expired(expired).eventId());
+    }
+
     @Test
     void authorizeAndSweepRaceNeverReturns5xx() throws Exception {
         Consent consent = consentManagement.createConsent(command("CUST-SWEEP-RACE"), REGULATED_TPP);
