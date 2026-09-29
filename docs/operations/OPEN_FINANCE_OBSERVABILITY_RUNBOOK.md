@@ -169,9 +169,9 @@ The provider slot `open_finance_outbox_v1` and the consent slot `open_finance_co
 | `PostgreSQLLogicalSlotWalRetentionWarning` | Retained WAL above 512 MiB for 10 minutes | warning |
 | `PostgreSQLLogicalSlotWalRetentionHigh` | Retained WAL above 1 GiB for 10 minutes | critical |
 | `PostgreSQLLogicalSlotInvalidatedOrUnreserved` | `wal_status` is `lost` or `unreserved` for 1 minute | critical |
-| `PostgreSQLLogicalSlotMissing` | No series for one of the two slots for 10 minutes | critical |
+| `PostgreSQLLogicalSlotMissing` | No series for `open_finance_outbox_v1`, or for `open_finance_consent_outbox_v1` while the consent connector is registered (a status series in the last hour), for 10 minutes | critical |
 
-In the local stack, `docker-compose.yml` registers only the provider connector, so `PostgreSQLLogicalSlotMissing` fires for `open_finance_consent_outbox_v1` until the consent connector is registered.
+The consent connector ships with its own rollout (deployment guide § 13.1), so its slot pages only once `openfinance-consent-outbox-postgres` is registered. The local `docker-compose.yml` registers only the provider connector, so the missing consent slot does not page there. A critical slot alert inhibits only the warning of the same slot (Alertmanager `equal: [service, slot_name]`), never another slot's WAL warning.
 
 1. Check whether the slot is active, whether `confirmed_flush_lag_bytes` shrinks, and how much `safe_wal_size` remains.
 2. Correlate retained WAL growth with Debezium source lag and connector task state.

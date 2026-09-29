@@ -156,12 +156,15 @@ tests:
         alertname: PostgreSQLLogicalSlotWalRetentionWarning
         exp_alerts: []
 
-  # The consent slot series is missing: absent() pages after 10 minutes.
+  # The consent connector is registered but its slot series is missing:
+  # absent() pages after 10 minutes.
   - name: consent slot series missing
     interval: 1m
     input_series:
       - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
         values: '419430400x20'
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-a:9404", connector="openfinance-consent-outbox-postgres", status="running"}'
+        values: '1x20'
     alert_rule_test:
       - eval_time: 9m
         alertname: PostgreSQLLogicalSlotMissing
@@ -176,6 +179,61 @@ tests:
             exp_annotations:
               summary: No WAL retention metric for Open Finance logical slot open_finance_consent_outbox_v1
               runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+  # The consent connector is not registered (it ships with the consent rollout,
+  # deployment doc § 13.1): its missing slot never pages, while the provider
+  # slot keeps its own warning. With no critical slot alert, Alertmanager has
+  # nothing to inhibit the warning with.
+  - name: consent connector not registered
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '734003200x40'
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", status="running"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PostgreSQLLogicalSlotWalRetentionWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: postgres
+              slot_name: open_finance_outbox_v1
+            exp_annotations:
+              summary: Open Finance logical slot open_finance_outbox_v1 retains more than 512 MiB WAL
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+
+  # A registered consent connector whose metrics stop (a Connect restart or
+  # scrape gap) keeps the consent slot in scope for one hour after its last
+  # status sample (samples 0-10m): the missing slot still pages at 60m and no
+  # longer after 71m.
+  - name: consent connector metrics gap
+    interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_retained_wal_bytes{server="postgres:5432", slot_name="open_finance_outbox_v1", slot_type="logical"}'
+        values: '419430400x90'
+      - series: 'kafka_connect_connector_status{job="debezium-jmx", instance="connect-a:9404", connector="openfinance-consent-outbox-postgres", status="running"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: postgres
+              slot_name: open_finance_consent_outbox_v1
+            exp_annotations:
+              summary: No WAL retention metric for Open Finance logical slot open_finance_consent_outbox_v1
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
+      - eval_time: 75m
+        alertname: PostgreSQLLogicalSlotMissing
+        exp_alerts: []
 
   # A FAILED task keeps its connector-task-metrics MBean with status failed,
   # while the Debezium streaming MBean and its lag series disappear, so only the

@@ -142,11 +142,19 @@ groups:
           summary: Open Finance logical slot {{ $labels.slot_name }} is lost or unreserved; its WAL is no longer guaranteed
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#wal-retention
 
+      # The provider slot must always exist. The consent connector, which creates
+      # the consent slot, ships with its own rollout (deployment doc § 13.1;
+      # XD-04), so its missing slot pages only once that connector is registered:
+      # any status series in the last hour, which also covers a Connect restart.
       - alert: PostgreSQLLogicalSlotMissing
         expr: |
           absent(pg_replication_slots_retained_wal_bytes{slot_name="open_finance_outbox_v1"})
           or
-          absent(pg_replication_slots_retained_wal_bytes{slot_name="open_finance_consent_outbox_v1"})
+          (
+            absent(pg_replication_slots_retained_wal_bytes{slot_name="open_finance_consent_outbox_v1"})
+            and on ()
+            (count(last_over_time(kafka_connect_connector_status{connector="openfinance-consent-outbox-postgres"}[1h])) > 0)
+          )
         for: 10m
         labels:
           severity: critical

@@ -26,9 +26,12 @@ receivers:
         send_resolved: true
         max_alerts: 20
 
+# A critical alert inhibits the warnings of the same service and, for the
+# logical-slot alerts, of the same slot only: a page about one slot never hides
+# another slot's WAL warning. Alerts without slot_name match on service alone.
 inhibit_rules:
   - source_matchers:
       - severity="critical"
     target_matchers:
       - severity="warning"
-    equal: [service]
+    equal: [service, slot_name]

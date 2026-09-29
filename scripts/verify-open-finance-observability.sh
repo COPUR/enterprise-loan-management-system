@@ -5,13 +5,13 @@
 #    connector-definition guards, pinned gate images and the Flyway migration
 #    order of both compose stacks.
 # 2. Docker-backed evidence, always with `--pull never --network none`:
-#    promtool rule checks and rule unit tests, amtool check-config,
-#    alloy validate, `docker compose config` for both compose files (reads
-#    the files only), the Connect image tooling probe (sh and curl for the
-#    registration hook and the Helm test), the Open Finance Flyway scope
-#    probe, the DLT audit header constants probe, the Debezium Connect
-#    entrypoint probe, the replication-slot exporter scrape and the Connect
-#    JMX exporter scrape.
+#    promtool rule checks and rule unit tests, amtool check-config, the
+#    Alertmanager inhibition probe, alloy validate, `docker compose config`
+#    for both compose files (reads the files only), the Open Finance Flyway
+#    scope probe, the DLT audit header constants probe, the Connect image
+#    tooling probe (sh and curl for the registration hook and the Helm test),
+#    the Debezium Connect entrypoint probe, the replication-slot exporter
+#    scrape and the Connect JMX exporter scrape.
 #
 # Every failure is reported as "D<n>: <assertion>: <reason>". Docker evidence is
 # mandatory: when Docker or a pinned image is missing the gate FAILS. Only a
@@ -899,6 +899,27 @@ assertion("XD-13", "DLT audit principal") do |reasons|
   end
 end
 
+# XD-07 (HLD § 21.3: only page-worthy conditions page; deployment doc § 2 and
+# § 13.1; XD-04): the consent connector ships with its own rollout, so the
+# missing-slot page for its slot is scoped to that connector being registered,
+# with the connector and slot names of its committed definition. A bare
+# absent() on the consent slot would page permanently wherever the consent
+# connector is not yet registered.
+assertion("XD-07", "consent slot page scoped to the consent connector") do |reasons|
+  consent = JSON.parse(read(root, "services/openfinance-consent-authorization-service/deploy/debezium-connector.json"))
+  name = consent.fetch("name")
+  slot = consent.fetch("config").fetch("slot.name")
+  rules = YAML.safe_load(read(root, "monitoring/prometheus/rules/open-finance-alerts.yml")).fetch("groups").flat_map { |group| group["rules"] }
+  rule = rules.find { |entry| entry["alert"] == "PostgreSQLLogicalSlotMissing" }
+  next reasons << "no PostgreSQLLogicalSlotMissing rule" unless rule
+  expr = rule["expr"].to_s.gsub(/\s+/, " ")
+  scoped = Regexp.new(Regexp.escape("absent(pg_replication_slots_retained_wal_bytes{slot_name=\"#{slot}\"}) and on () " \
+                                    "(count(last_over_time(kafka_connect_connector_status{connector=\"#{name}\"}["))
+  reasons << "the #{slot} branch is not scoped to the registered connector #{name}: #{expr}" unless expr.match?(scoped)
+  unscoped = expr.scan(/absent\([^)]*slot_name="#{Regexp.escape(slot)}"[^)]*\)/).size
+  reasons << "the expression checks #{slot} #{unscoped} times; only the scoped branch may" unless unscoped == 1
+end
+
 if $failures.empty?
   puts "Static observability assertions passed."
 else
@@ -977,6 +998,73 @@ if [[ "${docker_evidence}" == "true" ]]; then
     --entrypoint amtool "${ALERTMANAGER_IMAGE}" \
     check-config /alertmanager-config/alertmanager.yml; then
     echo "GATE: amtool check-config failed" >&2
+    status=1
+  fi
+
+  echo "==> Alertmanager inhibition probe"
+  # XD-07 (HLD § 21.3): the reference Alertmanager, without a network, receives
+  # alerts through amtool. A critical slot alert must not suppress another
+  # slot's WAL warning, it must still suppress its own slot's warning, and a
+  # critical alert without slot_name still suppresses a warning of its service.
+  inhibit_container="open-finance-gate-alertmanager-$$-${RANDOM}"
+  GATE_CONTAINERS+=("${inhibit_container}")
+  inhibit_status=0
+  amtool_gate() {
+    docker exec "${inhibit_container}" amtool --alertmanager.url=http://127.0.0.1:9093 "$@"
+  }
+  if ! docker run -d --pull never --network none --name "${inhibit_container}" \
+    --read-only --tmpfs /alertmanager --cap-drop ALL --security-opt no-new-privileges \
+    --mount "type=bind,source=${ROOT_DIR}/monitoring/alertmanager/alertmanager.yml,target=/etc/alertmanager/alertmanager.yml,readonly" \
+    "${ALERTMANAGER_IMAGE}" --config.file=/etc/alertmanager/alertmanager.yml \
+    --storage.path=/alertmanager --cluster.listen-address= >/dev/null; then
+    inhibit_status=1
+  else
+    for _ in $(seq 1 30); do
+      amtool_gate config show >/dev/null 2>&1 && break
+      sleep 1
+    done
+    (
+      set -e
+      amtool_gate alert add PostgreSQLLogicalSlotMissing severity=critical service=postgres slot_name=open_finance_consent_outbox_v1
+      amtool_gate alert add PostgreSQLLogicalSlotWalRetentionWarning severity=warning service=postgres slot_name=open_finance_outbox_v1
+      amtool_gate alert add PostgreSQLLogicalSlotWalRetentionHigh severity=critical service=postgres slot_name=open_finance_payment_probe_v1
+      amtool_gate alert add PostgreSQLLogicalSlotWalRetentionWarning severity=warning service=postgres slot_name=open_finance_payment_probe_v1
+      amtool_gate alert add OpenFinanceConnectorTaskNotRunning severity=critical service=debezium connector=gate-probe
+      amtool_gate alert add GateProbeDebeziumWarning severity=warning service=debezium
+    ) >/dev/null || inhibit_status=1
+    if [[ "${inhibit_status}" -eq 0 ]]; then
+      sleep 2
+      amtool_gate alert query --active --inhibited -o extended >"${WORK_DIR}/inhibition.txt" 2>&1 || inhibit_status=1
+      ruby - "${WORK_DIR}/inhibition.txt" <<'RUBY' || inhibit_status=1
+rows = File.readlines(ARGV.first).drop(1).map do |line|
+  labels = line.scan(/([a-z_]+)="([^"]*)"/).to_h
+  [labels, line.split.last]
+end
+state = lambda do |alertname, slot|
+  row = rows.find { |labels, _| labels["alertname"] == alertname && labels["slot_name"] == slot }
+  row && row.last
+end
+failures = []
+{
+  ["PostgreSQLLogicalSlotWalRetentionWarning", "open_finance_outbox_v1"] => "active",
+  ["PostgreSQLLogicalSlotWalRetentionWarning", "open_finance_payment_probe_v1"] => "suppressed",
+  ["GateProbeDebeziumWarning", nil] => "suppressed",
+  ["PostgreSQLLogicalSlotMissing", "open_finance_consent_outbox_v1"] => "active"
+}.each do |(alertname, slot), expected|
+  actual = state.call(alertname, slot)
+  failures << "#{alertname} #{slot || '(no slot)'} is #{actual.inspect}, expected #{expected}" unless actual == expected
+end
+if failures.empty?
+  puts "Alertmanager inhibition probe assertions passed."
+else
+  failures.each { |failure| warn "XD-07: inhibition probe: #{failure}" }
+  exit 1
+end
+RUBY
+    fi
+  fi
+  if [[ "${inhibit_status}" -ne 0 ]]; then
+    echo "XD-07: inhibition probe: the reference Alertmanager inhibits across slots or not at all" >&2
     status=1
   fi
 
