@@ -39,16 +39,75 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// Legacy loan-management monolith suites (declared package com.loanmanagement.*) were moved under this test tree in
+// 71fbcb44 without their production code, so they cannot compile here. Only these directories are excluded, until the
+// suites are migrated or deleted in approved cleanup work (REPOSITORY_STRUCTURE_POLICY.md). Every other test source,
+// including the domain, application and Application suites, compiles and runs; verifyTestSourceScope proves it.
+def legacyMonolithTestDirectories = [
+        'ai', 'analytics', 'architecture', 'banking', 'customer', 'events', 'java21',
+        'loan', 'openbanking', 'payment', 'performance', 'security', 'shared'
+]
+
 sourceSets {
     test {
         java {
-            // Restrict compile/test scope to active banking-metadata bounded-context suites.
-            include 'com/enterprise/openfinance/bankingmetadata/infrastructure/**'
+            legacyMonolithTestDirectories.each { directory ->
+                exclude "com/enterprise/openfinance/bankingmetadata/${directory}/**"
+            }
         }
     }
 }
 
+// Fitness function for the test source scope (hexagonal-hld-compliance-checklist.md § 6: unit, integration and
+// e2e/UAT suites across domain/application/infrastructure). A test source that declares a banking-metadata package
+// must be compiled and run, and a source that declares any other package must not be, so a source-set filter can
+// never again drop the domain or application suites without failing the build.
+def boundedContextTestPackage = 'com.enterprise.openfinance.bankingmetadata'
+def verifyTestSourceScope = tasks.register('verifyTestSourceScope') {
+    group = 'verification'
+    description = 'Fails when a banking-metadata test source is left out of the test source set, or another package is compiled into it.'
+    def projectDirectory = layout.projectDirectory.asFile.canonicalFile
+    def allTestSources = files(sourceSets.test.java.srcDirs.collect { directory -> fileTree(directory) { include '**/*.java' } })
+    def compiledTestSources = sourceSets.test.java.matching { include '**/*.java' }
+    inputs.files(allTestSources).withPropertyName('allTestSources')
+    doLast {
+        def declaredPackage = { File source ->
+            source.readLines().findResult { line ->
+                def match = line =~ /^\s*package\s+([\w.]+)\s*;/
+                match.find() ? match.group(1) : null
+            } ?: '<default package>'
+        }
+        def ownedByBoundedContext = { File source ->
+            def name = declaredPackage(source)
+            name == boundedContextTestPackage || name.startsWith(boundedContextTestPackage + '.')
+        }
+        def describe = { File source -> "${projectDirectory.toPath().relativize(source.toPath())} (package ${declaredPackage(source)})" }
+        def compiled = compiledTestSources.files.collect { it.canonicalFile } as Set
+        def owned = allTestSources.files.collect { it.canonicalFile }.findAll(ownedByBoundedContext) as Set
+        def leftOut = (owned - compiled).sort()
+        def foreign = compiled.findAll { !ownedByBoundedContext(it) }.sort()
+        if (compiled.isEmpty() || leftOut || foreign) {
+            def report = new StringBuilder('Test source scope violated.')
+            if (compiled.isEmpty()) {
+                report.append('\nNo test sources are compiled.')
+            }
+            if (leftOut) {
+                report.append("\n${leftOut.size()} ${boundedContextTestPackage} test sources are left out of the test source set:")
+                leftOut.each { report.append('\n  ').append(describe(it)) }
+            }
+            if (foreign) {
+                report.append("\n${foreign.size()} test sources outside ${boundedContextTestPackage} are compiled:")
+                foreign.each { report.append('\n  ').append(describe(it)) }
+            }
+            throw new GradleException(report.toString())
+        }
+        logger.lifecycle("Test source scope: ${compiled.size()} ${boundedContextTestPackage} test sources compiled; " +
+                "${allTestSources.files.size() - compiled.size()} legacy sources excluded.")
+    }
+}
+
 test {
+    dependsOn verifyTestSourceScope
     useJUnitPlatform()
 }
 
