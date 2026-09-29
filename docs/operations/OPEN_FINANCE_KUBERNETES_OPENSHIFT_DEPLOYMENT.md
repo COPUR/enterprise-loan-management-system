@@ -118,7 +118,7 @@ networkPolicy:
 Required environment values (XD-08, XD-12). The chart has no default for either, and the values schema and the templates both reject a missing or invalid value, so the render fails closed:
 
 - `tenant.id` is the deployment-configured tenant, rendered as `OPF_TENANT_ID` (pattern `^[A-Za-z0-9._:-]{1,120}$`). The provider stamps it on every outbox event and rejects a request whose `X-Tenant-ID` differs.
-- `funds.reservationMode` is `unavailable` or `simulator`, rendered as `OPF_FUNDS_RESERVATION_MODE`. The chart rejects `simulator` when `global.environment` is `production`, `prod` or `prd`. Production uses `unavailable` until a core-banking ACL adapter is specified: immediate payments then return HTTP 503 and nothing is persisted, while future-dated and rejected payments are unaffected.
+- `funds.reservationMode` is `unavailable` or `simulator`, rendered as `OPF_FUNDS_RESERVATION_MODE`. The simulator is sandbox-only (XD-12): the chart renders it only when `global.environment`, trimmed and lowercased, is `local`, `dev`, `test`, `ci` or `sandbox`, optionally followed by `-<suffix>` tokens, and no token is `prod`, `prd`, `production`, `live`, `dr` or `preprod`. Every other name is production-like and fails closed, including DR and regional names such as `prod-dr` or `production-uae`, `staging`, `uat` and any unknown name. Production-like environments use `unavailable` until a core-banking ACL adapter is specified: immediate payments then return HTTP 503 and nothing is persisted, while future-dated and rejected payments are unaffected.
 
 ```yaml
 tenant:

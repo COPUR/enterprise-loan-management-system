@@ -104,8 +104,25 @@ can be skipped.
 {{- end -}}
 
 {{/*
+Environment class (K8S-04; XD-12 "sandbox only"; implementation plan, Data
+parity). An allow-list, not a deny-list: global.environment is sandbox-class
+only when, trimmed and lowercased, it is local, dev, test, ci or sandbox with
+optional -<suffix> tokens, and no token is a production word (prod, prd,
+production, live, dr, preprod). Every other name, including DR, regional,
+staging and unknown names, is production-like, so a new environment name fails
+closed. Returns "true" for a sandbox-class environment, otherwise "". Keep it
+identical in both charts (the k8s gate compares the bodies).
+*/}}
+{{- define "open-finance-provider.sandboxEnvironment" -}}
+{{- $environment := .Values.global.environment | default "" | toString | trim | lower -}}
+{{- if and (regexMatch "^(local|dev|test|ci|sandbox)(-[a-z0-9]+)*$" $environment) (not (regexMatch "(^|-)(prod|prd|production|live|dr|preprod)(-|$)" $environment)) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
 Funds reservation posture (XD-12), rendered as OPF_FUNDS_RESERVATION_MODE. The
-simulator never renders for a production environment (implementation plan,
+simulator renders only for a sandbox-class environment (implementation plan,
 Data parity: no in-memory adapters in production profiles).
 */}}
 {{- define "open-finance-provider.fundsReservationMode" -}}
@@ -113,9 +130,8 @@ Data parity: no in-memory adapters in production profiles).
 {{- if not (has $mode (list "unavailable" "simulator")) -}}
 {{- fail (printf "funds.reservationMode %q must be unavailable or simulator (XD-12)" $mode) -}}
 {{- end -}}
-{{- $environment := .Values.global.environment | default "" | toString | trim -}}
-{{- if and (eq $mode "simulator") (has (lower $environment) (list "production" "prod" "prd")) -}}
-{{- fail (printf "funds.reservationMode=simulator is not allowed when global.environment is %s; production uses unavailable (XD-12)" $environment) -}}
+{{- if and (eq $mode "simulator") (not (include "open-finance-provider.sandboxEnvironment" .)) -}}
+{{- fail (printf "funds.reservationMode=simulator is not allowed when global.environment is %q: the simulator is sandbox-only (local, dev, test, ci or sandbox, optionally with -<suffix>), and every other environment uses unavailable (XD-12)" (.Values.global.environment | default "" | toString)) -}}
 {{- end -}}
 {{- $mode -}}
 {{- end -}}

@@ -120,9 +120,11 @@ tenant:
   id: ""
 
 # Funds reservation posture (XD-12), rendered as OPF_FUNDS_RESERVATION_MODE.
-# Required: unavailable or simulator. The chart rejects simulator when
-# global.environment is production, prod or prd; production uses unavailable
-# until a core-banking ACL adapter is specified.
+# Required: unavailable or simulator. The simulator renders only for a
+# sandbox-class global.environment (local, dev, test, ci or sandbox, optionally
+# with -<suffix>, and no prod, prd, production, live, dr or preprod token);
+# every other environment, including DR, regional, staging and unknown names,
+# uses unavailable until a core-banking ACL adapter is specified.
 funds:
   reservationMode: ""
 

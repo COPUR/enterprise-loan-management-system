@@ -299,20 +299,34 @@ for bad_mode in "" "memory"; do
   expect_render_failure "D10" "funds mode: template rejects '${bad_mode}'" "$(funds_mode_rejected "${bad_mode}")" \
     --values "${VERIFY_VALUES}" --skip-schema-validation --set-string "funds.reservationMode=${bad_mode}"
 done
-for production_environment in production prod prd PROD; do
-  expect_render_failure "D10" "funds mode: simulator rejected for ${production_environment}" \
-    "funds.reservationMode=simulator is not allowed when global.environment is ${production_environment}; production uses unavailable (XD-12)" \
+# K8S-04 (XD-12 "sandbox only"; implementation plan, Data parity): the
+# simulator renders only for an allow-listed sandbox-class environment, local,
+# dev, test, ci or sandbox with optional -<suffix> tokens and no production
+# token (prod, prd, production, live, dr, preprod). Every other name, including
+# DR, regional, staging and unknown names, is production-like and fails closed.
+simulator_rejected() {
+  printf 'funds.reservationMode=simulator is not allowed when global.environment is "%s": the simulator is sandbox-only (local, dev, test, ci or sandbox, optionally with -<suffix>), and every other environment uses unavailable (XD-12)' "$1"
+}
+PRODUCTION_LIKE_ENVIRONMENTS=(
+  production prod prd PROD " prod " prod-dr production-uae prod-ae live Production-DR preprod staging
+  uat dev-prod sandbox-live test-dr acme ""
+)
+for production_environment in "${PRODUCTION_LIKE_ENVIRONMENTS[@]}"; do
+  expect_render_failure "K8S-04" "funds mode: simulator rejected for '${production_environment}'" \
+    "$(simulator_rejected "${production_environment}")" \
     --values "${VERIFY_VALUES}" --set-string "global.environment=${production_environment}" \
     --set-string funds.reservationMode=simulator
 done
-# The guard is scoped to production: a sandbox environment may use the simulator.
-if ! sandbox_render="$(helm template open-finance-under-test "${CHART}" --namespace open-finance \
-  --values "${VERIFY_VALUES}" --set-string global.environment=sandbox \
-  --set-string funds.reservationMode=simulator 2>&1)"; then
-  GATE_FAILURES+=("D10: funds mode: simulator does not render for global.environment=sandbox")
-elif ! grep -A1 -- '- name: OPF_FUNDS_RESERVATION_MODE' <<<"${sandbox_render}" | grep -Fq 'value: "simulator"'; then
-  GATE_FAILURES+=("D10: funds mode: the sandbox render does not set OPF_FUNDS_RESERVATION_MODE to simulator")
-fi
+# The guard is scoped to sandbox-class environments: they may use the simulator.
+for sandbox_environment in sandbox local dev test ci dev-2 sandbox-eu " Sandbox "; do
+  if ! sandbox_render="$(helm template open-finance-under-test "${CHART}" --namespace open-finance \
+    --values "${VERIFY_VALUES}" --set-string "global.environment=${sandbox_environment}" \
+    --set-string funds.reservationMode=simulator 2>&1)"; then
+    GATE_FAILURES+=("K8S-04: funds mode: simulator does not render for global.environment='${sandbox_environment}'")
+  elif ! grep -A1 -- '- name: OPF_FUNDS_RESERVATION_MODE' <<<"${sandbox_render}" | grep -Fq 'value: "simulator"'; then
+    GATE_FAILURES+=("K8S-04: funds mode: the '${sandbox_environment}' render does not set OPF_FUNDS_RESERVATION_MODE to simulator")
+  fi
+done
 
 # D8: Route and Ingress publish only the public API prefix in both charts. The
 # guard has no switch, so neither values-openshift.yaml nor a skipped schema
