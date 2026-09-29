@@ -967,6 +967,18 @@ DOCUMENTED_PREREQUISITES = [
     /^\s*paymentExecutionDlt:\n\s*retentionMs: 2592000000$/m, /Phase 1/, /Phase 2/,
     /open-finance-payment-execution-v1-dlt-audit/, /Never set `strimziTopics\.enabled=false`/
   ]],
+  # DLT-KEY (HLD § 14.2 and § 21.4): a replay keeps the event id, and
+  # event_dlt_audit keeps one row per event and consumer group with the first
+  # arrival's coordinates, so a replayed command that dead-letters again has no
+  # row at its own coordinates. The retention precondition and the triage look
+  # it up by the event id from its id header.
+  ["DLT-KEY", "repeat arrival lookup by event_id", DEPLOYMENT_GUIDE, "### 11.1 DLT Retention Change to 14 Days", true, [
+    /WHERE consumer_group = 'open-finance-payment-execution-v1'\s+AND event_id = :event_id;/, /`id` header/,
+    /repeat_arrival=true/, /repeat arrival, the outcome must postdate the replay/
+  ]],
+  ["DLT-KEY", "repeat arrival triage", OBSERVABILITY_RUNBOOK, "### DLT Triage", false, [
+    /repeat_arrival=true/, /adds no row/, /look it up by `event_id`/
+  ]],
   ["XD-23", "legacy outbox rows query", DEPLOYMENT_GUIDE, "### 11.2 Legacy Outbox Rows Before a Connector Redeploy", true, [
     Regexp.new(Regexp.escape(LEGACY_OUTBOX_QUERY).gsub("\\ ", "\\s+")), /quarantine/
   ]],

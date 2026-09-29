@@ -225,7 +225,7 @@ The service refuses to start when the connection budget is shorter than the conn
 
 `PaymentCommandsDeadLettered` pages on every new record in `openfinance.command.payment-execution.v1.dlt` (HLD § 21.3). It has two independent signals: the provider counter `open_finance_payment_execution_commands_total{outcome="dlt"}` and the DLT topic's end offset from kafka-exporter (`kafka_topic_partition_current_offset`). A restarted pod's first dead-lettered command therefore still pages.
 
-1. Query `open_finance.event_dlt_audit` by `event_id` or time range.
+1. Query `open_finance.event_dlt_audit` by `event_id` or time range. The listener's ERROR log `Payment execution command moved to DLT` carries the `event_id` and the record's Kafka coordinates. With `repeat_arrival=true`, it is a replayed command that dead-lettered again under its original event id. The table keeps one row per event id and consumer group, with the first arrival's coordinates and `observed_at`, so a repeat arrival adds no row and a time-range query misses it: look it up by `event_id` (deployment guide § 11.1 step 5).
 2. Search Loki for the same `event_id`; use the associated `traceId` to open Tempo.
 3. Inspect the DLT record headers and raw bytes in the restricted operations tool. Do not paste payloads into tickets or chat.
 4. Correct the contract, dependency, or data issue.
@@ -247,7 +247,7 @@ A group that never committed has no series at all, so only the first alert can p
 2. No group, or no members: check the provider logs for authorization failures of the audit listener, and confirm the READ grants on the DLT topic and on the audit group for the provider principal (deployment guide § 8.1 step 2).
 3. Members with lag: the listener retries a failed audit insert without limit (backoff capped at 60 seconds). Check PostgreSQL reachability, the `open_finance.event_dlt_audit` table and the Hikari pool metrics.
 4. If the backlog will not clear before the oldest DLT record reaches the retention, hold the DLT at 30 days with the release override `strimziTopics.topics.paymentExecutionDlt.retentionMs=2592000000` (deployment guide § 11.1, phase 1; never by disabling `strimziTopics`) and record the change. Never delete or skip DLT records, and never move the audit group's offsets past records without an audit row.
-5. When the lag is 0, confirm with the dead-letter evidence query (Reconciliation) that the records of the incident window have audit rows, then triage them (DLT Triage).
+5. When the lag is 0, confirm with the dead-letter evidence query (Reconciliation) that the records of the incident window have audit rows, then triage them (DLT Triage). A repeat arrival has no row of its own: look it up by `event_id` (DLT Triage step 1).
 
 ## Reconciliation
 
@@ -281,7 +281,7 @@ WHERE occurred_at >= :from AND occurred_at < :to
 ORDER BY occurred_at, id;
 ```
 
-Do not compare the three row counts as if they represented the same event population. Reconciliation joins require a defined event lineage and consumer contract. Kafka offset evidence and DLT state must be included before declaring a gap or a duplicate.
+Do not compare the three row counts as if they represented the same event population. Reconciliation joins require a defined event lineage and consumer contract. Kafka offset evidence and DLT state must be included before declaring a gap or a duplicate. The dead-letter rows are one per event id and consumer group, dated at the first DLT arrival: a replayed command that dead-letters again adds no row, so the DLT can hold more records than there are audit rows (DLT Triage step 1).
 
 ## Production Controls
 

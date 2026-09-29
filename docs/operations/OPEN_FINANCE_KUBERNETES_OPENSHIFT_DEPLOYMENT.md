@@ -384,7 +384,18 @@ Phase 2, prove the precondition, then lower:
      AND original_offset = :original_offset;
    ```
 
-6. Confirm that the governed audit system records a triage outcome (replayed, discarded with approval, or closed as a business rejection) for every `event_id` found in step 5 (observability runbook, DLT Triage step 6).
+   No row at these coordinates does not yet mean missing evidence. A replay keeps the original event id (HLD § 14.2), and `event_dlt_audit` keeps one row per event id and consumer group, with the coordinates and `observed_at` of the first arrival. A replayed command that dead-lettered again therefore has no row at its own coordinates: the DLT audit listener counted it and logged it at ERROR with `repeat_arrival=true`, and added no row. For such a record, also read its `id` header (the outbox event id, a UUID; strip enclosing JSON quotes), still never the value, and look the event up:
+
+   ```sql
+   SELECT event_id, original_topic, original_partition, original_offset, exception_type, observed_at
+   FROM open_finance.event_dlt_audit
+   WHERE consumer_group = 'open-finance-payment-execution-v1'
+     AND event_id = :event_id;
+   ```
+
+   A row at other coordinates is the first arrival of the same event. The record is a repeat arrival, and that row is its audit row. A record without an `id` header, or whose event has no row, has no audit evidence: handle it under step 8.
+
+6. Confirm that the governed audit system records a triage outcome (replayed, discarded with approval, or closed as a business rejection) for every `event_id` found in step 5 (observability runbook, DLT Triage step 6). For a repeat arrival, the outcome must postdate the replay that re-sent it: the first arrival's `replayed` outcome does not cover it.
 7. Only when steps 5 and 6 hold for every record, apply the 14-day retention: remove the phase 1 override and upgrade the release (`strimziTopics`), or use the platform's topic tooling:
 
    ```bash
