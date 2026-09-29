@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.kafka.annotation.EnableKafka;
+import org.springframework.kafka.config.KafkaListenerEndpoint;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
@@ -247,6 +248,28 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
         throw new IllegalStateException("Unsupported payment execution retry delay: " + properties.delay());
     }
 
+    /**
+     * Explicit consumer group per retry tier, instead of the framework-derived "<group>.retry-60000"
+     * and "<group>.retry-900000", so ACL grants and lag alerts can name every group the provider
+     * uses (HLD 18.2, 21.3). The framework DLT endpoint is never started (the byte-level audit
+     * listener reads the DLT under its own group) but is named consistently.
+     */
+    static String groupId(String mainGroup, DestinationTopic.Properties properties) {
+        if (properties.isMainEndpoint()) {
+            return mainGroup;
+        }
+        if (properties.isDltTopic()) {
+            return mainGroup + "-dlt";
+        }
+        if (properties.isRetryTopic() && properties.delay() == ONE_MINUTE_MILLIS) {
+            return mainGroup + "-retry-1m";
+        }
+        if (properties.isRetryTopic() && properties.delay() == FIFTEEN_MINUTES_MILLIS) {
+            return mainGroup + "-retry-15m";
+        }
+        throw new IllegalStateException("Unsupported payment execution retry delay: " + properties.delay());
+    }
+
     @Override
     protected RetryTopicComponentFactory createComponentFactory() {
         return new RetryTopicComponentFactory() {
@@ -258,6 +281,14 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
                     @Override
                     public String getTopicName(String topic) {
                         return PaymentExecutionKafkaConfiguration.topicName(topic, properties);
+                    }
+
+                    @Override
+                    public String getGroupId(KafkaListenerEndpoint endpoint) {
+                        String mainGroup = endpoint.getGroupId();
+                        return mainGroup == null
+                                ? super.getGroupId(endpoint)
+                                : PaymentExecutionKafkaConfiguration.groupId(mainGroup, properties);
                     }
                 };
             }

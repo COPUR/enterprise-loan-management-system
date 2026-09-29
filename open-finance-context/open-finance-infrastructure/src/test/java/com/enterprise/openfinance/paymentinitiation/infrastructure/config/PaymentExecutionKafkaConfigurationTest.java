@@ -203,6 +203,24 @@ class PaymentExecutionKafkaConfigurationTest {
     }
 
     @Test
+    void shouldGiveEachRetryTierAnExplicitConsumerGroup() {
+        DestinationTopic.Properties main = properties(true, false, false, 0);
+        DestinationTopic.Properties retryOneMinute = properties(false, true, false, 60_000);
+        DestinationTopic.Properties retryFifteenMinutes = properties(false, true, false, 900_000);
+        DestinationTopic.Properties dlt = properties(false, false, true, 0);
+
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", main)).isEqualTo("payment-group");
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", retryOneMinute))
+                .isEqualTo("payment-group-retry-1m");
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", retryFifteenMinutes))
+                .isEqualTo("payment-group-retry-15m");
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", dlt)).isEqualTo("payment-group-dlt");
+        assertThatThrownBy(() -> PaymentExecutionKafkaConfiguration.groupId(
+                "payment-group", properties(false, true, false, 5_000)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void shouldRejectInvalidConcurrencyAndUnknownDelay() {
         assertThatThrownBy(() -> PaymentExecutionKafkaConfiguration.effectiveConcurrency(0, 12))
                 .isInstanceOf(IllegalArgumentException.class);

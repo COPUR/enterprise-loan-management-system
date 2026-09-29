@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
@@ -104,6 +105,9 @@ class PaymentExecutionRetryRoutingIntegrationTest {
     @Autowired
     private PaymentExecutionUseCase paymentExecution;
 
+    @Autowired
+    private KafkaListenerEndpointRegistry listenerRegistry;
+
     @Test
     @Order(1)
     void poisonPillReachesDltAndIsAudited() throws Exception {
@@ -171,6 +175,27 @@ class PaymentExecutionRetryRoutingIntegrationTest {
                 .as("a business rejection is not retried blindly")
                 .isZero();
         assertThat(endOffset(MAIN + ".retry.15m")).isZero();
+    }
+
+    /**
+     * KE-04: the retry tiers consume under explicit, documented group ids, so the section 8.1 ACL
+     * grants and the consumer-lag alerts can name them; the framework would otherwise derive
+     * "<group>.retry-60000" and "<group>.retry-900000". The framework DLT container is never started.
+     */
+    @Test
+    @Order(4)
+    void retryTiersConsumeUnderExplicitGroupIds() {
+        List<String> groupIds = listenerRegistry.getListenerContainers().stream()
+                .map(container -> container.getGroupId())
+                .toList();
+
+        assertThat(groupIds).containsExactlyInAnyOrder(
+                GROUP,
+                GROUP + "-retry-1m",
+                GROUP + "-retry-15m",
+                GROUP + "-dlt",
+                "open-finance-payment-execution-v1-dlt-audit"
+        );
     }
 
     private static String utf8(Headers headers, String name) {
