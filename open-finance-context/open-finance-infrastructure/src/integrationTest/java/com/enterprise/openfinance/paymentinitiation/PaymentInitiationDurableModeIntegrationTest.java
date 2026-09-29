@@ -125,6 +125,26 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
     abstract Class<? extends PaymentTransactionPort> expectedPaymentAdapter();
 
     /**
+     * DB-01, UAE-C05: payment_transaction.amount is NUMERIC(19,4) and authoritative (HLD 7.1). An
+     * amount the column would round, or cannot hold, is rejected with 400 before anything is written.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"1.23456", "0.00001", "1E+16"})
+    void shouldRejectAnAmountTheAuthoritativeColumnCannotHoldExactlyWith400AndPersistNothing(String amount)
+            throws Exception {
+        String idempotencyKey = "KEY-AMOUNT-" + UUID.randomUUID();
+        int outboxBefore = count("open_finance.event_outbox");
+
+        mockMvc().perform(apiPayment(idempotencyKey, amount))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        assertThat(rows("open_finance.payment_transaction", "idempotency_key", idempotencyKey)).isZero();
+        assertThat(rows("open_finance.payment_idempotency", "idempotency_key", idempotencyKey)).isZero();
+        assertThat(count("open_finance.event_outbox")).isEqualTo(outboxBefore);
+    }
+
+    /**
      * DB-01, UAE-C05: the published PaymentSubmitted amount equals the authoritative NUMERIC(19,4) row
      * numerically (HLD 7.1, 17), including the 19-significant-digit maximum and the XD-02 golden value.
      */
@@ -366,6 +386,10 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
                 String.class,
                 paymentId
         );
+    }
+
+    private int count(String table) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
     }
 
     private static SubmitPaymentCommand command(String idempotencyKey, String rawPayload, LocalDate executionDate) {

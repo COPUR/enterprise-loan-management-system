@@ -105,12 +105,21 @@ public record PaymentRequest(
             @JsonProperty("Currency")
             @NotBlank String currency
     ) {
+        /**
+         * A plain decimal only: the published fact never carries exponent notation (XD-01), so the
+         * API does not accept it either. Scale and magnitude are bounded by PaymentInitiation.
+         */
         public BigDecimal asBigDecimal() {
+            BigDecimal parsed;
             try {
-                return new BigDecimal(amount);
+                parsed = new BigDecimal(amount);
             } catch (NumberFormatException exception) {
                 throw new IllegalArgumentException("InstructedAmount.Amount must be a valid decimal");
             }
+            if (amount.indexOf('e') >= 0 || amount.indexOf('E') >= 0) {
+                throw new IllegalArgumentException("InstructedAmount.Amount must be a plain decimal without an exponent");
+            }
+            return parsed;
         }
     }
 
