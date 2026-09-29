@@ -84,7 +84,8 @@ class RedisCorporateCacheAdapterTest {
 
         CorporateCacheProperties properties = properties();
         Clock clock = Clock.fixed(Instant.parse("2026-02-10T10:00:00Z"), ZoneOffset.UTC);
-        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties, clock, registry);
+        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(
+                redisTemplate, objectMapper(), properties, clock, registry, new UnservedReadMarker());
 
         CorporateAccountListResult payload = new CorporateAccountListResult(List.of(), false);
         adapter.putAccounts("key-1", payload, Instant.parse("2026-02-10T10:00:30Z"));
@@ -114,7 +115,8 @@ class RedisCorporateCacheAdapterTest {
                 objectMapper(),
                 properties(),
                 Clock.systemUTC(),
-                registry
+                registry,
+                new UnservedReadMarker()
         );
 
         assertThat(adapter.getAccounts("missing", Instant.now())).isEmpty();
@@ -130,7 +132,8 @@ class RedisCorporateCacheAdapterTest {
 
         CorporateCacheProperties properties = properties();
         Clock clock = Clock.fixed(Instant.parse("2026-02-10T10:00:00Z"), ZoneOffset.UTC);
-        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties, clock, registry);
+        RedisCorporateCacheAdapter adapter = new RedisCorporateCacheAdapter(
+                redisTemplate, objectMapper(), properties, clock, registry, new UnservedReadMarker());
 
         CorporatePagedResult<CorporateTransactionSnapshot> payload = new CorporatePagedResult<>(
                 List.of(new CorporateTransactionSnapshot(
@@ -389,7 +392,8 @@ class RedisCorporateCacheAdapterTest {
         ObjectMapper failingMapper = mock(ObjectMapper.class);
         when(failingMapper.writeValueAsString(any())).thenThrow(new SimulatedJacksonException());
         RedisCorporateCacheAdapter adapter =
-                new RedisCorporateCacheAdapter(redisTemplate, failingMapper, properties(), FIXED_CLOCK, registry);
+                new RedisCorporateCacheAdapter(redisTemplate, failingMapper, properties(), FIXED_CLOCK, registry,
+                        new UnservedReadMarker());
         CorporateAccountListResult payload = new CorporateAccountListResult(List.of(), false);
 
         assertThatCode(() -> adapter.putAccounts("key-1", payload, Instant.now(FIXED_CLOCK).plusSeconds(30)))
@@ -399,7 +403,8 @@ class RedisCorporateCacheAdapterTest {
     }
 
     private RedisCorporateCacheAdapter adapter(StringRedisTemplate redisTemplate, Clock clock) {
-        return new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties(), clock, registry);
+        return new RedisCorporateCacheAdapter(redisTemplate, objectMapper(), properties(), clock, registry,
+                new UnservedReadMarker());
     }
 
     private double fallbackCount(String cache, String operation, String reason) {

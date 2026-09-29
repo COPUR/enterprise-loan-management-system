@@ -27,10 +27,10 @@ import java.util.Optional;
  * unreadable entry is a miss.
  * <p>
  * The fallback handling (XD-18 metric, log hygiene, miss on failure, skipped write after an unserved read; in this
- * service partly in {@link CacheFallbackRecorder}, shared with the ETag cache) is replicated in the three
- * account-information services on purpose: they are independently deployable Boot 4 builds, and no shared Boot 4
- * library exists. Revisit when a fourth service needs the same handling or a shared Boot 4 platform library is
- * introduced; until then, apply a change to all three copies.
+ * service partly in {@link CacheFallbackRecorder} and {@link UnservedReadMarker}, shared with the ETag cache) is
+ * replicated in the three account-information services on purpose: they are independently deployable Boot 4 builds,
+ * and no shared Boot 4 library exists. Revisit when a fourth service needs the same handling or a shared Boot 4
+ * platform library is introduced; until then, apply a change to all three copies.
  */
 @Component
 @ConditionalOnProperty(prefix = "openfinance.businessfinancialdata.cache", name = "mode", havingValue = "redis", matchIfMissing = true)
@@ -48,21 +48,24 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
     private final Clock clock;
     private final CacheFallbackRecorder fallbacks;
     /**
-     * The key whose read on this thread Redis could not serve (timeout or error). The write that follows that read in
-     * the same request is skipped, so a miss during a Redis outage costs one bounded timeout, not two (HLD 15.3).
+     * Shared with the transactions ETag cache: a read Redis could not serve skips the page write for its key and the
+     * ETag write that follow it in the same request, so a miss during a Redis stall costs one bounded timeout
+     * (HLD 15.3).
      */
-    private final ThreadLocal<String> unservedReadKey = new ThreadLocal<>();
+    private final UnservedReadMarker unservedReads;
 
     public RedisCorporateCacheAdapter(StringRedisTemplate redisTemplate,
                                       ObjectMapper objectMapper,
                                       CorporateCacheProperties properties,
                                       Clock corporateTreasuryClock,
-                                      MeterRegistry meterRegistry) {
+                                      MeterRegistry meterRegistry,
+                                      UnservedReadMarker unservedReads) {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.properties = properties;
         this.clock = corporateTreasuryClock;
         this.fallbacks = new CacheFallbackRecorder(meterRegistry, corporateTreasuryClock, LOGGER);
+        this.unservedReads = unservedReads;
     }
 
     @Override
@@ -107,14 +110,14 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
 
     private <T> Optional<T> get(String namespace, String key, JavaType targetType) {
         String cacheKey = composeKey(namespace, key);
-        unservedReadKey.remove();
+        unservedReads.readStarted();
         String payload;
         try {
             payload = redisTemplate.opsForValue().get(cacheKey);
         } catch (DataAccessException exception) {
             // Redis unavailable or slow: a miss without eviction, answered by the read model (HLD 15.3, 19.2).
             fallbacks.redisFailure(namespace, CacheFallbackRecorder.OPERATION_READ, exception);
-            unservedReadKey.set(cacheKey);
+            unservedReads.readUnserved(cacheKey);
             return Optional.empty();
         }
         if (payload == null || payload.isBlank()) {
@@ -150,7 +153,7 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
 
     private <T> void put(String namespace, String key, T value, Instant expiresAt) {
         String cacheKey = composeKey(namespace, key);
-        if (followsUnservedRead(cacheKey)) {
+        if (unservedReads.isUnserved(cacheKey)) {
             return;
         }
         Duration ttl = Duration.between(Instant.now(clock), expiresAt);
@@ -171,15 +174,6 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
             // Cache writes are best-effort: count the failure and continue (HLD 15.3).
             fallbacks.redisFailure(namespace, CacheFallbackRecorder.OPERATION_WRITE, exception);
         }
-    }
-
-    private boolean followsUnservedRead(String cacheKey) {
-        String unserved = unservedReadKey.get();
-        if (unserved == null) {
-            return false;
-        }
-        unservedReadKey.remove();
-        return unserved.equals(cacheKey);
     }
 
     private String composeKey(String namespace, String key) {

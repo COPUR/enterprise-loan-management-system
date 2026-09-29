@@ -86,7 +86,8 @@ class RedisCorporateCacheFallbackTest {
                 JsonMapper.builder().findAndAddModules().build(),
                 new CorporateCacheProperties(),
                 clock,
-                registry
+                registry,
+                new UnservedReadMarker()
         );
         service = new CorporateTreasuryService(
                 consentPort,

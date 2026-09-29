@@ -6,6 +6,7 @@ import com.enterprise.openfinance.businessfinancialdata.domain.model.CorporateAc
 import com.enterprise.openfinance.businessfinancialdata.domain.port.in.CorporateTreasuryUseCase;
 import com.enterprise.openfinance.businessfinancialdata.domain.port.out.CorporateCachePort;
 import com.enterprise.openfinance.businessfinancialdata.domain.query.ListCorporateAccountsQuery;
+import com.enterprise.openfinance.businessfinancialdata.infrastructure.security.SecurityTestTokenFactory;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
@@ -15,10 +16,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -31,6 +36,8 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Behaviour of the packaged Redis budgets on a real Redis (HLD § 15.3 "bounded timeout and fall back", § 23.1 Redis
@@ -56,6 +63,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         }
 )
 @ActiveProfiles("test")
+@AutoConfigureMockMvc
 class RedisBudgetContainerIntegrationTest {
 
     /** Longer than the 100 ms command budget, well inside the 1 s connection budget. */
@@ -63,6 +71,7 @@ class RedisBudgetContainerIntegrationTest {
     /** A stalled command must end near the command budget, far below the 1 s connection budget. */
     private static final Duration MISS_WITHIN_COMMAND_BUDGET = Duration.ofMillis(600);
     private static final String FALLBACK_METRIC = "openfinance_cache_fallback_total";
+    private static final String TRANSACTIONS_PATH = "/open-finance/v1/corporate/transactions";
 
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.2-alpine").withExposedPorts(6379);
@@ -103,6 +112,9 @@ class RedisBudgetContainerIntegrationTest {
 
     @Autowired
     private MeterRegistry meterRegistry;
+
+    @Autowired
+    private MockMvc mockMvc;
 
     @BeforeEach
     void startFromAColdConnection() {
@@ -165,6 +177,63 @@ class RedisBudgetContainerIntegrationTest {
         assertThat(elapsed).isLessThan(MISS_WITHIN_COMMAND_BUDGET);
         assertThat(fallbacks("read", "timeout") - timeoutsBefore).isEqualTo(1.0);
         assertThat(fallbacks("write", null) - writeFallbacksBefore).isZero();
+    }
+
+    /**
+     * A {@code /transactions} request issues two Redis commands on the request thread: the page read and the ETag
+     * write. When Redis stalls, the read times out and both the page write and the ETag write are skipped, so the whole
+     * request pays one bounded command timeout (HLD § 15.3, HLD ADR-007), and still answers 200 with a fresh ETag.
+     */
+    @Test
+    void shouldPayOneBoundedTimeoutPerTransactionsRequestWhenRedisStalls() throws Exception {
+        // Warm-up outside the stall: opens the Redis connection (slow handshake) and the web request path.
+        mockMvc.perform(transactionsRequest()).andExpect(status().isOk());
+        double timeoutsBefore = transactionsRequestFallbacks("timeout");
+        double errorsBefore = transactionsRequestFallbacks("redis_error");
+
+        MvcResult result;
+        Duration elapsed;
+        pauseRedis();
+        try {
+            long start = System.nanoTime();
+            result = mockMvc.perform(transactionsRequest()).andReturn();
+            elapsed = Duration.ofNanos(System.nanoTime() - start);
+        } finally {
+            unpauseRedis();
+        }
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(result.getResponse().getHeader("X-OF-Cache")).isEqualTo("MISS");
+        assertThat(result.getResponse().getHeader("ETag")).isNotBlank();
+        assertThat(elapsed).isLessThan(MISS_WITHIN_COMMAND_BUDGET);
+        assertThat(transactionsRequestFallbacks("timeout") - timeoutsBefore)
+                .as("Redis command timeouts across cache=transactions and cache=etag for one stalled request")
+                .isEqualTo(1.0);
+        assertThat(transactionsRequestFallbacks("redis_error") - errorsBefore).isZero();
+    }
+
+    /** Fallbacks with {@code reason} across the two caches a {@code /transactions} request uses. */
+    private double transactionsRequestFallbacks(String reason) {
+        return meterRegistry.find(FALLBACK_METRIC).tag("reason", reason).counters().stream()
+                .filter(counter -> List.of("transactions", "etag").contains(counter.getId().getTag("cache")))
+                .mapToDouble(Counter::count)
+                .sum();
+    }
+
+    private static MockHttpServletRequestBuilder transactionsRequest() {
+        String accessToken = SecurityTestTokenFactory.accessToken("read_accounts read_balances read_transactions");
+        String dpopProof =
+                SecurityTestTokenFactory.dpopProof("GET", "http://localhost" + TRANSACTIONS_PATH, accessToken);
+        return get(TRANSACTIONS_PATH)
+                .queryParam("accountId", "ACC-M-001")
+                .queryParam("page", "1")
+                .queryParam("pageSize", "20")
+                .header("Authorization", "Bearer " + accessToken)
+                .header("DPoP", dpopProof)
+                .header("X-FAPI-Interaction-ID", "ix-redis-budget-transactions")
+                .header("x-fapi-financial-id", "TPP-001")
+                .header("X-Consent-ID", "CONS-TRSY-001")
+                .accept("application/json");
     }
 
     private double fallbacks(String operation, String reason) {

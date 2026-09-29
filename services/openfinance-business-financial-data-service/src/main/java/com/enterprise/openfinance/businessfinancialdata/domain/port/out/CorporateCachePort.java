@@ -16,8 +16,9 @@ import java.util.Optional;
  *     <li>{@code get*} returns {@link Optional#empty()} (a miss) when an entry is absent, expired or unreadable, or
  *     when the cache is unavailable; the caller then reads the authoritative read model and repopulates the cache.</li>
  *     <li>{@code put*} is best-effort: an entry that cannot be written is skipped, and so is the write that follows a
- *     {@code get*} for the same key that the cache could not serve, so a miss during an outage costs one bounded
- *     timeout.</li>
+ *     {@code get*} for the same key that the cache could not serve. A request that misses during an outage thus pays
+ *     one bounded timeout, in total: an implementation that shares the cache store with other request-path writes (in
+ *     this service, the transactions ETag write) skips those too after such a miss.</li>
  *     <li>Implementations must not throw for cache-side failures (serialization, connection, timeout).</li>
  * </ul>
  */
