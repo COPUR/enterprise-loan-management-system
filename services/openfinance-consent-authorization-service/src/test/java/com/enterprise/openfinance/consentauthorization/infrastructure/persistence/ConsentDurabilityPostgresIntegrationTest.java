@@ -411,6 +411,23 @@ class ConsentDurabilityPostgresIntegrationTest {
         assertThat(count("event_outbox")).isOne();
     }
 
+    /**
+     * The authorization-code check holds its share lock until the caller's transaction ends, so it refuses to run
+     * without one rather than taking and releasing the lock inside a transaction of its own.
+     */
+    @Test
+    void authorizationCodeCheckRefusesToRunOutsideTheCallersTransaction() {
+        Consent consent = authorizedConsent("CUST-MANDATORY-TX");
+        Set<String> scopes = Set.of("READACCOUNTS");
+
+        assertThatThrownBy(() -> consentManagement.canIssueAuthorizationCode(
+                consent.getConsentId(), "TPP-REGULATED", scopes))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        Boolean insideTransaction = transactions.execute(status -> consentManagement.canIssueAuthorizationCode(
+                consent.getConsentId(), "TPP-REGULATED", scopes));
+        assertThat(insideTransaction).isTrue();
+    }
+
     @Test
     void revokedConsentBlocksOutstandingAuthorizationCode() throws Exception {
         Consent consent = authorizedConsent("CUST-REVOKED-CODE");
