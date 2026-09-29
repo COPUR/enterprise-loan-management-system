@@ -119,6 +119,11 @@ public final class OpenFinanceContractPiiTransform<R extends ConnectRecord<R>>
     /**
      * Registers one quarantine counter per allow-listed contract, plus {@value #UNAPPROVED_CONTRACT}.
      * Connect adds its connector, task and transformation tags; the SMT adds only the contract.
+     *
+     * <p>The resulting JMX name, {@code kafka.connect:type=plugins,connector=..,task=..,transformation=..,contract=..}
+     * (JMX quotes a contract label that contains {@code :}), is what the canonical Connect JMX rules
+     * and the quarantine alert match (HLD 21.1, 21.3). QuarantineMetricJmxExportRuntimeTest pins it
+     * on the real Connect image; changing a tag breaks the export.</p>
      */
     @Override
     public void withPluginMetrics(PluginMetrics metrics) {

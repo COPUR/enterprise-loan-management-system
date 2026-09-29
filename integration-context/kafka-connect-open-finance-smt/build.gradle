@@ -125,7 +125,9 @@ testing {
         // Registers every committed connector definition on the real Connect image built from the
         // Dockerfile and the plugin jar, and fails when a secret the worker resolves (the PII hash
         // salt, the database password) appears in the container log, /kafka/logs or Connect REST
-        // (HLD 11.3, 11.5, 18.3). Needs Docker; it fails, never skips, without it.
+        // (HLD 11.3, 11.5, 18.3). It also walks an approved quarantine on that image and reads the
+        // drop counter over the worker's remote JMX, the jmx-exporter's path (XD-07, HLD 21.1, 21.5).
+        // Needs Docker; it fails, never skips, without it.
         connectRuntimeTest(JvmTestSuite) {
             useJUnitJupiter('5.10.5')
             dependencies {
@@ -141,6 +143,9 @@ testing {
                     inputs.file(tasks.named('jar').flatMap { it.archiveFile })
                             .withPropertyName('pluginJar')
                             .withPathSensitivity(PathSensitivity.NONE)
+                    inputs.dir(eventContracts)
+                            .withPropertyName('openFinanceEventContracts')
+                            .withPathSensitivity(PathSensitivity.RELATIVE)
                     inputs.file('Dockerfile')
                             .withPropertyName('connectImageDefinition')
                             .withPathSensitivity(PathSensitivity.RELATIVE)
