@@ -11,9 +11,18 @@ groups:
           summary: Open Finance provider is unavailable
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#provider-down
 
+      # A production-like funds posture answers immediate payments with a
+      # designed HTTP 503 (funds.reservationMode=unavailable, XD-12): nothing
+      # is persisted, and the TPP may retry. Each such 503 is counted by
+      # open_finance_funds_reservation_total{outcome="unavailable"} and is
+      # not an error, so it leaves the numerator. "or vector(0)" keeps real
+      # 5xx paging when that counter has no series.
       - alert: OpenFinanceApiErrorBudgetBurn
         expr: |
-          sum(rate(http_server_requests_seconds_count{job="open-finance-provider",status=~"5.."}[5m]))
+          clamp_min(
+            sum(rate(http_server_requests_seconds_count{job="open-finance-provider",status=~"5.."}[5m]))
+            - (sum(rate(open_finance_funds_reservation_total{job="open-finance-provider",outcome="unavailable"}[5m])) or vector(0)),
+            0)
           /
           clamp_min(sum(rate(http_server_requests_seconds_count{job="open-finance-provider"}[5m])), 0.001)
           > 0.02

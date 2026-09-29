@@ -469,6 +469,11 @@ jobs:
           jq --version
           docker version --format '{{.Server.Version}}'
 
+      # Strict chart lint, provider and services renders for Kubernetes and
+      # OpenShift, fail-closed guards and render assertions (no Docker needed).
+      - name: Kubernetes and OpenShift deployment gate
+        run: bash scripts/verify-open-finance-k8s-ocp.sh
+
       # SMT, Connect runtime and provider durability suites (integrationTest) and
       # every standalone service; each evidence suite must be executed by this run
       # with no skipped test (deployment doc section 12).

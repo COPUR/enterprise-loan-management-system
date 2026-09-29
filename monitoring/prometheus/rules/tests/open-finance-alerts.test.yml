@@ -26,6 +26,13 @@
 # group; a consumed retry tier with a command older than 20 minutes pages,
 # with or without committed offsets, and never without 20 minutes of history.
 #
+# API error budget (HLD § 21.3; XD-12; MIN-D-OPS): the 5xx ratio above 2
+# percent for 5 minutes pages, but the designed HTTP 503 of a production-like
+# funds posture (funds.reservationMode=unavailable: the reservation throws,
+# nothing is persisted) is not an error, so each 503 counted by
+# open_finance_funds_reservation_total{outcome="unavailable"} is subtracted
+# from the numerator. Real 5xx still page, with or without that counter.
+#
 # Read-cache fallback (HLD § 21.1, § 21.3 and ADR-007; XD-18; UAE-C39): Redis
 # errors and timeouts above 0.1 fallbacks per second per service and cache for
 # 10 minutes page; sustained deserialization or serialization failures open a
@@ -781,3 +788,62 @@ tests:
       - eval_time: 25m
         alertname: OpenFinanceConnectorRecordQuarantined
         exp_alerts: []
+
+  # Only designed 503s: 10 of 100 requests per second answer 503 because the
+  # funds reservation is unavailable by configuration (XD-12). No page.
+  - name: designed funds-unavailable 503s do not burn the error budget
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="open-finance-provider", method="POST", status="201", uri="/open-finance/v1/payments", outcome="SUCCESS"}'
+        values: '0+5400x20'
+      - series: 'http_server_requests_seconds_count{job="open-finance-provider", method="POST", status="503", uri="/open-finance/v1/payments", outcome="SERVER_ERROR"}'
+        values: '0+600x20'
+      - series: 'open_finance_funds_reservation_total{job="open-finance-provider", outcome="unavailable"}'
+        values: '0+600x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OpenFinanceApiErrorBudgetBurn
+        exp_alerts: []
+
+  # Designed 503s plus 5 real 500s per second: (15 - 10) / 100 = 5 percent.
+  - name: real 5xx next to designed 503s burn the error budget
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="open-finance-provider", method="POST", status="201", uri="/open-finance/v1/payments", outcome="SUCCESS"}'
+        values: '0+5100x20'
+      - series: 'http_server_requests_seconds_count{job="open-finance-provider", method="POST", status="503", uri="/open-finance/v1/payments", outcome="SERVER_ERROR"}'
+        values: '0+600x20'
+      - series: 'http_server_requests_seconds_count{job="open-finance-provider", method="GET", status="500", uri="/open-finance/v1/payments/{paymentId}", outcome="SERVER_ERROR"}'
+        values: '0+300x20'
+      - series: 'open_finance_funds_reservation_total{job="open-finance-provider", outcome="unavailable"}'
+        values: '0+600x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OpenFinanceApiErrorBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: open-finance-provider
+            exp_annotations:
+              summary: API 5xx ratio exceeds 2 percent
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#api-errors
+
+  # No funds counter at all (memory mode, or the series is not scraped): the
+  # 5xx ratio alone decides, so the subtraction never hides real errors.
+  - name: real 5xx page without a funds reservation series
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="open-finance-provider", method="POST", status="201", uri="/open-finance/v1/payments", outcome="SUCCESS"}'
+        values: '0+5700x20'
+      - series: 'http_server_requests_seconds_count{job="open-finance-provider", method="GET", status="500", uri="/open-finance/v1/payments/{paymentId}", outcome="SERVER_ERROR"}'
+        values: '0+300x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OpenFinanceApiErrorBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: open-finance-provider
+            exp_annotations:
+              summary: API 5xx ratio exceeds 2 percent
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#api-errors

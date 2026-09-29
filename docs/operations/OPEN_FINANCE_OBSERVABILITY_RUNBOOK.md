@@ -57,7 +57,9 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
 ### API Errors
 
-1. Open the API error-ratio panel and isolate the failing route and status.
+`OpenFinanceApiErrorBudgetBurn` pages when the provider's 5xx ratio stays above 2 percent for 5 minutes. A production-like funds posture (`funds.reservationMode=unavailable`, deployment guide § 5; XD-12) answers every immediate payment with a designed HTTP 503 `SERVICE_UNAVAILABLE` ("Funds reservation is temporarily unavailable"): nothing is persisted, and the TPP may retry with the same idempotency key. Those 503s are not errors. Each one is counted by `open_finance_funds_reservation_total{outcome="unavailable"}`, and the alert subtracts that rate from the 5xx numerator, so it pages only on the remaining 5xx.
+
+1. Open the API error-ratio panel and isolate the failing route and status. Compare the 503 rate on the payment route with `sum(rate(open_finance_funds_reservation_total{outcome="unavailable"}[5m]))`: when they match, the 503s are the designed funds posture, which the product owner changes (a core-banking ACL adapter), not the on-call engineer.
 2. Select an ECS log with a `traceId`, then open the linked Tempo trace.
 3. Check Hikari pending connections, Redis latency, and downstream HTTP spans.
 4. Escalate security failures without logging bearer tokens or request payloads.

@@ -195,7 +195,7 @@ The DLT retention rule of § 6 applies here as well: where the DLT ran at 30 day
 
 The workloads are compatible with `restricted-v2`: no fixed UID/GID, no privilege escalation, all capabilities dropped, runtime-default seccomp, read-only root filesystems, and writable `emptyDir` mounts only where needed. No privileged SCC is required.
 
-The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monitoring label and Route certificate model match the target cluster.
+The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monitoring label and Route certificate model match the target cluster. The provider ServiceMonitor relabels `job` to `open-finance-provider`, the job the provider alert rules and dashboards select (the local Prometheus scrape uses the same name); without it the Operator would name the job after the Service and the provider-down, API error-budget and Hikari alerts would never evaluate.
 
 ## 8. Database and Connector Sequence
 
@@ -425,7 +425,7 @@ The recreated topics start empty. The connectors resume from their stored source
 
 Deployment approval requires evidence links for every gate:
 
-- `scripts/verify-open-finance-k8s-ocp.sh`: strict chart lint, the Kubernetes and OpenShift renders of the provider and every standalone service, the fail-closed guards and the named render assertions.
+- `scripts/verify-open-finance-k8s-ocp.sh`: strict chart lint, the Kubernetes and OpenShift renders of the provider and every standalone service, the fail-closed guards and the named render assertions. The `Open Finance Production Gates` CI job runs it with Helm pinned to v4.2.4, the version the gate is verified with.
 - `scripts/verify-open-finance-observability.sh` with Docker, after the § 3 build. `CI=true` makes the Docker-backed evidence mandatory: compose parity, `promtool check rules` and the promtool rule unit tests, `amtool check-config`, `alloy validate`, the Connect image tooling probe, the Flyway scope probe (the provider bootJar's Flyway applies every migration to a `docker-compose.yml`-shaped database with a non-empty `public` schema), the Debezium entrypoint secret canary, the replication-slot exporter scrape and the Connect JMX exporter scrape.
 - `scripts/verify-open-finance-services.sh` with Docker and `CI=true`: the SMT contract, connector-chain and Connect runtime suites, the provider's Testcontainers durability suites (`:open-finance-context:open-finance-infrastructure:integrationTest`: outbox atomicity in JDBC and JPA mode, the idempotency binding and lock, retry routing and the DLT audit trail) and the standalone services' tests, coverage gates and jars. Every evidence suite runs with `--rerun`, and the gate fails when a report was not written by that run, records no test, or has a skipped Docker-backed test. The `Open Finance Production Gates` job of `.github/workflows/ci.yml` runs it on every pull request, and the provider's GitLab pipeline runs the durability suites with a Docker-in-Docker service.
 - kind evidence: the release installed on a kind cluster whose CNI enforces NetworkPolicy, showing that the Connect image starts under `runAsNonRoot` with its numeric USER, and that Connect REST and JMX are unreachable from unlabelled pods.

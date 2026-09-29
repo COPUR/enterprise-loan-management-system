@@ -1389,6 +1389,30 @@ assertion("K8S-03", "workloads under NetworkPolicy") do |reasons|
   end
 end
 
+# MIN-D-OPS (HLD § 21.3; deployment doc § 7): the provider alert rules and
+# dashboards select the job name of the local Prometheus scrape. The
+# Prometheus Operator names a ServiceMonitor job after the Service
+# (<release>-<chart>), so the provider endpoint relabels job to that name;
+# otherwise the provider-down, API error-budget and Hikari alerts never
+# evaluate on a chart deployment.
+assertion("MIN-D-OPS", "provider ServiceMonitor job matches the alert rules") do |reasons|
+  rules = YAML.safe_load(File.read(File.join(root_dir, "monitoring/prometheus/rules/open-finance-alerts.yml")))
+              .fetch("groups").flat_map { |group| group["rules"] }
+  provider_jobs = rules.flat_map { |rule| rule["expr"].to_s.scan(/\bjob="([^"]+)"/).flatten }.uniq
+                       .select { |job| job.include?("provider") }
+  next reasons << "no alert rule selects a provider job" if provider_jobs.empty?
+  reasons << "the alert rules select several provider jobs: #{provider_jobs.join(', ')}" if provider_jobs.size > 1
+  monitor = resource(PROVIDER_RENDERS["openshift"], "ServiceMonitor", FULLNAME)
+  next reasons << "the OpenShift render has no ServiceMonitor #{FULLNAME}" unless monitor
+  (monitor.dig("spec", "endpoints") || []).each do |endpoint|
+    relabeled = (endpoint["relabelings"] || []).select { |relabel| relabel["targetLabel"] == "job" }.map { |relabel| relabel["replacement"] }
+    unless relabeled == [provider_jobs.first]
+      reasons << "ServiceMonitor #{FULLNAME} endpoint #{endpoint['port']} sets job to #{relabeled.inspect}, " \
+                 "expected [#{provider_jobs.first.inspect}], the job every provider alert selects"
+    end
+  end
+end
+
 # DLT-RETENTION: the DLT hold override changes only the DLT's retention.ms,
 # to 30 days, and keeps every other KafkaTopic of the default render as it is.
 DLT_TOPIC = "openfinance.command.payment-execution.v1.dlt".freeze

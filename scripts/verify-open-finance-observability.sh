@@ -875,6 +875,11 @@ DOCUMENTED_PREREQUISITES = [
     /OPF_LOG_FILE/, /stdout/, /in-region/, /OTLP/, /Loki/, /remote-write/
   ]],
   ["XD-09", "runbook telemetry residency", OBSERVABILITY_RUNBOOK, "## Production Controls", false, [/in-region/, /stdout/]],
+  # MIN-D-OPS (HLD § 21.3; XD-12): the API error procedure explains the
+  # designed funds-unavailable 503 that the error-budget alert subtracts.
+  ["MIN-D-OPS", "designed 503 explained", OBSERVABILITY_RUNBOOK, "### API Errors", false, [
+    /designed HTTP 503/, /open_finance_funds_reservation_total\{outcome="unavailable"\}/, /funds\.reservationMode=unavailable/
+  ]],
   # REDIS-TIMEOUT (HLD § 15.3 and § 20): the read-cache fallback procedure
   # separates the command budget from the connection budget that also bounds
   # DNS, TCP, TLS and HELLO/AUTH, with the variables operators set.
@@ -1097,6 +1102,19 @@ assertion("TRC-BLK-1", "provider durability suites gated") do |reasons|
   bullet = section[%r{^- `scripts/verify-open-finance-services\.sh`[^\n]*}].to_s
   reasons << "#{DEPLOYMENT_GUIDE} § 12 does not list the provider durability suites under the services gate" unless
     bullet.include?("integrationTest") && bullet.include?("skipped")
+end
+
+# MIN-D-OPS (K8S-02; deployment doc § 12): the deployment gate runs in CI, on
+# the Helm version it is verified with, not only by hand; a floating Helm
+# changes lint and render behaviour under the gate.
+assertion("MIN-D-OPS", "deployment gate in CI") do |reasons|
+  jobs = ci_jobs_running(root, "scripts/verify-open-finance-k8s-ocp.sh")
+  next reasons << "no #{CI_WORKFLOW} job runs scripts/verify-open-finance-k8s-ocp.sh" if jobs.empty?
+  jobs.each do |name, job|
+    helm = (job["steps"] || []).find { |step| step["uses"].to_s.start_with?("azure/setup-helm@") }
+    version = helm && helm.dig("with", "version").to_s
+    reasons << "#{CI_WORKFLOW} job #{name} does not pin Helm to an exact vX.Y.Z version" unless version.to_s.match?(/\Av\d+\.\d+\.\d+\z/)
+  end
 end
 
 # XD-07 (HLD § 21.3: only page-worthy conditions page; deployment doc § 2 and
