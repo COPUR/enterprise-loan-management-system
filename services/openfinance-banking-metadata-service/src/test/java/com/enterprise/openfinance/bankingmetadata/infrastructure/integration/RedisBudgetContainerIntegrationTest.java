@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -38,7 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code application.yml}.
  */
 @Tag("integration")
-@Testcontainers(disabledWithoutDocker = true)
+@ExtendWith(RequireDockerInCi.class)
+@Testcontainers
 @SpringBootTest(
         classes = Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.MOCK,
