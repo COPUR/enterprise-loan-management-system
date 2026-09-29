@@ -11,6 +11,11 @@ public class CorporateCacheProperties {
     private Duration etagTtl = Duration.ofSeconds(30);
     private int maxEntries = 10_000;
     private String keyPrefix = "openfinance:businessfinancialdata";
+    /**
+     * Per-command Redis budget; a slower command is a cache miss (HLD 15.3, 20).
+     * See {@link CorporateRedisClientConfiguration}.
+     */
+    private Duration commandTimeout = Duration.ofMillis(100);
 
     public Duration getTtl() {
         return ttl;
@@ -42,5 +47,13 @@ public class CorporateCacheProperties {
 
     public void setKeyPrefix(String keyPrefix) {
         this.keyPrefix = keyPrefix;
+    }
+
+    public Duration getCommandTimeout() {
+        return commandTimeout;
+    }
+
+    public void setCommandTimeout(Duration commandTimeout) {
+        this.commandTimeout = commandTimeout;
     }
 }

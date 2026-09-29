@@ -38,9 +38,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -306,6 +308,55 @@ class RedisCorporateCacheAdapterTest {
         assertThat(adapter(redisTemplate, FIXED_CLOCK).getTransactions("tx-key", Instant.now(FIXED_CLOCK))).isEmpty();
         assertThat(fallbackCount("transactions", "read", "timeout")).isEqualTo(1.0);
         verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    void shouldSkipTheWriteThatFollowsAReadRedisCouldNotServe() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new QueryTimeoutException("simulated"));
+        RedisCorporateCacheAdapter adapter = adapter(redisTemplate, FIXED_CLOCK);
+
+        assertThat(adapter.getAccounts("key-1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putAccounts("key-1", new CorporateAccountListResult(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(fallbackCount("accounts", "read", "timeout")).isEqualTo(1.0);
+        assertThat(registry.find("openfinance_cache_fallback_total").tag("operation", "write").counters()).isEmpty();
+    }
+
+    @Test
+    void shouldSkipOnlyTheWriteForTheKeyWhoseReadFailed() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(BALANCES_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        RedisCorporateCacheAdapter adapter = adapter(redisTemplate, FIXED_CLOCK);
+        CorporateAccountListResult accounts = new CorporateAccountListResult(List.of(), false);
+
+        adapter.getBalances("key-1", Instant.now(FIXED_CLOCK));
+        adapter.putAccounts("key-1", accounts, Instant.now(FIXED_CLOCK).plusSeconds(30));
+        adapter.putAccounts("key-1", accounts, Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, times(2)).set(eq(ACCOUNTS_KEY), anyString(), eq(Duration.ofSeconds(30)));
+    }
+
+    @Test
+    void shouldNotCarryAFailedReadIntoTheNextRead() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY))
+                .thenThrow(new RedisConnectionFailureException("simulated outage"))
+                .thenReturn(null);
+        RedisCorporateCacheAdapter adapter = adapter(redisTemplate, FIXED_CLOCK);
+
+        adapter.getAccounts("key-1", Instant.now(FIXED_CLOCK));
+        assertThat(adapter.getAccounts("key-1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putAccounts("key-1", new CorporateAccountListResult(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations).set(eq(ACCOUNTS_KEY), anyString(), eq(Duration.ofSeconds(30)));
     }
 
     @Test

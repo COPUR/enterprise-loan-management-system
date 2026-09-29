@@ -53,6 +53,11 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
     private final Clock clock;
     private final MeterRegistry meterRegistry;
     private final ConcurrentMap<String, AtomicLong> lastWarningMillis = new ConcurrentHashMap<>();
+    /**
+     * The key whose read on this thread Redis could not serve (timeout or error). The write that follows that read in
+     * the same request is skipped, so a miss during a Redis outage costs one bounded timeout, not two (HLD 15.3).
+     */
+    private final ThreadLocal<String> unservedReadKey = new ThreadLocal<>();
 
     public RedisCorporateCacheAdapter(StringRedisTemplate redisTemplate,
                                       ObjectMapper objectMapper,
@@ -108,12 +113,14 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
 
     private <T> Optional<T> get(String namespace, String key, JavaType targetType) {
         String cacheKey = composeKey(namespace, key);
+        unservedReadKey.remove();
         String payload;
         try {
             payload = redisTemplate.opsForValue().get(cacheKey);
         } catch (DataAccessException exception) {
             // Redis unavailable or slow: a miss without eviction, answered by the read model (HLD 15.3, 19.2).
             recordFallback(namespace, OPERATION_READ, reasonFor(exception), exception.getClass().getSimpleName());
+            unservedReadKey.set(cacheKey);
             return Optional.empty();
         }
         if (payload == null || payload.isBlank()) {
@@ -170,6 +177,10 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
     }
 
     private <T> void put(String namespace, String key, T value, Instant expiresAt) {
+        String cacheKey = composeKey(namespace, key);
+        if (followsUnservedRead(cacheKey)) {
+            return;
+        }
         Duration ttl = Duration.between(Instant.now(clock), expiresAt);
         if (ttl.isNegative() || ttl.isZero()) {
             return;
@@ -182,11 +193,20 @@ public class RedisCorporateCacheAdapter implements CorporateCachePort {
             return;
         }
         try {
-            redisTemplate.opsForValue().set(composeKey(namespace, key), payload, ttl);
+            redisTemplate.opsForValue().set(cacheKey, payload, ttl);
         } catch (DataAccessException exception) {
             // Cache writes are best-effort: count the failure and continue (HLD 15.3).
             recordFallback(namespace, OPERATION_WRITE, reasonFor(exception), exception.getClass().getSimpleName());
         }
+    }
+
+    private boolean followsUnservedRead(String cacheKey) {
+        String unserved = unservedReadKey.get();
+        if (unserved == null) {
+            return false;
+        }
+        unservedReadKey.remove();
+        return unserved.equals(cacheKey);
     }
 
     private String composeKey(String namespace, String key) {

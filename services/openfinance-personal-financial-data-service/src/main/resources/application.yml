@@ -6,6 +6,8 @@ openfinance:
       mode: ${OPENFINANCE_PFD_CACHE_MODE:redis}
       ttl: ${OPENFINANCE_PFD_CACHE_TTL:30s}
       key-prefix: ${OPENFINANCE_PFD_CACHE_KEY_PREFIX:openfinance:personalfinancialdata}
+      # Command budget: a Redis command slower than this is a cache miss served by the read model (HLD 15.3, 20).
+      command-timeout: ${OPENFINANCE_PFD_REDIS_COMMAND_TIMEOUT:100ms}
     security:
       jwt-secret: ${OPENFINANCE_PFD_JWT_SECRET:RUNTIME_MANAGED__USE_SYSTEM_SECRETS_API}
       issuer: ${OPENFINANCE_PFD_JWT_ISSUER:}
@@ -24,8 +26,9 @@ spring:
   data:
     redis:
       url: ${OPENFINANCE_PFD_REDIS_URL:redis://localhost:6379}
-      # Bounded so a slow or unreachable Redis falls back to the read model quickly (HLD 15.3, ADR-007).
-      timeout: ${OPENFINANCE_PFD_REDIS_TIMEOUT:100ms}
+      # Connection budget, not the command budget: Lettuce also bounds connection initialization (DNS, TCP connect,
+      # TLS, HELLO/AUTH) by this timeout, so it must cover connect-timeout. Commands are bounded by cache.command-timeout.
+      timeout: ${OPENFINANCE_PFD_REDIS_CONNECTION_INIT_TIMEOUT:1s}
       connect-timeout: ${OPENFINANCE_PFD_REDIS_CONNECT_TIMEOUT:500ms}
 
 management:

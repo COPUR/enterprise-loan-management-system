@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -291,6 +292,49 @@ class RedisMetadataCacheAdapterTest {
         assertThat(adapter(FIXED_CLOCK).getAccount("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
         assertThat(fallbackCount("account", "read", "timeout")).isEqualTo(1.0);
         verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    void shouldSkipTheWriteThatFollowsAReadRedisCouldNotServe() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(PARTIES_KEY)).thenThrow(new QueryTimeoutException("simulated"));
+        RedisMetadataCacheAdapter adapter = adapter(FIXED_CLOCK);
+
+        assertThat(adapter.getParties("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putParties("consent:1", new MetadataListResult<>(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(fallbackCount("parties", "read", "timeout")).isEqualTo(1.0);
+        assertThat(registry.find("openfinance_cache_fallback_total").tag("operation", "write").counters()).isEmpty();
+    }
+
+    @Test
+    void shouldSkipOnlyTheWriteForTheKeyWhoseReadFailed() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNT_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        RedisMetadataCacheAdapter adapter = adapter(FIXED_CLOCK);
+        MetadataListResult<PartyMetadata> parties = new MetadataListResult<>(List.of(), false);
+
+        adapter.getAccount("consent:1", Instant.now(FIXED_CLOCK));
+        adapter.putParties("consent:1", parties, Instant.now(FIXED_CLOCK).plusSeconds(30));
+        adapter.putParties("consent:1", parties, Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, times(2)).set(eq(PARTIES_KEY), anyString(), eq(Duration.ofSeconds(30)));
+    }
+
+    @Test
+    void shouldNotCarryAFailedReadIntoTheNextRead() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(PARTIES_KEY))
+                .thenThrow(new RedisConnectionFailureException("simulated outage"))
+                .thenReturn(null);
+        RedisMetadataCacheAdapter adapter = adapter(FIXED_CLOCK);
+
+        adapter.getParties("consent:1", Instant.now(FIXED_CLOCK));
+        assertThat(adapter.getParties("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putParties("consent:1", new MetadataListResult<>(List.of(), false), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations).set(eq(PARTIES_KEY), anyString(), eq(Duration.ofSeconds(30)));
     }
 
     @Test

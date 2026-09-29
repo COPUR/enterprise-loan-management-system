@@ -289,6 +289,49 @@ class RedisAisCacheAdapterTest {
     }
 
     @Test
+    void shouldSkipTheWriteThatFollowsAReadRedisCouldNotServe() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new QueryTimeoutException("simulated"));
+        RedisAisCacheAdapter adapter = adapter(FIXED_CLOCK);
+
+        assertThat(adapter.getAccounts("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putAccounts("consent:1", List.of(), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations, never()).set(anyString(), anyString(), any(Duration.class));
+        assertThat(fallbackCount("accounts", "read", "timeout")).isEqualTo(1.0);
+        assertThat(registry.find("openfinance_cache_fallback_total").tag("operation", "write").counters()).isEmpty();
+    }
+
+    @Test
+    void shouldSkipOnlyTheWriteForTheKeyWhoseReadFailed() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY)).thenThrow(new RedisConnectionFailureException("simulated outage"));
+        RedisAisCacheAdapter adapter = adapter(FIXED_CLOCK);
+
+        adapter.getAccounts("consent:1", Instant.now(FIXED_CLOCK));
+        adapter.putBalances("consent:1", List.of(), Instant.now(FIXED_CLOCK).plusSeconds(30));
+        adapter.putAccounts("consent:1", List.of(), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations).set(BALANCES_KEY, "[]", Duration.ofSeconds(30));
+        verify(valueOperations).set(ACCOUNTS_KEY, "[]", Duration.ofSeconds(30));
+    }
+
+    @Test
+    void shouldNotCarryAFailedReadIntoTheNextRead() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(ACCOUNTS_KEY))
+                .thenThrow(new RedisConnectionFailureException("simulated outage"))
+                .thenReturn(null);
+        RedisAisCacheAdapter adapter = adapter(FIXED_CLOCK);
+
+        adapter.getAccounts("consent:1", Instant.now(FIXED_CLOCK));
+        assertThat(adapter.getAccounts("consent:1", Instant.now(FIXED_CLOCK))).isEmpty();
+        adapter.putAccounts("consent:1", List.of(), Instant.now(FIXED_CLOCK).plusSeconds(30));
+
+        verify(valueOperations).set(ACCOUNTS_KEY, "[]", Duration.ofSeconds(30));
+    }
+
+    @Test
     void shouldSkipCacheWriteWhenRedisWriteFails() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         doThrow(new RedisConnectionFailureException("simulated outage"))
