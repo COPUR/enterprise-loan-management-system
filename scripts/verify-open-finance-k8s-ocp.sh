@@ -213,16 +213,24 @@ expect_render_failure "D10" "identity egress ports required" \
   "networkPolicy.identityEgress.ports must not be empty" \
   --values "${VERIFY_VALUES}" --skip-schema-validation \
   --set-json 'networkPolicy.identityEgress.ports=[]'
-for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
-  for blanket_cidr in 0.0.0.0/0 ::/0; do
-    expect_render_failure "D10" "no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
-      "at '/networkPolicy/${cidr_field//./\/}/0'" \
-      --values "${VERIFY_VALUES}" \
-      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
-    expect_render_failure "D10" "no /0: template rejects ${cidr_field} ${blanket_cidr}" \
-      "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
-      --values "${VERIFY_VALUES}" --skip-schema-validation \
-      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+# One blanket-CIDR list for both charts (MIN-DUPLICATION): the schema and the
+# template of each chart reject every entry in both CIDR fields.
+BLANKET_CIDRS=(0.0.0.0/0 ::/0)
+for chart_case in provider services; do
+  if [[ "${chart_case}" == provider ]]; then
+    chart_path="${CHART}"; chart_values="${VERIFY_VALUES}"; case_label=""
+  else
+    chart_path="${SERVICES_CHART}"; chart_values="${CONSENT_VALUES}"; case_label="services "
+  fi
+  for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
+    for blanket_cidr in "${BLANKET_CIDRS[@]}"; do
+      RENDER_CHART="${chart_path}" expect_render_failure "D10" "${case_label}no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
+        "at '/networkPolicy/${cidr_field//./\/}/0'" \
+        --values "${chart_values}" --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+      RENDER_CHART="${chart_path}" expect_render_failure "D10" "${case_label}no /0: template rejects ${cidr_field} ${blanket_cidr}" \
+        "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
+        --values "${chart_values}" --skip-schema-validation --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+    done
   done
 done
 
@@ -255,16 +263,6 @@ done
 RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services identity egress ports required" \
   "networkPolicy.identityEgress.ports must not be empty" \
   --values "${CONSENT_VALUES}" --skip-schema-validation --set-json 'networkPolicy.identityEgress.ports=[]'
-for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
-  for blanket_cidr in 0.0.0.0/0 ::/0; do
-    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
-      "at '/networkPolicy/${cidr_field//./\/}/0'" \
-      --values "${CONSENT_VALUES}" --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
-    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services no /0: template rejects ${cidr_field} ${blanket_cidr}" \
-      "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
-      --values "${CONSENT_VALUES}" --skip-schema-validation --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
-  done
-done
 for egress_field in egressNamespaces egressPorts; do
   RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services ${egress_field} required: schema rejects []" \
     "at '/networkPolicy/${egress_field}'" \
@@ -581,9 +579,15 @@ $failures = []
 
 # Runs one named assertion; every reason it collects is reported as
 # "<finding>: <assertion>: <reason>".
+# An assertion that raises is reported as its own failure, so one exception
+# cannot hide the rest of the failure list.
 def assertion(finding, name)
   reasons = []
-  yield reasons
+  begin
+    yield reasons
+  rescue StandardError => error
+    reasons << "the assertion raised #{error.class}: #{error.message}"
+  end
   reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
 end
 
@@ -1386,6 +1390,35 @@ assertion("K8S-03", "workloads under NetworkPolicy") do |reasons|
     next unless resource(documents, "Deployment", "#{FULLNAME}-connect")
     reasons << "#{platform}: the Connect Deployment is rendered without NetworkPolicy #{FULLNAME}-connect" unless
       resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+  end
+end
+
+# MIN-DUPLICATION (CCP-07): the provider and services charts are released
+# independently, so they carry the public exposure, egress CIDR, environment
+# class and NetworkPolicy posture guards as copies. The copies must stay
+# identical apart from the chart prefix and the deployment-doc section number;
+# a fix applied to one chart only fails here.
+SHARED_HELPERS = %w[publicPath approvedCidr sandboxEnvironment validateNetworkPolicyPosture].freeze
+
+# The define block of one named template, up to the next comment or define,
+# with the chart prefix and the deployment-doc section number normalized.
+def shared_helper_body(helpers_path, prefix, name)
+  lines = File.readlines(helpers_path)
+  start = lines.index { |line| line.include?("{{- define \"#{prefix}.#{name}\" -}}") }
+  return nil unless start
+  finish = ((start + 1)...lines.size).find { |index| lines[index].start_with?("{{/*", "{{- define ") } || lines.size
+  lines[start...finish].join.rstrip.gsub("#{prefix}.", "CHART.").gsub(/deployment doc section \d+/, "deployment doc section N")
+end
+
+assertion("MIN-DUPLICATION", "shared chart guards identical") do |reasons|
+  provider_helpers = File.join(chart_dir, "templates", "_helpers.tpl")
+  services_helpers = File.join(services_chart_dir, "templates", "_helpers.tpl")
+  SHARED_HELPERS.each do |name|
+    provider = shared_helper_body(provider_helpers, "open-finance-provider", name)
+    services = shared_helper_body(services_helpers, "open-finance-service", name)
+    next reasons << "the provider chart has no #{name} helper" unless provider
+    next reasons << "the services chart has no #{name} helper" unless services
+    reasons << "#{name} differs between the provider and services charts" unless provider == services
   end
 end
 

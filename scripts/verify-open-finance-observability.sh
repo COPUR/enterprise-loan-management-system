@@ -105,7 +105,12 @@ $failures = []
 # "<finding>: <assertion>: <reason>".
 def assertion(finding, name)
   reasons = []
-  yield reasons
+  begin
+    yield reasons
+  rescue StandardError => error
+    # One raising assertion must not hide the rest of the failure list.
+    reasons << "the assertion raised #{error.class}: #{error.message}"
+  end
   reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
 end
 
@@ -1708,7 +1713,12 @@ $failures = []
 
 def assertion(finding, name)
   reasons = []
-  yield reasons
+  begin
+    yield reasons
+  rescue StandardError => error
+    # One raising assertion must not hide the rest of the failure list.
+    reasons << "the assertion raised #{error.class}: #{error.message}"
+  end
   reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
 end
 
