@@ -638,14 +638,14 @@ tests:
               summary: Payment execution consumer group open-finance-payment-execution-v1.retry-60000 lag exceeds 1000 records
               runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
 
-  # The DLT audit group has its own alerts (DLT Audit Consumer); an explicitly
-  # named retry group (<group>-retry-15m) is still covered.
+  # The DLT audit group has its own alerts (DLT Audit Consumer); the pinned
+  # 15-minute retry-tier group (<group>.retry-900000, KE-04) is still covered.
   - name: DLT audit lag is not consumer lag
     interval: 1m
     input_series:
       - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt", partition="0"}'
         values: '5000x20'
-      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1-retry-15m", topic="openfinance.command.payment-execution.v1.retry.15m", partition="0"}'
+      - series: 'kafka_consumergroup_lag{job="kafka", instance="kafka-exporter:9308", consumergroup="open-finance-payment-execution-v1.retry-900000", topic="openfinance.command.payment-execution.v1.retry.15m", partition="0"}'
         values: '1500x20'
     alert_rule_test:
       - eval_time: 10m
@@ -654,9 +654,9 @@ tests:
           - exp_labels:
               severity: critical
               service: payment-execution
-              consumergroup: open-finance-payment-execution-v1-retry-15m
+              consumergroup: open-finance-payment-execution-v1.retry-900000
             exp_annotations:
-              summary: Payment execution consumer group open-finance-payment-execution-v1-retry-15m lag exceeds 1000 records
+              summary: Payment execution consumer group open-finance-payment-execution-v1.retry-900000 lag exceeds 1000 records
               runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
 
   # Oldest retry age beyond the workflow objective (HLD § 21.3; KE-04): a

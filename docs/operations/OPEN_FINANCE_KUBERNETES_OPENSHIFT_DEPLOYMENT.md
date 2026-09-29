@@ -255,7 +255,7 @@ Topic and group ACLs deny by default, and Connect and each consumer use their ow
 
    Known gap (HLD § 14.2, XD-13): DLT access is separated from normal consumption by consumer group and ACL, not yet by principal. A dedicated credential used only by the DLT audit consumer is a follow-up of the provider workstream; until it ships, record this gap as an accepted exception in the change record.
 
-3. The payment-execution command consumer reads the command topic and the two consumed retry tiers, `.retry.1m` and `.retry.15m`, and its retry and dead-letter publishing writes both tiers and the DLT (HLD § 12.2 and § 14.1; XD-06). It uses the same provider credential as step 2. The retry framework derives one consumer group per retry tier from `kafka.paymentExecution.groupId` (default `open-finance-payment-execution-v1`), and those group names appear in no values file. Grant READ on groups by PREFIXED pattern on that group id, so every derived group is covered. A literal grant on the main group alone denies the retry containers: they stop while readiness stays green, and commands in the retry topics expire unconsumed at their 1- and 2-day retention, with no DLT record and no audit row. `.retry.2h` is provisioned but not consumed, so it gets no grant.
+3. The payment-execution command consumer reads the command topic and the two consumed retry tiers, `.retry.1m` and `.retry.15m`, and its retry and dead-letter publishing writes both tiers and the DLT (HLD § 12.2 and § 14.1; XD-06). It uses the same provider credential as step 2. The provider consumes each retry tier under an explicit consumer group built from `kafka.paymentExecution.groupId` (default `open-finance-payment-execution-v1`): `<groupId>.retry-60000` reads `.retry.1m` and `<groupId>.retry-900000` reads `.retry.15m`. The framework DLT endpoint is registered as `<groupId>.dlt` but never started. These are the ids release ffe83796 derived. The provider keeps them (`PaymentExecutionKafkaConfiguration.groupId`, KE-04) so committed offsets carry over on upgrade and rollback. The group names appear in no values file. Grant READ on groups by PREFIXED pattern on that group id, so every retry-tier group is covered. A literal grant on the main group alone denies the retry containers: they stop while readiness stays green, and commands in the retry topics expire unconsumed at their 1- and 2-day retention, with no DLT record and no audit row. `.retry.2h` is provisioned but not consumed, so it gets no grant.
 
    ```bash
    kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
@@ -276,6 +276,29 @@ Topic and group ACLs deny by default, and Connect and each consumer use their ow
    The PREFIXED group grant also covers the DLT audit group of step 2, which uses the same principal. `KafkaConsumerLagHigh` and `PaymentExecutionRetryTierStalled` watch the retry-tier groups (observability runbook, Consumer Lag).
 
 4. Confirm the grants with `kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --list --topic <topic>` and `--list --group <group> --resource-pattern-type prefixed`, and attach the output to the rollout evidence.
+5. Consumer-group continuity (KE-04; HLD § 14.2 and § 24). Upgrading from, or rolling back to, ffe83796 needs no consumer-group action: the command group and both retry-tier groups keep their ids and committed offsets. Do not rename, delete or reset `<groupId>`, `<groupId>.retry-60000` or `<groupId>.retry-900000`, and do not change `kafka.paymentExecution.groupId`, except through the procedure below. The command consumer runs with `auto.offset.reset=earliest`, so a group without committed offsets re-reads everything its topic retains: 7 days on the command topic, 1 day on `.retry.1m` and 2 days on `.retry.15m` (HLD § 12.2). A command whose retries were exhausted was dead-lettered without an inbox claim, because a failed attempt rolls the claim back, and its payment is still executable. Re-reading it executes the payment while it awaits DLT triage. Skipping this procedure therefore re-executes dead-lettered commands without the § 14.2 governed replay (support authorization and four-eyes approval) and outside the observability runbook's DLT Triage steps 4-6.
+
+   a. Stop the payment-execution consumers (scale the provider to 0 replicas or set `kafka.paymentExecution.enabled=false`), and confirm that each old group has no active members.
+   b. Export each old group's committed offsets and attach the output to the change record. Write CURRENT-OFFSET per partition to `<old-group>.csv` as `topic,partition,offset` lines.
+   c. Set the new group to those offsets. Only when step a showed LAG 0 on every partition of the old group (fully drained) may you instead run `--reset-offsets --topic <topic> --to-latest --execute` for each topic the new group reads.
+   d. Verify that every partition of every topic the new group reads shows a CURRENT-OFFSET (no `-`), attach the output, and only then start the new version.
+
+   ```bash
+   # a. no active members
+   kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties \
+     --describe --group <old-group> --members
+   # b. export the committed offsets
+   kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties \
+     --describe --group <old-group> --offsets
+   # c. move them to the new group
+   kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties \
+     --group <new-group> --reset-offsets --from-file <old-group>.csv --execute
+   # d. verify
+   kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties \
+     --describe --group <new-group> --offsets
+   ```
+
+   A fresh environment, with no committed offsets and no retained commands, needs no action.
 
 ## 9. Verification
 

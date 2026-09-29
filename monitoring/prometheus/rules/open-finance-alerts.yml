@@ -98,10 +98,10 @@ groups:
 
   - name: open-finance-eventing
     rules:
-      # The payment-execution command group and its retry-tier groups, whose
-      # names the retry framework derives from the main group id
-      # (<group>.retry-<delay> or an explicit <group>-retry-<tier>). The DLT
-      # audit group has its own alerts (PaymentExecutionDltAuditConsumer*).
+      # The payment-execution command group and its retry-tier groups
+      # (<group>.retry-60000 and <group>.retry-900000, pinned in
+      # PaymentExecutionKafkaConfiguration.groupId, KE-04). The DLT audit
+      # group has its own alerts (PaymentExecutionDltAuditConsumer*).
       - alert: KafkaConsumerLagHigh
         expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"open-finance-payment-execution-v1([.-]retry.*)?"}) > 1000
         for: 5m
