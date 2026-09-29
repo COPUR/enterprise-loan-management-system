@@ -46,8 +46,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * (a backward-compatible addition) only where {@link #ACCEPTED_RELAXATIONS} names it; it may never require
  * something the contract does not declare.
  * <p>
- * The 401, 403 and 409 responses added in this release are additions the contract does not list yet; they are
- * recorded for the OpenAPI owner and not asserted here.
+ * Every operation documents the security responses 401 and 403 with the {@code ErrorResponse} body, as the
+ * repository's OpenAPI gate requires for secured operations. The 409 responses of authorize and revoke and the 400
+ * responses of the other operations are not in the contract yet (README, Known gaps).
  */
 @Tag("contract")
 @SpringBootTest(
@@ -173,6 +174,36 @@ class ConsentAuthorizationOpenApiContractTest {
                             .as(operation + " " + schemeName + " HTTP authentication scheme")
                             .isEqualToIgnoringCase("DPoP");
                 }
+            }
+        }));
+    }
+
+    /**
+     * The consent API's error contract for its security responses: every operation lists 401 and 403 with
+     * {@code ErrorResponse}, whose four fields are required (guardrails catalog section 2.B, consistent error
+     * contract; the repository's OpenAPI gate enforces the same for secured operations).
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void everyOperationDocumentsItsSecurityErrorResponses() throws IOException {
+        Map<String, Object> spec = loadSpec();
+        Map<String, Object> schemas = (Map<String, Object>) ((Map<String, Object>) spec.get("components")).get("schemas");
+        assertThat((List<String>) ((Map<String, Object>) schemas.get("ErrorResponse")).get("required"))
+                .containsExactlyInAnyOrder("code", "message", "interactionId", "timestamp");
+
+        ((Map<String, Map<String, Object>>) spec.get("paths")).forEach((path, item) -> item.forEach((method, value) -> {
+            if (!Set.of("get", "put", "post", "delete", "patch").contains(method)) {
+                return;
+            }
+            Map<String, Object> responses = (Map<String, Object>) ((Map<String, Object>) value).get("responses");
+            for (String status : List.of("401", "403")) {
+                Map<String, Object> response = (Map<String, Object>) responses.get(status);
+                assertThat(response).as(operationKey(method, path) + " documents " + status).isNotNull();
+                Map<String, Object> json = (Map<String, Object>) ((Map<String, Object>) response.get("content"))
+                        .get("application/json");
+                assertThat(((Map<String, Object>) json.get("schema")).get("$ref"))
+                        .as(operationKey(method, path) + " " + status + " body")
+                        .isEqualTo("#/components/schemas/ErrorResponse");
             }
         }));
     }

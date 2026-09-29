@@ -25,6 +25,23 @@ paths:
             schema:
               $ref: '#/components/schemas/ConsentCreateRequest'
       responses:
+        '401':
+          description: >-
+            Missing or invalid DPoP-bound access token or DPoP proof. The `WWW-Authenticate: DPoP` challenge names
+            the OAuth error (`invalid_request`, `invalid_token` or `invalid_dpop_proof`) and the accepted proof
+            algorithms (`algs`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: >-
+            The access token lacks the required scope (`WWW-Authenticate: DPoP error="insufficient_scope"`) or the
+            caller may not perform this operation on the consent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '201':
           description: Consent created
           headers:
@@ -58,6 +75,23 @@ paths:
           schema:
             type: string
       responses:
+        '401':
+          description: >-
+            Missing or invalid DPoP-bound access token or DPoP proof. The `WWW-Authenticate: DPoP` challenge names
+            the OAuth error (`invalid_request`, `invalid_token` or `invalid_dpop_proof`) and the accepted proof
+            algorithms (`algs`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: >-
+            The access token lacks the required scope (`WWW-Authenticate: DPoP error="insufficient_scope"`) or the
+            caller may not perform this operation on the consent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: Consents list
           content:
@@ -84,6 +118,23 @@ paths:
           schema:
             type: string
       responses:
+        '401':
+          description: >-
+            Missing or invalid DPoP-bound access token or DPoP proof. The `WWW-Authenticate: DPoP` challenge names
+            the OAuth error (`invalid_request`, `invalid_token` or `invalid_dpop_proof`) and the accepted proof
+            algorithms (`algs`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: >-
+            The access token lacks the required scope (`WWW-Authenticate: DPoP error="insufficient_scope"`) or the
+            caller may not perform this operation on the consent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: Consent status
           content:
@@ -110,6 +161,23 @@ paths:
           schema:
             type: string
       responses:
+        '401':
+          description: >-
+            Missing or invalid DPoP-bound access token or DPoP proof. The `WWW-Authenticate: DPoP` challenge names
+            the OAuth error (`invalid_request`, `invalid_token` or `invalid_dpop_proof`) and the accepted proof
+            algorithms (`algs`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: >-
+            The access token lacks the required scope (`WWW-Authenticate: DPoP error="insufficient_scope"`) or the
+            caller may not perform this operation on the consent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: Consent authorized
           content:
@@ -142,6 +210,23 @@ paths:
             schema:
               $ref: '#/components/schemas/RevokeConsentRequest'
       responses:
+        '401':
+          description: >-
+            Missing or invalid DPoP-bound access token or DPoP proof. The `WWW-Authenticate: DPoP` challenge names
+            the OAuth error (`invalid_request`, `invalid_token` or `invalid_dpop_proof`) and the accepted proof
+            algorithms (`algs`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: >-
+            The access token lacks the required scope (`WWW-Authenticate: DPoP error="insufficient_scope"`) or the
+            caller may not perform this operation on the consent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: Consent revoked
           content:
@@ -243,6 +328,11 @@ components:
           type: boolean
     ErrorResponse:
       type: object
+      required:
+        - code
+        - message
+        - interactionId
+        - timestamp
       properties:
         code:
           type: string

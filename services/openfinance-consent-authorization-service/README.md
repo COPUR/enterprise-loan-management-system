@@ -285,6 +285,10 @@ Traceability items that this service does not close yet. Each has a target and a
   declare `dpopAuth` with `scheme: bearer`, each next to a separate `bearerAuth` scheme. The target is
   `scheme: DPoP` in each, versioned under ADR-007 section Guardrails wherever the change breaks that service's
   clients. The owners are those services' teams.
+- **Error responses still missing from the contract.** The contract lists 401 and 403 with `ErrorResponse` for
+  every operation, but not the 409 responses of authorize and revoke (`CONFLICT`, `CONCURRENT_MODIFICATION`),
+  the 400 responses of the operations other than create, or the 404 body. The OpenAPI owner adds them as backward
+  compatible additions.
 - **Authorization and revocation actors are not recorded.** A PSU revoke through the bank's channel and a TPP
   revoke produce the same consent row and the same `ConsentRevoked` fact, and an authorization records no actor.
   Outbox HLD section 17 (actor/workload identity), CMS HLD section 5 (`audit_trail.actor_id`) and TC-AUD-002/003
