@@ -1,18 +1,25 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.messaging;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventingMetrics;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.record.TimestampType;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.support.KafkaHeaders;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,7 +46,11 @@ class PaymentExecutionDltAuditListenerTest {
             "org.springframework.kafka.support.serializer.DeserializationException";
     private static final UUID EVENT_ID = UUID.fromString("87396a5c-3acf-41bf-a82c-c5b01a3f7d15");
 
+    private static final Logger LISTENER_LOGGER =
+            (Logger) LoggerFactory.getLogger(PaymentExecutionDltAuditListener.class);
+
     private final JdbcDltAuditTrail auditTrail = mock(JdbcDltAuditTrail.class);
+    private ListAppender<ILoggingEvent> capturedLogs;
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final PaymentExecutionDltAuditListener listener = new PaymentExecutionDltAuditListener(
             auditTrail, new OpenFinanceEventingMetrics(registry, Clock.systemUTC()), MAIN_GROUP
@@ -143,7 +154,9 @@ class PaymentExecutionDltAuditListenerTest {
 
     @Test
     void shouldCountARedeliveredDeadLetterOnce() {
-        when(auditTrail.record(any(), any(), any(), any(), any(), any(), any())).thenReturn(true, false);
+        when(auditTrail.record(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(DltAuditOutcome.RECORDED, DltAuditOutcome.REDELIVERED);
+        ListAppender<ILoggingEvent> logs = captureLogs();
         RecordHeaders headers = originalCoordinates(3, 42L);
         ConsumerRecord<String, byte[]> redelivered = dltRecord("{not-json".getBytes(StandardCharsets.UTF_8), headers);
 
@@ -153,6 +166,38 @@ class PaymentExecutionDltAuditListenerTest {
         UUID surrogate = UUID.nameUUIDFromBytes(("dlt:" + TOPIC + ":3:42").getBytes(StandardCharsets.UTF_8));
         verify(auditTrail, times(2)).record(surrogate, MAIN_GROUP, TOPIC, 3, 42L, null, null);
         assertThat(dltCount()).isEqualTo(1.0);
+        assertThat(errorLogs(logs)).hasSize(1);
+    }
+
+    /**
+     * A replayed command keeps its event id (HLD 14.2) and can dead-letter again at a new offset: the
+     * row for the key already exists, yet it is a new DLT arrival that must be counted and paged.
+     */
+    @Test
+    void shouldCountAndLogARepeatArrivalOfTheSameEventAtNewCoordinates() {
+        when(auditTrail.record(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(DltAuditOutcome.RECORDED, DltAuditOutcome.REPEAT_ARRIVAL);
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        RecordHeaders first = originalCoordinates(0, 7L);
+        first.add("id", utf8(EVENT_ID.toString()));
+        RecordHeaders replayed = originalCoordinates(0, 19L);
+        replayed.add("id", utf8(EVENT_ID.toString()));
+
+        listener.audit(dltRecord(null, first));
+        listener.audit(dltRecord(null, replayed));
+
+        assertThat(dltCount()).isEqualTo(2.0);
+        assertThat(errorLogs(logs)).hasSize(2);
+        assertThat(errorLogs(logs).get(0).getKeyValuePairs())
+                .anySatisfy(pair -> {
+                    assertThat(pair.key).isEqualTo("repeat_arrival");
+                    assertThat(pair.value).isEqualTo(false);
+                });
+        assertThat(errorLogs(logs).get(1).getKeyValuePairs())
+                .anySatisfy(pair -> {
+                    assertThat(pair.key).isEqualTo("repeat_arrival");
+                    assertThat(pair.value).isEqualTo(true);
+                });
     }
 
     @Test
@@ -171,8 +216,27 @@ class PaymentExecutionDltAuditListenerTest {
         );
     }
 
+    private ListAppender<ILoggingEvent> captureLogs() {
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        LISTENER_LOGGER.addAppender(appender);
+        capturedLogs = appender;
+        return appender;
+    }
+
+    @AfterEach
+    void detachLogCapture() {
+        if (capturedLogs != null) {
+            LISTENER_LOGGER.detachAppender(capturedLogs);
+        }
+    }
+
+    private static List<ILoggingEvent> errorLogs(ListAppender<ILoggingEvent> logs) {
+        return logs.list.stream().filter(event -> event.getLevel() == Level.ERROR).toList();
+    }
+
     private void recordsSucceed() {
-        when(auditTrail.record(any(), any(), any(), any(), any(), any(), any())).thenReturn(true);
+        when(auditTrail.record(any(), any(), any(), any(), any(), any(), any())).thenReturn(DltAuditOutcome.RECORDED);
     }
 
     private double dltCount() {

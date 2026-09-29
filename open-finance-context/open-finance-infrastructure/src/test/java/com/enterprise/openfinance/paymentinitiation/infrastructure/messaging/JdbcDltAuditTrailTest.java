@@ -31,13 +31,15 @@ class JdbcDltAuditTrailTest {
         );
         UUID eventId = UUID.fromString("87396a5c-3acf-41bf-a82c-c5b01a3f7d15");
 
-        boolean recorded = audit.record(
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        DltAuditOutcome outcome = audit.record(
                 eventId, "payment-worker", "openfinance.command.payment-execution.v1",
                 2, 42L, IllegalStateException.class.getName(),
                 "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
         );
 
-        assertThat(recorded).as("ON CONFLICT DO NOTHING inserted nothing").isFalse();
+        assertThat(outcome).isEqualTo(DltAuditOutcome.RECORDED);
         verify(jdbc).update(
                 contains("INSERT INTO open_finance.event_dlt_audit"),
                 eq(eventId),
@@ -52,13 +54,14 @@ class JdbcDltAuditTrailTest {
     }
 
     @Test
-    void shouldReportOnlyTheFirstInsertOfAnEventAndConsumerGroupAsRecorded() {
+    void shouldCountAConflictWhoseRowCannotBeReadAsANewArrival() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1, 0);
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
         JdbcDltAuditTrail audit = new JdbcDltAuditTrail(jdbc, Clock.systemUTC());
         UUID eventId = UUID.fromString("87396a5c-3acf-41bf-a82c-c5b01a3f7d15");
 
-        assertThat(audit.record(eventId, "payment-worker", null, null, null, null, null)).isTrue();
-        assertThat(audit.record(eventId, "payment-worker", null, null, null, null, null)).isFalse();
+        assertThat(audit.record(eventId, "payment-worker", "topic", 0, 1L, null, null))
+                .as("over-paging is the safe side when the conflicting row is not visible")
+                .isEqualTo(DltAuditOutcome.REPEAT_ARRIVAL);
     }
 }

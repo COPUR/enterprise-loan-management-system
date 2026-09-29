@@ -14,6 +14,7 @@ import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentConse
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.DltAuditOutcome;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.JdbcDltAuditTrail;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventContextFilter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentTransactionAdapter;
@@ -355,9 +356,9 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
         UUID eventId = UUID.randomUUID();
 
         assertThat(dltAuditTrail.record(eventId, "payment-worker", "openfinance.command.payment-execution.v1",
-                0, 7L, IllegalStateException.class.getName(), null)).isTrue();
+                0, 7L, IllegalStateException.class.getName(), null)).isEqualTo(DltAuditOutcome.RECORDED);
         assertThat(dltAuditTrail.record(eventId, "payment-worker", "openfinance.command.payment-execution.v1",
-                0, 7L, IllegalStateException.class.getName(), null)).isFalse();
+                0, 7L, IllegalStateException.class.getName(), null)).isEqualTo(DltAuditOutcome.REDELIVERED);
 
         assertThat(rows("open_finance.event_dlt_audit", "event_id::text", eventId.toString())).isOne();
     }

@@ -259,12 +259,12 @@ class PaymentExecutionRetryRoutingIntegrationTest {
             return new OpenFinanceEventingMetrics(meterRegistry, Clock.systemUTC());
         }
 
-        /** Every audit insert succeeds, as the first ON CONFLICT DO NOTHING insert of an event does. */
+        /** Every audit write is a first arrival, as the first ON CONFLICT DO NOTHING insert of an event is. */
         @Bean
         JdbcDltAuditTrail jdbcDltAuditTrail() {
             return mock(JdbcDltAuditTrail.class, withSettings().defaultAnswer(invocation ->
-                    invocation.getMethod().getReturnType() == boolean.class
-                            ? Boolean.TRUE
+                    invocation.getMethod().getReturnType() == DltAuditOutcome.class
+                            ? DltAuditOutcome.RECORDED
                             : Answers.RETURNS_DEFAULTS.answer(invocation)));
         }
 
