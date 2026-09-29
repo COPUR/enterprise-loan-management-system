@@ -1,5 +1,9 @@
 package com.enterprise.openfinance.paymentinitiation.infrastructure.cache;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyRecord;
 import com.enterprise.openfinance.paymentinitiation.domain.model.IdempotencyScope;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
@@ -9,7 +13,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -19,6 +28,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +52,11 @@ class RedisBackedPaymentIdempotencyAdapterTest {
     @SuppressWarnings("unchecked")
     private final ValueOperations<String, String> values = mock(ValueOperations.class);
 
+    private static final Logger ADAPTER_LOGGER =
+            (Logger) LoggerFactory.getLogger(RedisBackedPaymentIdempotencyAdapter.class);
+
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private RedisBackedPaymentIdempotencyAdapter adapter;
 
     @BeforeEach
@@ -50,12 +65,16 @@ class RedisBackedPaymentIdempotencyAdapterTest {
         adapter = new RedisBackedPaymentIdempotencyAdapter(
                 durableStore,
                 redis,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                registry
         );
+        logs.start();
+        ADAPTER_LOGGER.addAppender(logs);
     }
 
     @AfterEach
     void clearSynchronization() {
+        ADAPTER_LOGGER.detachAppender(logs);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
@@ -69,6 +88,8 @@ class RedisBackedPaymentIdempotencyAdapterTest {
 
         assertThat(adapter.find("key-1", "tpp-1", NOW)).contains(record);
         verify(durableStore, never()).find(anyString(), anyString(), any());
+        assertThat(requests("hit")).isOne();
+        assertThat(requests("miss")).isZero();
     }
 
     @Test
@@ -79,14 +100,76 @@ class RedisBackedPaymentIdempotencyAdapterTest {
 
         assertThat(adapter.find("key-1", "tpp-1", NOW)).contains(record);
         verify(values).set(eq(cacheKey("tpp-1", "key-1")), anyString(), eq(Duration.ofSeconds(300)));
+        assertThat(requests("miss")).isOne();
+        assertThat(requests("hit")).isZero();
+        assertThat(totalFallbacks()).isZero();
     }
 
     @Test
-    void shouldFallBackWhenRedisFails() {
-        when(values.get(anyString())).thenThrow(new IllegalStateException("redis unavailable"));
+    void shouldFallBackToPostgresAndCountATimeoutWhenARedisReadTimesOut() {
+        IdempotencyRecord record = record("key-1", "tpp-1");
+        when(values.get(anyString())).thenThrow(new QueryTimeoutException("Redis command timed out"));
+        when(durableStore.find("key-1", "tpp-1", NOW)).thenReturn(Optional.of(record));
+
+        assertThat(adapter.find("key-1", "tpp-1", NOW)).contains(record);
+
+        assertThat(fallbacks("read", "timeout")).isOne();
+        assertThat(requests("miss")).isOne();
+        verify(redis, never()).delete(anyString());
+        assertThat(warnings()).as("a Redis outage is paged through the counter, not a WARN per request").isEmpty();
+    }
+
+    @Test
+    void shouldCountARedisErrorWhenARedisReadCannotConnect() {
+        when(values.get(anyString())).thenThrow(new RedisConnectionFailureException("Redis unreachable"));
         when(durableStore.find("key-1", "tpp-1", NOW)).thenReturn(Optional.empty());
 
         assertThat(adapter.find("key-1", "tpp-1", NOW)).isEmpty();
+
+        assertThat(fallbacks("read", "redis_error")).isOne();
+        assertThat(fallbacks("read", "timeout")).isZero();
+    }
+
+    @Test
+    void shouldEvictAndCountAnUnreadableEntryAndWarnAtMostOncePerMinute() {
+        when(values.get(anyString())).thenReturn("{not-json");
+        when(durableStore.find("key-1", "tpp-1", NOW)).thenReturn(Optional.empty());
+
+        assertThat(adapter.find("key-1", "tpp-1", NOW)).isEmpty();
+        assertThat(adapter.find("key-1", "tpp-1", NOW)).isEmpty();
+
+        assertThat(fallbacks("read", "deserialization")).isEqualTo(2.0);
+        verify(redis, times(2)).delete(cacheKey("tpp-1", "key-1"));
+        assertThat(warnings()).hasSize(1);
+        assertThat(warnings().getFirst().getFormattedMessage())
+                .doesNotContain("not-json")
+                .doesNotContain(cacheKey("tpp-1", "key-1"));
+    }
+
+    @Test
+    void shouldCountAFailedEvictionOfAForeignEntry() {
+        String foreignJson = cachedJson(record("key-1", "tpp-other"));
+        when(values.get(anyString())).thenReturn(foreignJson);
+        when(redis.delete(anyString())).thenThrow(new QueryTimeoutException("Redis command timed out"));
+        when(durableStore.find("key-1", "tpp-1", NOW)).thenReturn(Optional.empty());
+
+        assertThat(adapter.find("key-1", "tpp-1", NOW)).isEmpty();
+
+        assertThat(fallbacks("evict", "timeout")).isOne();
+    }
+
+    @Test
+    void shouldExposeEveryReachableFallbackSeriesAtZeroBeforeTheFirstFailure() {
+        assertThat(fallbacks("read", "timeout")).isZero();
+        assertThat(fallbacks("read", "redis_error")).isZero();
+        assertThat(fallbacks("read", "deserialization")).isZero();
+        assertThat(fallbacks("write", "timeout")).isZero();
+        assertThat(fallbacks("write", "redis_error")).isZero();
+        assertThat(fallbacks("write", "serialization")).isZero();
+        assertThat(fallbacks("evict", "timeout")).isZero();
+        assertThat(fallbacks("evict", "redis_error")).isZero();
+        assertThat(requests("hit")).isZero();
+        assertThat(requests("miss")).isZero();
     }
 
     @Test
@@ -104,7 +187,7 @@ class RedisBackedPaymentIdempotencyAdapterTest {
     @Test
     void shouldKeepDurableSaveAndLockWhenCacheWriteFails() {
         IdempotencyRecord record = record("key-1", "tpp-1");
-        doThrow(new IllegalStateException("redis unavailable"))
+        doThrow(new RedisConnectionFailureException("Redis unreachable"))
                 .when(values).set(anyString(), anyString(), any());
 
         adapter.acquireProcessingLock("key-1", "tpp-1");
@@ -112,6 +195,7 @@ class RedisBackedPaymentIdempotencyAdapterTest {
 
         verify(durableStore).acquireProcessingLock("key-1", "tpp-1");
         verify(durableStore).save(record);
+        assertThat(fallbacks("write", "redis_error")).isOne();
     }
 
     @Test
@@ -193,11 +277,34 @@ class RedisBackedPaymentIdempotencyAdapterTest {
         StringRedisTemplate capturingRedis = mock(StringRedisTemplate.class);
         when(capturingRedis.opsForValue()).thenReturn(capturingValues);
         new RedisBackedPaymentIdempotencyAdapter(
-                mock(JdbcPaymentIdempotencyAdapter.class), capturingRedis, Clock.fixed(NOW, ZoneOffset.UTC)
+                mock(JdbcPaymentIdempotencyAdapter.class), capturingRedis, Clock.fixed(NOW, ZoneOffset.UTC),
+                new SimpleMeterRegistry()
         ).save(record);
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(capturingValues).set(anyString(), json.capture(), any());
         return json.getValue();
+    }
+
+    private double fallbacks(String operation, String reason) {
+        return registry.get(RedisBackedPaymentIdempotencyAdapter.FALLBACK_METRIC)
+                .tags("cache", "idempotency", "operation", operation, "reason", reason)
+                .counter().count();
+    }
+
+    private double totalFallbacks() {
+        return registry.get(RedisBackedPaymentIdempotencyAdapter.FALLBACK_METRIC).counters().stream()
+                .mapToDouble(Counter::count)
+                .sum();
+    }
+
+    private double requests(String result) {
+        return registry.get(RedisBackedPaymentIdempotencyAdapter.REQUEST_METRIC)
+                .tags("cache", "idempotency", "result", result)
+                .counter().count();
+    }
+
+    private List<ILoggingEvent> warnings() {
+        return logs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
     }
 
     @SuppressWarnings("unchecked")
