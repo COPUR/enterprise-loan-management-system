@@ -875,6 +875,14 @@ DOCUMENTED_PREREQUISITES = [
     /OPF_LOG_FILE/, /stdout/, /in-region/, /OTLP/, /Loki/, /remote-write/
   ]],
   ["XD-09", "runbook telemetry residency", OBSERVABILITY_RUNBOOK, "## Production Controls", false, [/in-region/, /stdout/]],
+  # REDIS-TIMEOUT (HLD § 15.3 and § 20): the read-cache fallback procedure
+  # separates the command budget from the connection budget that also bounds
+  # DNS, TCP, TLS and HELLO/AUTH, with the variables operators set.
+  ["REDIS-TIMEOUT", "read-cache Redis budgets", OBSERVABILITY_RUNBOOK, "### Redis Cache Fallback Surge", false, [
+    /OPENFINANCE_<CTX>_REDIS_COMMAND_TIMEOUT/, /spring\.data\.redis\.timeout/,
+    /OPENFINANCE_<CTX>_REDIS_CONNECTION_INIT_TIMEOUT/, /OPENFINANCE_<CTX>_REDIS_CONNECT_TIMEOUT/, /HELLO/,
+    /reason="timeout"/, /reason="redis_error"/, /refuses to start/
+  ]],
   ["GATE", "production gate list", DEPLOYMENT_GUIDE, "## 12. Production Gate", false, [
     %r{scripts/verify-open-finance-k8s-ocp\.sh}, %r{scripts/verify-open-finance-observability\.sh}, /promtool/, /amtool/,
     /alloy validate/, /canary/, /\bkind\b/
