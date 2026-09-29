@@ -42,10 +42,14 @@ services:
       - "com.banking.tier=data"
       - "com.banking.compliance=pci"
 
-  # One-shot Open Finance schema migration (deployment doc § 8 step 1). It uses
-  # the Flyway version the provider's Boot BOM manages and the default history
-  # table, so the provider's Flyway later reports the schema as up to date. New
-  # migrations in the mounted directory are applied automatically.
+  # One-shot Open Finance schema migration (deployment doc § 8 step 1), with the
+  # Flyway version the provider's Boot BOM manages. New migrations in the
+  # mounted directory are applied automatically. banking_system is shared with
+  # the monolith, whose initdb leaves the public schema non-empty, so Open
+  # Finance Flyway owns only schema open_finance and its history table
+  # open_finance.flyway_schema_history (ADR-015; DDD principles § 2). The local
+  # provider (banking-app) uses the same scope, so its Flyway later reports the
+  # schema as up to date. Never set baselineOnMigrate: it would skip V1.
   open-finance-flyway:
     image: flyway/flyway:11.14.1
     container_name: banking-open-finance-flyway
@@ -59,6 +63,9 @@ services:
       FLYWAY_PASSWORD: ${DATABASE_PASSWORD:-banking_secure_pass}
       FLYWAY_LOCATIONS: filesystem:/flyway/sql
       FLYWAY_CONNECT_RETRIES: 30
+      # createSchemas stays at its default (true): Flyway creates open_finance.
+      FLYWAY_SCHEMAS: open_finance
+      FLYWAY_DEFAULT_SCHEMA: open_finance
     volumes:
       - ./open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance:/flyway/sql:ro
     restart: "no"
@@ -442,6 +449,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-banking_system}
       SPRING_DATASOURCE_USERNAME: ${DATABASE_USER:-banking_user}
       SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD:-banking_secure_pass}
+      # The provider's Flyway uses the open-finance-flyway scope and history
+      # table (open_finance.flyway_schema_history), never public.
+      SPRING_FLYWAY_SCHEMAS: open_finance
+      SPRING_FLYWAY_DEFAULT_SCHEMA: open_finance
       
       # Cache Configuration (12-Factor: Backing Services)
       REDIS_HOST: redis

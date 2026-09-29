@@ -8,9 +8,9 @@
 #    promtool rule checks and rule unit tests, amtool check-config,
 #    alloy validate, `docker compose config` for both compose files (reads
 #    the files only), the Connect image tooling probe (sh and curl for the
-#    registration hook and the Helm test), the Debezium Connect entrypoint
-#    probe, the replication-slot exporter scrape and the Connect JMX exporter
-#    scrape.
+#    registration hook and the Helm test), the Open Finance Flyway scope
+#    probe, the Debezium Connect entrypoint probe, the replication-slot
+#    exporter scrape and the Connect JMX exporter scrape.
 #
 # Every failure is reported as "D<n>: <assertion>: <reason>". Docker evidence is
 # mandatory: when Docker or a pinned image is missing the gate FAILS. Only a
@@ -24,7 +24,7 @@
 # Some assertions read files owned by other workstreams (connector definitions,
 # SMT image). The gate is expected to pass only after the Connect client and
 # override contract (XD-05) and the image user contract (XD-20) are merged and
-# the SMT jar is built.
+# the SMT jar and the provider bootJar are built (deployment doc § 3).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -46,9 +46,14 @@ KAFKA_IMAGE="apache/kafka:4.3.1"
 # The chart's kafkaConnect.jmxExporter.image default (jmx_prometheus_standalone 1.6.0).
 JMX_EXPORTER_IMAGE="bitnami/jmx-exporter@sha256:fa0e59d9accc76f2e881a36563de2dd83beadd7f42ef9c59561454059dae14bd"
 # The one-shot migration service of both compose files: the Flyway version the
-# provider's Boot 4.0.7 BOM manages (flyway.version 11.14.1). Static parity only;
-# no Docker-backed check runs this image.
+# provider's Boot 4.0.7 BOM manages (flyway.version 11.14.1). The gate never
+# pulls it: the Flyway scope probe runs the same Flyway engine from the provider
+# bootJar, configured from the compose FLYWAY_* variables as the CLI is.
 FLYWAY_IMAGE="flyway/flyway:11.14.1"
+# The provider bootJar (deployment doc § 3). Its Flyway engine, JDBC driver,
+# Spring Boot binder and packaged migrations drive the Flyway scope probe.
+PROVIDER_BOOT_JAR="open-finance-context/open-finance-infrastructure/build/libs/open-finance-provider.jar"
+PROVIDER_YAML="open-finance-context/open-finance-infrastructure/src/main/resources/application-open-finance-provider.yml"
 
 # promtool rule unit tests, relative to monitoring/prometheus. Each listed file
 # must exist; changes that add alert rules add their tests here.
@@ -227,9 +232,17 @@ end
 
 # D12 (XD-10; deployment doc § 8 step 1; HLD § 27): both local stacks apply the
 # Open Finance migrations with a one-shot Flyway service that mounts the
-# migration directory, never through PostgreSQL initdb, so the provider's Flyway
-# later finds them in its default history table. Kafka Connect and the local
-# provider start only after that migration completed.
+# migration directory, never through PostgreSQL initdb. Kafka Connect and the
+# local provider start only after that migration completed.
+#
+# docker-compose.yml shares banking_system with the monolith, whose initdb
+# always leaves the public schema non-empty, so there Open Finance Flyway is
+# scoped to the bounded context's own schema (ADR-015 "Each bounded context owns
+# migrations"; DDD principles § 2): FLYWAY_SCHEMAS and FLYWAY_DEFAULT_SCHEMA on
+# the one-shot service and the same spring.flyway values on the local provider,
+# so both use open_finance.flyway_schema_history. The eventing stack has a
+# dedicated database and keeps Flyway's defaults. baselineOnMigrate is never
+# allowed: on a non-empty schema it baselines at V1 and skips the outbox table.
 COMPOSE_FILES = {
   "docker-compose.yml" => COMPOSE,
   "docker-compose.open-finance-eventing.yml" => EVENTING_COMPOSE
@@ -240,12 +253,20 @@ OPEN_FINANCE_SOURCES = %r{\A(open-finance-context|services|infrastructure/kafka-
 # precondition of starting the stack, checked after the jar is built; the
 # pre-existing ./config/* mounts are outside Open Finance.
 SCOPED_BIND_ROOTS = %w[open-finance-context/ infrastructure/kafka-connect/ monitoring/].freeze
+OPEN_FINANCE_SCHEMA = "open_finance".freeze
 FLYWAY_STACKS = {
   "docker-compose.yml" => { "flyway" => "open-finance-flyway", "postgres" => "postgres",
-                            "dependents" => %w[kafka-connect banking-app] },
+                            "dependents" => %w[kafka-connect banking-app],
+                            "schema" => OPEN_FINANCE_SCHEMA, "provider" => "banking-app" },
   "docker-compose.open-finance-eventing.yml" => { "flyway" => "opf-flyway", "postgres" => "opf-postgres",
                                                   "dependents" => %w[opf-kafka-connect] }
 }.freeze
+# Flyway settings that would hide or skip migrations in either stack.
+FORBIDDEN_FLYWAY_KEYS = %w[FLYWAY_TABLE FLYWAY_BASELINE_ON_MIGRATE].freeze
+FORBIDDEN_SPRING_FLYWAY_KEYS = /\ASPRING_FLYWAY_(TABLE|BASELINE_?ON_?MIGRATE|BASELINE_?VERSION)\z/.freeze
+# The provider-side keys that must equal the one-shot service's scope.
+SPRING_FLYWAY_SCOPE = { "SPRING_FLYWAY_SCHEMAS" => "FLYWAY_SCHEMAS",
+                        "SPRING_FLYWAY_DEFAULT_SCHEMA" => "FLYWAY_DEFAULT_SCHEMA" }.freeze
 
 # Short ("source:target[:mode]") and long volume syntax as { type, source, target, read_only }.
 def compose_volumes(service)
@@ -335,10 +356,27 @@ assertion("D12", "flyway ordering") do |reasons|
     }.each do |key, expected|
       reasons << "#{where}: #{key} is #{environment[key].inspect}, expected #{expected.inspect}" unless environment[key] == expected
     end
-    # The provider's Flyway sets only spring.flyway.locations, so the default
-    # history table and schema must stay in effect here.
-    %w[FLYWAY_TABLE FLYWAY_SCHEMAS FLYWAY_DEFAULT_SCHEMA FLYWAY_BASELINE_ON_MIGRATE].each do |key|
-      reasons << "#{where}: sets #{key}; the provider's Flyway uses the defaults" if environment.key?(key)
+    FORBIDDEN_FLYWAY_KEYS.each do |key|
+      reasons << "#{where}: sets #{key}; it would hide or skip Open Finance migrations" if environment.key?(key)
+    end
+    %w[FLYWAY_SCHEMAS FLYWAY_DEFAULT_SCHEMA].each do |key|
+      if stack["schema"].nil?
+        reasons << "#{where}: sets #{key}; this stack has a dedicated database and keeps Flyway's defaults" if environment.key?(key)
+      elsif environment[key] != stack["schema"]
+        reasons << "#{where}: #{key} is #{environment[key].inspect}, expected #{stack['schema'].inspect}: " \
+                   "#{file} shares its database with the monolith, whose public schema is not empty"
+      end
+    end
+    if stack["provider"]
+      provider = compose_environment(services.fetch(stack["provider"]))
+      SPRING_FLYWAY_SCOPE.each do |spring_key, flyway_key|
+        next if provider[spring_key] == environment[flyway_key]
+        reasons << "#{file} #{stack['provider']}: #{spring_key} is #{provider[spring_key].inspect}, expected " \
+                   "#{environment[flyway_key].inspect} (#{flyway_name} #{flyway_key}), so both use one history table"
+      end
+      provider.keys.grep(FORBIDDEN_SPRING_FLYWAY_KEYS).each do |key|
+        reasons << "#{file} #{stack['provider']}: sets #{key}; it would hide or skip Open Finance migrations"
+      end
     end
     unless depends_conditions(flyway)[stack["postgres"]] == "service_healthy"
       reasons << "#{where}: does not depend on #{stack['postgres']} with condition service_healthy"
@@ -349,6 +387,12 @@ assertion("D12", "flyway ordering") do |reasons|
       next if condition == "service_completed_successfully"
       reasons << "#{file} #{dependent}: depends on #{flyway_name} with #{condition.inspect}, expected service_completed_successfully"
     end
+  end
+  # The scoped schema is the one the Open Finance migrations own.
+  first = Dir.glob(File.join(root, OPEN_FINANCE_MIGRATIONS, "V1__*.sql")).first
+  created = first && File.read(first)[/CREATE\s+SCHEMA\s+IF\s+NOT\s+EXISTS\s+(\w+)/i, 1]
+  unless created == OPEN_FINANCE_SCHEMA
+    reasons << "#{OPEN_FINANCE_MIGRATIONS}/V1 creates schema #{created.inspect}, the compose scope is #{OPEN_FINANCE_SCHEMA.inspect}"
   end
 end
 
@@ -868,6 +912,214 @@ if [[ "${docker_evidence}" == "true" ]]; then
       status=1
     fi
   done
+
+  echo "==> Open Finance Flyway scope probe"
+  # D12 (deployment doc § 8 steps 1 and 2; ADR-015; DDD principles § 2):
+  # docker-compose.yml shares banking_system with the monolith, whose initdb
+  # leaves public.underwriters behind (V10 creates it, then stops). The compose
+  # PostgreSQL image gets that table, then the provider's own Flyway engine
+  # (from the bootJar, run in the Debezium image's JDK) migrates the same
+  # database four times, without a network:
+  #   control   Flyway's defaults must stop on the non-empty public schema,
+  #             which proves the fixture reproduces the monolith database;
+  #   oneshot   the open-finance-flyway FLYWAY_* variables and the directory it
+  #             mounts at /flyway/sql must apply every V*.sql migration;
+  #   rerun     the same service must then report the schema up to date;
+  #   provider  banking-app's SPRING_FLYWAY_* variables over the provider's
+  #             spring.flyway settings, bound by Spring Boot, with the packaged
+  #             migrations, must find the same history and apply nothing.
+  # public keeps only the monolith table, and no baseline row is written.
+  flyway_dir="${WORK_DIR}/flyway-probe"
+  flyway_status=0
+  flyway_postgres="open-finance-gate-flyway-postgres-$$-${RANDOM}"
+  GATE_CONTAINERS+=("${flyway_postgres}")
+  mkdir -p "${flyway_dir}"
+  if [[ ! -f "${ROOT_DIR}/${PROVIDER_BOOT_JAR}" ]]; then
+    echo "D12: flyway scope probe: ${PROVIDER_BOOT_JAR} is missing; build it first (deployment doc § 3)" >&2
+    flyway_status=1
+  else
+    ruby - "${ROOT_DIR}" "${flyway_dir}" "${PROVIDER_YAML}" <<'RUBY' || flyway_status=1
+require "shellwords"
+require "yaml"
+
+root, out_dir, provider_yaml = ARGV
+services = YAML.safe_load(File.read(File.join(root, "docker-compose.yml")), aliases: true).fetch("services")
+# An unset "${VAR:-default}" reference resolves to its default.
+expand = ->(value) { value.to_s.gsub(/\$\{[A-Z0-9_]+:-([^}]*)\}/, '\1') }
+environment = lambda do |name|
+  env = services.fetch(name).fetch("environment", {}) || {}
+  env = env.map { |entry| entry.to_s.split("=", 2) }.to_h if env.is_a?(Array)
+  env.to_h { |key, value| [key.to_s, expand.call(value)] }
+end
+postgres = environment.call("postgres")
+flyway = environment.call("open-finance-flyway")
+provider = environment.call("banking-app")
+user = postgres.fetch("POSTGRES_USER")
+database = postgres.fetch("POSTGRES_DB")
+url = "jdbc:postgresql://127.0.0.1:5432/#{database}"
+
+mount = (services.fetch("open-finance-flyway")["volumes"] || []).map(&:to_s).find { |volume| volume.split(":")[1] == "/flyway/sql" }
+abort "D12: flyway scope probe: open-finance-flyway mounts nothing at /flyway/sql" unless mount
+migrations = mount.split(":").first.sub(%r{\A\./}, "")
+versions = Dir.glob(File.join(root, migrations, "V*__*.sql")).map { |path| File.basename(path)[/\AV([0-9._]+)__/, 1] }
+abort "D12: flyway scope probe: no V*__*.sql migration in #{migrations}" if versions.empty?
+
+# The one-shot service as the Flyway CLI reads it; trust authentication
+# replaces the password on the network-less database.
+oneshot = flyway.select { |key, _| key.start_with?("FLYWAY_") }.reject { |key, _| key == "FLYWAY_PASSWORD" }
+  .merge("FLYWAY_URL" => url, "FLYWAY_USER" => user)
+control = oneshot.reject { |key, _| %w[FLYWAY_SCHEMAS FLYWAY_DEFAULT_SCHEMA].include?(key) }
+# The provider: spring.flyway from its profile YAML, overridden by the compose
+# environment, as Spring Boot orders the two sources.
+spring_flyway = YAML.load_stream(File.read(File.join(root, provider_yaml))).compact
+  .map { |document| document.dig("spring", "flyway") }.compact.reduce({}, :merge)
+boot = spring_flyway.to_h { |key, value| ["SPRING_FLYWAY_#{key.to_s.upcase.tr('-', '_')}", Array(value).join(",")] }
+  .merge(provider.select { |key, _| key.start_with?("SPRING_FLYWAY_") })
+  .merge("PROBE_JDBC_URL" => url, "PROBE_JDBC_USER" => user)
+
+write_env = lambda do |name, env|
+  File.write(File.join(out_dir, "#{name}.env"), env.sort.map { |key, value| "#{key}=#{Shellwords.escape(value)}\n" }.join)
+end
+write_env.call("control", control)
+write_env.call("oneshot", oneshot)
+write_env.call("rerun", oneshot)
+write_env.call("provider", boot)
+File.write(File.join(out_dir, "database"), "#{user}\n#{database}\n#{migrations}\n")
+File.write(File.join(out_dir, "versions"), versions.sort_by { |version| version.split(/[._]/).map(&:to_i) }.join("\n") + "\n")
+RUBY
+  fi
+
+  cat >"${flyway_dir}/FlywayScopeProbe.java" <<'JAVA'
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.core.api.output.MigrateResult;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.boot.flyway.autoconfigure.FlywayProperties;
+import org.springframework.core.env.StandardEnvironment;
+
+// "cli": Flyway configured only from FLYWAY_* variables, as the flyway/flyway
+// image is. "boot": spring.flyway bound from the process environment by Spring
+// Boot, with the settings that decide the schema and history table mapped as
+// FlywayAutoConfiguration maps them.
+public class FlywayScopeProbe {
+    public static void main(String[] args) {
+        String run = args[0];
+        try {
+            FluentConfiguration configuration = "provider".equals(run) ? boot() : Flyway.configure().envVars();
+            MigrateResult result = configuration.load().migrate();
+            System.out.println("PROBE " + run + " ok schema=" + result.schemaName + " executed="
+                    + result.migrationsExecuted + " version=" + result.targetSchemaVersion);
+        } catch (RuntimeException failure) {
+            System.out.println("PROBE " + run + " failed " + String.valueOf(failure.getMessage()).replaceAll("\\s+", " "));
+        }
+    }
+
+    private static FluentConfiguration boot() {
+        StandardEnvironment environment = new StandardEnvironment();
+        ConfigurationPropertySources.attach(environment);
+        FlywayProperties properties = Binder.get(environment).bind("spring.flyway", FlywayProperties.class)
+                .orElseGet(FlywayProperties::new);
+        FluentConfiguration configuration = Flyway.configure()
+                .dataSource(System.getenv("PROBE_JDBC_URL"), System.getenv("PROBE_JDBC_USER"), null)
+                .locations(properties.getLocations().toArray(String[]::new))
+                .schemas(properties.getSchemas().toArray(String[]::new))
+                .createSchemas(properties.isCreateSchemas())
+                .table(properties.getTable())
+                .baselineOnMigrate(properties.isBaselineOnMigrate());
+        if (properties.getDefaultSchema() != null) {
+            configuration.defaultSchema(properties.getDefaultSchema());
+        }
+        return configuration;
+    }
+}
+JAVA
+
+  # shellcheck disable=SC2016 # expanded inside the container
+  flyway_probe_script='
+    cd /tmp
+    mkdir -p lib boot
+    unzip -q -j -o /probe-jar/provider.jar "BOOT-INF/lib/flyway-*" "BOOT-INF/lib/postgresql-*" \
+      "BOOT-INF/lib/jackson-core-2*" "BOOT-INF/lib/jackson-databind-2*" "BOOT-INF/lib/jackson-annotations-2*" \
+      "BOOT-INF/lib/spring-boot-4*" "BOOT-INF/lib/spring-boot-flyway-*" "BOOT-INF/lib/spring-core-*" \
+      "BOOT-INF/lib/spring-beans-*" "BOOT-INF/lib/spring-context-7*" "BOOT-INF/lib/commons-logging-*" \
+      "BOOT-INF/lib/jspecify-*" -d lib
+    unzip -q -o /probe-jar/provider.jar "BOOT-INF/classes/db/migration/*" -d boot
+    for run in control oneshot rerun provider; do
+      (set -a; . "/probe/${run}.env"; set +a
+        java -cp "/tmp/lib/*:/tmp/boot/BOOT-INF/classes" /probe/FlywayScopeProbe.java "${run}")
+    done
+  '
+  if [[ "${flyway_status}" -eq 0 ]]; then
+    { read -r flyway_user; read -r flyway_database; read -r flyway_migrations; } <"${flyway_dir}/database"
+    psql_flyway() {
+      docker exec "${flyway_postgres}" psql -U "${flyway_user}" -d "${flyway_database}" -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 "$@"
+    }
+    (
+      docker run -d --pull never --network none --name "${flyway_postgres}" \
+        -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER="${flyway_user}" -e POSTGRES_DB="${flyway_database}" \
+        "${POSTGRES_IMAGE}" >/dev/null || exit 1
+      for _ in $(seq 1 60); do
+        psql_flyway -c 'SELECT 1' >/dev/null 2>&1 && break
+        sleep 1
+      done
+      psql_flyway -c 'CREATE TABLE public.underwriters (id bigint PRIMARY KEY)' >/dev/null || exit 1
+      docker run --rm --pull never --network "container:${flyway_postgres}" \
+        --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+        --mount "type=bind,source=${ROOT_DIR}/${PROVIDER_BOOT_JAR},target=/probe-jar/provider.jar,readonly" \
+        --mount "type=bind,source=${ROOT_DIR}/${flyway_migrations},target=/flyway/sql,readonly" \
+        --mount "type=bind,source=${flyway_dir},target=/probe,readonly" \
+        --entrypoint /bin/sh "${DEBEZIUM_CONNECT_IMAGE}" -ec "${flyway_probe_script}" >"${flyway_dir}/runs.txt" 2>&1 || exit 1
+      psql_flyway -c "SELECT table_schema || '.' || table_name FROM information_schema.tables
+        WHERE table_schema IN ('public', 'open_finance') ORDER BY 1" >"${flyway_dir}/tables.txt" || exit 1
+      psql_flyway -c "SELECT installed_rank || '|' || coalesce(version, '') || '|' || description || '|' || success
+        FROM open_finance.flyway_schema_history ORDER BY installed_rank" >"${flyway_dir}/history.txt" 2>&1 || true
+    ) || flyway_status=1
+  fi
+  if [[ "${flyway_status}" -eq 0 ]]; then
+    ruby - "${flyway_dir}" <<'RUBY' || flyway_status=1
+dir = ARGV.first
+read = ->(name) { File.exist?(File.join(dir, name)) ? File.readlines(File.join(dir, name)).map(&:strip) : [] }
+runs = read.call("runs.txt").grep(/\APROBE /).to_h { |line| line.split(" ", 3)[1..2] }
+versions = read.call("versions")
+tables = read.call("tables.txt")
+history = read.call("history.txt").grep(/\A\d+\|/).map { |line| line.split("|", -1) }
+failures = []
+applied = "ok schema=open_finance executed=#{versions.size} version=#{versions.last}"
+up_to_date = "ok schema=open_finance executed=0 version="
+{
+  "control" => ->(out) { out.to_s.include?('Found non-empty schema(s) "public" but no schema history table') },
+  "oneshot" => ->(out) { out == applied },
+  "rerun" => ->(out) { out.to_s.start_with?(up_to_date) },
+  "provider" => ->(out) { out.to_s.start_with?(up_to_date) }
+}.each do |run, expected|
+  failures << "#{run}: #{runs[run] || 'did not run'}" unless expected.call(runs[run])
+end
+public_tables = tables.select { |table| table.start_with?("public.") }
+failures << "public holds #{public_tables.inspect}, expected only the monolith table" unless public_tables == ["public.underwriters"]
+%w[open_finance.flyway_schema_history open_finance.event_outbox].each do |table|
+  failures << "#{table} does not exist" unless tables.include?(table)
+end
+recorded = history.map { |row| row[1] }.reject(&:empty?)
+failures << "open_finance.flyway_schema_history records #{recorded.inspect}, expected #{versions.inspect}" unless recorded == versions
+history.each do |row|
+  failures << "history row #{row.join('|')} is a baseline or failed" if row[2].to_s.include?("Baseline") || row[3] != "true"
+end
+
+if failures.empty?
+  runs.each { |run, out| puts "  #{run}: #{out}" }
+  puts "Flyway scope probe assertions passed."
+else
+  failures.each { |failure| warn "D12: flyway scope probe: #{failure}" }
+  exit 1
+end
+RUBY
+  fi
+  if [[ "${flyway_status}" -ne 0 ]]; then
+    echo "D12: flyway scope probe: the Open Finance migrations do not apply to the shared compose database as required" >&2
+    [[ -s "${flyway_dir}/runs.txt" ]] && grep -v '^PROBE ' "${flyway_dir}/runs.txt" | tail -n 15 >&2
+    status=1
+  fi
 
   echo "==> Connect image tooling probe"
   # The registration hook and the Helm test run in the Connect image (XD-20).
