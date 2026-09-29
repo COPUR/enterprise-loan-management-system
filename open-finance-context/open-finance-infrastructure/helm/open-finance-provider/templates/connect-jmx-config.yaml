@@ -68,6 +68,19 @@ data:
           connector: "$1"
           task: "$2"
         type: GAUGE
+      # Open Finance contract SMT quarantine drops (XD-07): KIP-877 plugin
+      # metrics under type=plugins, one counter per allow-listed contract plus
+      # "unapproved", registered at 0 when the task starts. Connect quotes a tag
+      # value that contains ':' (contract="openfinance.payment-submitted:1"), so
+      # the pattern accepts the quotes and the label keeps only the value.
+      - pattern: 'kafka\.connect<type=plugins, connector=([^,>]+), task=([^,>]+), transformation=([^,>]+), contract="?([^",>]+)"?><>quarantined-records-total:'
+        name: kafka_connect_open_finance_quarantined_records_total
+        labels:
+          connector: "$1"
+          task: "$2"
+          transformation: "$3"
+          contract: "$4"
+        type: COUNTER
       # Task counts per connector on this worker.
       - pattern: 'kafka\.connect<type=connect-worker-metrics, connector=([^,>]+)><>(connector-running-task-count|connector-paused-task-count|connector-failed-task-count|connector-unassigned-task-count|connector-restarting-task-count|connector-destroyed-task-count|connector-total-task-count):'
         name: kafka_connect_worker_$2

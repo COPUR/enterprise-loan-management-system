@@ -135,8 +135,8 @@ Forbidden in every environment: `errors.tolerance=all`, rewinding or deleting co
          - "<eventId>|<lsn>|<approvalRef>"
    ```
 
-   Confirm the task is `RUNNING`; restart it as in Connector Not Running step 4 if it is still `FAILED`. The SMT drops only that record at that LSN, logs the ids and counts the drop. The row stays in PostgreSQL.
-6. Resnapshot caveat: a resnapshot re-emits rows at new LSNs, so the entry stops matching and the task fails closed again on the same row. Triage and approve a new entry for the new LSN; never widen an entry.
+   Confirm the task is `RUNNING`; restart it as in Connector Not Running step 4 if it is still `FAILED`. The SMT drops only that record at that LSN, logs the ids and counts the drop in `kafka_connect_open_finance_quarantined_records_total{connector, task, transformation, contract}` (Connect JMX, canonical rules in `monitoring/jmx/debezium.yml` and the chart's `connect-jmx-config.yaml`). A drop of an unlisted contract is counted under `contract="unapproved"`. The warning `OpenFinanceConnectorRecordQuarantined` opens for the connector and data-protection owner. Confirm that the counter rose by exactly 1 for the approved entry, including after any task restart, and record the metric sample in the approval record. The row stays in PostgreSQL.
+6. Resnapshot caveat: a resnapshot re-emits rows at new LSNs, so the entry stops matching and the task fails closed again on the same row. Triage and approve a new entry for the new LSN; never widen an entry. Known gap (verified 2026-09-29 on `quay.io/debezium/connect:3.6.0.Final` with `pgoutput` and `postgres:15-alpine`): a task restart, including the one that applies the entry, re-delivered the rejected row with a new `source.lsn` each time, so an entry built from the failure trace did not match. If the task fails again on the same event id with a new LSN, stop: do not chase the LSN with further entries, and escalate to the connector owner, because the quarantine key needs a stable source position (cross-workstream follow-up).
 7. Remove the entry in a reviewed change once the connector's committed offset LSN is past it. Read the offset through the operator path; `offset.lsn` must be greater than the entry's LSN:
 
    ```bash
@@ -144,7 +144,7 @@ Forbidden in every environment: `errors.tolerance=all`, rewinding or deleting co
      http://127.0.0.1:18083/connectors/open-finance-outbox-postgres/offsets
    ```
 
-8. Reconcile (HLD § 21.4). The quarantined fact was never published. The corrective fact must be a new outbox event (new id and idempotency key, `causation_id` = the quarantined id) written through the producer's normal path. Until the producer can emit one, the row stays an open reconciliation item:
+8. Reconcile (HLD § 21.4). Cite the `kafka_connect_open_finance_quarantined_records_total` sample of step 5 as the drop evidence. The quarantined fact was never published. The corrective fact must be a new outbox event (new id and idempotency key, `causation_id` = the quarantined id) written through the producer's normal path. Until the producer can emit one, the row stays an open reconciliation item:
 
    ```sql
    SELECT q.id AS quarantined_event_id, q.contract_name, q.contract_version, q.occurred_at,

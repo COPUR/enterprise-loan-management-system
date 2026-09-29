@@ -187,6 +187,23 @@ groups:
           summary: Kafka Connect workers report failed tasks for connector {{ $labels.connector }}
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
 
+      # An approved quarantine entry dropped an outbox record (XD-07; HLD
+      # § 14.2, § 17 and § 21.1). The drop is governed, so it opens a warning
+      # for the connector and data-protection owner, who confirm exactly one
+      # drop per approved entry and reconcile it (runbook, Connector FAILED on
+      # SMT Rejection, steps 5 and 8). The counters are registered at 0 when
+      # the task starts, so the first drop has an increase. The service label
+      # keeps a Debezium page from inhibiting this warning.
+      - alert: OpenFinanceConnectorRecordQuarantined
+        expr: sum by (connector, contract) (increase(kafka_connect_open_finance_quarantined_records_total[15m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          service: data-protection
+        annotations:
+          summary: "Connector {{ $labels.connector }} dropped a {{ $labels.contract }} outbox record under an approved quarantine entry"
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-failed-on-smt-rejection
+
       # Logical-slot WAL retention for open_finance_outbox_v1 and
       # open_finance_consent_outbox_v1, from monitoring/postgres-exporter/queries.yml
       # (HLD § 21.3; UAE-C04). The thresholds stay well below max_slot_wal_keep_size.

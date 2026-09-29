@@ -18,6 +18,9 @@
 # 1; the audit group pages when it never committed while the DLT holds
 # records, or when it lags for 15 minutes.
 #
+# Approved quarantine drops (XD-07; HLD § 14.2, § 17 and § 21.1): the
+# contract SMT's KIP-877 counter opens a warning per connector and contract.
+#
 # Consumer lag and retry tiers (HLD § 21.3; XD-06): lag pages per group for
 # the command group and its derived retry-tier groups, never the DLT audit
 # group; a consumed retry tier with a command older than 20 minutes pages,
@@ -733,4 +736,48 @@ tests:
         exp_alerts: []
       - eval_time: 60m
         alertname: PaymentExecutionRetryTierStalled
+        exp_alerts: []
+
+  # An approved quarantine entry drops exactly one outbox record (XD-07): the
+  # KIP-877 counter, registered at 0 when the task starts, opens a warning for
+  # the connector and data-protection owner, per connector and contract.
+  - name: quarantined outbox record opens a warning
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_open_finance_quarantined_records_total{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", transformation="contract", contract="openfinance.payment-submitted:1"}'
+        values: '0x10 1x30'
+      - series: 'kafka_connect_open_finance_quarantined_records_total{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", transformation="contract", contract="unapproved"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: data-protection
+              connector: open-finance-outbox-postgres
+              contract: openfinance.payment-submitted:1
+            exp_annotations:
+              summary: Connector open-finance-outbox-postgres dropped a openfinance.payment-submitted:1 outbox record under an approved quarantine entry
+              runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-failed-on-smt-rejection
+      # The warning clears once the 15-minute window has passed the drop.
+      - eval_time: 30m
+        alertname: OpenFinanceConnectorRecordQuarantined
+        exp_alerts: []
+
+  # A task restart re-registers the counters at 0 (a reset, not a drop); no
+  # warning without a drop.
+  - name: quarantine counters without a drop
+    interval: 1m
+    input_series:
+      - series: 'kafka_connect_open_finance_quarantined_records_total{job="debezium-jmx", instance="connect-a:9404", connector="open-finance-outbox-postgres", task="0", transformation="contract", contract="openfinance.payment-submitted:1"}'
+        values: '1x10 0x20'
+      - series: 'kafka_connect_open_finance_quarantined_records_total{job="debezium-jmx", instance="connect-b:9404", connector="openfinance-consent-outbox-postgres", task="0", transformation="contract", contract="unapproved"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: OpenFinanceConnectorRecordQuarantined
         exp_alerts: []

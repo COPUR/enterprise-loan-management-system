@@ -519,7 +519,8 @@ end.flatten(1).freeze
 PROMTOOL_CASES = PROMTOOL_TESTS.flat_map { |test| test["alert_rule_test"] || [] }.freeze
 PROMTOOL_TESTED_ALERTS = {
   "KE-01" => %w[PaymentCommandsDeadLettered PaymentExecutionDltAuditConsumerMissing PaymentExecutionDltAuditConsumerLagging],
-  "KE-04" => %w[KafkaConsumerLagHigh PaymentExecutionRetryTierStalled]
+  "KE-04" => %w[KafkaConsumerLagHigh PaymentExecutionRetryTierStalled],
+  "RD-04" => %w[OpenFinanceConnectorRecordQuarantined]
 }.freeze
 
 PROMTOOL_TESTED_ALERTS.each do |finding, alerts|
@@ -625,6 +626,19 @@ CONNECT_ATTRIBUTES = {
   "task_errors" => %w[total-record-errors total-record-failures total-errors-logged]
 }.freeze
 
+# RD-04 (XD-07): the contract SMT's KIP-877 quarantine counters, one per
+# allow-listed contract plus "unapproved", captured with JmxTool from the same
+# image running the Open Finance SMT plugin:
+#   kafka.connect:type=plugins,connector=<name>,task=0,transformation=contract,
+#     contract="openfinance.payment-submitted:1"   (quoted: the value has a ':')
+#   ...,contract=unapproved
+PLUGIN_BEANS = {
+  "openfinance.payment-submitted:1" =>
+    "kafka.connect<type=plugins, connector=#{CONNECTOR}, task=0, transformation=contract, contract=\"openfinance.payment-submitted:1\">",
+  "unapproved" => "kafka.connect<type=plugins, connector=#{CONNECTOR}, task=0, transformation=contract, contract=unapproved>"
+}.freeze
+QUARANTINE_METRIC = "kafka_connect_open_finance_quarantined_records_total".freeze
+
 def sample_value(attribute)
   attribute == "status" ? "running" : "42"
 end
@@ -632,7 +646,8 @@ end
 JMX_SAMPLES = (
   DEBEZIUM_STREAMING_BEANS.product(DEBEZIUM_ATTRIBUTES) +
   DEBEZIUM_ATTRIBUTES.map { |attribute| ["debezium.postgres<type=connector-metrics, context=snapshot, server=opf>", attribute] } +
-  CONNECT_ATTRIBUTES.flat_map { |bean, attributes| attributes.map { |attribute| [CONNECT_BEANS.fetch(bean), attribute] } }
+  CONNECT_ATTRIBUTES.flat_map { |bean, attributes| attributes.map { |attribute| [CONNECT_BEANS.fetch(bean), attribute] } } +
+  PLUGIN_BEANS.values.map { |bean| [bean, "quarantined-records-total"] }
 ).map { |bean, attribute| "#{bean}<>#{attribute}: #{sample_value(attribute)}" }.freeze
 
 CHART_JMX = chart_jmx_config
@@ -715,6 +730,24 @@ assertion("D8", "status rule") do |reasons|
     expected = { "name" => name, "labels" => labels, "value" => value }
     reasons << "#{sample} exports #{exported.inspect}, expected #{expected.inspect}" unless exported == expected
   end
+end
+
+# RD-04: every quarantine counter is exported as one COUNTER series labelled
+# with the connector, task, transformation and the unquoted contract.
+assertion("RD-04", "quarantine counter rule") do |reasons|
+  next reasons << "the chart renders no JMX rule set" unless CHART_JMX.is_a?(Hash)
+  PLUGIN_BEANS.each do |contract, bean|
+    sample = "#{bean}<>quarantined-records-total: 1.0"
+    exported = jmx_export(CHART_JMX, sample)
+    expected = {
+      "name" => QUARANTINE_METRIC,
+      "labels" => { "connector" => CONNECTOR, "task" => "0", "transformation" => "contract", "contract" => contract },
+      "value" => nil
+    }
+    reasons << "#{sample} exports #{exported.inspect}, expected #{expected.inspect}" unless exported == expected
+  end
+  rule = (CHART_JMX["rules"] || []).find { |entry| entry["name"].to_s.sub(/_total\z/, "") == QUARANTINE_METRIC.sub(/_total\z/, "") }
+  reasons << "the #{QUARANTINE_METRIC} rule is not a COUNTER" unless rule && rule["type"] == "COUNTER"
 end
 
 assertion("D8", "metric provenance") do |reasons|
@@ -1696,11 +1729,14 @@ RUBY
   # Connect worker and the jmx-exporter sidecar share one network namespace, as
   # the Connect containers share the pod's. The worker runs with the rendered
   # JMXHOST and JMXPORT, the sidecar with the rendered image, args and
-  # config.yml. The connector uses the rendered name, topic.prefix and
-  # custom.metric.tags, and a built-in SMT rejects every outbox record, so one
-  # insert fails the task as an SMT policy violation does (HLD § 19.2). The
-  # namespace hostname is localhost because the JMX agent resolves it when it
-  # builds its service URL. The worker also gets the rendered KAFKA_OPTS, and
+  # config.yml. The connector uses the rendered name, topic.prefix,
+  # custom.metric.tags and contract SMT (the Open Finance SMT jar is mounted as
+  # the rendered plugin path, as the local stack does), so the running task
+  # registers the SMT's KIP-877 quarantine counters (RD-04). The probe row has
+  # no contract fields, so the contract SMT rejects it and fails the task as
+  # an SMT policy violation does (HLD § 19.2); a built-in SMT after it rejects
+  # every outbox record as a second stage. The namespace hostname is localhost
+  # because the JMX agent resolves it when it builds its service URL. The worker also gets the rendered KAFKA_OPTS, and
   # its listening sockets are read from /proc/net/tcp{,6}: the unauthenticated
   # JMX port must listen on the loopback only (XD-19: JMX 9998 is never
   # exposed; the network namespace here has no other interface, so a wildcard
@@ -1735,9 +1771,13 @@ File.write(File.join(out_dir, "exporter-image"), exporter.fetch("image"))
 File.write(File.join(out_dir, "exporter-args"), exporter.fetch("args").join("\n") + "\n")
 File.write(File.join(out_dir, "worker-jmx"), "#{env.fetch('JMXHOST')}\n#{env.fetch('JMXPORT')}\n")
 File.write(File.join(out_dir, "worker-kafka-opts"), env.fetch("KAFKA_OPTS", "").to_s)
+File.write(File.join(out_dir, "worker-plugins-dir"), env.fetch("KAFKA_CONNECT_PLUGINS_DIR").to_s)
+contract_settings = connector.select { |key, _| key.start_with?("transforms.contract.") }
+abort "D8: Connect JMX scrape: the rendered connector has no contract SMT settings" if contract_settings.empty?
+File.write(File.join(out_dir, "allowed-contracts"), contract_settings.fetch("transforms.contract.allowed.contracts"))
 File.write(File.join(out_dir, "connector-name"), name)
 File.write(File.join(out_dir, "topic-prefix"), prefix)
-File.write(File.join(out_dir, "connector.json"), JSON.generate(
+File.write(File.join(out_dir, "connector.json"), JSON.generate({
   "connector.class" => connector.fetch("connector.class"),
   "tasks.max" => "1",
   "database.hostname" => "127.0.0.1",
@@ -1756,11 +1796,11 @@ File.write(File.join(out_dir, "connector.json"), JSON.generate(
   "predicates" => "isOutbox",
   "predicates.isOutbox.type" => "org.apache.kafka.connect.transforms.predicates.TopicNameMatches",
   "predicates.isOutbox.pattern" => "#{Regexp.escape(prefix)}\\.open_finance\\.event_outbox",
-  "transforms" => "reject",
+  "transforms" => "contract,reject",
   "transforms.reject.type" => "org.apache.kafka.connect.transforms.ValueToKey",
   "transforms.reject.fields" => "open_finance_gate_missing_field",
   "transforms.reject.predicate" => "isOutbox"
-))
+}.merge(contract_settings).merge("transforms.contract.predicate" => "isOutbox")))
 RUBY
 
   jmx_postgres="open-finance-gate-jmx-postgres-$$-${RANDOM}"
@@ -1799,6 +1839,14 @@ RUBY
     jmx_exporter_port="${jmx_exporter_args[0]}"
     { read -r jmx_host; read -r jmx_port; } <"${jmx_dir}/worker-jmx"
     jmx_kafka_opts="$(cat "${jmx_dir}/worker-kafka-opts")"
+    jmx_plugins_dir="$(cat "${jmx_dir}/worker-plugins-dir")"
+    smt_jars=("${ROOT_DIR}"/integration-context/kafka-connect-open-finance-smt/build/libs/kafka-connect-open-finance-smt-*.jar)
+    if [[ ! -f "${smt_jars[0]}" ]]; then
+      echo "D8: Connect JMX scrape: the Open Finance SMT jar is missing; build it first (deployment doc § 3)" >&2
+      jmx_status=1
+    fi
+  fi
+  if [[ "${jmx_status}" -eq 0 ]]; then
     (
       docker run -d --pull never --network none --hostname localhost --name "${jmx_postgres}" \
         -e POSTGRES_HOST_AUTH_METHOD=trust "${POSTGRES_IMAGE}" postgres -c wal_level=logical >/dev/null || exit 1
@@ -1817,17 +1865,22 @@ RUBY
         -e CONFIG_STORAGE_REPLICATION_FACTOR=1 -e OFFSET_STORAGE_REPLICATION_FACTOR=1 \
         -e STATUS_STORAGE_REPLICATION_FACTOR=1 -e HEAP_OPTS='-Xmx768m -Xms256m' \
         -e JMXHOST="${jmx_host}" -e JMXPORT="${jmx_port}" -e KAFKA_OPTS="${jmx_kafka_opts}" \
+        -e KAFKA_CONNECT_PLUGINS_DIR="${jmx_plugins_dir}" \
+        --mount "type=bind,source=${ROOT_DIR}/integration-context/kafka-connect-open-finance-smt/build/libs,target=/kafka/connect/openfinance,readonly" \
         "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || exit 1
       docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_exporter}" \
         --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
         --mount "type=bind,source=${jmx_dir}/config.yml,target=/etc/jmx/config.yml,readonly" \
         "${jmx_exporter_image}" "${jmx_exporter_args[@]}" >/dev/null || exit 1
-      wait_for 60 connect_rest --fail http://127.0.0.1:8083/connectors >/dev/null || exit 1
+      # Plugin scanning of every Debezium connector under the rendered plugin
+      # path takes minutes on a loaded host: allow up to 5 minutes.
+      wait_for 150 connect_rest --fail http://127.0.0.1:8083/connectors >/dev/null || exit 1
       docker exec -i "${jmx_connect}" curl --silent --max-time 10 --fail -X PUT \
         -H 'Content-Type: application/json' --data-binary @- \
         "http://127.0.0.1:8083/connectors/${jmx_connector}/config" <"${jmx_dir}/connector.json" >/dev/null || exit 1
       wait_for 30 task_state_is RUNNING || exit 1
       wait_for 15 scrape_until "${jmx_dir}/running.txt" '^debezium_milliseconds_behind_source\{' || exit 1
+      wait_for 15 scrape_until "${jmx_dir}/running.txt" '^kafka_connect_open_finance_quarantined_records_total\{' || exit 1
       docker exec "${jmx_connect}" cat /proc/net/tcp /proc/net/tcp6 >"${jmx_dir}/listeners.txt" || exit 1
       docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 \
         -c "INSERT INTO open_finance.event_outbox VALUES (gen_random_uuid(), 'rejected by the gate SMT')" >/dev/null || exit 1
@@ -1837,8 +1890,8 @@ RUBY
   fi
   if [[ "${jmx_status}" -eq 0 ]]; then
     ruby - "${ROOT_DIR}" "${jmx_dir}/running.txt" "${jmx_dir}/failed.txt" "${jmx_connector}" "${jmx_prefix}" \
-      "${jmx_dir}/listeners.txt" "${jmx_port}" <<'RUBY' || jmx_status=1
-root, running_path, failed_path, connector, prefix, listeners_path, jmx_port = ARGV
+      "${jmx_dir}/listeners.txt" "${jmx_port}" "${jmx_dir}/allowed-contracts" <<'RUBY' || jmx_status=1
+root, running_path, failed_path, connector, prefix, listeners_path, jmx_port, contracts_path = ARGV
 
 def series(path)
   File.readlines(path).map(&:strip).reject { |line| line.empty? || line.start_with?("#") }.map do |line|
@@ -1863,6 +1916,12 @@ expect.call("running", RUNNING, "kafka_connect_connector_status", { "connector" 
 expect.call("running", RUNNING, "kafka_connect_task_status", { "connector" => connector, "task" => "0", "status" => "running" }, "1.0")
 expect.call("failed", FAILED, "kafka_connect_task_status", { "connector" => connector, "task" => "0", "status" => "failed" }, "1.0")
 expect.call("failed", FAILED, "kafka_connect_worker_connector_failed_task_count", { "connector" => connector }, "1.0")
+# RD-04 (XD-07): the running contract SMT exports one quarantine counter per
+# allow-listed contract plus "unapproved", at 0, under the canonical rule.
+(File.read(contracts_path).split(",").map(&:strip).reject(&:empty?) + ["unapproved"]).each do |contract|
+  expect.call("running", RUNNING, "kafka_connect_open_finance_quarantined_records_total",
+              { "connector" => connector, "task" => "0", "transformation" => "contract", "contract" => contract }, "0.0")
+end
 # Two attributes exported as one series carry the exporter's _objectname label.
 (RUNNING + FAILED).select { |sample| sample[1].key?("_objectname") }.map(&:first).uniq.each do |name|
   failures << "#{name} is exported by more than one MBean attribute"
