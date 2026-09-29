@@ -45,6 +45,11 @@ class ExactJsonFormatMapperConfigurationTest {
         assertThat(copy).containsEntry("currency", "AED").containsEntry("requestedExecutionDate", null);
     }
 
+    /**
+     * The mapper the customizer registers must itself be exact: Hibernate's default
+     * JacksonJsonFormatMapper is the same type, so a type check alone would pass with the mapper that
+     * turns 123456789012345.6789 into 123456789012345.67 on merge (DB-01, UAE-C05).
+     */
     @Test
     void shouldRegisterTheExactMapperAsHibernatesJsonFormatMapper() {
         Map<String, Object> properties = new HashMap<>();
@@ -52,5 +57,12 @@ class ExactJsonFormatMapperConfigurationTest {
         new ExactJsonFormatMapperConfiguration().exactJsonFormatMapperCustomizer().customize(properties);
 
         assertThat(properties.get(MappingSettings.JSON_FORMAT_MAPPER)).isInstanceOf(JacksonJsonFormatMapper.class);
+        JacksonJsonFormatMapper registered = (JacksonJsonFormatMapper) properties.get(MappingSettings.JSON_FORMAT_MAPPER);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("amount", new BigDecimal("123456789012345.6789"));
+
+        Map<String, Object> copy = registered.fromString(registered.toString(payload, PAYLOAD), PAYLOAD);
+
+        assertThat(copy.get("amount")).hasToString("123456789012345.6789");
     }
 }
