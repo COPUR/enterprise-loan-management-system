@@ -42,17 +42,22 @@ class TenantBindingTest {
     }
 
     @Test
-    void shouldAllowAnAbsentOrMatchingAssertionAndRejectAnyOtherWithoutEchoingIt() {
+    void shouldAllowAnAbsentOrExactlyMatchingAssertion() {
         TenantBinding binding = new TenantBinding("tenant-a");
 
         assertThatCode(() -> binding.requireMatches(null)).doesNotThrowAnyException();
-        assertThatCode(() -> binding.requireMatches("  ")).doesNotThrowAnyException();
-        assertThatCode(() -> binding.requireMatches(" tenant-a ")).doesNotThrowAnyException();
-        assertThatThrownBy(() -> binding.requireMatches("tenant-evil"))
+        assertThatCode(() -> binding.requireMatches("tenant-a")).doesNotThrowAnyException();
+    }
+
+    /** XD-08(6): a present value is accepted only if it equals the binding; nothing is trimmed. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  ", " tenant-a ", "tenant-a ", "TENANT-A", "tenant-evil"})
+    void shouldRejectAnyPresentAssertionThatIsNotExactlyTheBindingWithoutEchoingIt(String asserted) {
+        TenantBinding binding = new TenantBinding("tenant-a");
+
+        assertThatThrownBy(() -> binding.requireMatches(asserted))
                 .isInstanceOf(TenantBindingViolationException.class)
                 .hasMessage("Tenant context mismatch");
-        assertThatThrownBy(() -> binding.requireMatches("TENANT-A"))
-                .isInstanceOf(TenantBindingViolationException.class);
     }
 
     @ParameterizedTest

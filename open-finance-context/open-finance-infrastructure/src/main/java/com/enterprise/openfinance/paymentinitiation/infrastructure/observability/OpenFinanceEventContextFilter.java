@@ -19,6 +19,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -26,14 +29,17 @@ import java.util.regex.Pattern;
 /**
  * Validates the request context that is later promoted to outbox columns and Kafka headers, so
  * every promoted value is structurally unable to carry PII: interaction and causation ids must be
- * UUIDs, traceparent must be W3C, and the tenant is the deployment binding. A caller-asserted
- * X-Tenant-ID that differs from the binding is rejected here, before any state mutation.
+ * UUIDs, traceparent must be W3C, and the tenant is the deployment binding. Every caller-asserted
+ * X-Tenant-ID value must equal the binding exactly; any other value, including an empty or padded
+ * one, is rejected here with 403, before any state mutation (XD-08(6)). A repeated
+ * X-FAPI-Interaction-ID is rejected with 400, as a malformed one is.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class OpenFinanceEventContextFilter extends OncePerRequestFilter {
 
     private static final String INTERACTION_ID_HEADER = "X-FAPI-Interaction-ID";
+    private static final String TENANT_ID_HEADER = "X-Tenant-ID";
 
     /** W3C trace-context traceparent, the only form promoted to MDC, outbox and audit rows. */
     public static final Pattern W3C_TRACEPARENT = Pattern.compile(
@@ -57,9 +63,12 @@ public class OpenFinanceEventContextFilter extends OncePerRequestFilter {
         Map<String, String> previous = MDC.getCopyOfContextMap();
         try {
             MDC.put("tenantId", tenantBinding.tenantId());
-            String suppliedInteractionId = request.getHeader(INTERACTION_ID_HEADER);
-            String correlationId = uuidOrNull(suppliedInteractionId);
-            boolean malformedInteractionId = suppliedInteractionId != null && correlationId == null;
+            List<String> suppliedInteractionIds = headerValues(request, INTERACTION_ID_HEADER);
+            String correlationId = suppliedInteractionIds.size() == 1
+                    ? uuidOrNull(suppliedInteractionIds.getFirst())
+                    : null;
+            // Present but malformed, or repeated: a repeated header is not one UUID (as in the consent service).
+            boolean malformedInteractionId = !suppliedInteractionIds.isEmpty() && correlationId == null;
             if (correlationId == null) {
                 correlationId = UUID.randomUUID().toString();
             }
@@ -72,7 +81,8 @@ public class OpenFinanceEventContextFilter extends OncePerRequestFilter {
                 return;
             }
             try {
-                tenantBinding.requireMatches(request.getHeader("X-Tenant-ID"));
+                // Every present value, not only the first, must equal the binding (XD-08(6)).
+                headerValues(request, TENANT_ID_HEADER).forEach(tenantBinding::requireMatches);
             } catch (TenantBindingViolationException mismatch) {
                 reject(response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN",
                         mismatch.getMessage(), correlationId);
@@ -94,6 +104,11 @@ public class OpenFinanceEventContextFilter extends OncePerRequestFilter {
                 MDC.setContextMap(previous);
             }
         }
+    }
+
+    private static List<String> headerValues(HttpServletRequest request, String name) {
+        Enumeration<String> values = request.getHeaders(name);
+        return values == null ? List.of() : Collections.list(values);
     }
 
     /** Accepts only the canonical 8-4-4-4-12 form; RFC 4122 hex digits are case-insensitive. */
