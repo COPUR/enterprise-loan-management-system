@@ -9,8 +9,9 @@
 #    alloy validate, `docker compose config` for both compose files (reads
 #    the files only), the Connect image tooling probe (sh and curl for the
 #    registration hook and the Helm test), the Open Finance Flyway scope
-#    probe, the Debezium Connect entrypoint probe, the replication-slot
-#    exporter scrape and the Connect JMX exporter scrape.
+#    probe, the DLT audit header constants probe, the Debezium Connect
+#    entrypoint probe, the replication-slot exporter scrape and the Connect
+#    JMX exporter scrape.
 #
 # Every failure is reported as "D<n>: <assertion>: <reason>". Docker evidence is
 # mandatory: when Docker or a pinned image is missing the gate FAILS. Only a
@@ -88,13 +89,13 @@ status=0
 echo "==> Static observability and parity assertions"
 ruby - "${ROOT_DIR}" "${K8S_RENDER}" "${PROMETHEUS_IMAGE}" "${ALERTMANAGER_IMAGE}" \
   "${ALLOY_IMAGE}" "${DEBEZIUM_CONNECT_IMAGE}" "${POSTGRES_IMAGE}" "${POSTGRES_EXPORTER_IMAGE}" \
-  "${PROMTOOL_RULE_TESTS[*]}" "${KAFKA_IMAGE}" "${JMX_EXPORTER_IMAGE}" "${FLYWAY_IMAGE}" <<'RUBY' || status=1
+  "${PROMTOOL_RULE_TESTS[*]}" "${KAFKA_IMAGE}" "${JMX_EXPORTER_IMAGE}" "${FLYWAY_IMAGE}" "${WORK_DIR}" <<'RUBY' || status=1
 require "json"
 require "set"
 require "yaml"
 
 root, render_path, prometheus_image, alertmanager_image, alloy_image, debezium_image, postgres_image,
-  postgres_exporter_image, promtool_rule_tests, kafka_image, jmx_exporter_image, flyway_image = ARGV
+  postgres_exporter_image, promtool_rule_tests, kafka_image, jmx_exporter_image, flyway_image, work_dir = ARGV
 
 $failures = []
 
@@ -814,6 +815,46 @@ DOCUMENTED_PREREQUISITES.each do |finding, name, path, heading, stepwise, patter
   end
 end
 
+# XD-06 (deployment doc § 11.1 step 3; HLD § 14.2 and § 17): the DLT retention
+# precondition reads the original-record headers the DLT audit listener reads,
+# preferred names first, with the byte encodings the listener accepts. The
+# names are spring-kafka KafkaHeaders constants; the DLT header constants probe
+# checks this table against the jar in the provider bootJar.
+KAFKA_HEADER_CONSTANTS = {
+  "ORIGINAL_TOPIC" => "kafka_original-topic", "ORIGINAL_PARTITION" => "kafka_original-partition",
+  "ORIGINAL_OFFSET" => "kafka_original-offset", "DLT_ORIGINAL_TOPIC" => "kafka_dlt-original-topic",
+  "DLT_ORIGINAL_PARTITION" => "kafka_dlt-original-partition", "DLT_ORIGINAL_OFFSET" => "kafka_dlt-original-offset"
+}.freeze
+DLT_AUDIT_LISTENER = "open-finance-context/open-finance-infrastructure/src/main/java/com/enterprise/openfinance/" \
+                     "paymentinitiation/infrastructure/messaging/PaymentExecutionDltAuditListener.java".freeze
+File.write(File.join(work_dir, "kafka-header-constants.txt"),
+           KAFKA_HEADER_CONSTANTS.map { |constant, header| "#{constant}=#{header}\n" }.join)
+
+assertion("XD-06", "DLT audit header names") do |reasons|
+  lookups = read(root, DLT_AUDIT_LISTENER).scan(/firstPresent\(\s*headers,\s*KafkaHeaders\.(\w+),\s*KafkaHeaders\.(\w+)\s*\)/)
+    .select { |preferred, _| preferred.match?(/\A(DLT_)?ORIGINAL_/) }
+  reasons << "#{DLT_AUDIT_LISTENER} has #{lookups.size} original-header lookups, expected 3" unless lookups.size == 3
+  section = markdown_section(read(root, DEPLOYMENT_GUIDE), "### 11.1 DLT Retention Change to 14 Days").to_s
+  step = section[/^3\. .*?(?=^\d+\. |\z)/m].to_s
+  next reasons << "#{DEPLOYMENT_GUIDE} § 11.1 has no step 3" if step.empty?
+  lookups.flatten.reject { |constant| KAFKA_HEADER_CONSTANTS.key?(constant) }.each do |constant|
+    reasons << "the listener reads KafkaHeaders.#{constant}, which the gate table does not map"
+  end
+  lookups.each do |preferred, fallback|
+    first = KAFKA_HEADER_CONSTANTS[preferred]
+    second = KAFKA_HEADER_CONSTANTS[fallback]
+    next unless first && second
+    first_at = step.index("`#{first}`")
+    second_at = step.index("`#{second}`")
+    reasons << "§ 11.1 step 3 does not name #{first}, which the listener reads first (KafkaHeaders.#{preferred})" unless first_at
+    reasons << "§ 11.1 step 3 does not name the fallback #{second} (KafkaHeaders.#{fallback})" unless second_at
+    reasons << "§ 11.1 step 3 names the fallback #{second} before #{first}" if first_at && second_at && second_at < first_at
+  end
+  ["4-byte big-endian int", "8-byte big-endian long"].each do |encoding|
+    reasons << "§ 11.1 step 3 does not state the #{encoding} encoding the listener accepts" unless step.include?(encoding)
+  end
+end
+
 if $failures.empty?
   puts "Static observability assertions passed."
 else
@@ -1118,6 +1159,51 @@ RUBY
   if [[ "${flyway_status}" -ne 0 ]]; then
     echo "D12: flyway scope probe: the Open Finance migrations do not apply to the shared compose database as required" >&2
     [[ -s "${flyway_dir}/runs.txt" ]] && grep -v '^PROBE ' "${flyway_dir}/runs.txt" | tail -n 15 >&2
+    status=1
+  fi
+
+  echo "==> DLT audit header constants probe"
+  # XD-06: the header names that deployment doc § 11.1 step 3 and the static
+  # "DLT audit header names" assertion use are the KafkaHeaders constants of the
+  # spring-kafka jar the provider ships, read by reflection from the bootJar.
+  headers_dir="${WORK_DIR}/dlt-header-constants"
+  mkdir -p "${headers_dir}"
+  cat >"${headers_dir}/KafkaHeaderNames.java" <<'JAVA'
+public class KafkaHeaderNames {
+    public static void main(String[] args) throws Exception {
+        Class<?> headers = Class.forName("org.springframework.kafka.support.KafkaHeaders");
+        for (String constant : args) {
+            System.out.println(constant + "=" + headers.getField(constant).get(null));
+        }
+    }
+}
+JAVA
+  headers_status=0
+  if [[ ! -f "${ROOT_DIR}/${PROVIDER_BOOT_JAR}" || ! -s "${WORK_DIR}/kafka-header-constants.txt" ]]; then
+    echo "XD-06: DLT header constants probe: the provider bootJar or the static header table is missing" >&2
+    headers_status=1
+  else
+    cp "${WORK_DIR}/kafka-header-constants.txt" "${headers_dir}/expected.txt"
+    # shellcheck disable=SC2016 # expanded inside the container
+    if ! docker run --rm --pull never --network none \
+      --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+      --mount "type=bind,source=${ROOT_DIR}/${PROVIDER_BOOT_JAR},target=/probe-jar/provider.jar,readonly" \
+      --mount "type=bind,source=${headers_dir},target=/probe,readonly" \
+      --entrypoint /bin/sh "${DEBEZIUM_CONNECT_IMAGE}" -ec '
+        cd /tmp
+        unzip -q -j -o /probe-jar/provider.jar "BOOT-INF/lib/spring-kafka-*" -d lib
+        java -cp "/tmp/lib/*" /probe/KafkaHeaderNames.java $(cut -d= -f1 /probe/expected.txt)
+      ' >"${headers_dir}/actual.txt" 2>"${headers_dir}/probe.err"; then
+      cat "${headers_dir}/probe.err" >&2
+      headers_status=1
+    elif ! diff -u "${headers_dir}/expected.txt" "${headers_dir}/actual.txt" >&2; then
+      headers_status=1
+    else
+      echo "DLT audit header constants match the provider's spring-kafka jar."
+    fi
+  fi
+  if [[ "${headers_status}" -ne 0 ]]; then
+    echo "XD-06: DLT header constants probe: the gate's KafkaHeaders table does not match the provider's spring-kafka jar" >&2
     status=1
   fi
 

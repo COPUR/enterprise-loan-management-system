@@ -297,7 +297,7 @@ HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and
 
    A partition missing from the second output has no record at or after `T`, so all of its records are older; take its latest offset with `--time -1` instead.
 
-3. For each of those records, read only its `kafka_dlt-original-topic`, `kafka_dlt-original-partition` and `kafka_dlt-original-offset` headers in the restricted operations tool, never the value, and confirm its audit row:
+3. For each of those records, read only its original-record headers in the restricted operations tool, never the value, in the order the DLT audit listener reads them. The payment-execution retry-topic recoverer writes `kafka_original-topic` (UTF-8), `kafka_original-partition` (4-byte big-endian int) and `kafka_original-offset` (8-byte big-endian long), and the legacy 30-day records carry the same names. Only a record without them, written by a plain dead-letter recoverer, falls back to `kafka_dlt-original-topic`, `kafka_dlt-original-partition` and `kafka_dlt-original-offset`, with the same encodings. Confirm its audit row:
 
    ```sql
    SELECT event_id, exception_type, observed_at
