@@ -11,9 +11,18 @@ groups:
           summary: Open Finance provider is unavailable
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#provider-down
 
+      # A production-like funds posture answers immediate payments with a
+      # designed HTTP 503 (funds.reservationMode=unavailable, XD-12): nothing
+      # is persisted, and the TPP may retry. Each such 503 is counted by
+      # open_finance_funds_reservation_total{outcome="unavailable"} and is
+      # not an error, so it leaves the numerator. "or vector(0)" keeps real
+      # 5xx paging when that counter has no series.
       - alert: OpenFinanceApiErrorBudgetBurn
         expr: |
-          sum(rate(http_server_requests_seconds_count{job="open-finance-provider",status=~"5.."}[5m]))
+          clamp_min(
+            sum(rate(http_server_requests_seconds_count{job="open-finance-provider",status=~"5.."}[5m]))
+            - (sum(rate(open_finance_funds_reservation_total{job="open-finance-provider",outcome="unavailable"}[5m])) or vector(0)),
+            0)
           /
           clamp_min(sum(rate(http_server_requests_seconds_count{job="open-finance-provider"}[5m])), 0.001)
           > 0.02
@@ -37,8 +46,16 @@ groups:
           summary: Payment command p95 queue delay exceeds 5 seconds
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#payment-latency
 
+      # DLT arrival for a financial execution command pages (HLD § 21.3), from
+      # two independent signals: the application counter, and the broker-side
+      # end offset of the DLT topic from kafka-exporter. The counter alone
+      # misses a pod's first dead-lettered command when it is registered
+      # lazily (a series born at 1 has no increase), and every deploy resets it.
       - alert: PaymentCommandsDeadLettered
-        expr: increase(open_finance_payment_execution_commands_total{outcome="dlt"}[5m]) > 0
+        expr: |
+          sum(increase(open_finance_payment_execution_commands_total{outcome="dlt"}[5m])) > 0
+          or
+          sum(increase(kafka_topic_partition_current_offset{topic="openfinance.command.payment-execution.v1.dlt"}[5m])) > 0
         for: 0m
         labels:
           severity: critical
@@ -47,16 +64,89 @@ groups:
           summary: A payment command reached the DLT
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-triage
 
+      # The DLT audit consumer (XD-13) writes one event_dlt_audit row per DLT
+      # record (HLD § 14.2 and § 17; UAE-C19), and the DLT retention clock runs
+      # meanwhile. A group that never committed an offset (a missing READ ACL,
+      # or a database outage before its first commit) has no series at all, so
+      # a lag rule alone cannot fire for it: absent() pages while the DLT holds
+      # records.
+      - alert: PaymentExecutionDltAuditConsumerMissing
+        expr: |
+          absent(kafka_consumergroup_current_offset{consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt"})
+          and on ()
+          (sum(kafka_topic_partition_current_offset{topic="openfinance.command.payment-execution.v1.dlt"}) > 0)
+        for: 15m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: The DLT audit consumer group open-finance-payment-execution-v1-dlt-audit has committed no offset while the payment-execution DLT holds records
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-audit-consumer
+
+      # A committed audit group that stops making progress (the listener
+      # retries a failed audit insert without limit) keeps lag on the DLT.
+      - alert: PaymentExecutionDltAuditConsumerLagging
+        expr: |
+          max(kafka_consumergroup_lag{consumergroup="open-finance-payment-execution-v1-dlt-audit", topic="openfinance.command.payment-execution.v1.dlt"}) > 0
+        for: 15m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: The DLT audit consumer group open-finance-payment-execution-v1-dlt-audit has not recorded every payment-execution DLT record for 15 minutes
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#dlt-audit-consumer
+
   - name: open-finance-eventing
     rules:
+      # The payment-execution command group and its retry-tier groups, whose
+      # names the retry framework derives from the main group id
+      # (<group>.retry-<delay> or an explicit <group>-retry-<tier>). The DLT
+      # audit group has its own alerts (PaymentExecutionDltAuditConsumer*).
       - alert: KafkaConsumerLagHigh
-        expr: sum(kafka_consumergroup_lag{consumergroup="open-finance-payment-execution-v1"}) > 1000
+        expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"open-finance-payment-execution-v1([.-]retry.*)?"}) > 1000
         for: 5m
         labels:
           severity: critical
           service: payment-execution
         annotations:
-          summary: Payment execution consumer lag exceeds 1000 records
+          summary: Payment execution consumer group {{ $labels.consumergroup }} lag exceeds 1000 records
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
+
+      # Oldest command/retry age beyond the workflow objective (HLD § 21.3), for
+      # the consumed retry tiers retry.1m and retry.15m (XD-06; retry.2h is
+      # provisioned but not consumed). The objective is 20 minutes, more than
+      # the longest designed delay of 15 minutes; the HLD names no number.
+      # First branch: a partition whose lag stayed above 0 for 20 minutes while
+      # its group committed nothing, so its oldest command is older than that
+      # (the offset-20m guard needs 20 minutes of history). Second branch: a
+      # tier that retained commands for 20 minutes while no retry group ever
+      # committed an offset on it (for example an ACL denial before the first
+      # commit), which has no lag series.
+      - alert: PaymentExecutionRetryTierStalled
+        expr: |
+          max by (topic) (
+            (min_over_time(kafka_consumergroup_lag{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"}[20m]) > 0)
+            and on (consumergroup, topic, partition)
+            (kafka_consumergroup_lag{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} offset 20m)
+            unless on (consumergroup, topic, partition)
+            (changes(kafka_consumergroup_current_offset{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"}[20m]) > 0)
+          )
+          or
+          (
+            max by (topic) (
+              min_over_time((kafka_topic_partition_current_offset{topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} - kafka_topic_partition_oldest_offset{topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"})[20m:1m])
+              and on (topic, partition)
+              (kafka_topic_partition_current_offset{topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} offset 20m)
+            ) > 0
+            unless on (topic)
+            count by (topic) (kafka_consumergroup_current_offset{consumergroup=~"open-finance-payment-execution-v1[.-]retry.*", topic=~"openfinance\\.command\\.payment-execution\\.v1\\.retry\\.(1m|15m)"} >= 0)
+          )
+        for: 0m
+        labels:
+          severity: critical
+          service: payment-execution
+        annotations:
+          summary: Payment execution retry tier {{ $labels.topic }} has a backlog without consumer progress for 20 minutes
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#consumer-lag
 
       - alert: KafkaUnderReplicatedPartitions
@@ -105,6 +195,38 @@ groups:
         annotations:
           summary: Kafka Connect workers report failed tasks for connector {{ $labels.connector }}
           runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-not-running
+
+      # An approved quarantine entry dropped an outbox record (XD-07; HLD
+      # § 14.2, § 17, § 21.1 and § 21.3). The drop is governed, so it opens a
+      # warning for the connector and data-protection owner, who confirm
+      # exactly one drop per approved entry and reconcile it (runbook,
+      # Connector FAILED on SMT Rejection, steps 5 and 8). First branch: the
+      # counter rose within 15 minutes. Second branch (RD-04): applying the
+      # entry restarts the failed task, which registers the counter at 0 and
+      # drops the re-delivered row before the first scrape. The failed task
+      # unregistered its metrics, so Prometheus first sees the series at 1
+      # (after a triage longer than the window, or on another worker's
+      # instance) and increase() is 0: a series that had no sample 15 minutes
+      # ago and is already non-zero fires too. A scrape gap of 15 minutes or
+      # more re-opens the warning for a counter that is already non-zero; the
+      # owner confirms the value is unchanged. The service label keeps a
+      # Debezium page from inhibiting this warning.
+      - alert: OpenFinanceConnectorRecordQuarantined
+        expr: |
+          sum by (connector, contract) (increase(kafka_connect_open_finance_quarantined_records_total[15m])) > 0
+          or
+          sum by (connector, contract) (
+            kafka_connect_open_finance_quarantined_records_total
+            unless
+            kafka_connect_open_finance_quarantined_records_total offset 15m
+          ) > 0
+        for: 0m
+        labels:
+          severity: warning
+          service: data-protection
+        annotations:
+          summary: "Connector {{ $labels.connector }} dropped a {{ $labels.contract }} outbox record under an approved quarantine entry"
+          runbook: docs/operations/OPEN_FINANCE_OBSERVABILITY_RUNBOOK.md#connector-failed-on-smt-rejection
 
       # Logical-slot WAL retention for open_finance_outbox_v1 and
       # open_finance_consent_outbox_v1, from monitoring/postgres-exporter/queries.yml

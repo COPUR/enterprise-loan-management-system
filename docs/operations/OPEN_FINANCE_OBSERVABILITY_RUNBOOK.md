@@ -57,7 +57,9 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
 ### API Errors
 
-1. Open the API error-ratio panel and isolate the failing route and status.
+`OpenFinanceApiErrorBudgetBurn` pages when the provider's 5xx ratio stays above 2 percent for 5 minutes. A production-like funds posture (`funds.reservationMode=unavailable`, deployment guide § 5; XD-12) answers every immediate payment with a designed HTTP 503 `SERVICE_UNAVAILABLE` ("Funds reservation is temporarily unavailable"): nothing is persisted, and the TPP may retry with the same idempotency key. Those 503s are not errors. Each one is counted by `open_finance_funds_reservation_total{outcome="unavailable"}`, and the alert subtracts that rate from the 5xx numerator, so it pages only on the remaining 5xx.
+
+1. Open the API error-ratio panel and isolate the failing route and status. Compare the 503 rate on the payment route with `sum(rate(open_finance_funds_reservation_total{outcome="unavailable"}[5m]))`: when they match, the 503s are the designed funds posture, which the product owner changes (a core-banking ACL adapter), not the on-call engineer.
 2. Select an ECS log with a `traceId`, then open the linked Tempo trace.
 3. Check Hikari pending connections, Redis latency, and downstream HTTP spans.
 4. Escalate security failures without logging bearer tokens or request payloads.
@@ -71,10 +73,15 @@ Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. D
 
 ### Consumer Lag
 
+`KafkaConsumerLagHigh` pages per consumer group when the payment-execution command group or one of its retry-tier groups lags by more than 1000 records for 5 minutes. The retry framework derives the retry-tier group names from the main group id (`open-finance-payment-execution-v1.retry-<delay>`, or an explicit `open-finance-payment-execution-v1-retry-<tier>`). The DLT audit group has its own alerts ([DLT Audit Consumer](#dlt-audit-consumer)).
+
+`PaymentExecutionRetryTierStalled` pages when a consumed retry tier (`.retry.1m` or `.retry.15m`) holds a command older than 20 minutes: a partition's lag stayed above 0 for 20 minutes while its group committed nothing, or the tier retained commands for 20 minutes while no retry-tier group ever committed an offset on it. The HLD names no numeric workflow objective (HLD § 21.3, "oldest command/retry age"); 20 minutes is more than the longest designed delay of 15 minutes. A retry container that failed authorization stops while provider readiness stays green, so this alert is often the only signal before the tier's retention deletes the commands.
+
 1. Identify whether lag is on the primary, 1-minute retry, or 15-minute retry topic.
 2. Confirm consumer group membership and partition assignment.
-3. Check database saturation before increasing listener concurrency.
-4. Scale only up to the topic partition count and the database capacity envelope.
+3. A retry tier without members or without committed offsets: check the provider logs for authorization failures, and confirm the PREFIXED READ grant on the main group id and the retry-topic grants (deployment guide § 8.1 step 3).
+4. Check database saturation before increasing listener concurrency.
+5. Scale only up to the topic partition count and the database capacity envelope.
 
 ### Kafka Replication
 
@@ -130,8 +137,8 @@ Forbidden in every environment: `errors.tolerance=all`, rewinding or deleting co
          - "<eventId>|<lsn>|<approvalRef>"
    ```
 
-   Confirm the task is `RUNNING`; restart it as in Connector Not Running step 4 if it is still `FAILED`. The SMT drops only that record at that LSN, logs the ids and counts the drop. The row stays in PostgreSQL.
-6. Resnapshot caveat: a resnapshot re-emits rows at new LSNs, so the entry stops matching and the task fails closed again on the same row. Triage and approve a new entry for the new LSN; never widen an entry.
+   Confirm the task is `RUNNING`; restart it as in Connector Not Running step 4 if it is still `FAILED`. The SMT drops only that record at that LSN, logs the ids and counts the drop in `kafka_connect_open_finance_quarantined_records_total{connector, task, transformation, contract}` (Connect JMX, canonical rules in `monitoring/jmx/debezium.yml` and the chart's `connect-jmx-config.yaml`). A drop of an unlisted contract is counted under `contract="unapproved"`. The warning `OpenFinanceConnectorRecordQuarantined` opens for the connector and data-protection owner. It also opens when the restarted task drops the row before its first scrape, so that Prometheus first sees the counter at 1 (on the same worker or another one), and it clears 15 minutes after the drop. A scrape gap of 15 minutes or more re-opens it for a counter that is already non-zero, so judge the counter value, not the number of notifications. Confirm that the counter rose by exactly 1 for the approved entry, including after any task restart, and record the metric sample in the approval record. The row stays in PostgreSQL.
+6. Resnapshot caveat: a resnapshot re-emits rows at new LSNs, so the entry stops matching and the task fails closed again on the same row. Triage and approve a new entry for the new LSN; never widen an entry. Known gap (verified 2026-09-29 on `quay.io/debezium/connect:3.6.0.Final` with `pgoutput` and `postgres:15-alpine`): a task restart, including the one that applies the entry, re-delivered the rejected row with a new `source.lsn` each time, so an entry built from the failure trace did not match. If the task fails again on the same event id with a new LSN, stop: do not chase the LSN with further entries, and escalate to the connector owner, because the quarantine key needs a stable source position (cross-workstream follow-up).
 7. Remove the entry in a reviewed change once the connector's committed offset LSN is past it. Read the offset through the operator path; `offset.lsn` must be greater than the entry's LSN:
 
    ```bash
@@ -139,7 +146,7 @@ Forbidden in every environment: `errors.tolerance=all`, rewinding or deleting co
      http://127.0.0.1:18083/connectors/open-finance-outbox-postgres/offsets
    ```
 
-8. Reconcile (HLD § 21.4). The quarantined fact was never published. The corrective fact must be a new outbox event (new id and idempotency key, `causation_id` = the quarantined id) written through the producer's normal path. Until the producer can emit one, the row stays an open reconciliation item:
+8. Reconcile (HLD § 21.4). Cite the `kafka_connect_open_finance_quarantined_records_total` sample of step 5 as the drop evidence. The quarantined fact was never published. The corrective fact must be a new outbox event (new id and idempotency key, `causation_id` = the quarantined id) written through the producer's normal path. Until the producer can emit one, the row stays an open reconciliation item:
 
    ```sql
    SELECT q.id AS quarantined_event_id, q.contract_name, q.contract_version, q.occurred_at,
@@ -197,13 +204,24 @@ The consent connector ships with its own rollout (deployment guide § 13.1), so 
 
 Responses stay correct while Redis fails: a failed or unreadable entry is a cache miss, and an ETag cache failure returns a full `200` without an ETag. The risk is read-model load and latency.
 
+Each service keeps two separate Redis budgets (HLD § 15.3 and § 20). `<CTX>` is `PFD` (personal financial data), `BFD` (business financial data) or `BM` (banking metadata):
+
+| Budget | Setting (environment variable, default) | Bounds | Counted as |
+|---|---|---|---|
+| Command budget | `openfinance.<context>.cache.command-timeout` (`OPENFINANCE_<CTX>_REDIS_COMMAND_TIMEOUT`, `100ms`) | Each Redis command, through Lettuce `TimeoutOptions`. A slower command is a miss served by the read model. | `reason="timeout"` |
+| Connection budget | `spring.data.redis.timeout` (`OPENFINANCE_<CTX>_REDIS_CONNECTION_INIT_TIMEOUT`, `1s`) | The whole connection initialization: DNS, TCP connect, TLS and `HELLO`/`AUTH`. It must cover the TCP connect timeout `spring.data.redis.connect-timeout` (`OPENFINANCE_<CTX>_REDIS_CONNECT_TIMEOUT`, `500ms`). | `reason="redis_error"` |
+
+The service refuses to start when the connection budget is shorter than the connect timeout or than the command budget, or when the command budget is not positive. Do not set the connection budget to the command budget: Lettuce arms it before the TCP connect, so every handshake slower than 100 ms (TLS under CPU limits, a slow `AUTH`) would fail and send every read to the read model. The command budget stays below the read model's request timeout (HLD § 20). `OPENFINANCE_<CTX>_REDIS_TIMEOUT` is no longer read; remove it from environment values. After a read that Redis could not serve (timeout or error), the service skips the cache write for the same key in the same request, so a miss during a Redis brown-out costs one command budget, not two.
+
 1. Read the service, cache and reason from the alert, and confirm the rate with `sum by (service, cache, reason) (rate(openfinance_cache_fallback_total[5m]))`.
-2. `redis_error` or `timeout`: check Redis health (availability, latency, memory, evictions and client connections), TLS (certificate validity and trust store) and authentication (credential rotation and ACLs) for that service's Redis connection. Timeouts point to Redis or network latency above the service's bounded Redis timeout.
+2. `redis_error` or `timeout`: check Redis health (availability, latency, memory, evictions and client connections), TLS (certificate validity and trust store) and authentication (credential rotation and ACLs) for that service's Redis connection. `timeout` means Redis or network latency above the command budget. `redis_error` also covers connections that could not be initialized within the connection budget: check DNS, TLS handshake time and `AUTH` latency before raising the budget, and never raise the command budget to hide a Redis latency surge.
 3. `deserialization` or `serialization`: check the latest deployment of that service for a change to a cached DTO or to its Jackson configuration. During a rolling update, old and new pods may read each other's entries. Unreadable entries are evicted on read, so drift from a rollout settles as entries are rewritten. A persisting rate is a defect: open a ticket with the service, cache and reason only, never a cached payload or key.
 4. In every case, confirm MongoDB read-model capacity, because the fallback traffic lands there: query latency, connection pool use and CPU of the read-model cluster, and the service's read latency against its NFR. Scale the read model or shed load before it saturates.
 5. Flushing Redis is safe for correctness (ADR-007), but it moves every read onto the read model. Check read-model capacity before a flush.
 
 ### DLT Triage
+
+`PaymentCommandsDeadLettered` pages on every new record in `openfinance.command.payment-execution.v1.dlt` (HLD § 21.3). It has two independent signals: the provider counter `open_finance_payment_execution_commands_total{outcome="dlt"}` and the DLT topic's end offset from kafka-exporter (`kafka_topic_partition_current_offset`). A restarted pod's first dead-lettered command therefore still pages.
 
 1. Query `open_finance.event_dlt_audit` by `event_id` or time range.
 2. Search Loki for the same `event_id`; use the associated `traceId` to open Tempo.
@@ -211,6 +229,23 @@ Responses stay correct while Redis fails: a failed or unreadable entry is a cach
 4. Correct the contract, dependency, or data issue.
 5. Replay using the original `event_id` and key. The inbox primary key makes an already committed replay a successful no-op.
 6. Record operator identity, reason, approval, replay time, and outcome in the governed audit system.
+
+### DLT Audit Consumer
+
+The DLT audit listener reads the DLT with its own consumer group, `open-finance-payment-execution-v1-dlt-audit` (deployment guide § 8.1 step 2), and writes one `event_dlt_audit` row per record (HLD § 14.2 and § 17). Both alerts read kafka-exporter:
+
+| Alert | Condition | Severity |
+|---|---|---|
+| `PaymentExecutionDltAuditConsumerMissing` | The audit group has no committed offset on the DLT while the DLT holds records, for 15 minutes | critical |
+| `PaymentExecutionDltAuditConsumerLagging` | The audit group has lag on the DLT, for 15 minutes | critical |
+
+A group that never committed has no series at all, so only the first alert can page for it. Until the group catches up, the DLT records it has not read have no audit row, and the DLT retention (14 days) keeps deleting the oldest records.
+
+1. Read the group state through the approved Kafka tooling: `kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --describe --group open-finance-payment-execution-v1-dlt-audit`.
+2. No group, or no members: check the provider logs for authorization failures of the audit listener, and confirm the READ grants on the DLT topic and on the audit group for the provider principal (deployment guide § 8.1 step 2).
+3. Members with lag: the listener retries a failed audit insert without limit (backoff capped at 60 seconds). Check PostgreSQL reachability, the `open_finance.event_dlt_audit` table and the Hikari pool metrics.
+4. If the backlog will not clear before the oldest DLT record reaches the retention, hold the DLT at 30 days with the release override `strimziTopics.topics.paymentExecutionDlt.retentionMs=2592000000` (deployment guide § 11.1, phase 1; never by disabling `strimziTopics`) and record the change. Never delete or skip DLT records, and never move the audit group's offsets past records without an audit row.
+5. When the lag is 0, confirm with the dead-letter evidence query (Reconciliation) that the records of the incident window have audit rows, then triage them (DLT Triage).
 
 ## Reconciliation
 

@@ -6,6 +6,9 @@ pipeline {
         SERVICE_DIR = 'services/openfinance-consent-authorization-service'
         IMAGE_NAME = 'openfinance-consent-authorization-service:' + (env.GIT_COMMIT ?: 'local')
         STRICT_DEPRECATED_ROOTS = 'true'
+        // Jenkins does not set CI; the Testcontainers suites fail, instead of being skipped, without Docker
+        // only when CI=true (XD-17, UAE-C32), so the agent running this pipeline must provide Docker.
+        CI = 'true'
     }
 
     stages {

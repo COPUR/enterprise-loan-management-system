@@ -16,6 +16,7 @@ Chart: `open-finance-context/open-finance-infrastructure/helm/open-finance-provi
 - PostgreSQL with TLS, `wal_level=logical`, replication slots, WAL senders, PITR, and the Open Finance Flyway migrations.
 - PostgreSQL `max_slot_wal_keep_size` set to a bounded, approved value. Size it to at least the approved maximum connector-outage objective times the peak WAL rate, and below the WAL volume that would halt the primary (HLD § 3.1 and ADR-002). Exceeding it invalidates the slot (`wal_status=lost`), which requires the approved resnapshot and reconciliation procedure. The WAL retention alerts (512 MiB warning, 1 GiB critical) must stay well below it.
 - Production monitoring that deploys `monitoring/postgres-exporter/queries.yml` with its PostgreSQL exporter and the WAL retention rules from `monitoring/prometheus/rules/open-finance-alerts.yml` for both slots, `open_finance_outbox_v1` and `open_finance_consent_outbox_v1`. The chart ships no PrometheusRule. The exporter role needs `pg_monitor` visibility of `pg_replication_slots`. `PostgreSQLLogicalSlotMissing` pages for the consent slot only while the consent connector `openfinance-consent-outbox-postgres` is registered (a Connect status series in the last hour), so the rules can be deployed before the § 13.1 consent rollout without a permanent page. A critical alert may inhibit only warnings of the same service and slot: the reference `monitoring/alertmanager/alertmanager.yml` uses `equal: [service, slot_name]`, and production routing must keep that scope.
+- Production monitoring that scrapes Kafka consumer-group lag and topic offsets with kafka-exporter (`kafka_consumergroup_*` and `kafka_topic_partition_current_offset`, as `monitoring/prometheus/prometheus.yml` does locally) for the payment-execution groups and topics. The DLT arrival page and the DLT audit consumer alerts read them (observability runbook, DLT Triage and DLT Audit Consumer).
 - Kafka with TLS/SASL, three or more brokers across failure domains, replication factor 3, and `min.insync.replicas=2`.
 - Redis with TLS/authentication when enabled. Loss of Redis must not affect transaction correctness.
 - OAuth/OIDC issuer, OTLP collector, and Prometheus Operator when ServiceMonitor is enabled.
@@ -117,7 +118,9 @@ networkPolicy:
 Required environment values (XD-08, XD-12). The chart has no default for either, and the values schema and the templates both reject a missing or invalid value, so the render fails closed:
 
 - `tenant.id` is the deployment-configured tenant, rendered as `OPF_TENANT_ID` (pattern `^[A-Za-z0-9._:-]{1,120}$`). The provider stamps it on every outbox event and rejects a request whose `X-Tenant-ID` differs.
-- `funds.reservationMode` is `unavailable` or `simulator`, rendered as `OPF_FUNDS_RESERVATION_MODE`. The chart rejects `simulator` when `global.environment` is `production`, `prod` or `prd`. Production uses `unavailable` until a core-banking ACL adapter is specified: immediate payments then return HTTP 503 and nothing is persisted, while future-dated and rejected payments are unaffected.
+- `funds.reservationMode` is `unavailable` or `simulator`, rendered as `OPF_FUNDS_RESERVATION_MODE`. The simulator is sandbox-only (XD-12): the chart renders it only when `global.environment`, trimmed and lowercased, is `local`, `dev`, `test`, `ci` or `sandbox`, optionally followed by `-<suffix>` tokens, and no token is `prod`, `prd`, `production`, `live`, `dr` or `preprod`. Every other name is production-like and fails closed, including DR and regional names such as `prod-dr` or `production-uae`, `staging`, `uat` and any unknown name. Production-like environments use `unavailable` until a core-banking ACL adapter is specified: immediate payments then return HTTP 503 and nothing is persisted, while future-dated and rejected payments are unaffected.
+
+Known gap (DDD-05; DDD principles § 2.2; implementation plan, Data parity): "unaffected" describes the funds posture only. Payment consent validation still uses seeded fixtures: the provider's only `PaymentConsentPort` is the unconditional `InMemoryPaymentConsentAdapter`, in every persistence mode. A consent issued by Consent Authorization is rejected as not found, and a request that names a seeded fixture consent is validated against fabricated data and, for a future-dated payment, persisted and published. Payment initiation is therefore not production-ready until the Consent Authorization ACL story lands: a payment consent port that reads Consent Authorization through a fail-closed ACL and replaces the seeded adapter outside memory mode. That change alters the product posture and is escalated to the product owner.
 
 ```yaml
 tenant:
@@ -146,16 +149,20 @@ helm upgrade --install open-finance-provider \
   --timeout 15m
 ```
 
+With `strimziTopics.enabled=true`, this release sets the DLT retention to 14 days. Where the DLT ran at 30 days, follow the two-phase procedure of § 11.1 before the first such upgrade, starting with its phase 1 override in the environment values file.
+
 Enable `ingress.enabled=true` only when the cluster ingress class and TLS secret are provisioned. Keep the Connect REST service internal.
 
 Connect REST controls (DDD principles § 7 items 2 and 7; HLD § 11.3 and § 18.2):
 
 - The Connect NetworkPolicy admits TCP 8083 only from pods that exactly match the connector-registration selector (`app.kubernetes.io/component: connector-registration`) or the Connect worker selector (worker-to-leader request forwarding). No namespace-wide peer is allowed, and no rule admits the JMX port 9998.
+- The Connect worker's remote JMX (9998) is unauthenticated, so it listens on the pod loopback only: `KAFKA_OPTS` sets `-Dcom.sun.management.jmxremote.host=127.0.0.1`, because the Debezium entrypoint uses `JMXHOST` only as the RMI host name. The jmx-exporter sidecar reads it at `127.0.0.1:9998` inside the pod (XD-19). The observability gate proves the loopback-only bind on a live worker.
 - The workers set `connector.client.config.override.policy=None`. Transport security and the producer settings (`acks=all`, idempotence, LZ4, 64 KiB batches, 5 ms linger) are worker defaults for the worker, producer, consumer and admin clients, and a connector that sets `producer.override.*`, `consumer.override.*` or `admin.override.*` is rejected.
 - The `env` ConfigProvider uses `allowlist.pattern` (`kafkaConnect.configProviderAllowlistPattern`, verified in kafka-clients 4.3.0 shipped with Debezium 3.6.0.Final). Connectors can resolve only the `OPF_DB_*`, `OPF_CONSENT_DB_*` and `OPF_PII_HASH_SALT` variables, never the worker's `CONNECT_*` Kafka credentials. The database password and the PII hash salt stay resolvable by connectors, so the NetworkPolicy is their primary control.
 - `SENSITIVE_PROPERTIES` lists every secret-backed `CONNECT_*` variable so that the Debezium entrypoint never prints them to container logs.
 - Debezium logs every resolved task setting when a connector task starts. Every connector definition therefore sets `custom.sanitize.pattern` to Debezium's default terms plus `.*\.hash\.salt$`, so the PII hash salt is masked like the database password; keep it when registering an edited definition. A worker that started a task from a definition without it wrote the resolved salt to its logs: treat those log streams and archives as a personal-data security incident. Rotating the salt changes every pseudonym, so it needs a contract decision.
 - Operators reach Connect REST only through `kubectl port-forward` or `kubectl exec`, which are RBAC-controlled and audited. See the observability runbook, Debezium Lag step 1.
+- The NetworkPolicies are mandatory outside sandbox-class environments (K8S-03). `networkPolicy.enabled=false` fails the render when `global.environment` is production-like (every name except `local`, `dev`, `test`, `ci` or `sandbox`, optionally with a `-<suffix>`; § 5), unless `networkPolicy.disabledException` records an ARB-approved ADR-015 exception with `id`, `owner`, `compensatingControl` and `expires` (`YYYY-MM-DD`). An expired exception fails the render again. Never disable the policies to debug DNS or egress; fix the rule instead.
 
 Connect REST has no TLS or authentication yet. This is an ADR-015 Compliance exception:
 
@@ -186,15 +193,17 @@ helm upgrade --install open-finance-provider \
   --timeout 15m
 ```
 
+The DLT retention rule of § 6 applies here as well: where the DLT ran at 30 days, follow § 11.1 before the first upgrade with `strimziTopics.enabled=true`.
+
 The workloads are compatible with `restricted-v2`: no fixed UID/GID, no privilege escalation, all capabilities dropped, runtime-default seccomp, read-only root filesystems, and writable `emptyDir` mounts only where needed. No privileged SCC is required.
 
-The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monitoring label and Route certificate model match the target cluster.
+The OpenShift overlay enables a TLS Route and ServiceMonitors. Confirm the monitoring label and Route certificate model match the target cluster. The provider ServiceMonitor relabels `job` to `open-finance-provider`, the job the provider alert rules and dashboards select (the local Prometheus scrape uses the same name); without it the Operator would name the job after the Service and the provider-down, API error-budget and Hikari alerts would never evaluate.
 
 ## 8. Database and Connector Sequence
 
 1. Apply backward-compatible Flyway migrations. Flyway locking serializes concurrent startup migration attempts.
 2. Confirm the `open_finance.event_outbox` table and publication user grants.
-3. Confirm Kafka domain, retry, DLT, and Connect internal topics. Enable `strimziTopics.enabled` only when the Strimzi Topic Operator owns them.
+3. Confirm Kafka domain, retry, DLT, and Connect internal topics. Enable `strimziTopics.enabled` only when the Strimzi Topic Operator owns them, and never disable it again afterwards (the Topic Operator deletes the topics of removed KafkaTopic resources). Where the DLT ran at 30 days, lower it only through § 11.1.
 4. Roll out Kafka Connect and verify both workers join the distributed group.
 5. The Helm hook waits for Connect and idempotently updates the Debezium connector configuration.
 6. Roll out provider pods and wait for database-backed readiness.
@@ -246,7 +255,27 @@ Topic and group ACLs deny by default, and Connect and each consumer use their ow
 
    Known gap (HLD § 14.2, XD-13): DLT access is separated from normal consumption by consumer group and ACL, not yet by principal. A dedicated credential used only by the DLT audit consumer is a follow-up of the provider workstream; until it ships, record this gap as an accepted exception in the change record.
 
-3. Confirm the grants with `kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --list --topic <topic>` and attach the output to the rollout evidence.
+3. The payment-execution command consumer reads the command topic and the two consumed retry tiers, `.retry.1m` and `.retry.15m`, and its retry and dead-letter publishing writes both tiers and the DLT (HLD § 12.2 and § 14.1; XD-06). It uses the same provider credential as step 2. The retry framework derives one consumer group per retry tier from `kafka.paymentExecution.groupId` (default `open-finance-payment-execution-v1`), and those group names appear in no values file. Grant READ on groups by PREFIXED pattern on that group id, so every derived group is covered. A literal grant on the main group alone denies the retry containers: they stop while readiness stays green, and commands in the retry topics expire unconsumed at their 1- and 2-day retention, with no DLT record and no audit row. `.retry.2h` is provisioned but not consumed, so it gets no grant.
+
+   ```bash
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<provider-principal>" --operation Read \
+     --resource-pattern-type prefixed --group open-finance-payment-execution-v1
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<provider-principal>" --operation Read \
+     --topic openfinance.command.payment-execution.v1 \
+     --topic openfinance.command.payment-execution.v1.retry.1m \
+     --topic openfinance.command.payment-execution.v1.retry.15m
+   kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --add \
+     --allow-principal "User:<provider-principal>" --operation Write \
+     --topic openfinance.command.payment-execution.v1.retry.1m \
+     --topic openfinance.command.payment-execution.v1.retry.15m \
+     --topic openfinance.command.payment-execution.v1.dlt
+   ```
+
+   The PREFIXED group grant also covers the DLT audit group of step 2, which uses the same principal. `KafkaConsumerLagHigh` and `PaymentExecutionRetryTierStalled` watch the retry-tier groups (observability runbook, Consumer Lag).
+
+4. Confirm the grants with `kafka-acls.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --list --topic <topic>` and `--list --group <group> --resource-pattern-type prefixed`, and attach the output to the rollout evidence.
 
 ## 9. Verification
 
@@ -285,10 +314,32 @@ During Kafka or Connect outage, keep the provider API available, monitor retaine
 
 ### 11.1 DLT Retention Change to 14 Days
 
-HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and releases after XD-06 apply it. In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. Apply it only after each of those records has its audit evidence (HLD § 14.2 and § 22.3; XD-06). `dlt-audit.properties` is the client configuration of the restricted operations principal that the change record approves for this procedure, with DESCRIBE and READ on the DLT topic only; never use the provider's service credential (§ 8.1) for it.
+HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and the chart applies it by default (`strimziTopics.topics.paymentExecutionDlt.retentionMs: 1209600000`). In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. The release that first applies 14 days also first ships `event_dlt_audit` and the DLT audit listener (XD-13), so before that upgrade no legacy DLT record has an audit row. Lower the retention in two phases, and only after each older record has its audit evidence (HLD § 14.2 and § 22.3; XD-06). A new environment, or one whose DLT never ran at 30 days, takes the 14-day default directly.
 
-1. Fix the cut-off, in epoch milliseconds: `T=$(( ($(date +%s) - 14 * 24 * 3600) * 1000 ))`.
-2. Find the records the change would delete, per partition, without reading record values. Offsets from the earliest offset up to, but excluding, the first offset at or after `T` are older than 14 days:
+`dlt-audit.properties` is the client configuration of the restricted operations principal that the change record approves for this procedure, with DESCRIBE and READ on the DLT topic only; never use the provider's service credential (§ 8.1) for it.
+
+Phase 1, hold 30 days while the audit listener backfills:
+
+1. Upgrade the release with the DLT held at 30 days, in the environment values file (or with `--set strimziTopics.topics.paymentExecutionDlt.retentionMs=2592000000`). The topics are keyed by role, so this one override keeps every other KafkaTopic. An environment that manages the topic with platform tooling keeps `retention.ms=2592000000` there instead. Never set `strimziTopics.enabled=false` to hold the retention: deleting a KafkaTopic resource makes the Topic Operator delete the topic, including the DLT and the Connect internal topics.
+
+   ```yaml
+   strimziTopics:
+     topics:
+       paymentExecutionDlt:
+         retentionMs: 2592000000
+   ```
+
+2. Wait until the DLT audit listener has read the whole DLT: the group `open-finance-payment-execution-v1-dlt-audit` has lag 0 and neither `PaymentExecutionDltAuditConsumerMissing` nor `PaymentExecutionDltAuditConsumerLagging` fires (observability runbook, DLT Audit Consumer).
+
+   ```bash
+   kafka-consumer-groups.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties \
+     --describe --group open-finance-payment-execution-v1-dlt-audit
+   ```
+
+Phase 2, prove the precondition, then lower:
+
+3. Fix the cut-off, in epoch milliseconds: `T=$(( ($(date +%s) - 14 * 24 * 3600) * 1000 ))`.
+4. Find the records the change would delete, per partition, without reading record values. Offsets from the earliest offset up to, but excluding, the first offset at or after `T` are older than 14 days:
 
    ```bash
    kafka-get-offsets.sh --bootstrap-server "$BOOTSTRAP" --command-config dlt-audit.properties \
@@ -299,7 +350,7 @@ HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and
 
    A partition missing from the second output has no record at or after `T`, so all of its records are older; take its latest offset with `--time -1` instead.
 
-3. For each of those records, read only its original-record headers in the restricted operations tool, never the value, in the order the DLT audit listener reads them. The payment-execution retry-topic recoverer writes `kafka_original-topic` (UTF-8), `kafka_original-partition` (4-byte big-endian int) and `kafka_original-offset` (8-byte big-endian long), and the legacy 30-day records carry the same names. Only a record without them, written by a plain dead-letter recoverer, falls back to `kafka_dlt-original-topic`, `kafka_dlt-original-partition` and `kafka_dlt-original-offset`, with the same encodings. Confirm its audit row:
+5. For each of those records, read only its original-record headers in the restricted operations tool, never the value, in the order the DLT audit listener reads them. The payment-execution retry-topic recoverer writes `kafka_original-topic` (UTF-8), `kafka_original-partition` (4-byte big-endian int) and `kafka_original-offset` (8-byte big-endian long), and the legacy 30-day records carry the same names. Only a record without them, written by a plain dead-letter recoverer, falls back to `kafka_dlt-original-topic`, `kafka_dlt-original-partition` and `kafka_dlt-original-offset`, with the same encodings. Confirm its audit row:
 
    ```sql
    SELECT event_id, exception_type, observed_at
@@ -310,8 +361,8 @@ HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and
      AND original_offset = :original_offset;
    ```
 
-4. Confirm that the governed audit system records a triage outcome (replayed, discarded with approval, or closed as a business rejection) for every `event_id` found in step 3 (observability runbook, DLT Triage step 6).
-5. Only when steps 3 and 4 hold for every record, apply the 14-day retention through the release (`strimziTopics`) or the platform's topic tooling:
+6. Confirm that the governed audit system records a triage outcome (replayed, discarded with approval, or closed as a business rejection) for every `event_id` found in step 5 (observability runbook, DLT Triage step 6).
+7. Only when steps 5 and 6 hold for every record, apply the 14-day retention: remove the phase 1 override and upgrade the release (`strimziTopics`), or use the platform's topic tooling:
 
    ```bash
    kafka-configs.sh --bootstrap-server "$BOOTSTRAP" --command-config admin.properties --alter \
@@ -319,7 +370,7 @@ HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and
      --add-config retention.ms=1209600000
    ```
 
-6. Otherwise keep 30 days, triage the records without an audit row or outcome first, and record the deferral in the change record.
+8. Otherwise keep the phase 1 hold at 30 days, triage the records without an audit row or outcome first, and record the deferral in the change record.
 
 ### 11.2 Legacy Outbox Rows Before a Connector Redeploy
 
@@ -376,11 +427,13 @@ The recreated topics start empty. The connectors resume from their stored source
 
 Deployment approval requires evidence links for every gate:
 
-- `scripts/verify-open-finance-k8s-ocp.sh`: strict chart lint, the Kubernetes and OpenShift renders of the provider and every standalone service, the fail-closed guards and the named render assertions.
+- `scripts/verify-open-finance-k8s-ocp.sh`: strict chart lint, the Kubernetes and OpenShift renders of the provider and every standalone service, the fail-closed guards and the named render assertions. The `Open Finance Production Gates` CI job runs it with Helm pinned to v4.2.4, the version the gate is verified with.
 - `scripts/verify-open-finance-observability.sh` with Docker, after the § 3 build. `CI=true` makes the Docker-backed evidence mandatory: compose parity, `promtool check rules` and the promtool rule unit tests, `amtool check-config`, `alloy validate`, the Connect image tooling probe, the Flyway scope probe (the provider bootJar's Flyway applies every migration to a `docker-compose.yml`-shaped database with a non-empty `public` schema), the Debezium entrypoint secret canary, the replication-slot exporter scrape and the Connect JMX exporter scrape.
-- `scripts/verify-open-finance-services.sh` for the standalone services.
+- `scripts/verify-open-finance-services.sh` with Docker and `CI=true`: the SMT contract, connector-chain and Connect runtime suites, the provider's Testcontainers durability suites (`:open-finance-context:open-finance-infrastructure:integrationTest`: outbox atomicity in JDBC and JPA mode, the idempotency binding and lock, retry routing and the DLT audit trail) and the standalone services' tests, coverage gates and jars. Every evidence suite runs with `--rerun`, and the gate fails when a report was not written by that run, records no test, or has a skipped Docker-backed test. The `Open Finance Production Gates` job of `.github/workflows/ci.yml` runs it on every pull request, and the provider's GitLab pipeline runs the durability suites with a Docker-in-Docker service.
 - kind evidence: the release installed on a kind cluster whose CNI enforces NetworkPolicy, showing that the Connect image starts under `runAsNonRoot` with its numeric USER, and that Connect REST and JMX are unreachable from unlabelled pods.
 - The Gradle tests and coverage gates, connector/SMT contract tests, image scanning, admission-policy checks, migration compatibility, and a pre-production failure drill.
+- Known gap (DDD-05, § 5): payment consents are still validated against the seeded `InMemoryPaymentConsentAdapter`. Approval to expose payment initiation to TPPs in a production environment requires the Consent Authorization ACL story; until it lands, the approval record states the gap and the payment initiation scope it excludes.
+- For an environment whose DLT ran at 30 days: the § 11.1 evidence (phase 1 hold, DLT audit group lag 0, the audit rows and triage outcomes of every record older than 14 days) before the 14-day retention is applied.
 
 ## 13. Standalone Bounded-Context Services
 
@@ -390,6 +443,8 @@ Banking Metadata, Business Financial Data, Personal Financial Data, and Consent 
 scripts/verify-open-finance-services.sh
 BUILD_IMAGES=true scripts/verify-open-finance-services.sh
 ```
+
+The Docker-backed suites are release evidence (XD-17): Consent Authorization's PostgreSQL `integrationTest` and the real-Redis and real-MongoDB container suites (`*ContainerIntegrationTest`) of Banking Metadata, Business Financial Data and Personal Financial Data. The gate fails when one of them has a skipped test or no report written by that run. With `CI=true` the suites fail, instead of being skipped, when Docker is unreachable: each service's GitLab `quality_gate` runs with a `docker:26.1.3-dind` service, and each Jenkinsfile exports `CI=true`, so its agent must provide Docker.
 
 Each deployable service uses the shared `services/helm/open-finance-service` chart and its own values file. Install each as a separate Helm release so upgrades, rollback, HPA, identity, Service DNS, and network policy remain independent:
 
@@ -410,6 +465,7 @@ Consent Authorization runtime contract (XD-14):
 - The Secret `openfinance-consent-authorization-secrets` holds `OPENFINANCE_INTERNAL_JWT_HMAC_SECRET` (at least 32 bytes), `OPENFINANCE_INTERNAL_USERNAME` and `OPENFINANCE_INTERNAL_PASSWORD`, next to the datasource credentials. These keys never appear in Helm values.
 - The environment-owned values set `OPENFINANCE_CA_TENANT_ID` (pattern `^[A-Za-z0-9._:-]{1,120}$`), `OPENFINANCE_CA_OAUTH2_ISSUER_URI`, `OPENFINANCE_CA_OAUTH2_AUDIENCE`, `OPENFINANCE_CA_OAUTH2_JWS_ALGORITHMS` (`PS256,ES256`), `OPENFINANCE_CA_REQUIRED_SCOPE`, `OPENFINANCE_CA_FIRST_PARTY_CLIENT_IDS` and `OPENFINANCE_CA_AUTHORIZE_REQUIRED_ACR`. `deploy/values.yaml` carries example.com placeholders for them. The service fails startup when a required key is missing.
 - `OPENFINANCE_CA_FORWARD_HEADERS_STRATEGY=native` and `OPENFINANCE_CA_EMBEDDED_AS_ENABLED=false` are fixed in `deploy/values.yaml`.
+- NetworkPolicy is mandatory outside sandbox-class environments, as in the provider chart (§ 6): `networkPolicy.enabled=false` fails the render for a production-like `global.environment` (the services chart default is `production`) unless `networkPolicy.disabledException` records an unexpired ARB-approved ADR-015 exception.
 - Identity egress is required (DDD principles § 7 item 1 and § 8 item 8). The service validates DPoP-bound JWTs against `OPENFINANCE_CA_OAUTH2_ISSUER_URI` and fetches OIDC discovery and the JWKS at runtime, so the environment-owned values set `networkPolicy.identityEgress`: the identity provider namespace(s) in `namespaces` or its approved CIDRs in `cidrs`, on `ports` (default TCP 443). `deploy/values.yaml` sets `required: true` and the RFC 5737 placeholder `192.0.2.10/32`. The services chart fails closed (`helm template` and `helm upgrade --install` stop) for any release that sets `required` or configures a `*_ISSUER_URI` or `*_JWK_SET_URI` key in `config` or `extraEnv` without an identity peer; `additionalEgressCidrs` does not satisfy it. As in the provider chart (§ 5), the schema and the templates reject any `/0` CIDR and an empty `egressNamespaces` or `egressPorts` list.
 - Actuator is served on the management port 8081 (`management.port` and `OPENFINANCE_CA_MANAGEMENT_PORT`). The ServiceMonitor and the `prometheus.io/port` annotation scrape `/actuator/prometheus` there, and the NetworkPolicy admits 8081 only from the monitoring namespaces, including `openshift-user-workload-monitoring`. The kubelet probes `/livez` and `/readyz` on port `http`. Route and Ingress never publish the management port.
 

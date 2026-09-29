@@ -213,16 +213,24 @@ expect_render_failure "D10" "identity egress ports required" \
   "networkPolicy.identityEgress.ports must not be empty" \
   --values "${VERIFY_VALUES}" --skip-schema-validation \
   --set-json 'networkPolicy.identityEgress.ports=[]'
-for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
-  for blanket_cidr in 0.0.0.0/0 ::/0; do
-    expect_render_failure "D10" "no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
-      "at '/networkPolicy/${cidr_field//./\/}/0'" \
-      --values "${VERIFY_VALUES}" \
-      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
-    expect_render_failure "D10" "no /0: template rejects ${cidr_field} ${blanket_cidr}" \
-      "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
-      --values "${VERIFY_VALUES}" --skip-schema-validation \
-      --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+# One blanket-CIDR list for both charts (MIN-DUPLICATION): the schema and the
+# template of each chart reject every entry in both CIDR fields.
+BLANKET_CIDRS=(0.0.0.0/0 ::/0)
+for chart_case in provider services; do
+  if [[ "${chart_case}" == provider ]]; then
+    chart_path="${CHART}"; chart_values="${VERIFY_VALUES}"; case_label=""
+  else
+    chart_path="${SERVICES_CHART}"; chart_values="${CONSENT_VALUES}"; case_label="services "
+  fi
+  for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
+    for blanket_cidr in "${BLANKET_CIDRS[@]}"; do
+      RENDER_CHART="${chart_path}" expect_render_failure "D10" "${case_label}no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
+        "at '/networkPolicy/${cidr_field//./\/}/0'" \
+        --values "${chart_values}" --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+      RENDER_CHART="${chart_path}" expect_render_failure "D10" "${case_label}no /0: template rejects ${cidr_field} ${blanket_cidr}" \
+        "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
+        --values "${chart_values}" --skip-schema-validation --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
+    done
   done
 done
 
@@ -255,16 +263,6 @@ done
 RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services identity egress ports required" \
   "networkPolicy.identityEgress.ports must not be empty" \
   --values "${CONSENT_VALUES}" --skip-schema-validation --set-json 'networkPolicy.identityEgress.ports=[]'
-for cidr_field in identityEgress.cidrs additionalEgressCidrs; do
-  for blanket_cidr in 0.0.0.0/0 ::/0; do
-    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services no /0: schema rejects ${cidr_field} ${blanket_cidr}" \
-      "at '/networkPolicy/${cidr_field//./\/}/0'" \
-      --values "${CONSENT_VALUES}" --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
-    RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services no /0: template rejects ${cidr_field} ${blanket_cidr}" \
-      "networkPolicy egress CIDR ${blanket_cidr} admits every address; list only approved CIDRs, never 0.0.0.0/0 or ::/0" \
-      --values "${CONSENT_VALUES}" --skip-schema-validation --set-json "networkPolicy.${cidr_field}=[\"${blanket_cidr}\"]"
-  done
-done
 for egress_field in egressNamespaces egressPorts; do
   RENDER_CHART="${SERVICES_CHART}" expect_render_failure "D10" "services ${egress_field} required: schema rejects []" \
     "at '/networkPolicy/${egress_field}'" \
@@ -299,20 +297,108 @@ for bad_mode in "" "memory"; do
   expect_render_failure "D10" "funds mode: template rejects '${bad_mode}'" "$(funds_mode_rejected "${bad_mode}")" \
     --values "${VERIFY_VALUES}" --skip-schema-validation --set-string "funds.reservationMode=${bad_mode}"
 done
-for production_environment in production prod prd PROD; do
-  expect_render_failure "D10" "funds mode: simulator rejected for ${production_environment}" \
-    "funds.reservationMode=simulator is not allowed when global.environment is ${production_environment}; production uses unavailable (XD-12)" \
+# K8S-04 (XD-12 "sandbox only"; implementation plan, Data parity): the
+# simulator renders only for an allow-listed sandbox-class environment, local,
+# dev, test, ci or sandbox with optional -<suffix> tokens and no production
+# token (prod, prd, production, live, dr, preprod). Every other name, including
+# DR, regional, staging and unknown names, is production-like and fails closed.
+simulator_rejected() {
+  printf 'funds.reservationMode=simulator is not allowed when global.environment is "%s": the simulator is sandbox-only (local, dev, test, ci or sandbox, optionally with -<suffix>), and every other environment uses unavailable (XD-12)' "$1"
+}
+PRODUCTION_LIKE_ENVIRONMENTS=(
+  production prod prd PROD " prod " prod-dr production-uae prod-ae live Production-DR preprod staging
+  uat dev-prod sandbox-live test-dr acme ""
+)
+for production_environment in "${PRODUCTION_LIKE_ENVIRONMENTS[@]}"; do
+  expect_render_failure "K8S-04" "funds mode: simulator rejected for '${production_environment}'" \
+    "$(simulator_rejected "${production_environment}")" \
     --values "${VERIFY_VALUES}" --set-string "global.environment=${production_environment}" \
     --set-string funds.reservationMode=simulator
 done
-# The guard is scoped to production: a sandbox environment may use the simulator.
-if ! sandbox_render="$(helm template open-finance-under-test "${CHART}" --namespace open-finance \
-  --values "${VERIFY_VALUES}" --set-string global.environment=sandbox \
-  --set-string funds.reservationMode=simulator 2>&1)"; then
-  GATE_FAILURES+=("D10: funds mode: simulator does not render for global.environment=sandbox")
-elif ! grep -A1 -- '- name: OPF_FUNDS_RESERVATION_MODE' <<<"${sandbox_render}" | grep -Fq 'value: "simulator"'; then
-  GATE_FAILURES+=("D10: funds mode: the sandbox render does not set OPF_FUNDS_RESERVATION_MODE to simulator")
-fi
+# The guard is scoped to sandbox-class environments: they may use the simulator.
+for sandbox_environment in sandbox local dev test ci dev-2 sandbox-eu " Sandbox "; do
+  if ! sandbox_render="$(helm template open-finance-under-test "${CHART}" --namespace open-finance \
+    --values "${VERIFY_VALUES}" --set-string "global.environment=${sandbox_environment}" \
+    --set-string funds.reservationMode=simulator 2>&1)"; then
+    GATE_FAILURES+=("K8S-04: funds mode: simulator does not render for global.environment='${sandbox_environment}'")
+  elif ! grep -A1 -- '- name: OPF_FUNDS_RESERVATION_MODE' <<<"${sandbox_render}" | grep -Fq 'value: "simulator"'; then
+    GATE_FAILURES+=("K8S-04: funds mode: the '${sandbox_environment}' render does not set OPF_FUNDS_RESERVATION_MODE to simulator")
+  fi
+done
+
+# K8S-03 (ADR-015 § Compliance; deployment doc § 6 and § 13; XD-19;
+# XD-24(b); DDD § 7 item 7 and § 8 item 8): NetworkPolicy is the primary
+# control for Connect REST, the JMX port and Actuator, and the compensating
+# control of the Connect REST exception, so neither chart renders a
+# production-like release without it (the K8S-04 environment class), unless
+# networkPolicy.disabledException records an ADR-015 exception with an id, an
+# owner, a compensating control and an expiry date that has not passed. The
+# template guard holds with schema validation on and off. A sandbox-class
+# environment may disable it.
+network_policy_exception_missing() {
+  printf 'networkPolicy.enabled=false is not allowed when global.environment is "%s": NetworkPolicy is the primary control for Connect REST, JMX and Actuator (deployment doc section %s). Record an ARB-approved ADR-015 exception in networkPolicy.disabledException (id, owner, compensatingControl, expires); missing: %s' "$1" "$2" "$3"
+}
+NETWORK_POLICY_EXCEPTION=(
+  --set-string networkPolicy.disabledException.id=ADR-015-EX-GATE
+  --set-string networkPolicy.disabledException.owner=platform-deployment
+  --set-string "networkPolicy.disabledException.compensatingControl=gate render only"
+)
+for schema_mode in "" "--skip-schema-validation"; do
+  for chart_case in provider services; do
+    if [[ "${chart_case}" == provider ]]; then
+      chart_path="${CHART}"; chart_values="${VERIFY_VALUES}"; doc_section=6
+    else
+      chart_path="${SERVICES_CHART}"; chart_values="${CONSENT_VALUES}"; doc_section=13
+    fi
+    for environment in production prod-dr acme; do
+      RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+        "${chart_case} NetworkPolicy disabled for '${environment}' ${schema_mode:-with schema}" \
+        "$(network_policy_exception_missing "${environment}" "${doc_section}" "id, owner, compensatingControl, expires")" \
+        --values "${chart_values}" ${schema_mode} --set-string "global.environment=${environment}" \
+        --set networkPolicy.enabled=false
+    done
+    RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+      "${chart_case} NetworkPolicy exception without an expiry ${schema_mode:-with schema}" \
+      "$(network_policy_exception_missing production "${doc_section}" expires)" \
+      --values "${chart_values}" ${schema_mode} --set networkPolicy.enabled=false "${NETWORK_POLICY_EXCEPTION[@]}"
+    RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+      "${chart_case} NetworkPolicy exception expired ${schema_mode:-with schema}" \
+      'networkPolicy.disabledException "ADR-015-EX-GATE" expired on 2000-01-01; renew it with the ARB or enable networkPolicy (ADR-015 Compliance)' \
+      --values "${chart_values}" ${schema_mode} --set networkPolicy.enabled=false "${NETWORK_POLICY_EXCEPTION[@]}" \
+      --set-string networkPolicy.disabledException.expires=2000-01-01
+    if [[ -z "${schema_mode}" ]]; then
+      expiry_format_rejected="at '/networkPolicy/disabledException/expires'"
+    else
+      expiry_format_rejected='networkPolicy.disabledException.expires "next sprint" must be a YYYY-MM-DD date'
+    fi
+    RENDER_CHART="${chart_path}" expect_render_failure "K8S-03" \
+      "${chart_case} NetworkPolicy exception expiry format ${schema_mode:-with schema}" "${expiry_format_rejected}" \
+      --values "${chart_values}" ${schema_mode} --set networkPolicy.enabled=false "${NETWORK_POLICY_EXCEPTION[@]}" \
+      --set-string "networkPolicy.disabledException.expires=next sprint"
+  done
+done
+# A recorded, unexpired exception and a sandbox-class environment may render
+# without NetworkPolicy; the enabled default renders the Connect policy.
+for chart_case in provider services; do
+  if [[ "${chart_case}" == provider ]]; then
+    chart_path="${CHART}"; chart_values="${VERIFY_VALUES}"
+  else
+    chart_path="${SERVICES_CHART}"; chart_values="${CONSENT_VALUES}"
+  fi
+  for allowed in "exception" "sandbox"; do
+    if [[ "${allowed}" == exception ]]; then
+      allowed_args=("${NETWORK_POLICY_EXCEPTION[@]}" --set-string networkPolicy.disabledException.expires=2999-12-31)
+    else
+      allowed_args=(--set-string global.environment=sandbox --set-string funds.reservationMode=unavailable)
+    fi
+    if ! allowed_render="$(helm template open-finance-under-test "${chart_path}" --namespace open-finance \
+      --values "${chart_values}" --set networkPolicy.enabled=false "${allowed_args[@]}" 2>&1)"; then
+      GATE_FAILURES+=("K8S-03: ${chart_case} NetworkPolicy disabled with ${allowed}: render failed: $(head -n 1 <<<"${allowed_render}")")
+    elif grep -q '^kind: NetworkPolicy$' <<<"${allowed_render}"; then
+      GATE_FAILURES+=("K8S-03: ${chart_case} NetworkPolicy disabled with ${allowed}: a NetworkPolicy is still rendered")
+    fi
+  done
+done
 
 # D8: Route and Ingress publish only the public API prefix in both charts. The
 # guard has no switch, so neither values-openshift.yaml nor a skipped schema
@@ -428,15 +514,42 @@ render_pinned openshift-digests --values "${CHART}/values-openshift.yaml" --valu
 render_pinned kubernetes-mirrored --values "${VERIFY_VALUES}" \
   "${REQUIRE_DIGEST[@]}" "${PROVIDER_PINNED[@]}" "${CONNECT_PINNED[@]}" "${MIRRORED_TOOLING[@]}"
 
+# DLT-RETENTION (XD-06; HLD § 12.2, § 14.2 and § 22.3; deployment doc
+# § 11.1): an environment whose DLT ran at 30 days holds it there during the
+# § 11.1 phase 1 with one override of strimziTopics.topics.paymentExecutionDlt,
+# given with --set or in a values file. The topics are a map keyed by role,
+# which Helm merges; a list would be replaced by the override and render one
+# KafkaTopic, dropping the others, the Connect internal topics included.
+STRIMZI_RENDER_DIR="${WORK_DIR}/strimzi"
+mkdir -p "${STRIMZI_RENDER_DIR}"
+cat >"${STRIMZI_RENDER_DIR}/hold-dlt-values.yaml" <<'YAML'
+strimziTopics:
+  topics:
+    paymentExecutionDlt:
+      retentionMs: 2592000000
+YAML
+for strimzi_case in default set file; do
+  strimzi_args=(--values "${VERIFY_VALUES}" --set strimziTopics.enabled=true)
+  case "${strimzi_case}" in
+    set) strimzi_args+=(--set strimziTopics.topics.paymentExecutionDlt.retentionMs=2592000000) ;;
+    file) strimzi_args+=(--values "${STRIMZI_RENDER_DIR}/hold-dlt-values.yaml") ;;
+  esac
+  if ! helm template open-finance-provider "${CHART}" --namespace open-finance "${strimzi_args[@]}" \
+    >"${STRIMZI_RENDER_DIR}/${strimzi_case}.yaml" 2>"${STRIMZI_RENDER_DIR}/${strimzi_case}.err"; then
+    GATE_FAILURES+=("DLT-RETENTION: the ${strimzi_case} Strimzi render failed: $(head -n 1 "${STRIMZI_RENDER_DIR}/${strimzi_case}.err")")
+  fi
+done
+
 ruby_status=0
 ruby - "${K8S_RENDER}" "${OCP_RENDER}" "${SERVICES_RENDER_DIR}" "${#DEPLOYABLE_SERVICES[@]}" "${ROOT_DIR}" \
   "${PULL_SECRET_RENDER}" "${CHART}" "${EXPOSURE_RENDER_DIR}" "${MONITORING_RENDER_DIR}" \
-  "${SERVICES_CHART}" "${DIGEST_RENDER_DIR}" "${PROVIDER_DIGEST}" "${CONNECT_DIGEST}" "${MIRROR_DIGEST}" <<'RUBY' || ruby_status=$?
+  "${SERVICES_CHART}" "${DIGEST_RENDER_DIR}" "${PROVIDER_DIGEST}" "${CONNECT_DIGEST}" "${MIRROR_DIGEST}" \
+  "${STRIMZI_RENDER_DIR}" <<'RUBY' || ruby_status=$?
 require "json"
 require "yaml"
 
 kubernetes_path, openshift_path, services_dir, service_count, root_dir, pull_secret_path, chart_dir, exposure_dir,
-  monitoring_dir, services_chart_dir, digest_dir, provider_digest, connect_digest, mirror_digest = ARGV
+  monitoring_dir, services_chart_dir, digest_dir, provider_digest, connect_digest, mirror_digest, strimzi_dir = ARGV
 
 def load_render(path)
   documents = YAML.load_stream(File.read(path)).compact
@@ -466,9 +579,15 @@ $failures = []
 
 # Runs one named assertion; every reason it collects is reported as
 # "<finding>: <assertion>: <reason>".
+# An assertion that raises is reported as its own failure, so one exception
+# cannot hide the rest of the failure list.
 def assertion(finding, name)
   reasons = []
-  yield reasons
+  begin
+    yield reasons
+  rescue StandardError => error
+    reasons << "the assertion raised #{error.class}: #{error.message}"
+  end
   reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
 end
 
@@ -1177,8 +1296,14 @@ end
 # pod loopback (JMXHOST=127.0.0.1, hostPort 127.0.0.1:<JMXPORT>) with the
 # chart-configured, digest-pinned image, and no NetworkPolicy admits the
 # unauthenticated JMX port (HLD § 18.4, § 21.1 and § 21.5; DDD § 7 item 7).
+# XD-19 ("JMX 9998 is never exposed"): the Debezium entrypoint turns JMXHOST
+# into java.rmi.server.hostname only, so the worker binds the unauthenticated
+# connector to the loopback through com.sun.management.jmxremote.host in
+# KAFKA_OPTS, which the entrypoint appends after its JMX options. The
+# observability gate proves the bind on a live worker (/proc/net/tcp{,6}).
 JMX_CONFIG_MAP = "#{FULLNAME}-connect-jmx".freeze
 JMX_EXPORTER_PORT = "9404".freeze
+JMX_LOOPBACK_BIND = "-Dcom.sun.management.jmxremote.host=127.0.0.1".freeze
 
 def platform_values(platform)
   PLATFORM_VALUES.fetch(platform).reduce(CHART_VALUES) do |merged, path|
@@ -1202,6 +1327,11 @@ assertion("D8", "jmx target") do |reasons|
     jmx_port = rendered_jmx_port(documents)
     expected_port = values.dig("kafkaConnect", "jmx", "port").to_s
     reasons << "#{platform}: JMXHOST is #{jmx_host.inspect}, expected \"127.0.0.1\"" unless jmx_host == "127.0.0.1"
+    kafka_opts = env.dig("KAFKA_OPTS", "value").to_s.split
+    unless kafka_opts.include?(JMX_LOOPBACK_BIND)
+      reasons << "XD-19: #{platform}: the Connect worker's KAFKA_OPTS #{kafka_opts.join(' ').inspect} does not bind " \
+                 "remote JMX to the pod loopback (#{JMX_LOOPBACK_BIND}); JMXHOST alone leaves it listening on every interface"
+    end
     unless !expected_port.empty? && jmx_port == expected_port
       reasons << "#{platform}: JMXPORT is #{jmx_port.inspect}, expected kafkaConnect.jmx.port #{expected_port.inspect}"
     end
@@ -1239,6 +1369,113 @@ assertion("D8", "jmx target") do |reasons|
     # A rule change must roll the pod: the standalone exporter reads its config once.
     unless annotations["checksum/jmx-config"].to_s.match?(/\A[0-9a-f]{64}\z/)
       reasons << "#{platform}: the Connect pod template has no checksum/jmx-config annotation"
+    end
+  end
+end
+
+# K8S-03: a rendered Connect worker always has its own NetworkPolicy, and
+# every rendered provider or service Deployment is selected by one.
+assertion("K8S-03", "workloads under NetworkPolicy") do |reasons|
+  (PROVIDER_RENDERS.to_a + SERVICE_RENDERS.to_a).each do |render, documents|
+    policies = resources(documents, "NetworkPolicy")
+    resources(documents, "Deployment").each do |deployment|
+      labels = deployment.dig("spec", "template", "metadata", "labels") || {}
+      selected = policies.any? do |policy|
+        (policy.dig("spec", "podSelector", "matchLabels") || {}).all? { |key, value| labels[key] == value }
+      end
+      reasons << "#{render}: Deployment #{deployment.dig('metadata', 'name')} is selected by no NetworkPolicy" unless selected
+    end
+  end
+  PROVIDER_RENDERS.each do |platform, documents|
+    next unless resource(documents, "Deployment", "#{FULLNAME}-connect")
+    reasons << "#{platform}: the Connect Deployment is rendered without NetworkPolicy #{FULLNAME}-connect" unless
+      resource(documents, "NetworkPolicy", "#{FULLNAME}-connect")
+  end
+end
+
+# MIN-DUPLICATION (CCP-07): the provider and services charts are released
+# independently, so they carry the public exposure, egress CIDR, environment
+# class and NetworkPolicy posture guards as copies. The copies must stay
+# identical apart from the chart prefix and the deployment-doc section number;
+# a fix applied to one chart only fails here.
+SHARED_HELPERS = %w[publicPath approvedCidr sandboxEnvironment validateNetworkPolicyPosture].freeze
+
+# The define block of one named template, up to the next comment or define,
+# with the chart prefix and the deployment-doc section number normalized.
+def shared_helper_body(helpers_path, prefix, name)
+  lines = File.readlines(helpers_path)
+  start = lines.index { |line| line.include?("{{- define \"#{prefix}.#{name}\" -}}") }
+  return nil unless start
+  finish = ((start + 1)...lines.size).find { |index| lines[index].start_with?("{{/*", "{{- define ") } || lines.size
+  lines[start...finish].join.rstrip.gsub("#{prefix}.", "CHART.").gsub(/deployment doc section \d+/, "deployment doc section N")
+end
+
+assertion("MIN-DUPLICATION", "shared chart guards identical") do |reasons|
+  provider_helpers = File.join(chart_dir, "templates", "_helpers.tpl")
+  services_helpers = File.join(services_chart_dir, "templates", "_helpers.tpl")
+  SHARED_HELPERS.each do |name|
+    provider = shared_helper_body(provider_helpers, "open-finance-provider", name)
+    services = shared_helper_body(services_helpers, "open-finance-service", name)
+    next reasons << "the provider chart has no #{name} helper" unless provider
+    next reasons << "the services chart has no #{name} helper" unless services
+    reasons << "#{name} differs between the provider and services charts" unless provider == services
+  end
+end
+
+# MIN-D-OPS (HLD § 21.3; deployment doc § 7): the provider alert rules and
+# dashboards select the job name of the local Prometheus scrape. The
+# Prometheus Operator names a ServiceMonitor job after the Service
+# (<release>-<chart>), so the provider endpoint relabels job to that name;
+# otherwise the provider-down, API error-budget and Hikari alerts never
+# evaluate on a chart deployment.
+assertion("MIN-D-OPS", "provider ServiceMonitor job matches the alert rules") do |reasons|
+  rules = YAML.safe_load(File.read(File.join(root_dir, "monitoring/prometheus/rules/open-finance-alerts.yml")))
+              .fetch("groups").flat_map { |group| group["rules"] }
+  provider_jobs = rules.flat_map { |rule| rule["expr"].to_s.scan(/\bjob="([^"]+)"/).flatten }.uniq
+                       .select { |job| job.include?("provider") }
+  next reasons << "no alert rule selects a provider job" if provider_jobs.empty?
+  reasons << "the alert rules select several provider jobs: #{provider_jobs.join(', ')}" if provider_jobs.size > 1
+  monitor = resource(PROVIDER_RENDERS["openshift"], "ServiceMonitor", FULLNAME)
+  next reasons << "the OpenShift render has no ServiceMonitor #{FULLNAME}" unless monitor
+  (monitor.dig("spec", "endpoints") || []).each do |endpoint|
+    relabeled = (endpoint["relabelings"] || []).select { |relabel| relabel["targetLabel"] == "job" }.map { |relabel| relabel["replacement"] }
+    unless relabeled == [provider_jobs.first]
+      reasons << "ServiceMonitor #{FULLNAME} endpoint #{endpoint['port']} sets job to #{relabeled.inspect}, " \
+                 "expected [#{provider_jobs.first.inspect}], the job every provider alert selects"
+    end
+  end
+end
+
+# DLT-RETENTION: the DLT hold override changes only the DLT's retention.ms,
+# to 30 days, and keeps every other KafkaTopic of the default render as it is.
+DLT_TOPIC = "openfinance.command.payment-execution.v1.dlt".freeze
+
+def kafka_topics(path)
+  return nil unless File.file?(path) && !File.zero?(path)
+  YAML.load_stream(File.read(path)).compact.select { |document| document["kind"] == "KafkaTopic" }
+      .to_h { |topic| [topic.dig("spec", "topicName"), topic] }
+end
+
+assertion("DLT-RETENTION", "DLT hold override") do |reasons|
+  default = kafka_topics(File.join(strimzi_dir, "default.yaml"))
+  next reasons << "the default Strimzi render is missing" unless default
+  dlt = default[DLT_TOPIC]
+  next reasons << "the default render has no KafkaTopic for #{DLT_TOPIC}" unless dlt
+  unless dlt.dig("spec", "config", "retention.ms") == 1_209_600_000
+    reasons << "the default #{DLT_TOPIC} retention.ms is #{dlt.dig('spec', 'config', 'retention.ms').inspect}, expected 1209600000 (14 days, HLD § 12.2)"
+  end
+  %w[set file].each do |override|
+    held = kafka_topics(File.join(strimzi_dir, "#{override}.yaml"))
+    next reasons << "the #{override} override render is missing" unless held
+    unless held.keys.sort == default.keys.sort
+      reasons << "the #{override} override renders #{held.size} KafkaTopics (#{(default.keys - held.keys).join(', ')} missing), expected the #{default.size} of the default render"
+    end
+    unless held.dig(DLT_TOPIC, "spec", "config", "retention.ms") == 2_592_000_000
+      reasons << "the #{override} override renders #{DLT_TOPIC} retention.ms #{held.dig(DLT_TOPIC, 'spec', 'config', 'retention.ms').inspect}, expected 2592000000"
+    end
+    (default.keys & held.keys).each do |name|
+      expected = name == DLT_TOPIC ? deep_merge(default[name], "spec" => { "config" => { "retention.ms" => 2_592_000_000 } }) : default[name]
+      reasons << "the #{override} override changes KafkaTopic #{name} beyond the DLT retention" unless held[name] == expected
     end
   end
 end

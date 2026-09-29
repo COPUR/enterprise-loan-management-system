@@ -105,7 +105,12 @@ $failures = []
 # "<finding>: <assertion>: <reason>".
 def assertion(finding, name)
   reasons = []
-  yield reasons
+  begin
+    yield reasons
+  rescue StandardError => error
+    # One raising assertion must not hide the rest of the failure list.
+    reasons << "the assertion raised #{error.class}: #{error.message}"
+  end
   reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
 end
 
@@ -507,6 +512,48 @@ assertion("D7", "thresholds") do |reasons|
   end
 end
 
+# Rare-event pages are proven by promtool unit tests that fire them and keep
+# them silent (HLD § 21.3). `promtool check rules` passes a rule that can never
+# fire: a lazily registered counter born at 1 has no increase() (KE-01). Each
+# alert listed here needs a test that expects it to fire and one that expects
+# none, from the promtool rule tests this gate runs.
+PROMTOOL_TESTS = promtool_rule_tests.split.map do |relative|
+  path = File.join(root, "monitoring/prometheus", relative)
+  File.file?(path) ? (YAML.safe_load(File.read(path)) || {}).fetch("tests", []) : []
+end.flatten(1).freeze
+PROMTOOL_CASES = PROMTOOL_TESTS.flat_map { |test| test["alert_rule_test"] || [] }.freeze
+PROMTOOL_TESTED_ALERTS = {
+  "KE-01" => %w[PaymentCommandsDeadLettered PaymentExecutionDltAuditConsumerMissing PaymentExecutionDltAuditConsumerLagging],
+  "KE-04" => %w[KafkaConsumerLagHigh PaymentExecutionRetryTierStalled],
+  "RD-04" => %w[OpenFinanceConnectorRecordQuarantined]
+}.freeze
+
+PROMTOOL_TESTED_ALERTS.each do |finding, alerts|
+  assertion(finding, "promtool cases") do |reasons|
+    alerts.each do |alert|
+      reasons << "no alert rule #{alert}" unless ALERT_RULES.any? { |rule| rule["alert"] == alert }
+      cases = PROMTOOL_CASES.select { |entry| entry["alertname"] == alert }
+      reasons << "no promtool test expects #{alert} to fire" unless cases.any? { |entry| !Array(entry["exp_alerts"]).empty? }
+      reasons << "no promtool test expects #{alert} to stay silent" unless cases.any? { |entry| Array(entry["exp_alerts"]).empty? }
+    end
+  end
+end
+
+# KE-01: the DLT page is tested with the counter shape that hid it, a series
+# of outcome="dlt" that is absent first and then born at 1.
+assertion("KE-01", "lazy DLT counter case") do |reasons|
+  lazy = PROMTOOL_TESTS.any? do |test|
+    born_at_one = (test["input_series"] || []).any? do |input|
+      input["series"].to_s.start_with?("open_finance_payment_execution_commands_total{") &&
+        input["series"].to_s.include?('outcome="dlt"') && input["values"].to_s.start_with?("_")
+    end
+    born_at_one && (test["alert_rule_test"] || []).any? do |entry|
+      entry["alertname"] == "PaymentCommandsDeadLettered" && !Array(entry["exp_alerts"]).empty?
+    end
+  end
+  reasons << "no promtool test fires PaymentCommandsDeadLettered for a dlt counter that is absent first and born at 1" unless lazy
+end
+
 # D8: one canonical Connect JMX rule set serves the chart sidecar and the local
 # exporter, it matches the MBeans Debezium and Kafka Connect register, and every
 # debezium_* and kafka_connect_* metric used by the rules and dashboards is
@@ -584,6 +631,19 @@ CONNECT_ATTRIBUTES = {
   "task_errors" => %w[total-record-errors total-record-failures total-errors-logged]
 }.freeze
 
+# RD-04 (XD-07): the contract SMT's KIP-877 quarantine counters, one per
+# allow-listed contract plus "unapproved", captured with JmxTool from the same
+# image running the Open Finance SMT plugin:
+#   kafka.connect:type=plugins,connector=<name>,task=0,transformation=contract,
+#     contract="openfinance.payment-submitted:1"   (quoted: the value has a ':')
+#   ...,contract=unapproved
+PLUGIN_BEANS = {
+  "openfinance.payment-submitted:1" =>
+    "kafka.connect<type=plugins, connector=#{CONNECTOR}, task=0, transformation=contract, contract=\"openfinance.payment-submitted:1\">",
+  "unapproved" => "kafka.connect<type=plugins, connector=#{CONNECTOR}, task=0, transformation=contract, contract=unapproved>"
+}.freeze
+QUARANTINE_METRIC = "kafka_connect_open_finance_quarantined_records_total".freeze
+
 def sample_value(attribute)
   attribute == "status" ? "running" : "42"
 end
@@ -591,7 +651,8 @@ end
 JMX_SAMPLES = (
   DEBEZIUM_STREAMING_BEANS.product(DEBEZIUM_ATTRIBUTES) +
   DEBEZIUM_ATTRIBUTES.map { |attribute| ["debezium.postgres<type=connector-metrics, context=snapshot, server=opf>", attribute] } +
-  CONNECT_ATTRIBUTES.flat_map { |bean, attributes| attributes.map { |attribute| [CONNECT_BEANS.fetch(bean), attribute] } }
+  CONNECT_ATTRIBUTES.flat_map { |bean, attributes| attributes.map { |attribute| [CONNECT_BEANS.fetch(bean), attribute] } } +
+  PLUGIN_BEANS.values.map { |bean| [bean, "quarantined-records-total"] }
 ).map { |bean, attribute| "#{bean}<>#{attribute}: #{sample_value(attribute)}" }.freeze
 
 CHART_JMX = chart_jmx_config
@@ -673,6 +734,126 @@ assertion("D8", "status rule") do |reasons|
     exported = jmx_export(CHART_JMX, sample)
     expected = { "name" => name, "labels" => labels, "value" => value }
     reasons << "#{sample} exports #{exported.inspect}, expected #{expected.inspect}" unless exported == expected
+  end
+end
+
+# RD-04: every quarantine counter is exported as one COUNTER series labelled
+# with the connector, task, transformation and the unquoted contract.
+assertion("RD-04", "quarantine counter rule") do |reasons|
+  next reasons << "the chart renders no JMX rule set" unless CHART_JMX.is_a?(Hash)
+  PLUGIN_BEANS.each do |contract, bean|
+    sample = "#{bean}<>quarantined-records-total: 1.0"
+    exported = jmx_export(CHART_JMX, sample)
+    expected = {
+      "name" => QUARANTINE_METRIC,
+      "labels" => { "connector" => CONNECTOR, "task" => "0", "transformation" => "contract", "contract" => contract },
+      "value" => nil
+    }
+    reasons << "#{sample} exports #{exported.inspect}, expected #{expected.inspect}" unless exported == expected
+  end
+  rule = (CHART_JMX["rules"] || []).find { |entry| entry["name"].to_s.sub(/_total\z/, "") == QUARANTINE_METRIC.sub(/_total\z/, "") }
+  reasons << "the #{QUARANTINE_METRIC} rule is not a COUNTER" unless rule && rule["type"] == "COUNTER"
+end
+
+DURATION_UNITS = { "ms" => 0.001, "s" => 1, "m" => 60, "h" => 3600, "d" => 86_400, "w" => 604_800, "y" => 31_536_000 }.freeze
+PROMTOOL_NUMBER = /[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?/.freeze
+
+# A Prometheus duration such as "42m" or "1h30m", in seconds; nil otherwise.
+def duration_seconds(text)
+  parts = text.to_s.scan(/(\d+)(ms|s|m|h|d|w|y)/)
+  return nil if parts.empty? || parts.map(&:join).join != text.to_s
+  parts.sum { |amount, unit| amount.to_i * DURATION_UNITS.fetch(unit) }
+end
+
+# Expands promtool's input_series notation ("a", "axn", "a+bxn", "a-bxn", "_",
+# "_xn", "stale") into one entry per sample: a Float, :missing or :stale.
+# Returns nil for any other notation.
+def promtool_samples(values)
+  values.to_s.split.each_with_object([]) do |token, samples|
+    case token
+    when "stale" then samples << :stale
+    when "_" then samples << :missing
+    when /\A_x(\d+)\z/ then samples.concat(Array.new(Regexp.last_match(1).to_i, :missing))
+    when /\A#{PROMTOOL_NUMBER}\z/o then samples << token.to_f
+    when /\A(#{PROMTOOL_NUMBER})(?:([-+])(\d+(?:\.\d+)?))?x(\d+)\z/o
+      start = Regexp.last_match(1).to_f
+      step = Regexp.last_match(3).to_f * (Regexp.last_match(2) == "-" ? -1 : 1)
+      (0..Regexp.last_match(4).to_i).each { |n| samples << start + (n * step) }
+    else
+      return nil
+    end
+  end
+end
+
+# The first sample of each registration of a counter series that is already
+# non-zero, as [seconds, shape]: :absent_first when the series had no sample
+# before, :after_stale_gap when it returns after a stale marker more than
+# `window` seconds after its previous sample.
+def born_non_zero(samples, interval, window)
+  births = []
+  previous = nil
+  stale = false
+  samples.each_with_index do |sample, index|
+    next if sample == :missing
+    if sample == :stale
+      stale = true
+      next
+    end
+    if sample.positive? && previous.nil?
+      births << [index * interval, :absent_first]
+    elsif sample.positive? && stale && (index - previous) * interval > window
+      births << [index * interval, :after_stale_gap]
+    end
+    previous = index
+    stale = false
+  end
+  births
+end
+
+# RD-04: applying an approved quarantine entry restarts the failed task, which
+# registers the counter at 0 and drops the re-delivered row before the first
+# scrape. The failed task unregistered its metrics, so Prometheus first sees
+# the series at 1: absent first (the task restarted on another worker's
+# instance) or back after a stale gap longer than the 15-minute window (same
+# worker, triage and approval longer than the window). increase() is 0 for
+# both, the KE-01 born-at-1 defect. Each shape needs a promtool case that
+# fires OpenFinanceConnectorRecordQuarantined for that series' connector and
+# contract within 15 minutes of its first sample.
+QUARANTINE_ALERT = "OpenFinanceConnectorRecordQuarantined".freeze
+QUARANTINE_WINDOW_SECONDS = 15 * 60
+
+assertion("RD-04", "born-at-1 quarantine cases") do |reasons|
+  proven = Set.new
+  PROMTOOL_TESTS.each do |test|
+    interval = duration_seconds(test["interval"] || "1m")
+    next unless interval
+    firing = (test["alert_rule_test"] || []).select do |entry|
+      entry["alertname"] == QUARANTINE_ALERT && !Array(entry["exp_alerts"]).empty?
+    end
+    (test["input_series"] || []).each do |input|
+      series = input["series"].to_s
+      next unless series.start_with?("#{QUARANTINE_METRIC}{")
+      labels = series.scan(/(\w+)="([^"]*)"/).to_h
+      samples = promtool_samples(input["values"])
+      next unless samples
+      born_non_zero(samples, interval, QUARANTINE_WINDOW_SECONDS).each do |born, shape|
+        fired = firing.any? do |entry|
+          at = duration_seconds(entry["eval_time"])
+          at && at >= born && at < born + QUARANTINE_WINDOW_SECONDS &&
+            Array(entry["exp_alerts"]).any? do |alert|
+              expected = alert["exp_labels"] || {}
+              expected["connector"] == labels["connector"] && expected["contract"] == labels["contract"]
+            end
+        end
+        proven << shape if fired
+      end
+    end
+  end
+  {
+    absent_first: "a counter absent first and born non-zero (task restarted on another worker)",
+    after_stale_gap: "a counter back non-zero after a stale gap longer than 15 minutes (task restarted on the same worker)"
+  }.each do |shape, description|
+    reasons << "no promtool test fires #{QUARANTINE_ALERT} within 15 minutes for #{description}" unless proven.include?(shape)
   end
 end
 
@@ -780,7 +961,11 @@ DOCUMENTED_PREREQUISITES = [
   ]],
   ["XD-06", "DLT retention precondition", DEPLOYMENT_GUIDE, "### 11.1 DLT Retention Change to 14 Days", true, [
     /kafka-get-offsets\.sh .*--time -2/m, /kafka-get-offsets\.sh .*--time "\$T"/m, /FROM open_finance\.event_dlt_audit/,
-    /retention\.ms=1209600000/, /2592000000/, /triage outcome/
+    /retention\.ms=1209600000/, /2592000000/, /triage outcome/,
+    # DLT-RETENTION: phase 1 holds 30 days through the release until the audit
+    # group has read the DLT; disabling strimziTopics would delete the topics.
+    /^\s*paymentExecutionDlt:\n\s*retentionMs: 2592000000$/m, /Phase 1/, /Phase 2/,
+    /open-finance-payment-execution-v1-dlt-audit/, /Never set `strimziTopics\.enabled=false`/
   ]],
   ["XD-23", "legacy outbox rows query", DEPLOYMENT_GUIDE, "### 11.2 Legacy Outbox Rows Before a Connector Redeploy", true, [
     Regexp.new(Regexp.escape(LEGACY_OUTBOX_QUERY).gsub("\\ ", "\\s+")), /quarantine/
@@ -797,6 +982,28 @@ DOCUMENTED_PREREQUISITES = [
     /OPF_LOG_FILE/, /stdout/, /in-region/, /OTLP/, /Loki/, /remote-write/
   ]],
   ["XD-09", "runbook telemetry residency", OBSERVABILITY_RUNBOOK, "## Production Controls", false, [/in-region/, /stdout/]],
+  # DDD-05 (DDD principles § 2.2; implementation plan, Data parity): the
+  # provider still validates payment consents against the seeded in-memory
+  # adapter, so the funds posture and the production gate state the known gap.
+  ["DDD-05", "seeded payment consent known gap (funds posture)", DEPLOYMENT_GUIDE, "## 5. Platform Values", false, [
+    /Known gap/, /InMemoryPaymentConsentAdapter/, /Consent Authorization ACL/, /not production-ready/
+  ]],
+  ["DDD-05", "seeded payment consent known gap (production gate)", DEPLOYMENT_GUIDE, "## 12. Production Gate", false, [
+    /Known gap/, /InMemoryPaymentConsentAdapter/, /Consent Authorization ACL/
+  ]],
+  # MIN-D-OPS (HLD § 21.3; XD-12): the API error procedure explains the
+  # designed funds-unavailable 503 that the error-budget alert subtracts.
+  ["MIN-D-OPS", "designed 503 explained", OBSERVABILITY_RUNBOOK, "### API Errors", false, [
+    /designed HTTP 503/, /open_finance_funds_reservation_total\{outcome="unavailable"\}/, /funds\.reservationMode=unavailable/
+  ]],
+  # REDIS-TIMEOUT (HLD § 15.3 and § 20): the read-cache fallback procedure
+  # separates the command budget from the connection budget that also bounds
+  # DNS, TCP, TLS and HELLO/AUTH, with the variables operators set.
+  ["REDIS-TIMEOUT", "read-cache Redis budgets", OBSERVABILITY_RUNBOOK, "### Redis Cache Fallback Surge", false, [
+    /OPENFINANCE_<CTX>_REDIS_COMMAND_TIMEOUT/, /spring\.data\.redis\.timeout/,
+    /OPENFINANCE_<CTX>_REDIS_CONNECTION_INIT_TIMEOUT/, /OPENFINANCE_<CTX>_REDIS_CONNECT_TIMEOUT/, /HELLO/,
+    /reason="timeout"/, /reason="redis_error"/, /refuses to start/
+  ]],
   ["GATE", "production gate list", DEPLOYMENT_GUIDE, "## 12. Production Gate", false, [
     %r{scripts/verify-open-finance-k8s-ocp\.sh}, %r{scripts/verify-open-finance-observability\.sh}, /promtool/, /amtool/,
     /alloy validate/, /canary/, /\bkind\b/
@@ -837,8 +1044,8 @@ assertion("XD-06", "DLT audit header names") do |reasons|
     .select { |preferred, _| preferred.match?(/\A(DLT_)?ORIGINAL_/) }
   reasons << "#{DLT_AUDIT_LISTENER} has #{lookups.size} original-header lookups, expected 3" unless lookups.size == 3
   section = markdown_section(read(root, DEPLOYMENT_GUIDE), "### 11.1 DLT Retention Change to 14 Days").to_s
-  step = section[/^3\. .*?(?=^\d+\. |\z)/m].to_s
-  next reasons << "#{DEPLOYMENT_GUIDE} § 11.1 has no step 3" if step.empty?
+  step = section[/^\d+\. [^\n]*original-record headers.*?(?=^\d+\. |\z)/m].to_s
+  next reasons << "#{DEPLOYMENT_GUIDE} § 11.1 has no step that reads the original-record headers" if step.empty?
   lookups.flatten.reject { |constant| KAFKA_HEADER_CONSTANTS.key?(constant) }.each do |constant|
     reasons << "the listener reads KafkaHeaders.#{constant}, which the gate table does not map"
   end
@@ -848,12 +1055,31 @@ assertion("XD-06", "DLT audit header names") do |reasons|
     next unless first && second
     first_at = step.index("`#{first}`")
     second_at = step.index("`#{second}`")
-    reasons << "§ 11.1 step 3 does not name #{first}, which the listener reads first (KafkaHeaders.#{preferred})" unless first_at
-    reasons << "§ 11.1 step 3 does not name the fallback #{second} (KafkaHeaders.#{fallback})" unless second_at
-    reasons << "§ 11.1 step 3 names the fallback #{second} before #{first}" if first_at && second_at && second_at < first_at
+    reasons << "§ 11.1 header step does not name #{first}, which the listener reads first (KafkaHeaders.#{preferred})" unless first_at
+    reasons << "§ 11.1 header step does not name the fallback #{second} (KafkaHeaders.#{fallback})" unless second_at
+    reasons << "§ 11.1 header step names the fallback #{second} before #{first}" if first_at && second_at && second_at < first_at
   end
   ["4-byte big-endian int", "8-byte big-endian long"].each do |encoding|
-    reasons << "§ 11.1 step 3 does not state the #{encoding} encoding the listener accepts" unless step.include?(encoding)
+    reasons << "§ 11.1 header step does not state the #{encoding} encoding the listener accepts" unless step.include?(encoding)
+  end
+end
+
+# DLT-RETENTION (XD-06): every rollout path that can apply the chart's
+# 14-day DLT retention points to the § 11.1 two-phase procedure: the
+# Kubernetes and OpenShift installs (§ 6, § 7), the topic step of the
+# database and connector sequence (§ 8 step 3) and the production gate (§ 12).
+assertion("DLT-RETENTION", "section 11.1 referenced") do |reasons|
+  guide = read(root, DEPLOYMENT_GUIDE)
+  {
+    "## 6. Kubernetes Deployment" => nil,
+    "## 7. OpenShift Deployment" => nil,
+    "## 8. Database and Connector Sequence" => /^3\. .*?(?=^\d+\. |\z)/m,
+    "## 12. Production Gate" => nil
+  }.each do |heading, step|
+    section = markdown_section(guide, heading)
+    next reasons << "#{DEPLOYMENT_GUIDE} has no section '#{heading}'" unless section
+    text = step ? section[step].to_s : section
+    reasons << "#{DEPLOYMENT_GUIDE} '#{heading}'#{step ? ' step 3' : ''} does not reference § 11.1" unless text.include?("§ 11.1")
   end
 end
 
@@ -896,6 +1122,149 @@ assertion("XD-13", "DLT audit principal") do |reasons|
     (credentials - ["OPF_KAFKA_SASL_JAAS_CONFIG"]).each do |credential|
       reasons << "§ 8.1 step 2 does not name the rendered DLT-audit credential #{credential}" unless step.include?(credential)
     end
+  end
+end
+
+# KE-04 (deployment doc § 8.1 step 3; HLD § 12.2, § 14.1 and § 18.2; XD-06):
+# topic and group ACLs deny by default, and the retry framework derives the
+# retry-tier consumer groups from the rendered main group id, so the step
+# grants READ on groups by PREFIXED pattern on that id, READ on the consumed
+# retry tiers and WRITE on the tiers and the DLT, all to the provider
+# principal. A literal grant on the main group alone leaves the retry
+# containers unauthorized, and their commands expire unconsumed.
+RETRY_TIERS = %w[retry.1m retry.15m].freeze
+
+assertion("KE-04", "retry tier grants") do |reasons|
+  deployment = RENDER.find do |document|
+    document["kind"] == "Deployment" &&
+      (document.dig("spec", "template", "spec", "containers") || []).any? { |entry| entry["name"] == "provider" }
+  end
+  next reasons << "the provider Deployment is not rendered" unless deployment
+  provider = deployment.dig("spec", "template", "spec", "containers").find { |entry| entry["name"] == "provider" }
+  env = (provider["env"] || []).map { |entry| [entry["name"], entry["value"]] }.to_h
+  topic = env["OPF_PAYMENT_EXECUTION_TOPIC"].to_s
+  group = env["OPF_PAYMENT_EXECUTION_GROUP_ID"].to_s
+  section = markdown_section(read(root, DEPLOYMENT_GUIDE), "### 8.1 Kafka ACL Prerequisites").to_s
+  step = section[/^3\. .*?(?=^\d+\. |\z)/m].to_s
+  next reasons << "#{DEPLOYMENT_GUIDE} § 8.1 has no step 3" if step.empty?
+  commands = step.scan(/^\s*kafka-acls\.sh .*?(?=^\s*kafka-acls\.sh |^\s*```)/m).map { |command| command.gsub(/\\\n\s*/, " ") }
+  grant = lambda do |operation, pattern, kind, name|
+    commands.any? do |command|
+      command.include?('--allow-principal "User:<provider-principal>"') &&
+        command.include?("--operation #{operation}") &&
+        command.match?(/--#{kind} #{Regexp.escape(name)}(?=\s|\z)/) &&
+        (pattern == "prefixed") == command.include?("--resource-pattern-type prefixed")
+    end
+  end
+  reasons << "§ 8.1 step 3 grants no PREFIXED READ on group #{group}" unless grant.call("Read", "prefixed", "group", group)
+  RETRY_TIERS.each do |tier|
+    reasons << "§ 8.1 step 3 grants no literal READ on topic #{topic}.#{tier}" unless grant.call("Read", "literal", "topic", "#{topic}.#{tier}")
+  end
+  (RETRY_TIERS + ["dlt"]).each do |tier|
+    reasons << "§ 8.1 step 3 grants no literal WRITE on topic #{topic}.#{tier}" unless grant.call("Write", "literal", "topic", "#{topic}.#{tier}")
+  end
+  if commands.any? { |command| command.include?("#{topic}.retry.2h") }
+    reasons << "§ 8.1 step 3 grants access to #{topic}.retry.2h, which is provisioned but not consumed (XD-06)"
+  end
+end
+
+# TRC-BLK-1 (XD-17; UAE-C32; DDD principles § 10; HLD § 23.2; deployment doc
+# § 12): the provider's Testcontainers durability suites (integrationTest) are
+# production evidence. The services gate executes them with --rerun and rejects
+# a skipped, empty or restored report; a GitHub-hosted CI job (Docker present,
+# CI=true) runs that gate, and the provider's GitLab pipeline runs the suites
+# with a Docker-in-Docker service.
+SERVICES_GATE = "scripts/verify-open-finance-services.sh".freeze
+CI_WORKFLOW = ".github/workflows/ci.yml".freeze
+PROVIDER_GITLAB_CI = "services/bounded-contexts/open-finance-context/.gitlab-ci.yml".freeze
+PROVIDER_DURABILITY_TASK = ":open-finance-context:open-finance-infrastructure:integrationTest".freeze
+
+# Joins backslash-continued shell lines so one command reads as one line.
+def shell_commands(text)
+  text.gsub(/\\\n\s*/, " ")
+end
+
+# The GitHub Actions jobs with a step that runs the script, on a GitHub-hosted
+# Linux runner (Docker present) without CI or ALLOW_MISSING_* overrides.
+def ci_jobs_running(root, script)
+  jobs = YAML.safe_load(read(root, CI_WORKFLOW), aliases: true).fetch("jobs", {})
+  jobs.select do |_, job|
+    steps = job["steps"] || []
+    env = (job["env"] || {}).merge(*steps.map { |step| step["env"] || {} })
+    job["runs-on"].to_s.start_with?("ubuntu-") &&
+      env.fetch("CI", "true").to_s == "true" && env.keys.none? { |key| key.start_with?("ALLOW_MISSING_") } &&
+      steps.any? { |step| shell_commands(step["run"].to_s).match?(/(?:\A|\s)(?:bash\s+)?#{Regexp.escape(script)}(?:\s|\z)/) }
+  end
+end
+
+assertion("TRC-BLK-1", "provider durability suites gated") do |reasons|
+  gate = shell_commands(read(root, SERVICES_GATE))
+  unless gate.match?(/"\$GRADLE" [^\n]*#{Regexp.escape(PROVIDER_DURABILITY_TASK)} --rerun/)
+    reasons << "#{SERVICES_GATE} does not execute #{PROVIDER_DURABILITY_TASK} with --rerun through the wrapper"
+  end
+  provider_dir = gate.include?('provider_module="$REPOSITORY_ROOT/open-finance-context/open-finance-infrastructure"') ?
+    '(?:open-finance-context/open-finance-infrastructure|\$provider_module)' : 'open-finance-context/open-finance-infrastructure'
+  unless gate.match?(%r{^\s*require_test_evidence [^\n]*#{provider_dir}/build/test-results/integrationTest"? "TEST-\*\.xml" docker\b})
+    reasons << "#{SERVICES_GATE} does not require docker-kind evidence from every provider integrationTest report"
+  end
+  reasons << "no #{CI_WORKFLOW} job runs #{SERVICES_GATE} on a GitHub-hosted runner with CI=true" if ci_jobs_running(root, SERVICES_GATE).empty?
+  gitlab = YAML.safe_load(read(root, PROVIDER_GITLAB_CI), aliases: true) || {}
+  provider_jobs = gitlab.select do |_, job|
+    job.is_a?(Hash) && Array(job["script"]).any? { |line| line.to_s.include?(PROVIDER_DURABILITY_TASK) } &&
+      Array(job["services"]).any? { |service| service.to_s.match?(/\Adocker:[\w.]+-dind\z/) }
+  end
+  reasons << "#{PROVIDER_GITLAB_CI} has no job that runs #{PROVIDER_DURABILITY_TASK} with a docker:dind service" if provider_jobs.empty?
+  section = markdown_section(read(root, DEPLOYMENT_GUIDE), "## 12. Production Gate").to_s
+  bullet = section[%r{^- `scripts/verify-open-finance-services\.sh`[^\n]*}].to_s
+  reasons << "#{DEPLOYMENT_GUIDE} § 12 does not list the provider durability suites under the services gate" unless
+    bullet.include?("integrationTest") && bullet.include?("skipped")
+end
+
+# TRC-BLK-2 (XD-17; UAE-C32; HLD § 23.1 Redis tests; deployment doc § 12 and
+# § 13): the Testcontainers suites of the standalone services are production
+# evidence. Their GitLab quality_gate has a Docker-in-Docker service, their
+# Jenkins pipeline exports CI=true (Jenkins does not set it), so a missing
+# Docker fails the suites instead of skipping them, and the services gate
+# requires docker-kind evidence from them: consent's PostgreSQL integrationTest
+# and the account-information services' container suites.
+CONTAINER_EVIDENCE_SERVICES = {
+  "openfinance-consent-authorization-service" => ["integrationTest", "TEST-*.xml"],
+  "openfinance-banking-metadata-service" => ["test", "TEST-*ContainerIntegrationTest.xml"],
+  "openfinance-business-financial-data-service" => ["test", "TEST-*ContainerIntegrationTest.xml"],
+  "openfinance-personal-financial-data-service" => ["test", "TEST-*ContainerIntegrationTest.xml"]
+}.freeze
+
+assertion("TRC-BLK-2", "service container suites gated") do |reasons|
+  gate = shell_commands(read(root, SERVICES_GATE))
+  CONTAINER_EVIDENCE_SERVICES.each do |service, (task, glob)|
+    gitlab = YAML.safe_load(read(root, "services/#{service}/.gitlab-ci.yml"), aliases: true) || {}
+    quality_gate = gitlab["quality_gate"] || {}
+    unless Array(quality_gate["services"]).any? { |entry| entry.to_s.match?(/\Adocker:[\w.]+-dind\z/) } &&
+           quality_gate.dig("variables", "DOCKER_HOST").to_s.start_with?("tcp://docker:")
+      reasons << "services/#{service}/.gitlab-ci.yml quality_gate has no docker:dind service with DOCKER_HOST tcp://docker:*"
+    end
+    jenkinsfile = read(root, "services/#{service}/Jenkinsfile")
+    environment = jenkinsfile[/environment\s*\{(.*?)\}/m, 1].to_s
+    reasons << "services/#{service}/Jenkinsfile does not export CI = 'true'" unless environment.match?(/^\s*CI\s*=\s*'true'\s*$/)
+    unless gate.match?(/^\s*#{Regexp.escape(service)}\) echo "#{task} #{Regexp.escape(glob)}[ "]/)
+      reasons << "#{SERVICES_GATE} container_evidence does not name #{service}'s #{task} #{glob}"
+    end
+  end
+  unless gate.match?(%r{^\s*require_test_evidence [^\n]*/build/test-results/\$evidence_task" "\$evidence_glob" docker\b})
+    reasons << "#{SERVICES_GATE} does not require docker-kind evidence from each service's container suites"
+  end
+end
+
+# MIN-D-OPS (K8S-02; deployment doc § 12): the deployment gate runs in CI, on
+# the Helm version it is verified with, not only by hand; a floating Helm
+# changes lint and render behaviour under the gate.
+assertion("MIN-D-OPS", "deployment gate in CI") do |reasons|
+  jobs = ci_jobs_running(root, "scripts/verify-open-finance-k8s-ocp.sh")
+  next reasons << "no #{CI_WORKFLOW} job runs scripts/verify-open-finance-k8s-ocp.sh" if jobs.empty?
+  jobs.each do |name, job|
+    helm = (job["steps"] || []).find { |step| step["uses"].to_s.start_with?("azure/setup-helm@") }
+    version = helm && helm.dig("with", "version").to_s
+    reasons << "#{CI_WORKFLOW} job #{name} does not pin Helm to an exact vX.Y.Z version" unless version.to_s.match?(/\Av\d+\.\d+\.\d+\z/)
   end
 end
 
@@ -1455,7 +1824,12 @@ $failures = []
 
 def assertion(finding, name)
   reasons = []
-  yield reasons
+  begin
+    yield reasons
+  rescue StandardError => error
+    # One raising assertion must not hide the rest of the failure list.
+    reasons << "the assertion raised #{error.class}: #{error.message}"
+  end
   reasons.each { |reason| $failures << "#{finding}: #{name}: #{reason}" }
 end
 
@@ -1612,11 +1986,18 @@ RUBY
   # Connect worker and the jmx-exporter sidecar share one network namespace, as
   # the Connect containers share the pod's. The worker runs with the rendered
   # JMXHOST and JMXPORT, the sidecar with the rendered image, args and
-  # config.yml. The connector uses the rendered name, topic.prefix and
-  # custom.metric.tags, and a built-in SMT rejects every outbox record, so one
-  # insert fails the task as an SMT policy violation does (HLD § 19.2). The
-  # namespace hostname is localhost because the JMX agent resolves it when it
-  # builds its service URL.
+  # config.yml. The connector uses the rendered name, topic.prefix,
+  # custom.metric.tags and contract SMT (the Open Finance SMT jar is mounted as
+  # the rendered plugin path, as the local stack does), so the running task
+  # registers the SMT's KIP-877 quarantine counters (RD-04). The probe row has
+  # no contract fields, so the contract SMT rejects it and fails the task as
+  # an SMT policy violation does (HLD § 19.2); a built-in SMT after it rejects
+  # every outbox record as a second stage. The namespace hostname is localhost
+  # because the JMX agent resolves it when it builds its service URL. The worker also gets the rendered KAFKA_OPTS, and
+  # its listening sockets are read from /proc/net/tcp{,6}: the unauthenticated
+  # JMX port must listen on the loopback only (XD-19: JMX 9998 is never
+  # exposed; the network namespace here has no other interface, so a wildcard
+  # bind shows as 0.0.0.0 or ::).
   jmx_dir="${WORK_DIR}/connect-jmx"
   jmx_status=0
   mkdir -p "${jmx_dir}"
@@ -1646,9 +2027,14 @@ File.write(File.join(out_dir, "config.yml"), jmx.dig("data", "config.yml"))
 File.write(File.join(out_dir, "exporter-image"), exporter.fetch("image"))
 File.write(File.join(out_dir, "exporter-args"), exporter.fetch("args").join("\n") + "\n")
 File.write(File.join(out_dir, "worker-jmx"), "#{env.fetch('JMXHOST')}\n#{env.fetch('JMXPORT')}\n")
+File.write(File.join(out_dir, "worker-kafka-opts"), env.fetch("KAFKA_OPTS", "").to_s)
+File.write(File.join(out_dir, "worker-plugins-dir"), env.fetch("KAFKA_CONNECT_PLUGINS_DIR").to_s)
+contract_settings = connector.select { |key, _| key.start_with?("transforms.contract.") }
+abort "D8: Connect JMX scrape: the rendered connector has no contract SMT settings" if contract_settings.empty?
+File.write(File.join(out_dir, "allowed-contracts"), contract_settings.fetch("transforms.contract.allowed.contracts"))
 File.write(File.join(out_dir, "connector-name"), name)
 File.write(File.join(out_dir, "topic-prefix"), prefix)
-File.write(File.join(out_dir, "connector.json"), JSON.generate(
+File.write(File.join(out_dir, "connector.json"), JSON.generate({
   "connector.class" => connector.fetch("connector.class"),
   "tasks.max" => "1",
   "database.hostname" => "127.0.0.1",
@@ -1667,11 +2053,11 @@ File.write(File.join(out_dir, "connector.json"), JSON.generate(
   "predicates" => "isOutbox",
   "predicates.isOutbox.type" => "org.apache.kafka.connect.transforms.predicates.TopicNameMatches",
   "predicates.isOutbox.pattern" => "#{Regexp.escape(prefix)}\\.open_finance\\.event_outbox",
-  "transforms" => "reject",
+  "transforms" => "contract,reject",
   "transforms.reject.type" => "org.apache.kafka.connect.transforms.ValueToKey",
   "transforms.reject.fields" => "open_finance_gate_missing_field",
   "transforms.reject.predicate" => "isOutbox"
-))
+}.merge(contract_settings).merge("transforms.contract.predicate" => "isOutbox")))
 RUBY
 
   jmx_postgres="open-finance-gate-jmx-postgres-$$-${RANDOM}"
@@ -1709,6 +2095,15 @@ RUBY
     while IFS= read -r arg; do jmx_exporter_args+=("${arg}"); done <"${jmx_dir}/exporter-args"
     jmx_exporter_port="${jmx_exporter_args[0]}"
     { read -r jmx_host; read -r jmx_port; } <"${jmx_dir}/worker-jmx"
+    jmx_kafka_opts="$(cat "${jmx_dir}/worker-kafka-opts")"
+    jmx_plugins_dir="$(cat "${jmx_dir}/worker-plugins-dir")"
+    smt_jars=("${ROOT_DIR}"/integration-context/kafka-connect-open-finance-smt/build/libs/kafka-connect-open-finance-smt-*.jar)
+    if [[ ! -f "${smt_jars[0]}" ]]; then
+      echo "D8: Connect JMX scrape: the Open Finance SMT jar is missing; build it first (deployment doc § 3)" >&2
+      jmx_status=1
+    fi
+  fi
+  if [[ "${jmx_status}" -eq 0 ]]; then
     (
       docker run -d --pull never --network none --hostname localhost --name "${jmx_postgres}" \
         -e POSTGRES_HOST_AUTH_METHOD=trust "${POSTGRES_IMAGE}" postgres -c wal_level=logical >/dev/null || exit 1
@@ -1726,17 +2121,24 @@ RUBY
         -e OFFSET_STORAGE_TOPIC=open-finance-gate-offsets -e STATUS_STORAGE_TOPIC=open-finance-gate-status \
         -e CONFIG_STORAGE_REPLICATION_FACTOR=1 -e OFFSET_STORAGE_REPLICATION_FACTOR=1 \
         -e STATUS_STORAGE_REPLICATION_FACTOR=1 -e HEAP_OPTS='-Xmx768m -Xms256m' \
-        -e JMXHOST="${jmx_host}" -e JMXPORT="${jmx_port}" "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || exit 1
+        -e JMXHOST="${jmx_host}" -e JMXPORT="${jmx_port}" -e KAFKA_OPTS="${jmx_kafka_opts}" \
+        -e KAFKA_CONNECT_PLUGINS_DIR="${jmx_plugins_dir}" \
+        --mount "type=bind,source=${ROOT_DIR}/integration-context/kafka-connect-open-finance-smt/build/libs,target=/kafka/connect/openfinance,readonly" \
+        "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || exit 1
       docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_exporter}" \
         --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
         --mount "type=bind,source=${jmx_dir}/config.yml,target=/etc/jmx/config.yml,readonly" \
         "${jmx_exporter_image}" "${jmx_exporter_args[@]}" >/dev/null || exit 1
-      wait_for 60 connect_rest --fail http://127.0.0.1:8083/connectors >/dev/null || exit 1
+      # Plugin scanning of every Debezium connector under the rendered plugin
+      # path takes minutes on a loaded host: allow up to 5 minutes.
+      wait_for 150 connect_rest --fail http://127.0.0.1:8083/connectors >/dev/null || exit 1
       docker exec -i "${jmx_connect}" curl --silent --max-time 10 --fail -X PUT \
         -H 'Content-Type: application/json' --data-binary @- \
         "http://127.0.0.1:8083/connectors/${jmx_connector}/config" <"${jmx_dir}/connector.json" >/dev/null || exit 1
       wait_for 30 task_state_is RUNNING || exit 1
       wait_for 15 scrape_until "${jmx_dir}/running.txt" '^debezium_milliseconds_behind_source\{' || exit 1
+      wait_for 15 scrape_until "${jmx_dir}/running.txt" '^kafka_connect_open_finance_quarantined_records_total\{' || exit 1
+      docker exec "${jmx_connect}" cat /proc/net/tcp /proc/net/tcp6 >"${jmx_dir}/listeners.txt" || exit 1
       docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 \
         -c "INSERT INTO open_finance.event_outbox VALUES (gen_random_uuid(), 'rejected by the gate SMT')" >/dev/null || exit 1
       wait_for 30 task_state_is FAILED || exit 1
@@ -1744,8 +2146,9 @@ RUBY
     ) || jmx_status=1
   fi
   if [[ "${jmx_status}" -eq 0 ]]; then
-    ruby - "${ROOT_DIR}" "${jmx_dir}/running.txt" "${jmx_dir}/failed.txt" "${jmx_connector}" "${jmx_prefix}" <<'RUBY' || jmx_status=1
-root, running_path, failed_path, connector, prefix = ARGV
+    ruby - "${ROOT_DIR}" "${jmx_dir}/running.txt" "${jmx_dir}/failed.txt" "${jmx_connector}" "${jmx_prefix}" \
+      "${jmx_dir}/listeners.txt" "${jmx_port}" "${jmx_dir}/allowed-contracts" <<'RUBY' || jmx_status=1
+root, running_path, failed_path, connector, prefix, listeners_path, jmx_port, contracts_path = ARGV
 
 def series(path)
   File.readlines(path).map(&:strip).reject { |line| line.empty? || line.start_with?("#") }.map do |line|
@@ -1770,6 +2173,12 @@ expect.call("running", RUNNING, "kafka_connect_connector_status", { "connector" 
 expect.call("running", RUNNING, "kafka_connect_task_status", { "connector" => connector, "task" => "0", "status" => "running" }, "1.0")
 expect.call("failed", FAILED, "kafka_connect_task_status", { "connector" => connector, "task" => "0", "status" => "failed" }, "1.0")
 expect.call("failed", FAILED, "kafka_connect_worker_connector_failed_task_count", { "connector" => connector }, "1.0")
+# RD-04 (XD-07): the running contract SMT exports one quarantine counter per
+# allow-listed contract plus "unapproved", at 0, under the canonical rule.
+(File.read(contracts_path).split(",").map(&:strip).reject(&:empty?) + ["unapproved"]).each do |contract|
+  expect.call("running", RUNNING, "kafka_connect_open_finance_quarantined_records_total",
+              { "connector" => connector, "task" => "0", "transformation" => "contract", "contract" => contract }, "0.0")
+end
 # Two attributes exported as one series carry the exporter's _objectname label.
 (RUNNING + FAILED).select { |sample| sample[1].key?("_objectname") }.map(&:first).uniq.each do |name|
   failures << "#{name} is exported by more than one MBean attribute"
@@ -1782,6 +2191,28 @@ sources.each do |source|
     failures << "#{source.sub("#{root}/", '')} uses #{name}, which the live scrape does not expose" unless scraped.include?(name)
   end
 end
+# XD-19: every socket listening on the JMX port is bound to a loopback address.
+# /proc/net/tcp{,6} hold the local address as little-endian 32-bit hex words;
+# state 0A is LISTEN.
+def socket_bytes(hex)
+  hex.scan(/.{8}/).flat_map { |word| word.scan(/../).map { |byte| byte.to_i(16) }.reverse }
+end
+
+def loopback?(bytes)
+  return bytes.first == 127 if bytes.size == 4
+  bytes == Array.new(15, 0) + [1] || (bytes[0, 10] == Array.new(10, 0) && bytes[10, 2] == [255, 255] && bytes[12] == 127)
+end
+
+jmx_listeners = File.readlines(listeners_path).map(&:split).select { |fields| fields[3] == "0A" }.map do |fields|
+  address, port = fields[1].split(":")
+  [socket_bytes(address), port.to_i(16)]
+end.select { |_, port| port == Integer(jmx_port) }
+failures << "no socket listens on the JMX port #{jmx_port}" if jmx_listeners.empty?
+jmx_listeners.reject { |bytes, _| loopback?(bytes) }.each do |bytes, port|
+  shown = bytes.size == 4 ? bytes.join(".") : bytes.each_slice(2).map { |pair| format("%02x%02x", *pair) }.join(":")
+  failures << "XD-19: the unauthenticated JMX port #{port} listens on #{shown}, not only on the pod loopback"
+end
+
 if FAILED.any? { |sample| sample[0] == "debezium_milliseconds_behind_source" }
   puts "note: the failed task still exports debezium_milliseconds_behind_source"
 else
@@ -1797,7 +2228,7 @@ end
 RUBY
   fi
   if [[ "${jmx_status}" -ne 0 ]]; then
-    echo "D8: Connect JMX scrape: the exporter did not expose the expected Connect metrics" >&2
+    echo "D8: Connect JMX scrape: the live Connect JMX probe failed; the reasons are listed above" >&2
     for container in "${jmx_connect}" "${jmx_exporter}"; do
       docker logs "${container}" 2>&1 | tail -n 15 >&2 || true
     done

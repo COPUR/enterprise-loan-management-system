@@ -120,9 +120,11 @@ tenant:
   id: ""
 
 # Funds reservation posture (XD-12), rendered as OPF_FUNDS_RESERVATION_MODE.
-# Required: unavailable or simulator. The chart rejects simulator when
-# global.environment is production, prod or prd; production uses unavailable
-# until a core-banking ACL adapter is specified.
+# Required: unavailable or simulator. The simulator renders only for a
+# sandbox-class global.environment (local, dev, test, ci or sandbox, optionally
+# with -<suffix>, and no prod, prd, production, live, dr or preprod token);
+# every other environment, including DR, regional, staging and unknown names,
+# uses unavailable until a core-banking ACL adapter is specified.
 funds:
   reservationMode: ""
 
@@ -164,6 +166,14 @@ route:
 
 networkPolicy:
   enabled: true
+  # Disabling NetworkPolicy removes the primary control on Connect REST (8083), the Connect JMX port and
+  # the provider API (deployment
+  # doc § 6; ADR-015 Compliance). In a production-like environment (every
+  # global.environment that is not sandbox-class: local, dev, test, ci or
+  # sandbox) the render then fails unless this records an ARB-approved ADR-015
+  # exception: id, owner, compensatingControl and expires (YYYY-MM-DD, not
+  # passed).
+  disabledException: {}
   # One rule set for Kubernetes and OpenShift (ADR-015): CoreDNS in kube-system
   # serves on pod port 53, OpenShift dns-default in openshift-dns on 5353.
   dns:
@@ -226,8 +236,9 @@ kafkaConnect:
     name: openfinance
     sslMode: verify-full
   # Remote JMX of the Connect worker, read only by the jmx-exporter sidecar on
-  # 127.0.0.1 inside the pod. It is unauthenticated, so no NetworkPolicy may
-  # admit it; Prometheus scrapes the exporter on 9404.
+  # 127.0.0.1 inside the pod. It is unauthenticated, so the worker binds it to
+  # the pod loopback (KAFKA_OPTS com.sun.management.jmxremote.host=127.0.0.1)
+  # and no NetworkPolicy may admit it; Prometheus scrapes the exporter on 9404.
   jmx:
     port: 9998
   # jmx_prometheus_standalone 1.6.0, pinned by digest (HLD § 18.4). Controlled
@@ -257,59 +268,77 @@ tests:
   # Image for `helm test`; empty uses the Connect image, which ships curl.
   image: ""
 
+# KafkaTopics for the Strimzi Topic Operator (HLD § 12.2 catalogue). Enable it
+# only where the Topic Operator owns these topics. Never disable it again to
+# hold a retention: deleting a KafkaTopic resource makes the Topic Operator
+# delete the topic, the DLT and the Connect internal topics included.
 strimziTopics:
   enabled: false
   clusterName: open-finance
   replicationFactor: 3
   minInSyncReplicas: 2
+  # Keyed by topic role, so an environment overrides one entry and Helm merges
+  # it with the others; a list would be replaced whole.
   topics:
-    - name: openfinance-provider-payment-v1
+    paymentFacts:
+      name: openfinance-provider-payment-v1
       topicName: openfinance.provider.payment.v1
       partitions: 12
       cleanupPolicy: delete
       retentionMs: 604800000
-    - name: openfinance-command-payment-execution-v1
+    paymentExecution:
+      name: openfinance-command-payment-execution-v1
       topicName: openfinance.command.payment-execution.v1
       partitions: 12
       cleanupPolicy: delete
       retentionMs: 604800000
-    - name: openfinance-command-payment-execution-v1-retry-1m
+    paymentExecutionRetry1m:
+      name: openfinance-command-payment-execution-v1-retry-1m
       topicName: openfinance.command.payment-execution.v1.retry.1m
       partitions: 12
       cleanupPolicy: delete
       retentionMs: 86400000
-    - name: openfinance-command-payment-execution-v1-retry-15m
+    paymentExecutionRetry15m:
+      name: openfinance-command-payment-execution-v1-retry-15m
       topicName: openfinance.command.payment-execution.v1.retry.15m
       partitions: 12
       cleanupPolicy: delete
       retentionMs: 172800000
-    - name: openfinance-command-payment-execution-v1-retry-2h
+    paymentExecutionRetry2h:
+      name: openfinance-command-payment-execution-v1-retry-2h
       topicName: openfinance.command.payment-execution.v1.retry.2h
       partitions: 12
       cleanupPolicy: delete
       retentionMs: 604800000
-    # Before lowering an existing environment from 30 days, every DLT record older than 14 days
-    # needs an event_dlt_audit row and a triage outcome: the Topic Operator deletes them at once.
-    - name: openfinance-command-payment-execution-v1-dlt
+    # 14 days (HLD § 12.2). An environment whose DLT ran at 30 days lowers it
+    # only through the two-phase rollout of deployment doc § 11.1: phase 1
+    # holds it with paymentExecutionDlt.retentionMs=2592000000 until every
+    # older DLT record has an event_dlt_audit row and a triage outcome.
+    paymentExecutionDlt:
+      name: openfinance-command-payment-execution-v1-dlt
       topicName: openfinance.command.payment-execution.v1.dlt
       partitions: 12
       cleanupPolicy: delete
       retentionMs: 1209600000
     # Payment connector heartbeat; the consent topics ship with the consent service release.
-    - name: open-finance-connect-heartbeat-opf
+    connectHeartbeat:
+      name: open-finance-connect-heartbeat-opf
       topicName: open-finance-connect-heartbeat.opf
       partitions: 1
       cleanupPolicy: delete
       retentionMs: 86400000
-    - name: open-finance-connect-configs
+    connectConfigs:
+      name: open-finance-connect-configs
       topicName: open-finance-connect-configs
       partitions: 1
       cleanupPolicy: compact
-    - name: open-finance-connect-offsets
+    connectOffsets:
+      name: open-finance-connect-offsets
       topicName: open-finance-connect-offsets
       partitions: 25
       cleanupPolicy: compact
-    - name: open-finance-connect-status
+    connectStatus:
+      name: open-finance-connect-status
       topicName: open-finance-connect-status
       partitions: 5
       cleanupPolicy: compact

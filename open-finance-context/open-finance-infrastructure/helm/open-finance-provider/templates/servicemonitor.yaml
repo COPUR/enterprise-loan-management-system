@@ -21,6 +21,12 @@ spec:
       path: /actuator/prometheus
       interval: {{ .Values.observability.serviceMonitor.interval }}
       scheme: http
+      relabelings:
+        # The provider alert rules and dashboards (monitoring/) select the job of
+        # the local Prometheus scrape; the Operator would name it after the
+        # Service (<release>-<chart>), and those alerts would never evaluate.
+        - targetLabel: job
+          replacement: open-finance-provider
 ---
 {{- if .Values.kafkaConnect.enabled }}
 apiVersion: monitoring.coreos.com/v1

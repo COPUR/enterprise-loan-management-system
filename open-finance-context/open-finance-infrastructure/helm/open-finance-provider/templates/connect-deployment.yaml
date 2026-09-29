@@ -130,10 +130,15 @@ spec:
                   name: {{ .Values.existingSecret.name }}
                   key: {{ .Values.existingSecret.piiHashSaltKey }}
             # Remote JMX for the exporter sidecar in the same pod (HLD § 21.5).
+            # The Debezium entrypoint turns JMXHOST into java.rmi.server.hostname
+            # only; jmxremote.host binds the unauthenticated JMX connector to the
+            # pod loopback, so it never listens on the pod IP (XD-19).
             - name: JMXHOST
               value: 127.0.0.1
             - name: JMXPORT
               value: {{ .Values.kafkaConnect.jmx.port | quote }}
+            - name: KAFKA_OPTS
+              value: -Dcom.sun.management.jmxremote.host=127.0.0.1
           startupProbe:
             httpGet:
               path: /connectors

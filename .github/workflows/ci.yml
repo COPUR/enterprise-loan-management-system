@@ -430,6 +430,68 @@ jobs:
           ./gradlew -p services/openfinance-open-products-service --no-daemon test --tests "*OpenProductsOpenApiContractTest"
           ./gradlew -p services/openfinance-banking-metadata-service --no-daemon contractTest
 
+  open-finance-production-gates:
+    name: Open Finance Production Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: repository-governance
+    env:
+      # The gates fail, rather than skip, missing Docker-backed evidence when CI=true
+      # (XD-17, UAE-C32); GitHub-hosted runners have Docker.
+      CI: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java (21 for the standalone services, the build JDK for the rest)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            ${{ env.JAVA_VERSION }}
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v3
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.2.4
+
+      - name: Show gate toolchain
+        run: |
+          helm version --short
+          ruby --version
+          jq --version
+          docker version --format '{{.Server.Version}}'
+
+      # Strict chart lint, provider and services renders for Kubernetes and
+      # OpenShift, fail-closed guards and render assertions (no Docker needed).
+      - name: Kubernetes and OpenShift deployment gate
+        run: bash scripts/verify-open-finance-k8s-ocp.sh
+
+      # SMT, Connect runtime and provider durability suites (integrationTest) and
+      # every standalone service; each evidence suite must be executed by this run
+      # with no skipped test (deployment doc section 12).
+      - name: Standalone service and eventing evidence gate
+        run: bash scripts/verify-open-finance-services.sh
+
+      - name: Upload gate test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-finance-gate-test-results
+          path: |
+            open-finance-context/open-finance-infrastructure/build/test-results/**
+            integration-context/kafka-connect-open-finance-smt/build/test-results/**
+            services/*/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
+
   build-and-test:
     name: Build and Test
     runs-on: ubuntu-latest
@@ -450,6 +512,7 @@ jobs:
       - openapi-runtime-contract
       - schema-contract-data-model
       - openapi-runtime-contract-services
+      - open-finance-production-gates
     steps:
       - name: Checkout
         uses: actions/checkout@v4
