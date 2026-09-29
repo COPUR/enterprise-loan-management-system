@@ -4,10 +4,10 @@ import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentSettings
 import com.enterprise.openfinance.paymentinitiation.domain.service.PaymentStatusPolicy;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBindingProperties;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 import java.time.Clock;
 
@@ -17,9 +17,9 @@ import java.time.Clock;
         PaymentInitiationSecurityProperties.class,
         TenantBindingProperties.class
 })
+@Import(PersistenceModeConfiguration.class)
 public class PaymentInitiationConfiguration {
 
-    private static final String MEMORY = "memory";
     private static final String SANDBOX_TENANT = "default";
 
     @Bean
@@ -42,18 +42,15 @@ public class PaymentInitiationConfiguration {
      * so a release never stamps outbox events with 'default' or a caller-chosen value.
      */
     @Bean
-    public TenantBinding tenantBinding(
-            TenantBindingProperties properties,
-            @Value("${open-finance.persistence.mode:memory}") String persistenceMode
-    ) {
+    public TenantBinding tenantBinding(TenantBindingProperties properties, PersistenceProperties persistence) {
         String configured = properties.getId() == null ? "" : properties.getId().trim();
-        if (MEMORY.equals(persistenceMode)) {
+        if (!persistence.mode().isDurable()) {
             return new TenantBinding(configured.isEmpty() ? SANDBOX_TENANT : configured);
         }
         if (configured.isEmpty() || SANDBOX_TENANT.equals(configured)) {
             throw new IllegalStateException(
                     "open-finance.tenant.id (OPF_TENANT_ID) is required when open-finance.persistence.mode is '"
-                            + persistenceMode + "'; the sandbox tenant '" + SANDBOX_TENANT + "' is not allowed");
+                            + persistence.mode() + "'; the sandbox tenant '" + SANDBOX_TENANT + "' is not allowed");
         }
         return new TenantBinding(configured);
     }

@@ -202,6 +202,28 @@ class PaymentExecutionKafkaConfigurationTest {
                 .isEqualTo("payment.retry.1m");
     }
 
+    /**
+     * The explicit retry-tier group ids are the ids ffe83796 derived (main group + ".retry-" + delay,
+     * ".dlt"), so committed offsets survive an upgrade or a rollback (KE-04, HLD 14.2 and 24).
+     */
+    @Test
+    void shouldGiveEachRetryTierAnExplicitConsumerGroup() {
+        DestinationTopic.Properties main = properties(true, false, false, 0);
+        DestinationTopic.Properties retryOneMinute = properties(false, true, false, 60_000);
+        DestinationTopic.Properties retryFifteenMinutes = properties(false, true, false, 900_000);
+        DestinationTopic.Properties dlt = properties(false, false, true, 0);
+
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", main)).isEqualTo("payment-group");
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", retryOneMinute))
+                .isEqualTo("payment-group.retry-60000");
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", retryFifteenMinutes))
+                .isEqualTo("payment-group.retry-900000");
+        assertThat(PaymentExecutionKafkaConfiguration.groupId("payment-group", dlt)).isEqualTo("payment-group.dlt");
+        assertThatThrownBy(() -> PaymentExecutionKafkaConfiguration.groupId(
+                "payment-group", properties(false, true, false, 5_000)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     @Test
     void shouldRejectInvalidConcurrencyAndUnknownDelay() {
         assertThatThrownBy(() -> PaymentExecutionKafkaConfiguration.effectiveConcurrency(0, 12))

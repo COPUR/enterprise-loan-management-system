@@ -62,7 +62,7 @@ class OpenFinanceEventContextFilterTest {
     void shouldNeverPromoteClientSuppliedTenantHeader() throws Exception {
         MockHttpServletRequest asserted = new MockHttpServletRequest();
         asserted.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
-        asserted.addHeader("X-Tenant-ID", " tenant-a ");
+        asserted.addHeader("X-Tenant-ID", "tenant-a");
         AtomicReference<Map<String, String>> observed = new AtomicReference<>();
 
         filter.doFilter(asserted, new MockHttpServletResponse(), (servletRequest, servletResponse) ->
@@ -99,6 +99,72 @@ class OpenFinanceEventContextFilterTest {
         assertThat(response.getContentAsString())
                 .doesNotContain("tenant-evil")
                 .doesNotContain("tenant-a");
+    }
+
+    /** XD-08(6): exact equality with the binding, so empty, blank and padded values are rejected too. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  ", " tenant-a ", "TENANT-A"})
+    void shouldRejectATenantValueThatIsNotExactlyTheBinding(String asserted) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
+        request.addHeader("X-Tenant-ID", asserted);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean chainInvoked = new AtomicBoolean();
+
+        filter.doFilter(request, response, (servletRequest, servletResponse) -> chainInvoked.set(true));
+
+        assertThat(chainInvoked).isFalse();
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(json.readTree(response.getContentAsString()).path("code").asText()).isEqualTo("FORBIDDEN");
+    }
+
+    /** Every present X-Tenant-ID value must match, not only the first one (mirrors the consent service). */
+    @Test
+    void shouldRejectTenantWhenAnyRepeatedHeaderValueMismatches() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
+        request.addHeader("X-Tenant-ID", "tenant-a");
+        request.addHeader("X-Tenant-ID", "other-lfi");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean chainInvoked = new AtomicBoolean();
+
+        filter.doFilter(request, response, (servletRequest, servletResponse) -> chainInvoked.set(true));
+
+        assertThat(chainInvoked).isFalse();
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(response.getContentAsString()).doesNotContain("other-lfi").doesNotContain("tenant-a");
+    }
+
+    @Test
+    void shouldAcceptRepeatedTenantValuesThatAllEqualTheBinding() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
+        request.addHeader("X-Tenant-ID", "tenant-a");
+        request.addHeader("X-Tenant-ID", "tenant-a");
+        AtomicBoolean chainInvoked = new AtomicBoolean();
+
+        filter.doFilter(request, new MockHttpServletResponse(), (servletRequest, servletResponse) -> chainInvoked.set(true));
+
+        assertThat(chainInvoked).isTrue();
+    }
+
+    /** A repeated X-FAPI-Interaction-ID is not one UUID: 400, as in the consent service. */
+    @Test
+    void shouldRejectRepeatedInteractionIdWith400() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-FAPI-Interaction-ID", INTERACTION_ID);
+        request.addHeader("X-FAPI-Interaction-ID", CAUSATION_ID);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean chainInvoked = new AtomicBoolean();
+
+        filter.doFilter(request, response, (servletRequest, servletResponse) -> chainInvoked.set(true));
+
+        assertThat(chainInvoked).isFalse();
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(json.readTree(response.getContentAsString()).path("code").asText()).isEqualTo("INVALID_REQUEST");
+        String generated = response.getHeader("X-FAPI-Interaction-ID");
+        assertThat(generated).isNotIn(INTERACTION_ID, CAUSATION_ID);
+        assertThat(UUID.fromString(generated).toString()).isEqualTo(generated);
     }
 
     @ParameterizedTest

@@ -8,7 +8,11 @@ package com.enterprise.openfinance.paymentinitiation.domain.model;
  */
 public enum FundsReservationOutcome {
 
-    /** This call placed the hold; its caller releases it if its local transaction fails. */
+    /**
+     * This call placed the hold. Its caller releases it only if a later step of the same attempt
+     * throws before commit; a crash or a failed commit is not compensated by the caller and is left
+     * to the adapter's hold expiry and reconciliation (see FundsReservationPort).
+     */
     NEW_HOLD,
 
     /** A matching hold already existed under the reference; this call placed nothing. */

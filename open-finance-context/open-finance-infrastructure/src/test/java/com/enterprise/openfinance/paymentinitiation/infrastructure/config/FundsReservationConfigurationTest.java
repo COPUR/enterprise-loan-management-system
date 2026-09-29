@@ -12,8 +12,10 @@ import org.springframework.boot.test.context.assertj.AssertableApplicationContex
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.core.env.MapPropertySource;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -53,6 +55,23 @@ class FundsReservationConfigurationTest {
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessageContaining("OPF_FUNDS_RESERVATION_MODE");
             });
+        }
+    }
+
+    /**
+     * A present but blank persistence mode is not memory mode, so it must not select the sandbox
+     * simulator by default (XD-12, UAE-C18); startup fails naming the key.
+     */
+    @Test
+    void shouldFailStartupWhenThePersistenceModeIsPresentButBlank() {
+        for (String blank : new String[] {"", "  "}) {
+            contextRunner.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
+                            new MapPropertySource("blank-mode", Map.of("open-finance.persistence.mode", blank))))
+                    .run(context -> {
+                        assertThat(context).hasFailed();
+                        assertThat(context.getStartupFailure())
+                                .hasStackTraceContaining("open-finance.persistence.mode");
+                    });
         }
     }
 

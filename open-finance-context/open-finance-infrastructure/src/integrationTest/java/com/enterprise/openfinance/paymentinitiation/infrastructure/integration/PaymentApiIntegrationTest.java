@@ -179,6 +179,20 @@ class PaymentApiIntegrationTest {
                 .andExpect(content().string(Matchers.not(Matchers.containsString("other"))));
 
         mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-TENANT")
+                        .header("X-Tenant-ID", "default", "other")
+                        .contentType("application/json")
+                        .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-TENANT")
+                        .header("X-Tenant-ID", "")
+                        .contentType("application/json")
+                        .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(withPaymentHeaders(post("/open-finance/v1/payments"), "IDEMP-TENANT")
                         .header("X-Tenant-ID", "default")
                         .contentType("application/json")
                         .content(payload("100.00", "ACC-DEBTOR-001", "Vendor LLC", null)))

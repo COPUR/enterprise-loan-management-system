@@ -25,12 +25,13 @@ public final class TenantBinding {
         return tenantId;
     }
 
-    /** An absent or blank assertion is allowed; any other value must equal the bound tenant. */
+    /**
+     * An absent assertion ({@code null}) is allowed. A present value is accepted only if it equals
+     * the bound tenant exactly (XD-08(6)): empty, blank, padded or differently cased values are
+     * rejected, and nothing is trimmed.
+     */
     public void requireMatches(String assertedTenantId) {
-        if (assertedTenantId == null || assertedTenantId.isBlank()) {
-            return;
-        }
-        if (!tenantId.equals(assertedTenantId.trim())) {
+        if (assertedTenantId != null && !tenantId.equals(assertedTenantId)) {
             throw new TenantBindingViolationException();
         }
     }

@@ -3,39 +3,60 @@ package com.enterprise.openfinance.paymentinitiation;
 import com.enterprise.openfinance.paymentinitiation.domain.command.SubmitPaymentCommand;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.IdempotencyConflictException;
 import com.enterprise.openfinance.paymentinitiation.domain.model.FundsReservationOutcome;
+import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsent;
+import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentConsentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentInitiation;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentResult;
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentStatus;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentInitiationUseCase;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentConsentPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.DltAuditOutcome;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.messaging.JdbcDltAuditTrail;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.observability.OpenFinanceEventContextFilter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentTransactionAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
 import com.enterprise.openfinance.paymentinitiation.support.RequireDockerInCi;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * PostgreSQL proof, through the deployable provider and its use case, that each durable
@@ -48,7 +69,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 abstract class PaymentInitiationDurableModeIntegrationTest {
 
     private static final String TPP = "TPP-DURABLE";
-    private static final String CONSENT = "CONS-001";
+    /**
+     * Not one of the seeded fixture consents (DDD-05): the deployable provider still wires the seeded
+     * InMemoryPaymentConsentAdapter, so these ITs bring their own consent and prove persistence, not
+     * seed data.
+     */
+    private static final String CONSENT = "CONS-DURABLE-IT";
     private static final String DEBTOR = "ACC-DEBTOR-001";
     private static final BigDecimal AMOUNT = new BigDecimal("100.00");
     /** Seeded with exactly 50.00 in the simulator and used only by the lost-binding scenario. */
@@ -91,7 +117,106 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private OpenFinanceEventContextFilter eventContextFilter;
+
     abstract Class<? extends PaymentTransactionPort> expectedPaymentAdapter();
+
+    /**
+     * DB-01, UAE-C05: payment_transaction.amount is NUMERIC(19,4) and authoritative (HLD 7.1). An
+     * amount the column would round, or cannot hold, is rejected with 400 before anything is written.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"1.23456", "0.00001", "1E+16"})
+    void shouldRejectAnAmountTheAuthoritativeColumnCannotHoldExactlyWith400AndPersistNothing(String amount)
+            throws Exception {
+        String idempotencyKey = "KEY-AMOUNT-" + UUID.randomUUID();
+        int outboxBefore = count("open_finance.event_outbox");
+
+        mockMvc().perform(apiPayment(idempotencyKey, amount))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        assertThat(rows("open_finance.payment_transaction", "idempotency_key", idempotencyKey)).isZero();
+        assertThat(rows("open_finance.payment_idempotency", "idempotency_key", idempotencyKey)).isZero();
+        assertThat(count("open_finance.event_outbox")).isEqualTo(outboxBefore);
+    }
+
+    /**
+     * DB-01, UAE-C05: the published PaymentSubmitted amount equals the authoritative NUMERIC(19,4) row
+     * numerically (HLD 7.1, 17), including the 19-significant-digit maximum and the XD-02 golden value.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"100.10", "999999999999999.9999", "123456789012345.6789"})
+    void shouldPublishExactlyTheAmountTheAuthoritativeRowHolds(String amount) throws Exception {
+        String idempotencyKey = "KEY-EXACT-" + UUID.randomUUID();
+
+        MvcResult created = mockMvc().perform(apiPayment(idempotencyKey, amount))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String paymentId = new ObjectMapper().readTree(created.getResponse().getContentAsString())
+                .path("Data").path("PaymentId").asText();
+        BigDecimal row = jdbc.queryForObject(
+                "SELECT amount FROM open_finance.payment_transaction WHERE payment_id = ?",
+                BigDecimal.class, paymentId);
+        String published = jdbc.queryForObject(
+                "SELECT payload ->> 'amount' FROM open_finance.event_outbox WHERE aggregate_id = ?",
+                String.class, paymentId);
+        assertThat(row).isEqualByComparingTo(amount);
+        assertThat(new BigDecimal(published))
+                .as("payload->>'amount' %s equals payment_transaction.amount %s numerically", published, row)
+                .isEqualByComparingTo(row);
+        assertThat(jdbc.queryForObject("""
+                SELECT (e.payload ->> 'amount')::numeric = p.amount
+                FROM open_finance.event_outbox e
+                JOIN open_finance.payment_transaction p ON p.payment_id = e.aggregate_id
+                WHERE p.payment_id = ?
+                """, Boolean.class, paymentId))
+                .as("PostgreSQL compares the same two values as equal")
+                .isTrue();
+    }
+
+    private MockMvc mockMvc() {
+        return MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .addFilters(eventContextFilter)
+                .build();
+    }
+
+    /** Future-dated, so no funds hold is involved; only the amount varies. */
+    private static MockHttpServletRequestBuilder apiPayment(String idempotencyKey, String amount) {
+        String executionDate = LocalDate.now(ZoneOffset.UTC).plusDays(30).toString();
+        return post("/open-finance/v1/payments")
+                .header("Authorization", "DPoP durable-mode-token")
+                .header("DPoP", "proof-jwt")
+                .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
+                .header("x-fapi-financial-id", TPP)
+                .header("X-Idempotency-Key", idempotencyKey)
+                .header("x-jws-signature", "detached-signature")
+                .contentType("application/json")
+                .accept("application/json")
+                .content("""
+                        {
+                          "Data": {
+                            "ConsentId": "%s",
+                            "Initiation": {
+                              "InstructionIdentification": "INSTR-%s",
+                              "EndToEndIdentification": "E2E-%s",
+                              "RequestedExecutionDate": "%s",
+                              "InstructedAmount": { "Amount": "%s", "Currency": "AED" },
+                              "DebtorAccountId": "%s",
+                              "CreditorName": "Durable Mode Creditor",
+                              "CreditorAccount": { "SchemeName": "IBAN", "Identification": "%s" }
+                            }
+                          }
+                        }
+                        """.formatted(CONSENT, idempotencyKey, idempotencyKey, executionDate, amount, DEBTOR,
+                        CREDITOR_IBAN));
+    }
+
 
     @Test
     void shouldWireTheModeAdapterWithTheTransactionalOutbox() {
@@ -231,9 +356,9 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
         UUID eventId = UUID.randomUUID();
 
         assertThat(dltAuditTrail.record(eventId, "payment-worker", "openfinance.command.payment-execution.v1",
-                0, 7L, IllegalStateException.class.getName(), null)).isTrue();
+                0, 7L, IllegalStateException.class.getName(), null)).isEqualTo(DltAuditOutcome.RECORDED);
         assertThat(dltAuditTrail.record(eventId, "payment-worker", "openfinance.command.payment-execution.v1",
-                0, 7L, IllegalStateException.class.getName(), null)).isFalse();
+                0, 7L, IllegalStateException.class.getName(), null)).isEqualTo(DltAuditOutcome.REDELIVERED);
 
         assertThat(rows("open_finance.event_dlt_audit", "event_id::text", eventId.toString())).isOne();
     }
@@ -262,6 +387,10 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
                 String.class,
                 paymentId
         );
+    }
+
+    private int count(String table) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
     }
 
     private static SubmitPaymentCommand command(String idempotencyKey, String rawPayload, LocalDate executionDate) {
@@ -297,9 +426,32 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
         );
     }
 
+    /**
+     * The consent these ITs initiate against. It replaces the seeded fixture adapter for the test
+     * only; the deployable provider's consent posture is asserted by
+     * OpenFinanceProviderApplicationIntegrationTest.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class DurableModeConsent {
+
+        @Bean
+        @Primary
+        PaymentConsentPort durableModeConsentPort() {
+            PaymentConsent consent = new PaymentConsent(
+                    CONSENT,
+                    PaymentConsentStatus.AUTHORIZED,
+                    new BigDecimal("999999999999999.9999"),
+                    "AED",
+                    PaymentConsent.hashPayee(CREDITOR_IBAN),
+                    Instant.parse("2099-12-31T00:00:00Z")
+            );
+            return consentId -> CONSENT.equals(consentId) ? Optional.of(consent) : Optional.empty();
+        }
+    }
+
     @SpringBootTest(
-            classes = OpenFinanceProviderApplication.class,
-            webEnvironment = SpringBootTest.WebEnvironment.NONE,
+            classes = {OpenFinanceProviderApplication.class, DurableModeConsent.class},
+            webEnvironment = SpringBootTest.WebEnvironment.MOCK,
             properties = {
                     "spring.profiles.active=open-finance-provider",
                     "open-finance.persistence.mode=jdbc",
@@ -320,8 +472,8 @@ abstract class PaymentInitiationDurableModeIntegrationTest {
     }
 
     @SpringBootTest(
-            classes = OpenFinanceProviderApplication.class,
-            webEnvironment = SpringBootTest.WebEnvironment.NONE,
+            classes = {OpenFinanceProviderApplication.class, DurableModeConsent.class},
+            webEnvironment = SpringBootTest.WebEnvironment.MOCK,
             properties = {
                     "spring.profiles.active=open-finance-provider",
                     "open-finance.persistence.mode=jpa",

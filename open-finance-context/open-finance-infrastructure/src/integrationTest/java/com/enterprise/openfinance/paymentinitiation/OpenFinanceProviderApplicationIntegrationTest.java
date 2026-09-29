@@ -3,10 +3,12 @@ package com.enterprise.openfinance.paymentinitiation;
 import com.enterprise.openfinance.paymentinitiation.domain.exception.FundsReservationUnavailableException;
 import com.enterprise.openfinance.paymentinitiation.domain.port.in.PaymentInitiationUseCase;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.FundsReservationPort;
+import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentConsentPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentEventPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentIdempotencyPort;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.event.TransactionalOutboxPaymentEventAdapter;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.InMemoryPaymentConsentAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JdbcPaymentIdempotencyAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.persistence.JpaPaymentTransactionAdapter;
 import com.enterprise.openfinance.paymentinitiation.infrastructure.security.TenantBinding;
@@ -80,9 +82,17 @@ class OpenFinanceProviderApplicationIntegrationTest {
     @Autowired
     private TenantBinding tenantBinding;
 
+    @Autowired
+    private PaymentConsentPort paymentConsentPort;
+
     @Test
-    void shouldBootTheDeployableProviderWithAuthoritativeAdaptersAndMigrations() {
+    void shouldBootTheDeployableProviderWithDurableAdaptersMigrationsAndTheKnownConsentGap() {
         assertThat(paymentInitiationUseCase).isNotNull();
+        assertThat(paymentConsentPort)
+                .as("known gap (DDD-05): payment consent validation still uses the seeded fixture adapter, "
+                        + "so payment initiation is not production-ready until the Consent Authorization ACL "
+                        + "story replaces it; this assertion must change with that story")
+                .isInstanceOf(InMemoryPaymentConsentAdapter.class);
         assertThat(paymentTransactionPort).isInstanceOf(JpaPaymentTransactionAdapter.class);
         assertThat(paymentIdempotencyPort).isInstanceOf(JdbcPaymentIdempotencyAdapter.class);
         assertThat(paymentEventPort).isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);

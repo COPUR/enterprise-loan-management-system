@@ -22,12 +22,20 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,6 +98,79 @@ class DurablePersistenceModeWiringTest {
         });
     }
 
+    /**
+     * One parser for open-finance.persistence.mode: an unknown value fails startup naming the key,
+     * instead of wiring neither the memory nor the durable adapters.
+     */
+    @Test
+    void unknownModeFailsStartupNamingTheKey() {
+        adapters.withPropertyValues("open-finance.persistence.mode=postgres").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure())
+                    .hasStackTraceContaining("open-finance.persistence.mode");
+        });
+    }
+
+    /**
+     * Only an absent property means the sandbox. A present but empty or blank value (an empty Helm
+     * extraEnv override of the profile's mode: jpa) must fail startup naming the key, never wire the
+     * sandbox tenant, the no-op publisher and in-memory payments (XD-08(5), XD-12, UAE-C18).
+     * TestPropertyValues trims values, so the blank value is added as its own property source.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  "})
+    void blankModeFailsStartupNamingTheKey(String blank) {
+        adapters.withInitializer(propertySource(new MapPropertySource(
+                        "blank-mode", Map.of("open-finance.persistence.mode", blank))))
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasStackTraceContaining("open-finance.persistence.mode");
+                });
+    }
+
+    /** The same through the environment variable that overrides the provider profile. */
+    @Test
+    void emptyModeEnvironmentVariableFailsStartupNamingTheKey() {
+        adapters.withInitializer(propertySource(new SystemEnvironmentPropertySource(
+                        "test-systemEnvironment", Map.of("OPEN_FINANCE_PERSISTENCE_MODE", ""))))
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasStackTraceContaining("open-finance.persistence.mode");
+                });
+    }
+
+    @Test
+    void absentModeKeepsTheSandboxDefault() {
+        adapters.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(PaymentEventPort.class)).isInstanceOf(NoOpPaymentEventAdapter.class);
+            assertThat(context).doesNotHaveBean(JdbcEventInbox.class);
+        });
+    }
+
+    /**
+     * Enum binding is case-insensitive, so every condition must agree: JDBC wires the whole durable
+     * set, not the JDBC aggregate adapter without the outbox, inbox and DLT audit.
+     */
+    @Test
+    void upperCaseModeWiresTheSameDurableAdaptersAsLowerCase() {
+        adapters.withPropertyValues("open-finance.persistence.mode=JDBC").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(PaymentEventPort.class);
+            assertThat(context.getBean(PaymentEventPort.class))
+                    .isInstanceOf(TransactionalOutboxPaymentEventAdapter.class);
+            assertThat(context).hasSingleBean(JdbcEventInbox.class);
+            assertThat(context).hasSingleBean(IdempotentKafkaMessageExecutor.class);
+            assertThat(context).hasSingleBean(JdbcDltAuditTrail.class);
+            assertThat(context.getBean(PaymentTransactionPort.class))
+                    .isInstanceOf(JdbcPaymentTransactionAdapter.class);
+            assertThat(context.getBean(PaymentIdempotencyPort.class))
+                    .isInstanceOf(JdbcPaymentIdempotencyAdapter.class);
+        });
+    }
+
     @Test
     void consumerEnabledInMemoryModeFailsFastWithExplicitMessage() {
         List<String> registeredListeners = new CopyOnWriteArrayList<>();
@@ -127,5 +208,11 @@ class DurablePersistenceModeWiringTest {
                             .isInstanceOf(IllegalStateException.class)
                             .hasMessageContaining("requires open-finance.persistence.mode");
                 });
+    }
+
+    private static ApplicationContextInitializer<ConfigurableApplicationContext> propertySource(
+            PropertySource<?> source
+    ) {
+        return context -> context.getEnvironment().getPropertySources().addFirst(source);
     }
 }

@@ -27,7 +27,9 @@ import java.util.regex.Pattern;
  * Records one event_dlt_audit row per dead-lettered payment execution command. It reads the DLT as
  * raw bytes under its own consumer group, so a poison pill that failed the command deserializer can
  * never fail here. Only identifiers, transport coordinates, the exception class and traceparent
- * are kept; the payload is never stored or logged.
+ * are kept; the payload is never stored or logged. Every new DLT arrival, including a replayed
+ * command that dead-letters again under its original event id, is counted and logged at ERROR
+ * (repeat_arrival=true for the latter); only a redelivery of the same DLT record is silent.
  */
 @Component
 @ConditionalOnProperty(
@@ -86,11 +88,11 @@ public class PaymentExecutionDltAuditListener {
         UUID eventId = eventId(record, headers, payload, originalTopic, originalPartition, originalOffset);
         String exceptionType = exceptionType(headers);
 
-        boolean recorded = dltAuditTrail.record(
+        DltAuditOutcome outcome = dltAuditTrail.record(
                 eventId, consumerGroup, originalTopic, originalPartition, originalOffset,
                 exceptionType, traceparent(headers, payload)
         );
-        if (!recorded) {
+        if (!outcome.isNewArrival()) {
             LOGGER.atDebug()
                     .addKeyValue("event_id", eventId)
                     .log("Dead-lettered payment execution command already audited");
@@ -99,6 +101,7 @@ public class PaymentExecutionDltAuditListener {
         metrics.recordOutcome("dlt");
         LOGGER.atError()
                 .addKeyValue("event_id", eventId)
+                .addKeyValue("repeat_arrival", outcome == DltAuditOutcome.REPEAT_ARRIVAL)
                 .addKeyValue("kafka_original_topic", originalTopic)
                 .addKeyValue("kafka_original_partition", originalPartition)
                 .addKeyValue("kafka_original_offset", originalOffset)

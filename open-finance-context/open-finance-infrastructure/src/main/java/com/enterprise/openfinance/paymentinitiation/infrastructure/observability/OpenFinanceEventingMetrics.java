@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,6 +18,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class OpenFinanceEventingMetrics {
 
     private static final String COMMANDS = "open.finance.payment.execution.commands";
+
+    /**
+     * Registered at 0 when the bean is created. A counter born at 1 on the first event has an
+     * increase() of 0, so a pod's first dead letter would never page (HLD 21.3, UAE-C19).
+     */
+    static final List<String> COMMAND_OUTCOMES = List.of("processed", "duplicate", "failed", "dlt");
 
     private final Clock clock;
     private final MeterRegistry registry;
@@ -43,6 +50,7 @@ public class OpenFinanceEventingMetrics {
                 )
                 .description("Active virtual threads executing payment Kafka listener tasks")
                 .register(registry);
+        COMMAND_OUTCOMES.forEach(this::outcomeCounter);
     }
 
     public long startProcessing() {
@@ -59,11 +67,14 @@ public class OpenFinanceEventingMetrics {
     }
 
     public void recordOutcome(String outcome) {
-        outcomes.computeIfAbsent(outcome, value -> Counter.builder(COMMANDS)
-                        .description("Payment execution command outcomes")
-                        .tag("outcome", value)
-                        .register(registry))
-                .increment();
+        outcomeCounter(outcome).increment();
+    }
+
+    private Counter outcomeCounter(String outcome) {
+        return outcomes.computeIfAbsent(outcome, value -> Counter.builder(COMMANDS)
+                .description("Payment execution command outcomes")
+                .tag("outcome", value)
+                .register(registry));
     }
 
     public Runnable instrumentVirtualThread(Runnable task) {

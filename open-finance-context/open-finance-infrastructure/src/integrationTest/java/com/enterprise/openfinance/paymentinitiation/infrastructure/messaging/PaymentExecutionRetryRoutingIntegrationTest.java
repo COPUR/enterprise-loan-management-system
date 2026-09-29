@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
@@ -104,6 +105,9 @@ class PaymentExecutionRetryRoutingIntegrationTest {
     @Autowired
     private PaymentExecutionUseCase paymentExecution;
 
+    @Autowired
+    private KafkaListenerEndpointRegistry listenerRegistry;
+
     @Test
     @Order(1)
     void poisonPillReachesDltAndIsAudited() throws Exception {
@@ -171,6 +175,29 @@ class PaymentExecutionRetryRoutingIntegrationTest {
                 .as("a business rejection is not retried blindly")
                 .isZero();
         assertThat(endOffset(MAIN + ".retry.15m")).isZero();
+    }
+
+    /**
+     * KE-04: the retry tiers consume under explicit group ids that the section 8.1 ACL grants and
+     * the consumer-lag alerts can name. They are pinned to the ids the previous release (ffe83796)
+     * derived, so an upgrade or rollback keeps the committed offsets instead of starting new groups
+     * at the earliest offset (PaymentExecutionRetryGroupUpgradeIntegrationTest). The framework DLT
+     * container is registered but never started.
+     */
+    @Test
+    @Order(4)
+    void retryTiersConsumeUnderExplicitGroupIds() {
+        List<String> groupIds = listenerRegistry.getListenerContainers().stream()
+                .map(container -> container.getGroupId())
+                .toList();
+
+        assertThat(groupIds).containsExactlyInAnyOrder(
+                GROUP,
+                GROUP + ".retry-60000",
+                GROUP + ".retry-900000",
+                GROUP + ".dlt",
+                "open-finance-payment-execution-v1-dlt-audit"
+        );
     }
 
     private static String utf8(Headers headers, String name) {
@@ -259,12 +286,12 @@ class PaymentExecutionRetryRoutingIntegrationTest {
             return new OpenFinanceEventingMetrics(meterRegistry, Clock.systemUTC());
         }
 
-        /** Every audit insert succeeds, as the first ON CONFLICT DO NOTHING insert of an event does. */
+        /** Every audit write is a first arrival, as the first ON CONFLICT DO NOTHING insert of an event is. */
         @Bean
         JdbcDltAuditTrail jdbcDltAuditTrail() {
             return mock(JdbcDltAuditTrail.class, withSettings().defaultAnswer(invocation ->
-                    invocation.getMethod().getReturnType() == boolean.class
-                            ? Boolean.TRUE
+                    invocation.getMethod().getReturnType() == DltAuditOutcome.class
+                            ? DltAuditOutcome.RECORDED
                             : Answers.RETURNS_DEFAULTS.answer(invocation)));
         }
 

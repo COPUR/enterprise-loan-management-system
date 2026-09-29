@@ -25,7 +25,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -134,11 +133,15 @@ class TransactionalOutboxPaymentEventAdapterTest {
 
     @Test
     void shouldMatchContractCandidateFixtureFieldNamesAndTypes() throws Exception {
+        // Fail, never skip: a moved fixture or a lost property must not turn contract drift green (XD-02).
         String repositoryRoot = System.getProperty("openfinance.repositoryRoot");
-        assumeTrue(repositoryRoot != null, "openfinance.repositoryRoot is set by the Gradle test task");
+        assertThat(repositoryRoot)
+                .as("openfinance.repositoryRoot, set by the Gradle test task")
+                .isNotBlank();
         Path fixture = Path.of(repositoryRoot).resolve(CANDIDATE_FIXTURE);
-        assumeTrue(Files.isRegularFile(fixture),
-                "contract fixture " + CANDIDATE_FIXTURE + " is published by the contract owner (XD-02)");
+        assertThat(fixture)
+                .as("contract fixture " + CANDIDATE_FIXTURE + " published by the contract owner (XD-02)")
+                .isRegularFile();
         ObjectMapper hibernateDefault = hibernateDefaultMapper();
 
         JsonNode expected = hibernateDefault.readTree(Files.readString(fixture));

@@ -13,8 +13,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.kafka.annotation.EnableKafka;
+import org.springframework.kafka.config.KafkaListenerEndpoint;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
@@ -44,6 +46,7 @@ import java.util.function.Consumer;
 @Configuration(proxyBeanMethods = false)
 @EnableKafka
 @EnableConfigurationProperties(KafkaClientSecurityProperties.class)
+@Import(PersistenceModeConfiguration.class)
 @ConditionalOnProperty(
         prefix = "open-finance.kafka.payment-execution",
         name = "enabled",
@@ -63,11 +66,9 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
      * a missing inbox bean.
      */
     @Bean(PERSISTENCE_GUARD)
-    InitializingBean paymentExecutionPersistenceGuard(
-            @Value("${open-finance.persistence.mode:memory}") String persistenceMode
-    ) {
+    InitializingBean paymentExecutionPersistenceGuard(PersistenceProperties persistence) {
         return () -> {
-            if (!"jdbc".equals(persistenceMode) && !"jpa".equals(persistenceMode)) {
+            if (!persistence.mode().isDurable()) {
                 throw new IllegalStateException(
                         "open-finance.kafka.payment-execution.enabled=true requires open-finance.persistence.mode="
                                 + "jdbc or jpa (durable inbox, HLD 13)");
@@ -247,6 +248,35 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
         throw new IllegalStateException("Unsupported payment execution retry delay: " + properties.delay());
     }
 
+    /**
+     * Explicit consumer group per retry tier, so ACL grants and lag alerts can name every group the
+     * provider uses (HLD 18.2, 21.3), and a spring-kafka upgrade cannot rename them silently.
+     *
+     * <p>The ids are pinned to the ones ffe83796 derived (main group + ".retry-" + delay in ms, and
+     * ".dlt"). A retry group is keyed by its committed offsets: a renamed group starts at the earliest
+     * retained offset (auto.offset.reset=earliest) and would execute again commands that exhausted
+     * their retries and were dead-lettered, whose payments are still executable because a failed
+     * attempt rolls the inbox claim back. That bypasses the governed DLT replay (HLD 14.2) and breaks
+     * rollback to the previous consumer path (HLD 24). Renaming these ids, or the main group id,
+     * needs a governed offset migration first (deployment guide § 8.1). The framework DLT endpoint is
+     * never started (the byte-level audit listener reads the DLT under its own group).
+     */
+    static String groupId(String mainGroup, DestinationTopic.Properties properties) {
+        if (properties.isMainEndpoint()) {
+            return mainGroup;
+        }
+        if (properties.isDltTopic()) {
+            return mainGroup + ".dlt";
+        }
+        if (properties.isRetryTopic() && properties.delay() == ONE_MINUTE_MILLIS) {
+            return mainGroup + ".retry-60000";
+        }
+        if (properties.isRetryTopic() && properties.delay() == FIFTEEN_MINUTES_MILLIS) {
+            return mainGroup + ".retry-900000";
+        }
+        throw new IllegalStateException("Unsupported payment execution retry delay: " + properties.delay());
+    }
+
     @Override
     protected RetryTopicComponentFactory createComponentFactory() {
         return new RetryTopicComponentFactory() {
@@ -258,6 +288,14 @@ public class PaymentExecutionKafkaConfiguration extends RetryTopicConfigurationS
                     @Override
                     public String getTopicName(String topic) {
                         return PaymentExecutionKafkaConfiguration.topicName(topic, properties);
+                    }
+
+                    @Override
+                    public String getGroupId(KafkaListenerEndpoint endpoint) {
+                        String mainGroup = endpoint.getGroupId();
+                        return mainGroup == null
+                                ? super.getGroupId(endpoint)
+                                : PaymentExecutionKafkaConfiguration.groupId(mainGroup, properties);
                     }
                 };
             }

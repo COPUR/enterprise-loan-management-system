@@ -69,10 +69,11 @@ class JdbcDltAuditTrailIntegrationTest {
 
         assertThat(audit.record(eventId, "payment-worker", TOPIC, 2, 42L,
                 IllegalStateException.class.getName(), TRACEPARENT))
-                .as("first observation of the dead letter").isTrue();
+                .as("first observation of the dead letter").isEqualTo(DltAuditOutcome.RECORDED);
         assertThat(audit.record(eventId, "payment-worker", TOPIC, 2, 42L,
                 IllegalStateException.class.getName(), TRACEPARENT))
-                .as("a redelivery is deduplicated and must not be counted again").isFalse();
+                .as("a redelivery is deduplicated and must not be counted again")
+                .isEqualTo(DltAuditOutcome.REDELIVERED);
 
         assertThat(rows(eventId)).isOne();
         Map<String, Object> row = jdbc.queryForMap(
@@ -95,6 +96,40 @@ class JdbcDltAuditTrailIntegrationTest {
                 IllegalStateException.class.getName(), null);
 
         assertThat(rows(eventId)).isEqualTo(2);
+    }
+
+    /**
+     * A replay keeps the original event id (HLD 14.2, runbook DLT Triage): when the replayed command
+     * dead-letters again at a new offset, the row stays as the first arrival's evidence, but the
+     * outcome reports a new arrival so the listener counts and pages it (HLD 21.3).
+     */
+    @Test
+    void shouldReportARepeatArrivalWhenTheSameEventDeadLettersAgainAtNewCoordinates() {
+        UUID eventId = UUID.fromString("5f0b7c7e-5b3e-4a57-9d0b-8f1b8f0f5a11");
+
+        assertThat(audit.record(eventId, "payment-worker", TOPIC, 0, 7L,
+                IllegalStateException.class.getName(), null)).isEqualTo(DltAuditOutcome.RECORDED);
+        assertThat(audit.record(eventId, "payment-worker", TOPIC, 0, 19L,
+                IllegalStateException.class.getName(), null)).isEqualTo(DltAuditOutcome.REPEAT_ARRIVAL);
+        assertThat(audit.record(eventId, "payment-worker", TOPIC, 0, 7L,
+                IllegalStateException.class.getName(), null)).isEqualTo(DltAuditOutcome.REDELIVERED);
+
+        assertThat(rows(eventId)).isOne();
+        assertThat(jdbc.queryForObject(
+                "SELECT original_offset FROM open_finance.event_dlt_audit WHERE event_id = ?",
+                Long.class, eventId))
+                .as("the stored row keeps the first arrival's coordinates")
+                .isEqualTo(7L);
+    }
+
+    @Test
+    void shouldTreatAnUnknownCoordinatesRedeliveryAsTheSameRecord() {
+        UUID eventId = UUID.fromString("0a3e7a8c-2b1d-4c5e-9f60-7d8e9f0a1b2c");
+
+        assertThat(audit.record(eventId, "payment-worker", null, null, null, null, null))
+                .isEqualTo(DltAuditOutcome.RECORDED);
+        assertThat(audit.record(eventId, "payment-worker", null, null, null, null, null))
+                .isEqualTo(DltAuditOutcome.REDELIVERED);
     }
 
     @Test

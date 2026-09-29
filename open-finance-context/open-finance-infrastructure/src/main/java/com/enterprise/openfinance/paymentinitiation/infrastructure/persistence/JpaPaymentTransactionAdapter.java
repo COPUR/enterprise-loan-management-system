@@ -2,14 +2,15 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.persistence;
 
 import com.enterprise.openfinance.paymentinitiation.domain.model.PaymentTransaction;
 import com.enterprise.openfinance.paymentinitiation.domain.port.out.PaymentTransactionPort;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.ConditionalOnPersistenceMode;
+import com.enterprise.openfinance.paymentinitiation.infrastructure.config.PersistenceMode;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
 
 @Repository
-@ConditionalOnProperty(prefix = "open-finance.persistence", name = "mode", havingValue = "jpa")
+@ConditionalOnPersistenceMode(PersistenceMode.JPA)
 public class JpaPaymentTransactionAdapter implements PaymentTransactionPort {
 
     private final PaymentTransactionJpaRepository repository;
