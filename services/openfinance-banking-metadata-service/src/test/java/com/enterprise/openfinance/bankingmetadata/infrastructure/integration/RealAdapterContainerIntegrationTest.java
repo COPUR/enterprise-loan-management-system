@@ -9,12 +9,18 @@ import com.enterprise.openfinance.bankingmetadata.infrastructure.cache.RedisMeta
 import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.MongoMetadataConsentAdapter;
 import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.mongo.document.MetadataConsentDocument;
 import com.enterprise.openfinance.bankingmetadata.infrastructure.persistence.mongo.repository.MetadataConsentMongoRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -24,6 +30,7 @@ import org.testcontainers.containers.MongoDBContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 
@@ -33,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
         classes = Application.class,
-        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = {
                 "openfinance.bankingmetadata.persistence.mode=mongodb",
                 "openfinance.bankingmetadata.cache.mode=redis",
@@ -42,6 +49,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 )
 @ActiveProfiles("test")
 class RealAdapterContainerIntegrationTest {
+
+    private static final int REDIS_WARM_UP_ATTEMPTS = 20;
+    private static final Duration REDIS_WARM_UP_PAUSE = Duration.ofMillis(50);
 
     @Container
     static final MongoDBContainer MONGO = new MongoDBContainer("mongo:7.0");
@@ -52,7 +62,8 @@ class RealAdapterContainerIntegrationTest {
 
     @DynamicPropertySource
     static void registerContainerProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.data.mongodb.uri", MONGO::getReplicaSetUrl);
+        // Spring Boot 4 reads spring.mongodb.uri; spring.data.mongodb.uri is no longer bound.
+        registry.add("spring.mongodb.uri", MONGO::getReplicaSetUrl);
         registry.add("spring.data.redis.url",
                 () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
     }
@@ -68,6 +79,27 @@ class RealAdapterContainerIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
+
+    @BeforeEach
+    void awaitRedisConnection() throws InterruptedException {
+        // Lettuce bounds the connection handshake by the 100ms command timeout (E-04), so the first
+        // connection of a cold JVM on a contended host can time out. Establish the shared connection
+        // with a bounded retry before any test or clean() uses Redis; the asserted timeouts stay as is.
+        DataAccessException lastFailure = null;
+        for (int attempt = 1; attempt <= REDIS_WARM_UP_ATTEMPTS; attempt++) {
+            try (RedisConnection connection = redisTemplate.getConnectionFactory().getConnection()) {
+                connection.ping();
+                return;
+            } catch (DataAccessException exception) {
+                lastFailure = exception;
+                Thread.sleep(REDIS_WARM_UP_PAUSE.toMillis());
+            }
+        }
+        throw lastFailure;
+    }
 
     @AfterEach
     void clean() {
@@ -114,5 +146,24 @@ class RealAdapterContainerIntegrationTest {
         assertThat(keys).isNotNull();
         assertThat(keys).isNotEmpty();
     }
-}
 
+    @Test
+    void shouldTreatCorruptRedisEntryAsMissAndEvictIt() {
+        String corruptKey = "openfinance:bankingmetadata:account:TC-CORRUPT";
+        redisTemplate.opsForValue().set(corruptKey, "{not-json");
+
+        assertThat(cachePort.getAccount("TC-CORRUPT", Instant.now())).isEmpty();
+        assertThat(redisTemplate.hasKey(corruptKey)).isFalse();
+        assertThat(meterRegistry.get("openfinance_cache_fallback_total")
+                .tags("cache", "account", "operation", "read", "reason", "deserialization")
+                .counter()
+                .count()).isEqualTo(1.0);
+
+        LettuceClientConfiguration clientConfiguration =
+                ((LettuceConnectionFactory) redisTemplate.getConnectionFactory()).getClientConfiguration();
+        assertThat(clientConfiguration.getCommandTimeout()).isEqualTo(Duration.ofMillis(100));
+        assertThat(clientConfiguration.getClientOptions())
+                .hasValueSatisfying(options -> assertThat(options.getSocketOptions().getConnectTimeout())
+                        .isEqualTo(Duration.ofMillis(500)));
+    }
+}

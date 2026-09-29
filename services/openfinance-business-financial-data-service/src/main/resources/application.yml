@@ -16,6 +16,9 @@ spring:
       uri: ${OPENFINANCE_BFD_MONGODB_URI:mongodb://localhost:27017/open_finance_business_financial_data}
     redis:
       url: ${OPENFINANCE_BFD_REDIS_URL:redis://localhost:6379}
+      # Bounded so a slow or unreachable Redis falls back to the read model quickly (HLD 15.3, ADR-007).
+      timeout: ${OPENFINANCE_BFD_REDIS_TIMEOUT:100ms}
+      connect-timeout: ${OPENFINANCE_BFD_REDIS_CONNECT_TIMEOUT:500ms}
 
 management:
   endpoints:
