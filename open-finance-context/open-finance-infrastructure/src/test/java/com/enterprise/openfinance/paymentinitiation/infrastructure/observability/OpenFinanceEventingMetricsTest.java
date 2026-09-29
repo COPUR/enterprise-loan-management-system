@@ -3,6 +3,8 @@ package com.enterprise.openfinance.paymentinitiation.infrastructure.observabilit
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -35,6 +37,34 @@ class OpenFinanceEventingMetricsTest {
                 .tag("outcome", "duplicate").counter().count()).isOne();
         assertThat(registry.get("open.finance.payment.execution.queue.delay").timer().count()).isEqualTo(2);
         assertThat(registry.get("open.finance.payment.execution.duration").timer().count()).isOne();
+    }
+
+    /**
+     * A series born at 1 has increase() 0, so the first dead letter of a pod would never page
+     * (HLD 21.3): every outcome series must exist at 0 before the first command is handled.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"processed", "duplicate", "failed", "dlt"})
+    void shouldExposeEveryCommandOutcomeAtZeroBeforeTheFirstCommand(String outcome) {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        metrics(registry);
+
+        assertThat(registry.get("open.finance.payment.execution.commands")
+                .tag("outcome", outcome).counter().count()).isZero();
+    }
+
+    @Test
+    void shouldIncrementThePreRegisteredDltSeries() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        OpenFinanceEventingMetrics metrics = metrics(registry);
+
+        metrics.recordOutcome("dlt");
+
+        assertThat(registry.get("open.finance.payment.execution.commands")
+                .tag("outcome", "dlt").counters()).hasSize(1);
+        assertThat(registry.get("open.finance.payment.execution.commands")
+                .tag("outcome", "dlt").counter().count()).isOne();
     }
 
     @Test
