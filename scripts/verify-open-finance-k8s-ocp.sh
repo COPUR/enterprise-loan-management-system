@@ -1813,9 +1813,15 @@ end
 assertion("P-16", "DPoP proof-algorithm override needs an approved exception") do |reasons|
   passages = guide_passages(GUIDE_TEXT).select { |passage| passage.include?("OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS") }
   next reasons << "#{DEPLOYMENT_GUIDE} never mentions OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS" if passages.empty?
+  # The § 13 runtime contract states the whole rule; every other passage (the
+  # § 12.1 precondition) must at least name P-16.
+  contract = guide_passages(guide_section(GUIDE_TEXT, "## 13. Standalone Bounded-Context Services").to_s)
+  rules = passages & contract
+  reasons << "§ 13 does not state the OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS rule" if rules.empty?
   passages.each do |passage|
-    [/P-16/, /\bARB\b/, /Technology Risk/, /Information Security/, /`PS256`, `ES256`/, /RS256/,
-     /an operator, a release manager or a change record cannot approve/].each do |pattern|
+    patterns = rules.include?(passage) ? [/P-16/, /\bARB\b/, /Technology Risk/, /Information Security/, /`PS256`, `ES256`/, /RS256/,
+                                          /an operator, a release manager or a change record cannot approve/] : [/P-16/]
+    patterns.each do |pattern|
       reasons << "'#{excerpt(passage)}' does not state #{pattern.source}" unless passage.match?(pattern)
     end
     guide_sentences(passage).select { |sentence| sentence.match?(/\boverrid/i) }.each do |sentence|
@@ -1911,6 +1917,82 @@ assertion("AIS-RUNTIME", "account-information runtime contract matches applicati
   [/does not fail closed/, /P-05/, /refuses to start/, /`OPENFINANCE_<CTX>_REDIS_TIMEOUT` is no longer read/,
    /`spring\.data\.mongodb\.uri` is no longer read/, /`networkPolicy\.egressNamespaces`/, /admits TCP 443 only/].each do |pattern|
     reasons << "§ 13.2 does not state #{pattern.source}" unless section.match?(pattern)
+  end
+end
+
+# G-44 (remediation traceability § 7 and § 9.7): § 12.1 lists every pending
+# approval and go-live blocker as an unchecked precondition, so an operator's
+# production approval cannot miss one. The list is the union of this floor and
+# every P-id that traceability § 7 and § 9.7 record, so a new pending item fails
+# the gate until the guide lists it. Nothing is ticked in the guide.
+PRODUCTION_PRECONDITIONS = ((1..18).map { |number| format("P-%02d", number) } + %w[K8S-03 MIN-B-FUNDS-HOLD]).freeze
+TRACEABILITY = "docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md".freeze
+PENDING_LIST = "### 12.1 Pending Approvals and Go-Live Blockers".freeze
+
+assertion("G-44", "production gate lists every pending approval and go-live blocker") do |reasons|
+  gate = guide_section(GUIDE_TEXT, "## 12. Production Gate")
+  next reasons << "#{DEPLOYMENT_GUIDE} has no section '## 12. Production Gate'" unless gate
+  list = guide_section(GUIDE_TEXT, PENDING_LIST)
+  next reasons << "§ 12 has no subsection '#{PENDING_LIST}'" unless list
+  trace = File.read(File.join(root_dir, TRACEABILITY))
+  pending = guide_section(trace, "## 7. Pending Decisions and Proposed Risk Exceptions")
+  blockers = guide_section(trace, "### 9.7 Go-live blockers and pending approvals")
+  reasons << "#{TRACEABILITY} has no section 7 'Pending Decisions and Proposed Risk Exceptions'" unless pending
+  reasons << "#{TRACEABILITY} has no section 9.7 'Go-live blockers and pending approvals'" unless blockers
+  recorded = pending.to_s.scan(/^\| (P-\d+) \|/).flatten | blockers.to_s.scan(/\bP-\d+\b/)
+  (PRODUCTION_PRECONDITIONS | recorded).each do |id|
+    next if list.match?(/^- \[ \] \*\*#{Regexp.escape(id)}\*\* /)
+    reasons << "§ 12.1 does not list #{id} as an unchecked precondition ('- [ ] **#{id}** ...')"
+  end
+  gate.scan(/^\s*- \[[xX]\] .*$/).each { |line| reasons << "§ 12 ticks a precondition in the guide: #{excerpt(line.strip)}" }
+  reasons << "§ 12.1 does not tie P-15 to DDD-05" unless list.match?(/^- \[ \] \*\*P-15\*\* .*DDD-05/)
+  unless list.include?("None of the items below is approved or decided, and none has been submitted")
+    reasons << "§ 12.1 does not say that none of its items is approved or submitted"
+  end
+  reasons << "§ 12.1 does not forbid ticking an item in the guide" unless list.include?("never tick an item in this guide")
+  reasons << "§ 12 does not require every § 12.1 precondition as approval evidence" unless gate.include?("Every precondition of § 12.1")
+end
+
+# G-44 wording (ADR-015 § Compliance; HLD § 3.1): nothing has been submitted to
+# the ARB or Technology Risk, so no sentence of the guide that speaks of an
+# approval, an exception or a pending item (P-07, P-16, XD-24(b), the
+# NetworkPolicy exception and every other) may call it escalated, accepted,
+# approved, granted or waived, let an operator, a release manager or a change
+# record approve or accept it, or name the ARB without Technology Risk for an
+# ADR-015 exception. A negated sentence ("is not accepted until ...") may say
+# accepted, and a conditional one ("unless ... the ARB and Technology Risk have
+# approved") may say approved. Nothing has been escalated, so "escalated" fails
+# unless negated, and a conditional never escapes the self-approval patterns:
+# "until it ships, record this gap as an accepted exception" (0c912c3d) fails.
+APPROVAL_CONTEXT = /\bARB\b|Technology Risk|Information Security|\bexception\b|approv|accept|waive|\bP-\d{2}\b|XD-24|K8S-03|product owner/i.freeze
+NEGATED = /\b(?:no|not|never|cannot|none|nothing|nobody|neither|nor)\b|n't\b/i.freeze
+CONDITIONAL = /\b(?:unless|only|if|when|once|until|before|after)\b/i.freeze
+AFFIRMED_APPROVAL = /\b(?:is|are|was|were|has|have|had|has been|have been|had been|now)\s+(?:accepted|approved|granted|waived)\b/i.freeze
+ESCALATED = /\bescalated\b/i.freeze
+SELF_APPROVAL = [
+  /\b(?:operators?|release managers?|change records?|on-call|you)\b[^.;|]{0,60}?\b(?:may|can|could|should|must|will)\s+(?:approve|accept|waive|self-approve)\b/i,
+  /\b(?:record|treat|log|mark|list)\w*\b[^.;|]*?\bas an? (?:accepted|approved)\b/i,
+  /\b(?:accept|approve)s?\s+(?:it|them|the exception)\s+(?:yourself|themselves|on (?:their|your) own)\b/i,
+  /\bself-approv/i
+].freeze
+
+assertion("G-44", "deployment guide describes no approval and allows no self-approval") do |reasons|
+  passages = guide_passages(GUIDE_TEXT).select { |passage| passage.match?(APPROVAL_CONTEXT) }
+  passages.flat_map { |passage| guide_sentences(passage) }.each do |sentence|
+    if sentence.match?(ESCALATED) && !sentence.match?(NEGATED)
+      reasons << "'#{excerpt(sentence)}' describes an approval, exception or blocker as escalated, although nothing was submitted"
+    end
+    if sentence.match?(AFFIRMED_APPROVAL) && !sentence.match?(NEGATED) && !sentence.match?(CONDITIONAL)
+      reasons << "'#{excerpt(sentence)}' describes an approval or exception as #{sentence[AFFIRMED_APPROVAL]}"
+    end
+    unless sentence.match?(NEGATED)
+      if SELF_APPROVAL.any? { |pattern| sentence.match?(pattern) }
+        reasons << "'#{excerpt(sentence)}' lets an operator, a release manager or a change record approve or accept it"
+      end
+    end
+    if sentence.match?(/\bARB\b/) && sentence.match?(/ADR-015|\bexception\b/i) && !sentence.include?("Technology Risk")
+      reasons << "'#{excerpt(sentence)}' names the ARB but not Technology Risk for an ADR-015 exception (HLD § 3.1)"
+    end
   end
 end
 
