@@ -522,6 +522,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -546,6 +548,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
 
       - name: Run quality gates
+        env:
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_SHA: ${{ github.sha }}
         run: ./gradlew --no-daemon check
 
       - name: Publish test telemetry summary
