@@ -276,6 +276,32 @@ for egress_field in egressNamespaces egressPorts; do
   done
 done
 
+# AIS-RUNTIME (deployment doc § 13.2): the guide says that the services chart
+# admits additionalEgressCidrs on TCP 443 only, and that identityEgress, meant
+# only for OIDC discovery and JWKS, renders its CIDRs on every port in its
+# ports list, so it would admit MongoDB or Redis outside the cluster. Both are
+# chart behaviour: a chart change fails here until the guide follows it.
+if ais_egress_render="$(helm template ais-egress-under-test "${SERVICES_CHART}" --namespace open-finance \
+  --values "${ROOT_DIR}/services/${DEPLOYABLE_SERVICES[0]}/deploy/values.yaml" \
+  --set-json 'networkPolicy.identityEgress.cidrs=["203.0.113.5/32"]' \
+  --set-json 'networkPolicy.identityEgress.ports=[27017,6379]' \
+  --set-json 'networkPolicy.additionalEgressCidrs=["198.51.100.0/28"]' 2>&1)"; then
+  ais_egress_ports="$(ruby -ryaml -e '
+    policy = YAML.load_stream(STDIN.read).compact.find { |doc| doc["kind"] == "NetworkPolicy" } || {}
+    rules = policy.dig("spec", "egress") || []
+    ports = lambda do |cidr|
+      rules.select { |rule| (rule["to"] || []).any? { |peer| peer.dig("ipBlock", "cidr") == cidr } }
+           .flat_map { |rule| (rule["ports"] || []).map { |port| port["port"] } }.sort.join(",")
+    end
+    puts "identity=#{ports.call("203.0.113.5/32")} additional=#{ports.call("198.51.100.0/28")}"
+  ' <<<"${ais_egress_render}")"
+  if [[ "${ais_egress_ports}" != "identity=6379,27017 additional=443" ]]; then
+    GATE_FAILURES+=("AIS-RUNTIME: services chart CIDR egress: expected identityEgress CIDR ports 6379,27017 and additionalEgressCidrs port 443 as § 13.2 states, got '${ais_egress_ports}'")
+  fi
+else
+  GATE_FAILURES+=("AIS-RUNTIME: services chart CIDR egress: render failed: $(head -n 1 <<<"${ais_egress_render}")")
+fi
+
 # D10 (XD-08, XD-12): tenant.id and funds.reservationMode are required
 # environment values. The schema rejects a missing or malformed value, and the
 # template rejects it again because schema validation can be skipped. The
@@ -1991,8 +2017,17 @@ assertion("AIS-RUNTIME", "account-information runtime contract matches applicati
     end
   end
   [/does not fail closed/, /P-05/, /refuses to start/, /`OPENFINANCE_<CTX>_REDIS_TIMEOUT` is no longer read/,
-   /`spring\.data\.mongodb\.uri` is no longer read/, /`networkPolicy\.egressNamespaces`/, /admits TCP 443 only/].each do |pattern|
+   /`spring\.data\.mongodb\.uri` is no longer read/, /`networkPolicy\.egressNamespaces`/, /admits TCP 443 only/,
+   /`networkPolicy\.identityEgress` is only for the identity provider's OIDC discovery and JWKS/,
+   /any port from 1 to 65535, so it would admit such an endpoint/, /Never use it for MongoDB or Redis/].each do |pattern|
     reasons << "§ 13.2 does not state #{pattern.source}" unless section.match?(pattern)
+  end
+  # identityEgress admits any port to its CIDRs (the services gate render below
+  # proves it), so "no chart value" holds only for the values meant for MongoDB
+  # and Redis.
+  guide_passages(section).flat_map { |passage| guide_sentences(passage) }.grep(/\bno chart value\b/i).each do |sentence|
+    next if sentence.include?("meant for these dependencies")
+    reasons << "§ 13.2 '#{excerpt(sentence)}' says that no chart value admits the endpoint, but networkPolicy.identityEgress would"
   end
 end
 
