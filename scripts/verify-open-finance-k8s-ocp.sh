@@ -2134,8 +2134,9 @@ end
 # and a condition in the clause ("unless ... an exception that the ARB and
 # Technology Risk have approved") clears an approval claim but never
 # "escalated" or a self-approval: "If no approver answers within one sprint,
-# the on-call operator may accept the P-07 exception" fails. Quoted text (old
-# wording, reviewer mutants) is cited, not stated, and is not judged. These are
+# the on-call operator may accept the P-07 exception" fails. An aside before the
+# match does not count. Quoted text (old wording, reviewer mutants) is cited,
+# not stated, and is not judged. These are
 # wording patterns, so a reworded claim can still pass; review stays the control.
 WORDING_DOCUMENTS = (Dir.glob(File.join(root_dir, "docs/operations/**/*.md")).sort.map { |path| path.delete_prefix("#{root_dir}/") } +
                      ["docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md"]).freeze
@@ -2159,10 +2160,23 @@ SELF_APPROVAL = [
 ].freeze
 
 # The clause of a match: from the last clause break of the skeleton before it
-# to the end of the match.
+# to the end of the match. An aside in it, such as "(no CI job runs it)", is
+# blanked, so its words neither negate nor condition the claim; only the
+# parenthetical that holds the start of the match, if any, is kept.
 def clause_of(text, shape, match)
   start = shape[0...match.begin(0)].to_enum(:scan, CLAUSE_BREAK).map { Regexp.last_match.end(0) }.last || 0
-  text[start...match.end(0)]
+  open_parens = []
+  text[0...match.begin(0)].each_char.with_index do |char, index|
+    open_parens << index if char == "("
+    open_parens.pop if char == ")" && !open_parens.empty?
+  end
+  kept = if open_parens.empty?
+           (0...0)
+         else
+           close = text.index(")", match.begin(0)) || text.length
+           (open_parens.last..close)
+         end
+  (start...match.end(0)).map { |index| kept.cover?(index) ? text[index] : shape[index] }.join
 end
 
 def negated_near?(text, shape, match)
