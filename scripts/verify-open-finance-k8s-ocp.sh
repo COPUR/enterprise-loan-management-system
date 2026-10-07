@@ -1950,6 +1950,8 @@ end
 # approval record fixes it (at most two sprints after approval), and is pending
 # with no request submitted. Nothing may call it accepted, approved, granted or
 # escalated.
+EXPIRY_DATE = /\b\d{1,4}[-\/.]\d{1,2}[-\/.]\d{1,4}\b|\b(?:19|20)\d{2}\b|\bQ[1-4]\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/.freeze
+
 assertion("G-45", "ADR-015 exception records are pending") do |reasons|
   records = exception_records(GUIDE_TEXT)
   { "Connect REST" => "XD-24(b) Connect REST (§ 6)", "DLT audit listener" => "P-07 DLT audit principal (§ 8.1)" }.each do |marker, name|
@@ -1966,7 +1968,10 @@ assertion("G-45", "ADR-015 exception records are pending") do |reasons|
     unless expiry.start_with?("Not set.") && expiry.include?("in the approval record at approval") && expiry.include?("at most two sprints")
       reasons << "record '#{name}' Expiry does not say that the expiry date is not set and is fixed in the approval record at approval, at most two sprints later"
     end
-    reasons << "record '#{name}' Expiry sets a date before any approval" if expiry.match?(/\b\d{4}-\d{2}-\d{2}\b/)
+    # Any date form sets an expiry: an ISO or numeric date, a year, a month
+    # name or a quarter ("31 December 2026", "Q1 2027", "31/12/2026").
+    dated = expiry[EXPIRY_DATE]
+    reasons << "record '#{name}' Expiry sets a date before any approval: '#{dated}'" if dated
     status = record["Status"].to_s
     reasons << "record '#{name}' Status is not 'Pending — request not yet submitted.'" unless status.start_with?("Pending — request not yet submitted.")
     reasons << "record '#{name}' Status does not say it is not accepted until the ARB and Technology Risk approve it" unless status.include?("not accepted until the ARB and Technology Risk approve it")
