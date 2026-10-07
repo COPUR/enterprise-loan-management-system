@@ -1784,6 +1784,48 @@ def excerpt(text)
   text.length > 90 ? "#{text[0, 90]}..." : text
 end
 
+# Quoted text (old wording, a reviewer's mutant) is cited, not stated, and a
+# parenthetical is an aside: neither ends a sentence or a clause. The skeleton
+# blanks both, keeping every position, so a break found in it cuts the text.
+QUOTED = /"[^"]*"|“[^”]*”|`[^`]*`/.freeze
+SENTENCE_BREAK = /(?<=\.)\s+(?=[A-Z*(])|;\s+/.freeze
+# A clause ends at ; : or a dash, and at a comma that starts a new clause (a
+# determiner, pronoun, conjunction or subordinator follows), not at a list comma.
+CLAUSE_BREAK = /[;:—]|,\s+(?=(?:the|a|an|this|that|these|those|it|its|they|their|we|you|and|but|so|then|which|who|where|while|because|although|though|otherwise|instead|unless|until|if|when|once|before|after)\b)/i.freeze
+
+def blank(text, pattern)
+  text.gsub(pattern) { |span| " " * span.length }
+end
+
+def skeleton(text)
+  shape = text.gsub(QUOTED) { |span| "Q" + " " * (span.length - 1) }
+  loop do
+    nested = shape.gsub(/\([^()]*\)/) { |aside| "{" + " " * (aside.length - 2) + "}" }
+    break if nested == shape
+    shape = nested
+  end
+  shape.tr("{}", "()")
+end
+
+# [stated text, skeleton] of each sentence of a passage; a table row is split
+# into its cells first. Quoted spans are blanked in the stated text.
+def stated_sentences(passage)
+  stated = blank(passage, QUOTED)
+  shape = skeleton(passage)
+  cells = passage.start_with?("|") ? passage.to_enum(:scan, /[^|]+/).map { Regexp.last_match.offset(0) } : [[0, passage.length]]
+  cells.flat_map do |from, to|
+    cuts = shape[from...to].to_enum(:scan, SENTENCE_BREAK).map { Regexp.last_match.offset(0).map { |at| at + from } }
+    [from, *cuts.flatten, to].each_slice(2).map { |first, last| [stated[first...last], shape[first...last]] }
+                             .reject { |text, _| text.strip.empty? }
+  end
+end
+
+# The clauses of one stated sentence, cut at the clause breaks of its skeleton.
+def clauses(text, shape)
+  cuts = shape.to_enum(:scan, CLAUSE_BREAK).map { Regexp.last_match.end(0) }
+  [0, *cuts, text.length].each_cons(2).map { |first, last| text[first...last] }
+end
+
 # K8S-03: a production-like release may disable NetworkPolicy only with an
 # ADR-015 exception that the ARB and Technology Risk approved. Every passage on
 # networkPolicy.disabledException names both approvers, never "ARB-approved"
@@ -1808,25 +1850,59 @@ end
 # P-16 (API-SEC-01 residual): the consent service accepts any RSA or EC DPoP
 # proof algorithm, so a deployment value can re-admit RS256. The guide keeps the
 # FAPI 2.0 default and makes every override outside PS256 and ES256 wait for an
-# approved exception: Information Security, plus the ARB and Technology Risk in
-# production-like environments. No sentence about an override may omit it.
+# approved ADR-015 exception. ADR-015 § Compliance needs ARB approval for every
+# exception, so the ARB and Information Security approve before the override is
+# used in any environment, and Technology Risk (HLD § 3.1) also before it is
+# used in a production-like one. No sentence about an override may omit the
+# exception, and no clause that names the ARB may limit it to production. The
+# P-16 rows of traceability sections 7 and 9.7 follow the same rule.
+P16_TRACEABILITY = "docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md".freeze
+
 assertion("P-16", "DPoP proof-algorithm override needs an approved exception") do |reasons|
   passages = guide_passages(GUIDE_TEXT).select { |passage| passage.include?("OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS") }
   next reasons << "#{DEPLOYMENT_GUIDE} never mentions OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS" if passages.empty?
   # The § 13 runtime contract states the whole rule; every other passage (the
-  # § 12.1 precondition) must at least name P-16.
+  # § 12.1 precondition) must name P-16 and its three approvers.
   contract = guide_passages(guide_section(GUIDE_TEXT, "## 13. Standalone Bounded-Context Services").to_s)
   rules = passages & contract
   reasons << "§ 13 does not state the OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS rule" if rules.empty?
+  rows = guide_passages(File.read(File.join(root_dir, P16_TRACEABILITY))).select { |passage| passage.start_with?("| P-16 ") }
+  reasons << "#{P16_TRACEABILITY} has no P-16 row in section 7 and section 9.7" if rows.size < 2
+  approvers = [/\bARB\b/, /Technology Risk/, /Information Security/]
   passages.each do |passage|
-    patterns = rules.include?(passage) ? [/P-16/, /\bARB\b/, /Technology Risk/, /Information Security/, /`PS256`, `ES256`/, /RS256/,
-                                          /an operator, a release manager or a change record cannot approve/] : [/P-16/]
+    patterns = if rules.include?(passage)
+                 [/P-16/, *approvers, /`PS256`, `ES256`/, /RS256/,
+                  /an operator, a release manager or a change record cannot approve/]
+               else
+                 [/P-16/, *approvers]
+               end
     patterns.each do |pattern|
       reasons << "'#{excerpt(passage)}' does not state #{pattern.source}" unless passage.match?(pattern)
     end
     guide_sentences(passage).select { |sentence| sentence.match?(/\boverrid/i) }.each do |sentence|
       next if sentence.match?(/P-16|\bexception\b/)
       reasons << "'#{excerpt(sentence)}' allows a DPoP algorithm override without the P-16 exception"
+    end
+  end
+  rules.each do |rule|
+    stated = skeleton(rule)
+    unless stated.match?(/\bARB\b[^.;,]*\bmust approve the exception before the override is used in any environment\b/)
+      reasons << "§ 13 does not require the ARB's approval before the override is used in any environment (ADR-015 § Compliance)"
+    end
+    unless stated.match?(/Technology Risk[^.;,]*\bmust also approve it before the override is used in a production-like environment\b/)
+      reasons << "§ 13 does not require Technology Risk's approval before the override is used in a production-like environment (HLD § 3.1)"
+    end
+  end
+  rows.each do |row|
+    [*approvers, /\b(?:every|any) environment\b/].each do |pattern|
+      reasons << "#{P16_TRACEABILITY} row '#{excerpt(row)}' does not state #{pattern.source}" unless row.match?(pattern)
+    end
+  end
+  (passages + rows).each do |passage|
+    stated_sentences(passage).each do |text, shape|
+      clauses(text, shape).select { |clause| clause.match?(/\bARB\b/) && clause.match?(/production/i) }.each do |clause|
+        reasons << "'#{excerpt(clause.strip.squeeze(' '))}' limits the ARB's approval of the P-16 exception to production; ADR-015 § Compliance needs it in every environment"
+      end
     end
   end
 end
