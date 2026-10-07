@@ -2065,46 +2065,81 @@ assertion("G-44", "production gate lists every pending approval and go-live bloc
 end
 
 # G-44 wording (ADR-015 § Compliance; HLD § 3.1): nothing has been submitted to
-# the ARB or Technology Risk, so no sentence of the guide that speaks of an
+# the ARB or Technology Risk. In every operations document under docs/operations
+# and in the remediation traceability document, no sentence that speaks of an
 # approval, an exception or a pending item (P-07, P-16, XD-24(b), the
 # NetworkPolicy exception and every other) may call it escalated, accepted,
-# approved, granted or waived, let an operator, a release manager or a change
-# record approve or accept it, or name the ARB without Technology Risk for an
-# ADR-015 exception. A negated sentence ("is not accepted until ...") may say
-# accepted, and a conditional one ("unless ... the ARB and Technology Risk have
-# approved") may say approved. Nothing has been escalated, so "escalated" fails
-# unless negated, and a conditional never escapes the self-approval patterns:
-# "until it ships, record this gap as an accepted exception" (0c912c3d) fails.
-APPROVAL_CONTEXT = /\bARB\b|Technology Risk|Information Security|\bexception\b|approv|accept|waive|\bP-\d{2}\b|XD-24|K8S-03|product owner/i.freeze
-NEGATED = /\b(?:no|not|never|cannot|none|nothing|nobody|neither|nor)\b|n't\b/i.freeze
-CONDITIONAL = /\b(?:unless|only|if|when|once|until|before|after)\b/i.freeze
-AFFIRMED_APPROVAL = /\b(?:is|are|was|were|has|have|had|has been|have been|had been|now)\s+(?:accepted|approved|granted|waived)\b/i.freeze
+# approved, granted, waived or signed off, by an auxiliary ("has been
+# approved"), by a named approver ("the ARB approved", "Technology Risk signed
+# off") or as "approved by"; let an operator, a release manager, a change
+# record or a responder approve, accept or waive it, with or without a modal
+# ("may accept", "Operators accept"); or name the ARB without Technology Risk
+# for an ADR-015 exception. Negation and conditions are judged near the verb,
+# in its own clause: a negation within the 10 words before it ("no operator or
+# change record can accept it", "is not accepted until ...") clears any claim,
+# and a condition in the clause ("unless ... an exception that the ARB and
+# Technology Risk have approved") clears an approval claim but never
+# "escalated" or a self-approval: "If no approver answers within one sprint,
+# the on-call operator may accept the P-07 exception" fails. Quoted text (old
+# wording, reviewer mutants) is cited, not stated, and is not judged. These are
+# wording patterns, so a reworded claim can still pass; review stays the control.
+WORDING_DOCUMENTS = (Dir.glob(File.join(root_dir, "docs/operations/**/*.md")).sort.map { |path| path.delete_prefix("#{root_dir}/") } +
+                     ["docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md"]).freeze
+APPROVAL_CONTEXT = /\bARB\b|Technology Risk|Information Security|\bexception\b|approv|accept|waive|sign(?:ed)?[- ]off|escalat|\bP-\d{2}\b|XD-24|K8S-03|product owner/i.freeze
+NEGATION = /\b(?:no|not|never|cannot|none|nothing|nobody|neither|nor|without)\b|n't\b/i.freeze
+CONDITION = /\b(?:unless|only|if|when|once|until|before|after|whether)\b/i.freeze
+APPROVER = /\bARB\b|Architecture Review Board|Technology Risk|Information Security|Data Protection|\bCompliance\b|product owner|contract governance|core-banking owner|HLD owner|\bapprovers?\b/i.freeze
+APPROVAL_WORD = /(?:accepted|approved|granted|waived|signed off)/i.freeze
+APPROVAL_CLAIMS = [
+  /\b(?:is|are|was|were|has|have|had|now|already)\s+(?:(?:been|now|already|also)\s+)*#{APPROVAL_WORD.source}\b/i,
+  /(?:#{APPROVER.source})(?:\s*\([^()]*\))?\s+(?:(?:has|have|had)\s+)?(?:(?:both|also|already|now)\s+)*#{APPROVAL_WORD.source}\b/i,
+  /\b#{APPROVAL_WORD.source}\s+by\b/i
+].freeze
 ESCALATED = /\bescalated\b/i.freeze
 SELF_APPROVAL = [
-  /\b(?:operators?|release managers?|change records?|on-call|you)\b[^.;|]{0,60}?\b(?:may|can|could|should|must|will)\s+(?:approve|accept|waive|self-approve)\b/i,
+  /\b(?:operators?|release managers?|change records?|on-call(?:\s+operators?)?|responders?|you)\b[^.;|]{0,60}?\b(?:may|can|could|should|must|will|shall)\s+(?:also\s+)?(?:approve|accept|waive|self-approve|sign off)\b/i,
+  /\b(?:operators?|release managers?|change records?|on-call(?:\s+operators?)?|responders?)\s+(?:\w+\s+){0,2}?(?:approve|accept|waive|sign off)s?\b/i,
   /\b(?:record|treat|log|mark|list)\w*\b[^.;|]*?\bas an? (?:accepted|approved)\b/i,
   /\b(?:accept|approve)s?\s+(?:it|them|the exception)\s+(?:yourself|themselves|on (?:their|your) own)\b/i,
   /\bself-approv/i
 ].freeze
 
-assertion("G-44", "deployment guide describes no approval and allows no self-approval") do |reasons|
-  passages = guide_passages(GUIDE_TEXT).select { |passage| passage.match?(APPROVAL_CONTEXT) }
-  passages.flat_map { |passage| guide_sentences(passage) }.each do |sentence|
-    if sentence.match?(ESCALATED) && !sentence.match?(NEGATED)
-      reasons << "'#{excerpt(sentence)}' describes an approval, exception or blocker as escalated, although nothing was submitted"
-    end
-    if sentence.match?(AFFIRMED_APPROVAL) && !sentence.match?(NEGATED) && !sentence.match?(CONDITIONAL)
-      reasons << "'#{excerpt(sentence)}' describes an approval or exception as #{sentence[AFFIRMED_APPROVAL]}"
-    end
-    unless sentence.match?(NEGATED)
-      if SELF_APPROVAL.any? { |pattern| sentence.match?(pattern) }
-        reasons << "'#{excerpt(sentence)}' lets an operator, a release manager or a change record approve or accept it"
+# The clause of a match: from the last clause break of the skeleton before it
+# to the end of the match.
+def clause_of(text, shape, match)
+  start = shape[0...match.begin(0)].to_enum(:scan, CLAUSE_BREAK).map { Regexp.last_match.end(0) }.last || 0
+  text[start...match.end(0)]
+end
+
+def negated_near?(text, shape, match)
+  clause_of(text, shape, match).split.last(10 + match[0].split.size).join(" ").match?(NEGATION)
+end
+
+def matches(text, pattern)
+  text.to_enum(:scan, pattern).map { Regexp.last_match }
+end
+
+assertion("G-44", "operations documents describe no approval and allow no self-approval") do |reasons|
+  WORDING_DOCUMENTS.each do |document|
+    passages = guide_passages(File.read(File.join(root_dir, document))).select { |passage| passage.match?(APPROVAL_CONTEXT) }
+    passages.flat_map { |passage| stated_sentences(passage) }.each do |text, shape|
+      sentence = excerpt(text.strip.squeeze(" "))
+      matches(text, ESCALATED).reject { |match| negated_near?(text, shape, match) }.each do
+        reasons << "#{document}: '#{sentence}' describes an approval, exception or blocker as escalated, although nothing was submitted"
+      end
+      APPROVAL_CLAIMS.flat_map { |pattern| matches(text, pattern) }.each do |match|
+        next if negated_near?(text, shape, match) || clause_of(text, shape, match).match?(CONDITION)
+        reasons << "#{document}: '#{sentence}' describes an approval or exception as '#{match[0].strip.squeeze(' ')}'"
+      end
+      SELF_APPROVAL.flat_map { |pattern| matches(text, pattern) }.reject { |match| negated_near?(text, shape, match) }.each do
+        reasons << "#{document}: '#{sentence}' lets an operator, a release manager or a change record approve or accept it"
+      end
+      if text.match?(/\bARB\b/) && text.match?(/ADR-015|\bexception\b/i) && !text.include?("Technology Risk")
+        reasons << "#{document}: '#{sentence}' names the ARB but not Technology Risk for an ADR-015 exception (HLD § 3.1)"
       end
     end
-    if sentence.match?(/\bARB\b/) && sentence.match?(/ADR-015|\bexception\b/i) && !sentence.include?("Technology Risk")
-      reasons << "'#{excerpt(sentence)}' names the ARB but not Technology Risk for an ADR-015 exception (HLD § 3.1)"
-    end
   end
+  reasons.uniq!
 end
 
 if $failures.empty?

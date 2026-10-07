@@ -350,7 +350,7 @@ During Kafka or Connect outage, keep the provider API available, monitor retaine
 
 HLD § 12.2 sets 14 days for `openfinance.command.payment-execution.v1.dlt`, and the chart applies it by default (`strimziTopics.topics.paymentExecutionDlt.retentionMs: 1209600000`). In an environment where the DLT ran at 30 days (`2592000000`), shortening retention deletes every record older than 14 days at once. The release that first applies 14 days also first ships `event_dlt_audit` and the DLT audit listener (XD-13), so before that upgrade no legacy DLT record has an audit row. Lower the retention in two phases, and only after each older record has its audit evidence (HLD § 14.2 and § 22.3; XD-06). A new environment, or one whose DLT never ran at 30 days, takes the 14-day default directly.
 
-`dlt-audit.properties` is the client configuration of the restricted operations principal that the change record approves for this procedure, with DESCRIBE and READ on the DLT topic only; never use the provider's service credential (§ 8.1) for it.
+`dlt-audit.properties` is the client configuration of the restricted operations principal that the approved change record names for this procedure, with DESCRIBE and READ on the DLT topic only; never use the provider's service credential (§ 8.1) for it.
 
 Phase 1, hold 30 days while the audit listener backfills:
 
@@ -502,7 +502,7 @@ None of the items below is approved or decided, and none has been submitted: no 
 - [ ] **P-16** DPoP proof-algorithm override (§ 13): the approval record shows that `OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS` is unset or within `PS256,ES256`, or links the approval of the ADR-015 exception by the ARB, Information Security and Technology Risk.
 - [ ] **P-17** Connect pod storage (G-38): the Connect emptyDir size limits (`connect-logs` 1Gi, `connect-data` 512Mi, `tmp` 512Mi) add up to the container's 2Gi ephemeral-storage limit, so writes outside them, or logs on top of full volumes, can get the pod evicted. It is unsized until a kind check. Approvers: Technology Risk, with the platform deployment owner.
 - [ ] **P-18** Environment classification (K8S-04 residual): a digit-suffixed name such as `dev-prod1`, `test-dr1` or `sandbox-prod2` is sandbox-class (§ 5) and renders with `funds.reservationMode=simulator`, and whether staging, UAT and preprod stay production-like, as they are today, needs a product decision. The approval record states the release's `global.environment` and `funds.reservationMode`, and that a production-like environment does not use a sandbox-class name. Deciders: the product owner, with the platform deployment owner.
-- [ ] **K8S-03** NetworkPolicy disable: no `networkPolicy.disabledException` exists. The approval record shows `networkPolicy.enabled=true` for every release, or links the ADR-015 exception that the ARB and Technology Risk approved (§ 6).
+- [ ] **K8S-03** NetworkPolicy disable: no `networkPolicy.disabledException` exists. The approval record shows `networkPolicy.enabled=true` for every release, or links the approval of the ADR-015 exception by the ARB and Technology Risk (§ 6).
 - [ ] **MIN-B-FUNDS-HOLD** A funds hold expiry and the FUNDS_PENDING saga need an ADR that amends HLD § 8, and the documented core-banking API of P-04. No core-banking reservation adapter ships in this release. Approvers: the ARB and the core-banking owner.
 
 ## 13. Standalone Bounded-Context Services
