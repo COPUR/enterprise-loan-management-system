@@ -2157,6 +2157,24 @@ RUBY
     local output="$1" pattern="$2"
     connect_rest "http://127.0.0.1:${jmx_exporter_port}/metrics" >"${output}" 2>/dev/null && grep -Eq "${pattern}" "${output}"
   }
+  # Every probe step that fails names its reason, so "the reasons are listed
+  # above" holds. Called inside the probe subshell, it ends that subshell.
+  jmx_fail() {
+    echo "D8: Connect JMX scrape: $*" >&2
+    exit 1
+  }
+  # GET /connectors answers before the worker has joined its group; until
+  # then a connector PUT is refused (409 during a rebalance, 500 with
+  # NotCoordinatorException). PUT .../config is idempotent, so it is retried
+  # until the worker accepts it (200 or 201); the last answer is kept.
+  register_connector() {
+    local response
+    response="$(docker exec -i "${jmx_connect}" curl --silent --show-error --max-time 10 \
+      --write-out '\nHTTP %{http_code}' -X PUT -H 'Content-Type: application/json' --data-binary @- \
+      "http://127.0.0.1:8083/connectors/${jmx_connector}/config" <"${jmx_dir}/connector.json" 2>&1)" || true
+    printf '%s\n' "${response}" >"${jmx_dir}/register-response.txt"
+    [[ "$(tail -n 1 <<<"${response}")" =~ ^HTTP\ 20[01]$ ]]
+  }
   if [[ "${jmx_status}" -eq 0 ]]; then
     jmx_connector="$(cat "${jmx_dir}/connector-name")"
     jmx_prefix="$(cat "${jmx_dir}/topic-prefix")"
@@ -2176,15 +2194,19 @@ RUBY
   if [[ "${jmx_status}" -eq 0 ]]; then
     (
       docker run -d --pull never --network none --hostname localhost --name "${jmx_postgres}" \
-        -e POSTGRES_HOST_AUTH_METHOD=trust "${POSTGRES_IMAGE}" postgres -c wal_level=logical >/dev/null || exit 1
-      wait_for 30 docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -c 'SELECT 1' >/dev/null 2>&1 || exit 1
+        -e POSTGRES_HOST_AUTH_METHOD=trust "${POSTGRES_IMAGE}" postgres -c wal_level=logical >/dev/null ||
+        jmx_fail "the PostgreSQL container did not start (${POSTGRES_IMAGE})"
+      wait_for 30 docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -c 'SELECT 1' >/dev/null 2>&1 ||
+        jmx_fail "PostgreSQL did not accept connections within 60 s"
       docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 \
         -c 'CREATE SCHEMA open_finance' \
-        -c 'CREATE TABLE open_finance.event_outbox (id uuid PRIMARY KEY, payload text NOT NULL)' >/dev/null || exit 1
+        -c 'CREATE TABLE open_finance.event_outbox (id uuid PRIMARY KEY, payload text NOT NULL)' >/dev/null ||
+        jmx_fail "the open_finance.event_outbox table could not be created"
       docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_kafka}" \
-        -e KAFKA_HEAP_OPTS='-Xmx512m -Xms256m' "${KAFKA_IMAGE}" >/dev/null || exit 1
+        -e KAFKA_HEAP_OPTS='-Xmx512m -Xms256m' "${KAFKA_IMAGE}" >/dev/null ||
+        jmx_fail "the Kafka container did not start (${KAFKA_IMAGE})"
       wait_for 45 docker exec "${jmx_kafka}" /opt/kafka/bin/kafka-broker-api-versions.sh \
-        --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1 || exit 1
+        --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1 || jmx_fail "the Kafka broker did not answer within 90 s"
       docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_connect}" \
         -e BOOTSTRAP_SERVERS=127.0.0.1:9092 -e GROUP_ID=open-finance-gate -e HOST_NAME=127.0.0.1 \
         -e ADVERTISED_HOST_NAME=127.0.0.1 -e CONFIG_STORAGE_TOPIC=open-finance-gate-configs \
@@ -2194,25 +2216,33 @@ RUBY
         -e JMXHOST="${jmx_host}" -e JMXPORT="${jmx_port}" -e KAFKA_OPTS="${jmx_kafka_opts}" \
         -e KAFKA_CONNECT_PLUGINS_DIR="${jmx_plugins_dir}" \
         --mount "type=bind,source=${ROOT_DIR}/integration-context/kafka-connect-open-finance-smt/build/libs,target=/kafka/connect/openfinance,readonly" \
-        "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || exit 1
+        "${DEBEZIUM_CONNECT_IMAGE}" >/dev/null || jmx_fail "the Connect worker container did not start (${DEBEZIUM_CONNECT_IMAGE})"
       docker run -d --pull never --network "container:${jmx_postgres}" --name "${jmx_exporter}" \
         --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
         --mount "type=bind,source=${jmx_dir}/config.yml,target=/etc/jmx/config.yml,readonly" \
-        "${jmx_exporter_image}" "${jmx_exporter_args[@]}" >/dev/null || exit 1
+        "${jmx_exporter_image}" "${jmx_exporter_args[@]}" >/dev/null ||
+        jmx_fail "the JMX exporter container did not start (${jmx_exporter_image})"
       # Plugin scanning of every Debezium connector under the rendered plugin
       # path takes minutes on a loaded host: allow up to 5 minutes.
-      wait_for 150 connect_rest --fail http://127.0.0.1:8083/connectors >/dev/null || exit 1
-      docker exec -i "${jmx_connect}" curl --silent --max-time 10 --fail -X PUT \
-        -H 'Content-Type: application/json' --data-binary @- \
-        "http://127.0.0.1:8083/connectors/${jmx_connector}/config" <"${jmx_dir}/connector.json" >/dev/null || exit 1
-      wait_for 30 task_state_is RUNNING || exit 1
-      wait_for 15 scrape_until "${jmx_dir}/running.txt" '^debezium_milliseconds_behind_source\{' || exit 1
-      wait_for 15 scrape_until "${jmx_dir}/running.txt" '^kafka_connect_open_finance_quarantined_records_total\{' || exit 1
-      docker exec "${jmx_connect}" cat /proc/net/tcp /proc/net/tcp6 >"${jmx_dir}/listeners.txt" || exit 1
+      wait_for 150 connect_rest --fail http://127.0.0.1:8083/connectors >/dev/null ||
+        jmx_fail "Connect REST did not answer GET /connectors within 300 s"
+      wait_for 30 register_connector ||
+        jmx_fail "the worker did not accept the ${jmx_connector} registration within 60 s; last answer: $(tr '\n' ' ' <"${jmx_dir}/register-response.txt" | cut -c1-400)"
+      wait_for 30 task_state_is RUNNING ||
+        jmx_fail "the ${jmx_connector} task did not reach RUNNING within 60 s; status: $(connect_rest "http://127.0.0.1:8083/connectors/${jmx_connector}/status" 2>&1 | cut -c1-400)"
+      wait_for 15 scrape_until "${jmx_dir}/running.txt" '^debezium_milliseconds_behind_source\{' ||
+        jmx_fail "the running scrape has no debezium_milliseconds_behind_source series within 30 s"
+      wait_for 15 scrape_until "${jmx_dir}/running.txt" '^kafka_connect_open_finance_quarantined_records_total\{' ||
+        jmx_fail "the running scrape has no kafka_connect_open_finance_quarantined_records_total series within 30 s"
+      docker exec "${jmx_connect}" cat /proc/net/tcp /proc/net/tcp6 >"${jmx_dir}/listeners.txt" ||
+        jmx_fail "the Connect worker's /proc/net/tcp and /proc/net/tcp6 could not be read"
       docker exec "${jmx_postgres}" psql -U postgres -h 127.0.0.1 -qAt -v ON_ERROR_STOP=1 \
-        -c "INSERT INTO open_finance.event_outbox VALUES (gen_random_uuid(), 'rejected by the gate SMT')" >/dev/null || exit 1
-      wait_for 30 task_state_is FAILED || exit 1
-      wait_for 15 scrape_until "${jmx_dir}/failed.txt" '^kafka_connect_task_status\{.*status="failed"' || exit 1
+        -c "INSERT INTO open_finance.event_outbox VALUES (gen_random_uuid(), 'rejected by the gate SMT')" >/dev/null ||
+        jmx_fail "the rejected outbox row could not be inserted"
+      wait_for 30 task_state_is FAILED ||
+        jmx_fail "the ${jmx_connector} task did not reach FAILED within 60 s after the rejected row; status: $(connect_rest "http://127.0.0.1:8083/connectors/${jmx_connector}/status" 2>&1 | cut -c1-400)"
+      wait_for 15 scrape_until "${jmx_dir}/failed.txt" '^kafka_connect_task_status\{.*status="failed"' ||
+        jmx_fail "the failed scrape has no kafka_connect_task_status{status=\"failed\"} series within 30 s"
     ) || jmx_status=1
   fi
   if [[ "${jmx_status}" -eq 0 ]]; then

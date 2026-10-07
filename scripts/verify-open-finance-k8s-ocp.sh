@@ -4,7 +4,9 @@
 # Renders the provider chart with ci/verify-values.yaml for Kubernetes and
 # OpenShift, renders every deployable standalone service for both platforms,
 # runs the negative (fail-closed) renders and then one set of named render
-# assertions. Every failure is reported as "D<n>: <assertion>: <reason>".
+# assertions, followed by the deployment guide's approval-wording assertions
+# (the chart guards check an exception record's fields, never its approval).
+# Every failure is reported as "D<n>: <assertion>: <reason>".
 #
 # Requirements: docs/architecture/OPEN_FINANCE_DDD_EVENTING_PRINCIPLES.md § 10,
 # docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md § 12 and
@@ -273,6 +275,32 @@ for egress_field in egressNamespaces egressPorts; do
       --values "${CONSENT_VALUES}" --skip-schema-validation "${empty_egress}"
   done
 done
+
+# AIS-RUNTIME (deployment doc § 13.2): the guide says that the services chart
+# admits additionalEgressCidrs on TCP 443 only, and that identityEgress, meant
+# only for OIDC discovery and JWKS, renders its CIDRs on every port in its
+# ports list, so it would admit MongoDB or Redis outside the cluster. Both are
+# chart behaviour: a chart change fails here until the guide follows it.
+if ais_egress_render="$(helm template ais-egress-under-test "${SERVICES_CHART}" --namespace open-finance \
+  --values "${ROOT_DIR}/services/${DEPLOYABLE_SERVICES[0]}/deploy/values.yaml" \
+  --set-json 'networkPolicy.identityEgress.cidrs=["203.0.113.5/32"]' \
+  --set-json 'networkPolicy.identityEgress.ports=[27017,6379]' \
+  --set-json 'networkPolicy.additionalEgressCidrs=["198.51.100.0/28"]' 2>&1)"; then
+  ais_egress_ports="$(ruby -ryaml -e '
+    policy = YAML.load_stream(STDIN.read).compact.find { |doc| doc["kind"] == "NetworkPolicy" } || {}
+    rules = policy.dig("spec", "egress") || []
+    ports = lambda do |cidr|
+      rules.select { |rule| (rule["to"] || []).any? { |peer| peer.dig("ipBlock", "cidr") == cidr } }
+           .flat_map { |rule| (rule["ports"] || []).map { |port| port["port"] } }.sort.join(",")
+    end
+    puts "identity=#{ports.call("203.0.113.5/32")} additional=#{ports.call("198.51.100.0/28")}"
+  ' <<<"${ais_egress_render}")"
+  if [[ "${ais_egress_ports}" != "identity=6379,27017 additional=443" ]]; then
+    GATE_FAILURES+=("AIS-RUNTIME: services chart CIDR egress: expected identityEgress CIDR ports 6379,27017 and additionalEgressCidrs port 443 as § 13.2 states, got '${ais_egress_ports}'")
+  fi
+else
+  GATE_FAILURES+=("AIS-RUNTIME: services chart CIDR egress: render failed: $(head -n 1 <<<"${ais_egress_render}")")
+fi
 
 # D10 (XD-08, XD-12): tenant.id and funds.reservationMode are required
 # environment values. The schema rejects a missing or malformed value, and the
@@ -1746,6 +1774,440 @@ assertion("D12", "digest policy") do |reasons|
       reasons << "#{render}: #{kind} #{name} container #{container_name} uses #{actual.inspect}, expected #{expected}" unless actual == expected
     end
   end
+end
+
+# Deployment-guide approval wording (ADR-015 § Compliance; HLD § 3.1). No ADR-015
+# exception or go-live blocker of this release has been submitted to the ARB or
+# Technology Risk, and the chart guards can check a record's fields but never an
+# approval, so the guide is the control: these assertions keep it from naming
+# the ARB alone, describing an approval that does not exist, or letting an
+# operator approve one.
+DEPLOYMENT_GUIDE = "docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md".freeze
+GUIDE_TEXT = File.read(File.join(root_dir, DEPLOYMENT_GUIDE))
+
+# The body under a Markdown heading, up to the next heading of the same or a higher level.
+def guide_section(text, heading)
+  level = heading[/\A#+/].size
+  lines = text.lines
+  start = lines.index { |line| line.chomp == heading }
+  return nil unless start
+  stop = lines[(start + 1)..-1].index { |line| line.match?(/\A\#{1,#{level}} /) }
+  lines[(start + 1)...(stop ? start + 1 + stop : lines.size)].join
+end
+
+# Every paragraph, list item and table row of the guide is one physical line.
+def guide_passages(text)
+  text.lines.map(&:strip).reject(&:empty?)
+end
+
+# Sentences of a passage; a table row is split into its cells first.
+def guide_sentences(passage)
+  cells = passage.start_with?("|") ? passage.split("|").map(&:strip).reject(&:empty?) : [passage]
+  cells.flat_map { |cell| cell.split(/(?<=\.)\s+(?=[A-Z`*(])|;\s+/) }
+end
+
+def excerpt(text)
+  text.length > 90 ? "#{text[0, 90]}..." : text
+end
+
+# Quoted text (old wording, a reviewer's mutant) is cited, not stated, and a
+# parenthetical is an aside: neither ends a sentence or a clause. The skeleton
+# blanks both, keeping every position, so a break found in it cuts the text.
+QUOTED = /"[^"]*"|“[^”]*”|`[^`]*`/.freeze
+SENTENCE_BREAK = /(?<=\.)\s+(?=[A-Z*(])|;\s+/.freeze
+# A clause ends at ; : or a dash, and at a comma that starts a new clause (a
+# determiner, pronoun, conjunction or subordinator follows), not at a list comma.
+CLAUSE_BREAK = /[;:—]|,\s+(?=(?:the|a|an|this|that|these|those|it|its|they|their|we|you|and|but|so|then|which|who|where|while|because|although|though|otherwise|instead|unless|until|if|when|once|before|after)\b)/i.freeze
+
+def blank(text, pattern)
+  text.gsub(pattern) { |span| " " * span.length }
+end
+
+def skeleton(text)
+  shape = text.gsub(QUOTED) { |span| "Q" + " " * (span.length - 1) }
+  loop do
+    nested = shape.gsub(/\([^()]*\)/) { |aside| "{" + " " * (aside.length - 2) + "}" }
+    break if nested == shape
+    shape = nested
+  end
+  shape.tr("{}", "()")
+end
+
+# [stated text, skeleton] of each sentence of a passage; a table row is split
+# into its cells first. Quoted spans are blanked in the stated text.
+def stated_sentences(passage)
+  stated = blank(passage, QUOTED)
+  shape = skeleton(passage)
+  cells = passage.start_with?("|") ? passage.to_enum(:scan, /[^|]+/).map { Regexp.last_match.offset(0) } : [[0, passage.length]]
+  cells.flat_map do |from, to|
+    cuts = shape[from...to].to_enum(:scan, SENTENCE_BREAK).map { Regexp.last_match.offset(0).map { |at| at + from } }
+    [from, *cuts.flatten, to].each_slice(2).map { |first, last| [stated[first...last], shape[first...last]] }
+                             .reject { |text, _| text.strip.empty? }
+  end
+end
+
+# The clauses of one stated sentence, cut at the clause breaks of its skeleton.
+def clauses(text, shape)
+  cuts = shape.to_enum(:scan, CLAUSE_BREAK).map { Regexp.last_match.end(0) }
+  [0, *cuts, text.length].each_cons(2).map { |first, last| text[first...last] }
+end
+
+# K8S-03: a production-like release may disable NetworkPolicy only with an
+# ADR-015 exception that the ARB and Technology Risk approved. Every passage on
+# networkPolicy.disabledException names both approvers, never "ARB-approved"
+# alone, and § 6 says that the chart cannot check the approval and that no
+# operator, release manager or change record can approve one.
+assertion("K8S-03", "NetworkPolicy exception approvers in the deployment guide") do |reasons|
+  passages = guide_passages(GUIDE_TEXT).select { |passage| passage.include?("networkPolicy.disabledException") }
+  next reasons << "#{DEPLOYMENT_GUIDE} never mentions networkPolicy.disabledException" if passages.empty?
+  passages.each do |passage|
+    reasons << "'#{excerpt(passage)}' does not name the ARB as an approver" unless passage.match?(/\bARB\b/)
+    reasons << "'#{excerpt(passage)}' does not name Technology Risk as an approver (HLD § 3.1)" unless passage.include?("Technology Risk")
+    reasons << "'#{excerpt(passage)}' calls the exception ARB-approved, which leaves out Technology Risk" if passage.include?("ARB-approved")
+  end
+  section = guide_section(GUIDE_TEXT, "## 6. Kubernetes Deployment").to_s
+  rule = guide_passages(section).find { |passage| passage.include?("networkPolicy.disabledException") }.to_s
+  reasons << "§ 6 does not say that the chart cannot check the exception's approval" unless rule.include?("cannot check the approval")
+  unless rule.match?(/An operator, a release manager or a change record cannot approve/)
+    reasons << "§ 6 does not say that no operator, release manager or change record can approve the exception"
+  end
+end
+
+# P-16 (API-SEC-01 residual): the consent service accepts any RSA or EC DPoP
+# proof algorithm, so a deployment value can re-admit RS256. The guide keeps the
+# FAPI 2.0 default and makes every override outside PS256 and ES256 wait for an
+# approved ADR-015 exception. ADR-015 § Compliance needs ARB approval for every
+# exception, so the ARB and Information Security approve before the override is
+# used in any environment, and Technology Risk (HLD § 3.1) also before it is
+# used in a production-like one. No sentence about an override may omit the
+# exception, and no clause that names the ARB may limit it to production. The
+# P-16 rows of traceability sections 7 and 9.7 follow the same rule.
+P16_TRACEABILITY = "docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md".freeze
+
+assertion("P-16", "DPoP proof-algorithm override needs an approved exception") do |reasons|
+  passages = guide_passages(GUIDE_TEXT).select { |passage| passage.include?("OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS") }
+  next reasons << "#{DEPLOYMENT_GUIDE} never mentions OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS" if passages.empty?
+  # The § 13 runtime contract states the whole rule; every other passage (the
+  # § 12.1 precondition) must name P-16 and its three approvers.
+  contract = guide_passages(guide_section(GUIDE_TEXT, "## 13. Standalone Bounded-Context Services").to_s)
+  rules = passages & contract
+  reasons << "§ 13 does not state the OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS rule" if rules.empty?
+  rows = guide_passages(File.read(File.join(root_dir, P16_TRACEABILITY))).select { |passage| passage.start_with?("| P-16 ") }
+  reasons << "#{P16_TRACEABILITY} has no P-16 row in section 7 and section 9.7" if rows.size < 2
+  approvers = [/\bARB\b/, /Technology Risk/, /Information Security/]
+  passages.each do |passage|
+    patterns = if rules.include?(passage)
+                 [/P-16/, *approvers, /`PS256`, `ES256`/, /RS256/,
+                  /an operator, a release manager or a change record cannot approve/]
+               else
+                 [/P-16/, *approvers]
+               end
+    patterns.each do |pattern|
+      reasons << "'#{excerpt(passage)}' does not state #{pattern.source}" unless passage.match?(pattern)
+    end
+    guide_sentences(passage).select { |sentence| sentence.match?(/\boverrid/i) }.each do |sentence|
+      next if sentence.match?(/P-16|\bexception\b/)
+      reasons << "'#{excerpt(sentence)}' allows a DPoP algorithm override without the P-16 exception"
+    end
+  end
+  rules.each do |rule|
+    stated = skeleton(rule)
+    unless stated.match?(/\bARB\b[^.;,]*\bmust approve the exception before the override is used in any environment\b/)
+      reasons << "§ 13 does not require the ARB's approval before the override is used in any environment (ADR-015 § Compliance)"
+    end
+    unless stated.match?(/Technology Risk[^.;,]*\bmust also approve it before the override is used in a production-like environment\b/)
+      reasons << "§ 13 does not require Technology Risk's approval before the override is used in a production-like environment (HLD § 3.1)"
+    end
+  end
+  rows.each do |row|
+    [*approvers, /\b(?:every|any) environment\b/].each do |pattern|
+      reasons << "#{P16_TRACEABILITY} row '#{excerpt(row)}' does not state #{pattern.source}" unless row.match?(pattern)
+    end
+  end
+  (passages + rows).each do |passage|
+    stated_sentences(passage).each do |text, shape|
+      clauses(text, shape).select { |clause| clause.match?(/\bARB\b/) && clause.match?(/production/i) }.each do |clause|
+        reasons << "'#{excerpt(clause.strip.squeeze(' '))}' limits the ARB's approval of the P-16 exception to production; ADR-015 § Compliance needs it in every environment"
+      end
+    end
+  end
+end
+
+# The ADR-015 exception records of the guide (tables with a Deviation row):
+# XD-24(b) Connect REST in § 6 and P-07 DLT audit principal in § 8.1.
+def exception_records(text)
+  text.lines.chunk_while { |line, following| line.lstrip.start_with?("|") && following.lstrip.start_with?("|") }
+      .select { |chunk| chunk.any? { |line| line.match?(/\A\s*\| Deviation \|/) } }
+      .map do |chunk|
+        chunk.map { |line| line.strip.split("|").map(&:strip).reject(&:empty?) }
+             .select { |cells| cells.size >= 2 }
+             .to_h { |cells| [cells[0], cells[1..].join(" | ")] }
+      end
+end
+
+# G-45 (ADR-015 § Compliance; HLD § 3.1): every exception record names the ARB
+# and Technology Risk as approvers, leaves the expiry date unset until the
+# approval record fixes it (at most two sprints after approval), and is pending
+# with no request submitted. Nothing may call it accepted, approved, granted or
+# escalated.
+EXPIRY_DATE = /\b\d{1,4}[-\/.]\d{1,2}[-\/.]\d{1,4}\b|\b(?:19|20)\d{2}\b|\bQ[1-4]\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/.freeze
+
+assertion("G-45", "ADR-015 exception records are pending") do |reasons|
+  records = exception_records(GUIDE_TEXT)
+  { "Connect REST" => "XD-24(b) Connect REST (§ 6)", "DLT audit listener" => "P-07 DLT audit principal (§ 8.1)" }.each do |marker, name|
+    reasons << "#{DEPLOYMENT_GUIDE} has no exception record for #{name}" unless records.any? { |record| record["Deviation"].to_s.include?(marker) }
+  end
+  records.each do |record|
+    name = excerpt(record["Deviation"].to_s)
+    ["Owner", "Approvers", "Compensating controls", "Residual risk", "Expiry", "Status"].each do |row|
+      reasons << "record '#{name}' has no #{row} row" unless record.key?(row)
+    end
+    approvers = record["Approvers"].to_s
+    reasons << "record '#{name}' does not name the ARB and Technology Risk as approvers" unless approvers.match?(/\bARB\b/) && approvers.include?("Technology Risk")
+    expiry = record["Expiry"].to_s
+    unless expiry.start_with?("Not set.") && expiry.include?("in the approval record at approval") && expiry.include?("at most two sprints")
+      reasons << "record '#{name}' Expiry does not say that the expiry date is not set and is fixed in the approval record at approval, at most two sprints later"
+    end
+    # Any date form sets an expiry: an ISO or numeric date, a year, a month
+    # name or a quarter ("31 December 2026", "Q1 2027", "31/12/2026").
+    dated = expiry[EXPIRY_DATE]
+    reasons << "record '#{name}' Expiry sets a date before any approval: '#{dated}'" if dated
+    status = record["Status"].to_s
+    reasons << "record '#{name}' Status is not 'Pending — request not yet submitted.'" unless status.start_with?("Pending — request not yet submitted.")
+    reasons << "record '#{name}' Status does not say it is not accepted until the ARB and Technology Risk approve it" unless status.include?("not accepted until the ARB and Technology Risk approve it")
+    claimed = status.gsub(/not accepted until[^.]*\./, "")[/\b(?:accepted|approved|granted|waived|escalated)\b/i]
+    reasons << "record '#{name}' Status describes the exception as #{claimed}" if claimed
+  end
+end
+
+# AIS-RUNTIME (cluster E hand-off; HLD § 6.5, § 15.3 and § 20; P-05): § 13.2
+# states the account-information runtime contract exactly as each service's
+# application.yml configures it. The MongoDB URI variables and their localhost
+# defaults (unset, the service starts against localhost instead of failing
+# closed), the Redis URL and the two Redis budgets come from the files, so a
+# renamed variable or a changed default fails the gate until the guide follows:
+# each is compared with the cells of its own table row.
+AIS_SERVICES = {
+  "BM" => ["openfinance-banking-metadata-service", "bankingmetadata"],
+  "BFD" => ["openfinance-business-financial-data-service", "businessfinancialdata"],
+  "PFD" => ["openfinance-personal-financial-data-service", "personalfinancialdata"]
+}.freeze
+AIS_SECTION = "### 13.2 Account-Information Services Runtime Contract".freeze
+
+assertion("AIS-RUNTIME", "account-information runtime contract matches application.yml") do |reasons|
+  section = guide_section(GUIDE_TEXT, AIS_SECTION)
+  next reasons << "#{DEPLOYMENT_GUIDE} has no section '#{AIS_SECTION}'" unless section
+  AIS_SERVICES.each do |ctx, (service, context)|
+    config = YAML.safe_load(File.read(File.join(root_dir, "services", service, "src/main/resources/application.yml"))) || {}
+    {
+      "spring.mongodb.uri" => config.dig("spring", "mongodb", "uri"),
+      "spring.data.redis.url" => config.dig("spring", "data", "redis", "url"),
+      "spring.data.redis.timeout" => config.dig("spring", "data", "redis", "timeout"),
+      "spring.data.redis.connect-timeout" => config.dig("spring", "data", "redis", "connect-timeout"),
+      "openfinance.#{context}.cache.command-timeout" => config.dig("openfinance", context, "cache", "command-timeout")
+    }.each do |key, value|
+      variable, default = /\A\$\{([A-Z0-9_]+):([^}]*)\}\z/.match(value.to_s)&.captures
+      next reasons << "#{service} application.yml #{key} is not a ${VARIABLE:default} placeholder: #{value.inspect}" unless variable
+      named = key == "spring.mongodb.uri" ? variable : variable.sub(/\AOPENFINANCE_#{ctx}_/, "OPENFINANCE_<CTX>_")
+      reasons << "#{service} #{key} variable #{variable} does not start with OPENFINANCE_#{ctx}_" unless variable.start_with?("OPENFINANCE_#{ctx}_")
+      generic_key = key.sub(".#{context}.", ".<context>.")
+      reasons << "§ 13.2 does not name #{generic_key}" unless section.include?("`#{generic_key}`")
+      # The variable and its default are checked in their own table row (the
+      # service's MongoDB row, or the Redis row of the setting), cell by cell,
+      # so a default that another row also states cannot stand in for it.
+      marker = key == "spring.mongodb.uri" ? "`#{variable}`" : "`#{generic_key}`"
+      rows = guide_passages(section).select { |passage| passage.start_with?("|") && passage.include?(marker) }
+      next reasons << "§ 13.2 has #{rows.size} table rows for #{marker} (#{service} #{key}), expected exactly 1" unless rows.size == 1
+      cells = rows.first.split("|").map(&:strip).reject(&:empty?)
+      reasons << "§ 13.2 row for #{marker} names #{cells[1].inspect}, not `#{named}` (#{service} #{key})" unless cells[1] == "`#{named}`"
+      unless cells[2] == "`#{default}`"
+        reasons << "§ 13.2 row for #{marker} states the default #{cells[2].inspect}, but #{service} application.yml sets `#{default}` (#{key})"
+      end
+    end
+    values = YAML.safe_load(File.read(File.join(root_dir, "services", service, "deploy", "values.yaml"))) || {}
+    secret = values.dig("existingSecret", "name").to_s
+    reasons << "§ 13.2 does not name the #{service} Secret #{secret.inspect}" if secret.empty? || !section.include?("`#{secret}`")
+    (values["config"] || {}).each_key do |name|
+      reasons << "#{service} deploy/values.yaml config sets #{name}, which carries credentials and belongs in the Secret" if name.match?(/_(?:MONGODB_URI|REDIS_URL)\z/)
+    end
+  end
+  [/does not fail closed/, /P-05/, /refuses to start/, /`OPENFINANCE_<CTX>_REDIS_TIMEOUT` is no longer read/,
+   /`spring\.data\.mongodb\.uri` is no longer read/, /`networkPolicy\.egressNamespaces`/, /admits TCP 443 only/,
+   /`networkPolicy\.identityEgress` is only for the identity provider's OIDC discovery and JWKS/,
+   /any port from 1 to 65535, so it would admit such an endpoint/, /Never use it for MongoDB or Redis/].each do |pattern|
+    reasons << "§ 13.2 does not state #{pattern.source}" unless section.match?(pattern)
+  end
+  # identityEgress admits any port to its CIDRs (the services gate render below
+  # proves it), so "no chart value" holds only for the values meant for MongoDB
+  # and Redis.
+  guide_passages(section).flat_map { |passage| guide_sentences(passage) }.grep(/\bno chart value\b/i).each do |sentence|
+    next if sentence.include?("meant for these dependencies")
+    reasons << "§ 13.2 '#{excerpt(sentence)}' says that no chart value admits the endpoint, but networkPolicy.identityEgress would"
+  end
+end
+
+# G-44 (remediation traceability § 7 and § 9.7): § 12.1 lists every pending
+# approval and go-live blocker as an unchecked precondition, so an operator's
+# production approval cannot miss one. The list is the union of this floor and
+# every P-id that traceability § 7 and § 9.7 record, so a new pending item fails
+# the gate until the guide lists it; a row of either section with another id
+# form must still map to a § 12.1 item, which names the row's approvers. Every
+# traceability § 8.4 limitation marked "before production" is § 12 evidence.
+# Nothing is ticked in the guide.
+PRODUCTION_PRECONDITIONS = ((1..19).map { |number| format("P-%02d", number) } + %w[K8S-03 MIN-B-FUNDS-HOLD]).freeze
+TRACEABILITY = "docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md".freeze
+PENDING_LIST = "### 12.1 Pending Approvals and Go-Live Blockers".freeze
+TRACE_ID = /\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b/.freeze
+TRACE_APPROVERS = {
+  "the ARB" => /\bARB\b/, "Technology Risk" => /Technology Risk/i, "Information Security" => /Information Security/i,
+  "Data Protection" => /Data Protection/i, "Compliance" => /(?<!§ )\bCompliance\b/, "the product owner" => /product owner/i,
+  "contract governance" => /contract governance/i, "the core-banking owner" => /core-banking owner/i,
+  "the repository owner" => /repository owner/i, "the HLD owner" => /HLD owner/i
+}.freeze
+
+assertion("G-44", "production gate lists every pending approval and go-live blocker") do |reasons|
+  gate = guide_section(GUIDE_TEXT, "## 12. Production Gate")
+  next reasons << "#{DEPLOYMENT_GUIDE} has no section '## 12. Production Gate'" unless gate
+  list = guide_section(GUIDE_TEXT, PENDING_LIST)
+  next reasons << "§ 12 has no subsection '#{PENDING_LIST}'" unless list
+  trace = File.read(File.join(root_dir, TRACEABILITY))
+  pending = guide_section(trace, "## 7. Pending Decisions and Proposed Risk Exceptions")
+  blockers = guide_section(trace, "### 9.7 Go-live blockers and pending approvals")
+  reasons << "#{TRACEABILITY} has no section 7 'Pending Decisions and Proposed Risk Exceptions'" unless pending
+  reasons << "#{TRACEABILITY} has no section 9.7 'Go-live blockers and pending approvals'" unless blockers
+  recorded = pending.to_s.scan(/^\| (P-\d+) \|/).flatten | blockers.to_s.scan(/\bP-\d+\b/)
+  (PRODUCTION_PRECONDITIONS | recorded).each do |id|
+    next if list.match?(/^- \[ \] \*\*#{Regexp.escape(id)}\*\* /)
+    reasons << "§ 12.1 does not list #{id} as an unchecked precondition ('- [ ] **#{id}** ...')"
+  end
+  # Every row of section 7 (by its Id) and of section 9.7 (by the ids its Item
+  # cell names, or else by a § 12.1 item that names one of them, as P-15 names
+  # DDD-05) maps to a § 12.1 precondition, whatever its id form, and that
+  # precondition names every approver that the row names.
+  preconditions = list.scan(/^- \[ \] \*\*(\S+)\*\* (.*)$/).to_h
+  rows = pending.to_s.lines.grep(/^\| (?!Id \|)[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+ \|/).map { |line| ["section 7", line, 0, 2] } +
+         blockers.to_s.lines.grep(/^\| (?!Item \|)(?!---)/).map { |line| ["section 9.7", line, 0, 3] }
+  rows.each do |where, line, item_cell, approver_cell|
+    cells = line.strip.split("|").map(&:strip).reject(&:empty?)
+    ids = cells[item_cell].to_s.scan(TRACE_ID).uniq
+    ids = ids.first(1) if where == "section 7"
+    targets = ids & preconditions.keys
+    targets = preconditions.select { |_, text| ids.any? { |id| text.match?(/\b#{Regexp.escape(id)}\b/) } }.keys if targets.empty?
+    next reasons << "traceability #{where} row '#{excerpt(cells[item_cell].to_s)}' (#{ids.join(', ')}) has no unchecked precondition in § 12.1" if targets.empty?
+    TRACE_APPROVERS.select { |_, pattern| cells[approver_cell].to_s.match?(pattern) }.each do |approver, pattern|
+      targets.reject { |id| preconditions[id].match?(pattern) }.each do |id|
+        reasons << "§ 12.1 #{id} does not name #{approver}, an approver that traceability #{where} names for it"
+      end
+    end
+  end
+  # Every traceability § 8.4 limitation that must be run before production is
+  # evidence that § 12 asks for by its number (traceability § 8.4 #<n>).
+  limits = guide_section(trace, "### 8.4 Known limitations of the evidence")
+  reasons << "#{TRACEABILITY} has no section 8.4 'Known limitations of the evidence'" unless limits
+  limits.to_s.lines.grep(/^\| \d+ \|/).each do |line|
+    cells = line.strip.split("|").map(&:strip).reject(&:empty?)
+    next unless cells.last.to_s.match?(/before production/i)
+    reasons << "§ 12 does not ask for traceability § 8.4 ##{cells.first} ('#{excerpt(cells[1])}'), which must run before production" unless gate.include?("traceability § 8.4 ##{cells.first}")
+  end
+  gate.scan(/^\s*- \[[xX]\] .*$/).each { |line| reasons << "§ 12 ticks a precondition in the guide: #{excerpt(line.strip)}" }
+  reasons << "§ 12.1 does not tie P-15 to DDD-05" unless list.match?(/^- \[ \] \*\*P-15\*\* .*DDD-05/)
+  unless list.include?("None of the items below is approved or decided, and none has been submitted")
+    reasons << "§ 12.1 does not say that none of its items is approved or submitted"
+  end
+  reasons << "§ 12.1 does not forbid ticking an item in the guide" unless list.include?("never tick an item in this guide")
+  reasons << "§ 12 does not require every § 12.1 precondition as approval evidence" unless gate.include?("Every precondition of § 12.1")
+end
+
+# G-44 wording (ADR-015 § Compliance; HLD § 3.1): nothing has been submitted to
+# the ARB or Technology Risk. In every operations document under docs/operations
+# and in the remediation traceability document, no sentence that speaks of an
+# approval, an exception or a pending item (P-07, P-16, XD-24(b), the
+# NetworkPolicy exception and every other) may call it escalated, accepted,
+# approved, granted, waived or signed off, by an auxiliary ("has been
+# approved"), by a named approver ("the ARB approved", "Technology Risk signed
+# off") or as "approved by"; let an operator, a release manager, a change
+# record or a responder approve, accept or waive it, with or without a modal
+# ("may accept", "Operators accept"); or name the ARB without Technology Risk
+# for an ADR-015 exception. Negation and conditions are judged near the verb,
+# in its own clause: a negation within the 10 words before it ("no operator or
+# change record can accept it", "is not accepted until ...") clears any claim,
+# and a condition in the clause ("unless ... an exception that the ARB and
+# Technology Risk have approved") clears an approval claim but never
+# "escalated" or a self-approval: "If no approver answers within one sprint,
+# the on-call operator may accept the P-07 exception" fails. An aside before the
+# match does not count. Quoted text (old wording, reviewer mutants) is cited,
+# not stated, and is not judged. These are
+# wording patterns, so a reworded claim can still pass; review stays the control.
+WORDING_DOCUMENTS = (Dir.glob(File.join(root_dir, "docs/operations/**/*.md")).sort.map { |path| path.delete_prefix("#{root_dir}/") } +
+                     ["docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md"]).freeze
+APPROVAL_CONTEXT = /\bARB\b|Technology Risk|Information Security|\bexception\b|approv|accept|waive|sign(?:ed)?[- ]off|escalat|\bP-\d{2}\b|XD-24|K8S-03|product owner/i.freeze
+NEGATION = /\b(?:no|not|never|cannot|none|nothing|nobody|neither|nor|without)\b|n't\b/i.freeze
+CONDITION = /\b(?:unless|only|if|when|once|until|before|after|whether)\b/i.freeze
+APPROVER = /\bARB\b|Architecture Review Board|Technology Risk|Information Security|Data Protection|\bCompliance\b|product owner|contract governance|core-banking owner|HLD owner|\bapprovers?\b/i.freeze
+APPROVAL_WORD = /(?:accepted|approved|granted|waived|signed off)/i.freeze
+APPROVAL_CLAIMS = [
+  /\b(?:is|are|was|were|has|have|had|now|already)\s+(?:(?:been|now|already|also)\s+)*#{APPROVAL_WORD.source}\b/i,
+  /(?:#{APPROVER.source})(?:\s*\([^()]*\))?\s+(?:(?:has|have|had)\s+)?(?:(?:both|also|already|now)\s+)*#{APPROVAL_WORD.source}\b/i,
+  /\b#{APPROVAL_WORD.source}\s+by\b/i
+].freeze
+ESCALATED = /\bescalated\b/i.freeze
+SELF_APPROVAL = [
+  /\b(?:operators?|release managers?|change records?|on-call(?:\s+operators?)?|responders?|you)\b[^.;|]{0,60}?\b(?:may|can|could|should|must|will|shall)\s+(?:also\s+)?(?:approve|accept|waive|self-approve|sign off)\b/i,
+  /\b(?:operators?|release managers?|change records?|on-call(?:\s+operators?)?|responders?)\s+(?:\w+\s+){0,2}?(?:approve|accept|waive|sign off)s?\b/i,
+  /\b(?:record|treat|log|mark|list)\w*\b[^.;|]*?\bas an? (?:accepted|approved)\b/i,
+  /\b(?:accept|approve)s?\s+(?:it|them|the exception)\s+(?:yourself|themselves|on (?:their|your) own)\b/i,
+  /\bself-approv/i
+].freeze
+
+# The clause of a match: from the last clause break of the skeleton before it
+# to the end of the match. An aside in it, such as "(no CI job runs it)", is
+# blanked, so its words neither negate nor condition the claim; only the
+# parenthetical that holds the start of the match, if any, is kept.
+def clause_of(text, shape, match)
+  start = shape[0...match.begin(0)].to_enum(:scan, CLAUSE_BREAK).map { Regexp.last_match.end(0) }.last || 0
+  open_parens = []
+  text[0...match.begin(0)].each_char.with_index do |char, index|
+    open_parens << index if char == "("
+    open_parens.pop if char == ")" && !open_parens.empty?
+  end
+  kept = if open_parens.empty?
+           (0...0)
+         else
+           close = text.index(")", match.begin(0)) || text.length
+           (open_parens.last..close)
+         end
+  (start...match.end(0)).map { |index| kept.cover?(index) ? text[index] : shape[index] }.join
+end
+
+def negated_near?(text, shape, match)
+  clause_of(text, shape, match).split.last(10 + match[0].split.size).join(" ").match?(NEGATION)
+end
+
+def matches(text, pattern)
+  text.to_enum(:scan, pattern).map { Regexp.last_match }
+end
+
+assertion("G-44", "operations documents describe no approval and allow no self-approval") do |reasons|
+  WORDING_DOCUMENTS.each do |document|
+    passages = guide_passages(File.read(File.join(root_dir, document))).select { |passage| passage.match?(APPROVAL_CONTEXT) }
+    passages.flat_map { |passage| stated_sentences(passage) }.each do |text, shape|
+      sentence = excerpt(text.strip.squeeze(" "))
+      matches(text, ESCALATED).reject { |match| negated_near?(text, shape, match) }.each do
+        reasons << "#{document}: '#{sentence}' describes an approval, exception or blocker as escalated, although nothing was submitted"
+      end
+      APPROVAL_CLAIMS.flat_map { |pattern| matches(text, pattern) }.each do |match|
+        next if negated_near?(text, shape, match) || clause_of(text, shape, match).match?(CONDITION)
+        reasons << "#{document}: '#{sentence}' describes an approval or exception as '#{match[0].strip.squeeze(' ')}'"
+      end
+      SELF_APPROVAL.flat_map { |pattern| matches(text, pattern) }.reject { |match| negated_near?(text, shape, match) }.each do
+        reasons << "#{document}: '#{sentence}' lets an operator, a release manager or a change record approve or accept it"
+      end
+      if text.match?(/\bARB\b/) && text.match?(/ADR-015|\bexception\b/i) && !text.include?("Technology Risk")
+        reasons << "#{document}: '#{sentence}' names the ARB but not Technology Risk for an ADR-015 exception (HLD § 3.1)"
+      end
+    end
+  end
+  reasons.uniq!
 end
 
 if $failures.empty?
