@@ -1867,6 +1867,53 @@ assertion("G-45", "ADR-015 exception records are pending") do |reasons|
   end
 end
 
+# AIS-RUNTIME (cluster E hand-off; HLD § 6.5, § 15.3 and § 20; P-05): § 13.2
+# states the account-information runtime contract exactly as each service's
+# application.yml configures it. The MongoDB URI variables and their localhost
+# defaults (unset, the service starts against localhost instead of failing
+# closed), the Redis URL and the two Redis budgets come from the files, so a
+# renamed variable or a changed default fails the gate until the guide follows.
+AIS_SERVICES = {
+  "BM" => ["openfinance-banking-metadata-service", "bankingmetadata"],
+  "BFD" => ["openfinance-business-financial-data-service", "businessfinancialdata"],
+  "PFD" => ["openfinance-personal-financial-data-service", "personalfinancialdata"]
+}.freeze
+AIS_SECTION = "### 13.2 Account-Information Services Runtime Contract".freeze
+
+assertion("AIS-RUNTIME", "account-information runtime contract matches application.yml") do |reasons|
+  section = guide_section(GUIDE_TEXT, AIS_SECTION)
+  next reasons << "#{DEPLOYMENT_GUIDE} has no section '#{AIS_SECTION}'" unless section
+  AIS_SERVICES.each do |ctx, (service, context)|
+    config = YAML.safe_load(File.read(File.join(root_dir, "services", service, "src/main/resources/application.yml"))) || {}
+    {
+      "spring.mongodb.uri" => config.dig("spring", "mongodb", "uri"),
+      "spring.data.redis.url" => config.dig("spring", "data", "redis", "url"),
+      "spring.data.redis.timeout" => config.dig("spring", "data", "redis", "timeout"),
+      "spring.data.redis.connect-timeout" => config.dig("spring", "data", "redis", "connect-timeout"),
+      "openfinance.#{context}.cache.command-timeout" => config.dig("openfinance", context, "cache", "command-timeout")
+    }.each do |key, value|
+      variable, default = /\A\$\{([A-Z0-9_]+):([^}]*)\}\z/.match(value.to_s)&.captures
+      next reasons << "#{service} application.yml #{key} is not a ${VARIABLE:default} placeholder: #{value.inspect}" unless variable
+      named = key == "spring.mongodb.uri" ? variable : variable.sub(/\AOPENFINANCE_#{ctx}_/, "OPENFINANCE_<CTX>_")
+      reasons << "#{service} #{key} variable #{variable} does not start with OPENFINANCE_#{ctx}_" unless variable.start_with?("OPENFINANCE_#{ctx}_")
+      generic_key = key.sub(".#{context}.", ".<context>.")
+      reasons << "§ 13.2 does not name #{generic_key}" unless section.include?("`#{generic_key}`")
+      reasons << "§ 13.2 does not name #{named} (#{service} #{key})" unless section.include?("`#{named}`")
+      reasons << "§ 13.2 does not state the #{service} #{key} default #{default}" unless section.include?("`#{default}`")
+    end
+    values = YAML.safe_load(File.read(File.join(root_dir, "services", service, "deploy", "values.yaml"))) || {}
+    secret = values.dig("existingSecret", "name").to_s
+    reasons << "§ 13.2 does not name the #{service} Secret #{secret.inspect}" if secret.empty? || !section.include?("`#{secret}`")
+    (values["config"] || {}).each_key do |name|
+      reasons << "#{service} deploy/values.yaml config sets #{name}, which carries credentials and belongs in the Secret" if name.match?(/_(?:MONGODB_URI|REDIS_URL)\z/)
+    end
+  end
+  [/does not fail closed/, /P-05/, /refuses to start/, /`OPENFINANCE_<CTX>_REDIS_TIMEOUT` is no longer read/,
+   /`spring\.data\.mongodb\.uri` is no longer read/, /`networkPolicy\.egressNamespaces`/, /admits TCP 443 only/].each do |pattern|
+    reasons << "§ 13.2 does not state #{pattern.source}" unless section.match?(pattern)
+  end
+end
+
 if $failures.empty?
   puts "Render assertions passed."
 else

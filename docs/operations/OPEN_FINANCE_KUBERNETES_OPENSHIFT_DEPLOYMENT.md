@@ -574,3 +574,40 @@ jq '.config' services/openfinance-consent-authorization-service/deploy/debezium-
 
 Before registering, confirm that the Connect workers expose the `OPF_CONSENT_DB_*` variables from the external Secret, including `OPF_CONSENT_DB_SSL_ROOT_CERT`: the path of the mounted consent database CA certificate, which `sslmode=verify-full` needs (§ 5). The provider chart does not render these variables or mount that CA yet, so do not register the consent connector on workers that lack them. The definition must not contain `producer.override.*`, `consumer.override.*` or `admin.override.*` keys, because the workers reject client overrides.
 
+### 13.2 Account-Information Services Runtime Contract
+
+Banking Metadata (`BM`), Business Financial Data (`BFD`) and Personal Financial Data (`PFD`) serve account information from a MongoDB read model and cache it in Redis (HLD § 6.5 and § 15.3; HLD ADR-007). Below, `<CTX>` is `BM`, `BFD` or `PFD`, and `<context>` is `bankingmetadata`, `businessfinancialdata` or `personalfinancialdata`. Each service's `deploy/values.yaml` sets `OPENFINANCE_<CTX>_PERSISTENCE_MODE: mongodb` and `OPENFINANCE_<CTX>_CACHE_MODE: redis`, and names its Secret in `existingSecret.name`: `openfinance-banking-metadata-secrets`, `openfinance-business-financial-data-secrets` and `openfinance-personal-financial-data-secrets`. The chart loads that Secret with `envFrom`, so the container does not start while the Secret is missing; a missing key inside it is not detected. The MongoDB and Redis URIs carry credentials: put them in the Secret, never in Helm values (§ 4).
+
+MongoDB read model. Spring Boot 4 binds the MongoDB client from `spring.mongodb.uri`; `spring.data.mongodb.uri` is no longer read.
+
+| Service | Variable, bound to `spring.mongodb.uri` | Default when the variable is unset |
+|---|---|---|
+| Banking Metadata | `OPENFINANCE_BM_MONGODB_URI` | `mongodb://localhost:27017/open_finance_banking_metadata` |
+| Business Financial Data | `OPENFINANCE_BFD_MONGODB_URI` | `mongodb://localhost:27017/open_finance_business_financial_data` |
+| Personal Financial Data | `OPENFINANCE_PFD_MONGODB_URI` | `mongodb://localhost:27017/open_finance_personal_financial_data` |
+
+- Risk (P-05; TRC-BLK-3 residual): the default does not fail closed. Neither the services chart nor any `deploy/values.yaml` sets these variables. A release whose Secret lacks the key starts and points its read model at `localhost:27017` inside its own pod, where no MongoDB runs, so every read that the cache does not answer fails. The read model is the fallback for every cache miss (HLD § 6.5).
+- Required value: the URI of the environment's approved MongoDB deployment for that service's read model, with the service's own credentials and database, as the `OPENFINANCE_<CTX>_MONGODB_URI` key of the service Secret. Before rollout, list the Secret's key names, never its values, and confirm that the key is there:
+
+  ```bash
+  kubectl -n open-finance get secret openfinance-banking-metadata-secrets -o json | jq -r '.data | keys[]'
+  ```
+
+- The committed configuration sets no MongoDB request timeout, so the HLD § 20 target that the Redis command timeout stays below the database request timeout cannot be checked yet (G-32 in `docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md` § 5.4). If an environment's URI sets one, it must stay above the Redis command budget `OPENFINANCE_<CTX>_REDIS_COMMAND_TIMEOUT`.
+
+Redis read cache. Each service keeps two separate Redis budgets (HLD § 15.3 and § 20; observability runbook, Redis Cache Fallback Surge):
+
+| Setting | Variable | Default | What it bounds |
+|---|---|---|---|
+| `spring.data.redis.url` | `OPENFINANCE_<CTX>_REDIS_URL` | `redis://localhost:6379` | The Redis endpoint. The services define no separate host, port or password variable; the URL carries them. |
+| Connection budget, `spring.data.redis.timeout` | `OPENFINANCE_<CTX>_REDIS_CONNECTION_INIT_TIMEOUT` | `1s` | The whole connection initialization (DNS, TCP connect, TLS and `HELLO`/`AUTH`) and Spring's wait for a reply. Lettuce arms it before the TCP connect. |
+| TCP connect timeout, `spring.data.redis.connect-timeout` | `OPENFINANCE_<CTX>_REDIS_CONNECT_TIMEOUT` | `500ms` | The TCP connect only. The connection budget must cover it. |
+| Command budget, `openfinance.<context>.cache.command-timeout` | `OPENFINANCE_<CTX>_REDIS_COMMAND_TIMEOUT` | `100ms` | Each Redis command, through Lettuce `TimeoutOptions`. A slower command is a cache miss answered by the read model, counted as `reason="timeout"`. |
+
+- Production Redis uses TLS and authentication (§ 2): set a `rediss://` URL with the Redis credential, as the `OPENFINANCE_<CTX>_REDIS_URL` key of the service Secret.
+- An unset `OPENFINANCE_<CTX>_REDIS_URL` connects to `localhost:6379` inside the pod, where no Redis runs. Responses stay correct, because a failed Redis read is a cache miss answered by the read model, but every read then lands on MongoDB and `openfinance_cache_fallback_total` counts `reason="redis_error"`.
+- The service refuses to start when the command budget is not a positive duration, or when the connection budget is shorter than the TCP connect timeout or than the command budget. Do not set the connection budget to the command budget: every handshake slower than 100 ms would then fail and send every read to the read model. `OPENFINANCE_<CTX>_REDIS_TIMEOUT` is no longer read; remove it from environment values.
+
+Network egress. The services chart admits egress on `networkPolicy.egressPorts` only to the namespaces in `networkPolicy.egressNamespaces` (chart default `open-finance` and `observability`), and `networkPolicy.additionalEgressCidrs` admits TCP 443 only. The three `deploy/values.yaml` files set `egressPorts: [443, 4318, 6379, 27017]`. MongoDB on 27017 and Redis on 6379 must therefore be reachable in a namespace listed in `egressNamespaces`. The NetworkPolicy blocks an endpoint that is reachable only by a CIDR outside the cluster, and no chart value admits one in this release.
+
+Token validation (go-live blocker P-14, not approved). The three services validate access tokens with an HS256 shared secret, not the FAPI 2.0 PS256/ES256 profile. Banking Metadata and Personal Financial Data read `OPENFINANCE_BM_JWT_SECRET` and `OPENFINANCE_PFD_JWT_SECRET`; when the variable is unset, they use the committed placeholder `RUNTIME_MANAGED__USE_SYSTEM_SECRETS_API` as the HMAC key, so they accept a token signed with that published value. Business Financial Data binds `openfinance.businessfinancialdata.security.jwt-secret` (environment form `OPENFINANCE_BUSINESSFINANCIALDATA_SECURITY_JWTSECRET`), whose default is empty, and refuses to start without it.
