@@ -1825,6 +1825,48 @@ assertion("P-16", "DPoP proof-algorithm override needs an approved exception") d
   end
 end
 
+# The ADR-015 exception records of the guide (tables with a Deviation row):
+# XD-24(b) Connect REST in § 6 and P-07 DLT audit principal in § 8.1.
+def exception_records(text)
+  text.lines.chunk_while { |line, following| line.lstrip.start_with?("|") && following.lstrip.start_with?("|") }
+      .select { |chunk| chunk.any? { |line| line.match?(/\A\s*\| Deviation \|/) } }
+      .map do |chunk|
+        chunk.map { |line| line.strip.split("|").map(&:strip).reject(&:empty?) }
+             .select { |cells| cells.size >= 2 }
+             .to_h { |cells| [cells[0], cells[1..].join(" | ")] }
+      end
+end
+
+# G-45 (ADR-015 § Compliance; HLD § 3.1): every exception record names the ARB
+# and Technology Risk as approvers, leaves the expiry date unset until the
+# approval record fixes it (at most two sprints after approval), and is pending
+# with no request submitted. Nothing may call it accepted, approved, granted or
+# escalated.
+assertion("G-45", "ADR-015 exception records are pending") do |reasons|
+  records = exception_records(GUIDE_TEXT)
+  { "Connect REST" => "XD-24(b) Connect REST (§ 6)", "DLT audit listener" => "P-07 DLT audit principal (§ 8.1)" }.each do |marker, name|
+    reasons << "#{DEPLOYMENT_GUIDE} has no exception record for #{name}" unless records.any? { |record| record["Deviation"].to_s.include?(marker) }
+  end
+  records.each do |record|
+    name = excerpt(record["Deviation"].to_s)
+    ["Owner", "Approvers", "Compensating controls", "Residual risk", "Expiry", "Status"].each do |row|
+      reasons << "record '#{name}' has no #{row} row" unless record.key?(row)
+    end
+    approvers = record["Approvers"].to_s
+    reasons << "record '#{name}' does not name the ARB and Technology Risk as approvers" unless approvers.match?(/\bARB\b/) && approvers.include?("Technology Risk")
+    expiry = record["Expiry"].to_s
+    unless expiry.start_with?("Not set.") && expiry.include?("in the approval record at approval") && expiry.include?("at most two sprints")
+      reasons << "record '#{name}' Expiry does not say that the expiry date is not set and is fixed in the approval record at approval, at most two sprints later"
+    end
+    reasons << "record '#{name}' Expiry sets a date before any approval" if expiry.match?(/\b\d{4}-\d{2}-\d{2}\b/)
+    status = record["Status"].to_s
+    reasons << "record '#{name}' Status is not 'Pending — request not yet submitted.'" unless status.start_with?("Pending — request not yet submitted.")
+    reasons << "record '#{name}' Status does not say it is not accepted until the ARB and Technology Risk approve it" unless status.include?("not accepted until the ARB and Technology Risk approve it")
+    claimed = status.gsub(/not accepted until[^.]*\./, "")[/\b(?:accepted|approved|granted|waived|escalated)\b/i]
+    reasons << "record '#{name}' Status describes the exception as #{claimed}" if claimed
+  end
+end
+
 if $failures.empty?
   puts "Render assertions passed."
 else
