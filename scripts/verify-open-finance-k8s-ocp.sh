@@ -1985,7 +1985,8 @@ end
 # application.yml configures it. The MongoDB URI variables and their localhost
 # defaults (unset, the service starts against localhost instead of failing
 # closed), the Redis URL and the two Redis budgets come from the files, so a
-# renamed variable or a changed default fails the gate until the guide follows.
+# renamed variable or a changed default fails the gate until the guide follows:
+# each is compared with the cells of its own table row.
 AIS_SERVICES = {
   "BM" => ["openfinance-banking-metadata-service", "bankingmetadata"],
   "BFD" => ["openfinance-business-financial-data-service", "businessfinancialdata"],
@@ -2011,8 +2012,17 @@ assertion("AIS-RUNTIME", "account-information runtime contract matches applicati
       reasons << "#{service} #{key} variable #{variable} does not start with OPENFINANCE_#{ctx}_" unless variable.start_with?("OPENFINANCE_#{ctx}_")
       generic_key = key.sub(".#{context}.", ".<context>.")
       reasons << "§ 13.2 does not name #{generic_key}" unless section.include?("`#{generic_key}`")
-      reasons << "§ 13.2 does not name #{named} (#{service} #{key})" unless section.include?("`#{named}`")
-      reasons << "§ 13.2 does not state the #{service} #{key} default #{default}" unless section.include?("`#{default}`")
+      # The variable and its default are checked in their own table row (the
+      # service's MongoDB row, or the Redis row of the setting), cell by cell,
+      # so a default that another row also states cannot stand in for it.
+      marker = key == "spring.mongodb.uri" ? "`#{variable}`" : "`#{generic_key}`"
+      rows = guide_passages(section).select { |passage| passage.start_with?("|") && passage.include?(marker) }
+      next reasons << "§ 13.2 has #{rows.size} table rows for #{marker} (#{service} #{key}), expected exactly 1" unless rows.size == 1
+      cells = rows.first.split("|").map(&:strip).reject(&:empty?)
+      reasons << "§ 13.2 row for #{marker} names #{cells[1].inspect}, not `#{named}` (#{service} #{key})" unless cells[1] == "`#{named}`"
+      unless cells[2] == "`#{default}`"
+        reasons << "§ 13.2 row for #{marker} states the default #{cells[2].inspect}, but #{service} application.yml sets `#{default}` (#{key})"
+      end
     end
     values = YAML.safe_load(File.read(File.join(root_dir, "services", service, "deploy", "values.yaml"))) || {}
     secret = values.dig("existingSecret", "name").to_s
