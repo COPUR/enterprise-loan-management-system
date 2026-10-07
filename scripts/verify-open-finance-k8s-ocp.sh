@@ -1805,6 +1805,26 @@ assertion("K8S-03", "NetworkPolicy exception approvers in the deployment guide")
   end
 end
 
+# P-16 (API-SEC-01 residual): the consent service accepts any RSA or EC DPoP
+# proof algorithm, so a deployment value can re-admit RS256. The guide keeps the
+# FAPI 2.0 default and makes every override outside PS256 and ES256 wait for an
+# approved exception: Information Security, plus the ARB and Technology Risk in
+# production-like environments. No sentence about an override may omit it.
+assertion("P-16", "DPoP proof-algorithm override needs an approved exception") do |reasons|
+  passages = guide_passages(GUIDE_TEXT).select { |passage| passage.include?("OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS") }
+  next reasons << "#{DEPLOYMENT_GUIDE} never mentions OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS" if passages.empty?
+  passages.each do |passage|
+    [/P-16/, /\bARB\b/, /Technology Risk/, /Information Security/, /`PS256`, `ES256`/, /RS256/,
+     /an operator, a release manager or a change record cannot approve/].each do |pattern|
+      reasons << "'#{excerpt(passage)}' does not state #{pattern.source}" unless passage.match?(pattern)
+    end
+    guide_sentences(passage).select { |sentence| sentence.match?(/\boverrid/i) }.each do |sentence|
+      next if sentence.match?(/P-16|\bexception\b/)
+      reasons << "'#{excerpt(sentence)}' allows a DPoP algorithm override without the P-16 exception"
+    end
+  end
+end
+
 if $failures.empty?
   puts "Render assertions passed."
 else
