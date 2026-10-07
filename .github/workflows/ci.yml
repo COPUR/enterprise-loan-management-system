@@ -83,6 +83,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
       - name: Validate Cell A policy baseline
         run: bash tools/validation/validate-cell-a-policy-pack.sh
 
@@ -94,6 +97,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
 
       - name: Validate ST-039 drill artifacts
         run: bash tools/validation/validate-st039-drill-pack.sh
@@ -428,7 +434,7 @@ jobs:
           ./gradlew -p services/openfinance-business-financial-data-service --no-daemon test --tests "*BusinessFinancialDataOpenApiContractTest"
           ./gradlew -p services/openfinance-atm-directory-service --no-daemon test --tests "*AtmDirectoryOpenApiContractTest"
           ./gradlew -p services/openfinance-open-products-service --no-daemon test --tests "*OpenProductsOpenApiContractTest"
-          ./gradlew -p services/openfinance-banking-metadata-service --no-daemon contractTest
+          ./gradlew -p services/openfinance-banking-metadata-service --no-daemon test --tests "*BankingMetadataOpenApiContractTest"
 
   open-finance-production-gates:
     name: Open Finance Production Gates
