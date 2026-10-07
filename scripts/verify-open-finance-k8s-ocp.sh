@@ -4,7 +4,9 @@
 # Renders the provider chart with ci/verify-values.yaml for Kubernetes and
 # OpenShift, renders every deployable standalone service for both platforms,
 # runs the negative (fail-closed) renders and then one set of named render
-# assertions. Every failure is reported as "D<n>: <assertion>: <reason>".
+# assertions, followed by the deployment guide's approval-wording assertions
+# (the chart guards check an exception record's fields, never its approval).
+# Every failure is reported as "D<n>: <assertion>: <reason>".
 #
 # Requirements: docs/architecture/OPEN_FINANCE_DDD_EVENTING_PRINCIPLES.md § 10,
 # docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md § 12 and
@@ -1745,6 +1747,61 @@ assertion("D12", "digest policy") do |reasons|
       actual = pod_images(spec).to_h[container_name]
       reasons << "#{render}: #{kind} #{name} container #{container_name} uses #{actual.inspect}, expected #{expected}" unless actual == expected
     end
+  end
+end
+
+# Deployment-guide approval wording (ADR-015 § Compliance; HLD § 3.1). No ADR-015
+# exception or go-live blocker of this release has been submitted to the ARB or
+# Technology Risk, and the chart guards can check a record's fields but never an
+# approval, so the guide is the control: these assertions keep it from naming
+# the ARB alone, describing an approval that does not exist, or letting an
+# operator approve one.
+DEPLOYMENT_GUIDE = "docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md".freeze
+GUIDE_TEXT = File.read(File.join(root_dir, DEPLOYMENT_GUIDE))
+
+# The body under a Markdown heading, up to the next heading of the same or a higher level.
+def guide_section(text, heading)
+  level = heading[/\A#+/].size
+  lines = text.lines
+  start = lines.index { |line| line.chomp == heading }
+  return nil unless start
+  stop = lines[(start + 1)..-1].index { |line| line.match?(/\A\#{1,#{level}} /) }
+  lines[(start + 1)...(stop ? start + 1 + stop : lines.size)].join
+end
+
+# Every paragraph, list item and table row of the guide is one physical line.
+def guide_passages(text)
+  text.lines.map(&:strip).reject(&:empty?)
+end
+
+# Sentences of a passage; a table row is split into its cells first.
+def guide_sentences(passage)
+  cells = passage.start_with?("|") ? passage.split("|").map(&:strip).reject(&:empty?) : [passage]
+  cells.flat_map { |cell| cell.split(/(?<=\.)\s+(?=[A-Z`*(])|;\s+/) }
+end
+
+def excerpt(text)
+  text.length > 90 ? "#{text[0, 90]}..." : text
+end
+
+# K8S-03: a production-like release may disable NetworkPolicy only with an
+# ADR-015 exception that the ARB and Technology Risk approved. Every passage on
+# networkPolicy.disabledException names both approvers, never "ARB-approved"
+# alone, and § 6 says that the chart cannot check the approval and that no
+# operator, release manager or change record can approve one.
+assertion("K8S-03", "NetworkPolicy exception approvers in the deployment guide") do |reasons|
+  passages = guide_passages(GUIDE_TEXT).select { |passage| passage.include?("networkPolicy.disabledException") }
+  next reasons << "#{DEPLOYMENT_GUIDE} never mentions networkPolicy.disabledException" if passages.empty?
+  passages.each do |passage|
+    reasons << "'#{excerpt(passage)}' does not name the ARB as an approver" unless passage.match?(/\bARB\b/)
+    reasons << "'#{excerpt(passage)}' does not name Technology Risk as an approver (HLD § 3.1)" unless passage.include?("Technology Risk")
+    reasons << "'#{excerpt(passage)}' calls the exception ARB-approved, which leaves out Technology Risk" if passage.include?("ARB-approved")
+  end
+  section = guide_section(GUIDE_TEXT, "## 6. Kubernetes Deployment").to_s
+  rule = guide_passages(section).find { |passage| passage.include?("networkPolicy.disabledException") }.to_s
+  reasons << "§ 6 does not say that the chart cannot check the exception's approval" unless rule.include?("cannot check the approval")
+  unless rule.match?(/An operator, a release manager or a change record cannot approve/)
+    reasons << "§ 6 does not say that no operator, release manager or change record can approve the exception"
   end
 end
 
