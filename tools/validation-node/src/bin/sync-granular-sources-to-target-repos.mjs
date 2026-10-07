@@ -68,9 +68,16 @@ function ensureDir(p) {
   fs.mkdirSync(p, { recursive: true });
 }
 
+// rsync excludes match any path component, so "out" and "build" would also drop
+// source packages such as domain/port/out. Keep directories under src/ first.
+const SOURCE_INCLUDES = ["src/**/out/", "src/**/build/"];
+
 function copyDir(srcAbs, destAbs) {
   ensureDir(destAbs);
   const args = ["-a"];
+  for (const inc of SOURCE_INCLUDES) {
+    args.push(`--include=${inc}`);
+  }
   for (const ex of EXCLUDES) {
     args.push(`--exclude=${ex}`);
   }
