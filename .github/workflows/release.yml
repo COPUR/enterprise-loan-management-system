@@ -42,6 +42,17 @@ jobs:
         run: bash tools/validation/validate-release-governance.sh
 
       - name: Validate Gradle wrapper
+        id: gradle-wrapper-validation
+        continue-on-error: true
+        uses: gradle/actions/wrapper-validation@v3
+
+      # services.gradle.org timeouts fail the first attempt; retry once. An invalid wrapper fails both attempts.
+      - name: Wait before retrying Gradle wrapper validation
+        if: steps.gradle-wrapper-validation.outcome == 'failure'
+        run: sleep 30
+
+      - name: Validate Gradle wrapper (retry)
+        if: steps.gradle-wrapper-validation.outcome == 'failure'
         uses: gradle/actions/wrapper-validation@v3
 
       - name: Set up Gradle cache
