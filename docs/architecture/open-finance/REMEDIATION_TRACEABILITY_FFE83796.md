@@ -389,6 +389,8 @@ No code comment or artefact produced by this remediation claims "PDPL-compliant"
 
 ### 6.3 Retention matrix (for Compliance confirmation)
 
+Compliance has not confirmed this matrix. It is pending decision P-19 (section 7), and DEPLOY § 12.1 holds production approval until the confirmation is linked.
+
 | Store | Retention after this remediation | Basis |
 |---|---|---|
 | Provider fact topics (`openfinance.provider.payment.v1`, `.consent.v1`) | 7 days, delete | HLD § 12.2 (labelled local default; production from configuration, § 2.2) |
@@ -436,6 +438,7 @@ No code comment or artefact produced by this remediation claims "PDPL-compliant"
 | P-16 | API-SEC-01 residual (final critic minor gap 9): `OPENFINANCE_CA_DPOP_PROOF_ALGORITHMS` accepts any RSA or EC algorithm, RS256 included, so a deployment value can re-admit algorithms that GUARDRAILS § 2.A (FAPI 2.0: PS256 and ES256) does not allow. Before `76211da4`, DEPLOY § 13 said to override it only for a controlled client migration, with no approval step. `76211da4` made any value outside `PS256` and `ES256` wait for this exception, but its approval rule was weaker than ADR-015 § Compliance outside production-like environments (round-1 critic blocking gap 1, CR1-B1). Since CR1-B1, DEPLOY § 13 requires the approval of the ARB and Information Security before the override is used in any environment, and also of Technology Risk before it is used in a production-like environment, and says that no operator, release manager or change record can approve it. Owner C. | ARB (ADR-015 § Compliance) and Information Security in every environment, and Technology Risk (HLD § 3.1) also for a production-like environment | Default `PS256,ES256`; the override is checked only against the RSA and EC families | The service still starts with an override that adds RS256, which leaves the FAPI 2.0 profile; only DEPLOY and the production approval record (§ 12.1) stop it |
 | P-17 | Connect pod storage (G-38; R-OPS-1 residual; final critic minor gap 9). The chart's Connect emptyDir size limits (1Gi + 512Mi + 512Mi) add up to the container's 2Gi ephemeral-storage limit. Earlier revisions called it a "known exception", but no approver was named. Owner D. | Technology Risk (residual risk, HLD § 3.1); platform deployment owner | Unsized until a kind check | Writes to the container's writable layer or logs on top of full volumes count against the same 2Gi, so the Connect pod can be evicted |
 | P-18 | K8S-04 residual (final critic minor gap 6): the allow-list renders `simulator` for digit-suffixed names such as `dev-prod1`, `test-dr1` and `sandbox-prod2` (re-checked at `24ff865c` with helm v4.2.4, section 8.1a), although the synthesis fix asked to avoid a suffix that admits dev-prod-like names. Classing staging, UAT and preprod as production-like is the conservative reading of XD-12 and also needs a product decision (synthesis fix step 3). Owner D. | Product owner, with the platform deployment owner | `open-finance-provider.sandboxEnvironment`: the name must match `^(local\|dev\|test\|ci\|sandbox)(-[a-z0-9]+)*$`, and a token equal to `prod`, `prd`, `production`, `live`, `dr` or `preprod` fails it; `prod1` is not such a token | A release named like `dev-prod1` with `funds.reservationMode=simulator` executes immediate payments against per-replica fictitious balances, with no core-banking hold |
+| P-19 | Retention matrix (section 6.3; round-1 critic minor gap 6, CR1-M6): Compliance has not confirmed the retention of the stores in section 6.3. The `event_dlt_audit` policy value is not set, and the five-year AML basis of the immutable audit store is external knowledge still to verify (G-41). | Compliance | Retention as section 6.3 lists it; no `event_dlt_audit` purge | Production approval waits for the confirmation (DEPLOY § 12.1 since CR1-M6) |
 
 ## 8. Verification Evidence
 
@@ -677,7 +680,7 @@ Options considered and not taken: removing the BFD ETag writes (REDIS-TIMEOUT Op
 
 ### 9.7 Go-live blockers and pending approvals
 
-**Nothing in this section is approved.** No ARB, Technology Risk, Compliance or product request was drafted or sent. Since `c72f014f`, DEPLOY § 12.1 lists every item below as an unchecked production precondition, and the k8s gate fails when § 12.1 has no unchecked item for one of their ids (P-01..P-18, K8S-03 and MIN-B-FUNDS-HOLD).
+**Nothing in this section is approved.** No ARB, Technology Risk, Compliance or product request was drafted or sent. Since `c72f014f`, DEPLOY § 12.1 lists every item below as an unchecked production precondition, and the k8s gate fails when § 12.1 has no unchecked item for one of their ids (P-01..P-19, K8S-03 and MIN-B-FUNDS-HOLD) or does not name a row's approvers.
 
 | Item | Why it blocks | Owner | Approver | Status |
 |---|---|---|---|---|
@@ -691,6 +694,7 @@ Options considered and not taken: removing the BFD ETag writes (REDIS-TIMEOUT Op
 | P-14 AIS HS256 token validation (TRC-BLK-4) | FAPI 2.0 profile not applied in the three AIS services; a committed placeholder is used as the HMAC key in PFD and BM | E, C | Information Security; ARB; Technology Risk | **NOT approved** |
 | Any `networkPolicy.disabledException` (K8S-03) | The chart accepts a production-like release without NetworkPolicy only with a `networkPolicy.disabledException` record. Since `55feb02e` DEPLOY § 6 requires an ADR-015 exception with the approval of the ARB and Technology Risk, and says that the chart checks only the record's fields and date, not the approval | D | ARB and Technology Risk | **NOT approved**; none exists |
 | MIN-B-FUNDS-HOLD hold expiry and the FUNDS_PENDING saga | Needs an ADR that amends HLD § 8 and a documented core-banking API (P-04) | B | ARB; core-banking owner | **NOT approved** |
+| P-19 Retention matrix confirmation (section 6.3) | Compliance has not confirmed the retention of the stores in section 6.3, including the `event_dlt_audit` policy value and the AML basis (G-41) | B, D | Compliance | **NOT confirmed**; no request drafted or sent |
 | Irreversible decisions not taken: V4 DLT occurrence table (supersedes XD-10 and UAE-C19); a v2 string amount (P-10) | Contract and schema changes need a challenge review | B | Contract governance; ARB; Data Protection and Information Security for P-10 (section 7) | **not proposed** |
 
 ### 9.8 Plan-deferred items not recorded elsewhere

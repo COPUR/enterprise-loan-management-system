@@ -2051,9 +2051,10 @@ end
 # production approval cannot miss one. The list is the union of this floor and
 # every P-id that traceability § 7 and § 9.7 record, so a new pending item fails
 # the gate until the guide lists it; a row of either section with another id
-# form must still map to a § 12.1 item, which names the row's approvers.
+# form must still map to a § 12.1 item, which names the row's approvers. Every
+# traceability § 8.4 limitation marked "before production" is § 12 evidence.
 # Nothing is ticked in the guide.
-PRODUCTION_PRECONDITIONS = ((1..18).map { |number| format("P-%02d", number) } + %w[K8S-03 MIN-B-FUNDS-HOLD]).freeze
+PRODUCTION_PRECONDITIONS = ((1..19).map { |number| format("P-%02d", number) } + %w[K8S-03 MIN-B-FUNDS-HOLD]).freeze
 TRACEABILITY = "docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md".freeze
 PENDING_LIST = "### 12.1 Pending Approvals and Go-Live Blockers".freeze
 TRACE_ID = /\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b/.freeze
@@ -2098,6 +2099,15 @@ assertion("G-44", "production gate lists every pending approval and go-live bloc
         reasons << "§ 12.1 #{id} does not name #{approver}, an approver that traceability #{where} names for it"
       end
     end
+  end
+  # Every traceability § 8.4 limitation that must be run before production is
+  # evidence that § 12 asks for by its number (traceability § 8.4 #<n>).
+  limits = guide_section(trace, "### 8.4 Known limitations of the evidence")
+  reasons << "#{TRACEABILITY} has no section 8.4 'Known limitations of the evidence'" unless limits
+  limits.to_s.lines.grep(/^\| \d+ \|/).each do |line|
+    cells = line.strip.split("|").map(&:strip).reject(&:empty?)
+    next unless cells.last.to_s.match?(/before production/i)
+    reasons << "§ 12 does not ask for traceability § 8.4 ##{cells.first} ('#{excerpt(cells[1])}'), which must run before production" unless gate.include?("traceability § 8.4 ##{cells.first}")
   end
   gate.scan(/^\s*- \[[xX]\] .*$/).each { |line| reasons << "§ 12 ticks a precondition in the guide: #{excerpt(line.strip)}" }
   reasons << "§ 12.1 does not tie P-15 to DDD-05" unless list.match?(/^- \[ \] \*\*P-15\*\* .*DDD-05/)
