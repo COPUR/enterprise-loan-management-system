@@ -2050,10 +2050,19 @@ end
 # approval and go-live blocker as an unchecked precondition, so an operator's
 # production approval cannot miss one. The list is the union of this floor and
 # every P-id that traceability § 7 and § 9.7 record, so a new pending item fails
-# the gate until the guide lists it. Nothing is ticked in the guide.
+# the gate until the guide lists it; a row of either section with another id
+# form must still map to a § 12.1 item, which names the row's approvers.
+# Nothing is ticked in the guide.
 PRODUCTION_PRECONDITIONS = ((1..18).map { |number| format("P-%02d", number) } + %w[K8S-03 MIN-B-FUNDS-HOLD]).freeze
 TRACEABILITY = "docs/architecture/open-finance/REMEDIATION_TRACEABILITY_FFE83796.md".freeze
 PENDING_LIST = "### 12.1 Pending Approvals and Go-Live Blockers".freeze
+TRACE_ID = /\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b/.freeze
+TRACE_APPROVERS = {
+  "the ARB" => /\bARB\b/, "Technology Risk" => /Technology Risk/i, "Information Security" => /Information Security/i,
+  "Data Protection" => /Data Protection/i, "Compliance" => /(?<!§ )\bCompliance\b/, "the product owner" => /product owner/i,
+  "contract governance" => /contract governance/i, "the core-banking owner" => /core-banking owner/i,
+  "the repository owner" => /repository owner/i, "the HLD owner" => /HLD owner/i
+}.freeze
 
 assertion("G-44", "production gate lists every pending approval and go-live blocker") do |reasons|
   gate = guide_section(GUIDE_TEXT, "## 12. Production Gate")
@@ -2069,6 +2078,26 @@ assertion("G-44", "production gate lists every pending approval and go-live bloc
   (PRODUCTION_PRECONDITIONS | recorded).each do |id|
     next if list.match?(/^- \[ \] \*\*#{Regexp.escape(id)}\*\* /)
     reasons << "§ 12.1 does not list #{id} as an unchecked precondition ('- [ ] **#{id}** ...')"
+  end
+  # Every row of section 7 (by its Id) and of section 9.7 (by the ids its Item
+  # cell names, or else by a § 12.1 item that names one of them, as P-15 names
+  # DDD-05) maps to a § 12.1 precondition, whatever its id form, and that
+  # precondition names every approver that the row names.
+  preconditions = list.scan(/^- \[ \] \*\*(\S+)\*\* (.*)$/).to_h
+  rows = pending.to_s.lines.grep(/^\| (?!Id \|)[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+ \|/).map { |line| ["section 7", line, 0, 2] } +
+         blockers.to_s.lines.grep(/^\| (?!Item \|)(?!---)/).map { |line| ["section 9.7", line, 0, 3] }
+  rows.each do |where, line, item_cell, approver_cell|
+    cells = line.strip.split("|").map(&:strip).reject(&:empty?)
+    ids = cells[item_cell].to_s.scan(TRACE_ID).uniq
+    ids = ids.first(1) if where == "section 7"
+    targets = ids & preconditions.keys
+    targets = preconditions.select { |_, text| ids.any? { |id| text.match?(/\b#{Regexp.escape(id)}\b/) } }.keys if targets.empty?
+    next reasons << "traceability #{where} row '#{excerpt(cells[item_cell].to_s)}' (#{ids.join(', ')}) has no unchecked precondition in § 12.1" if targets.empty?
+    TRACE_APPROVERS.select { |_, pattern| cells[approver_cell].to_s.match?(pattern) }.each do |approver, pattern|
+      targets.reject { |id| preconditions[id].match?(pattern) }.each do |id|
+        reasons << "§ 12.1 #{id} does not name #{approver}, an approver that traceability #{where} names for it"
+      end
+    end
   end
   gate.scan(/^\s*- \[[xX]\] .*$/).each { |line| reasons << "§ 12 ticks a precondition in the guide: #{excerpt(line.strip)}" }
   reasons << "§ 12.1 does not tie P-15 to DDD-05" unless list.match?(/^- \[ \] \*\*P-15\*\* .*DDD-05/)
