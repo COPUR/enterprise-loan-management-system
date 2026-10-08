@@ -6,7 +6,7 @@
 #   scopes                                       extra scopes asked only from the realm
 #   linkCustomerId                               set the realm user's customer_id to the scenario subject first
 # Keycloak mode checks every token: customer actors need customer_id = subject, private_key_jwt actors need
-# azp = clientId; otherwise the actor is NOT_RUNNABLE, which fails every gate (only --explore runs ignore it).
+# azp = clientId; otherwise the actor is NOT_RUNNABLE, which fails every gate (--allow-not-runnable only turns that into INCOMPLETE).
 actors:
   banker:
     roles: [banker]

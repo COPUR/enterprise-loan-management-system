@@ -21,7 +21,10 @@ import java.util.Optional;
 import java.util.SortedMap;
 import java.util.stream.Collectors;
 
-/** Entry point: exit 0 when the gate passes, 1 when it fails, 2 on bad usage. */
+/**
+ * Entry point: exit 0 when the gate passes (or is INCOMPLETE under --allow-not-runnable), 1 when it fails, 2 on bad
+ * usage or an invalid catalog.
+ */
 public final class ParityCli {
 
     private ParityCli() {
