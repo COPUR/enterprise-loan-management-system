@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Runs the parity suite inside the cicd-templates ephemeral-env workflow (test-command). Translates the
+# workflow's FBX_* variables into parity-harness arguments:
+#   FBX_MONOLITH_BASE_URL          -> --monolith-url
+#   FBX_BASE_URL_<SERVICE>         -> --service-url svc-<service>=URL (LN_LOAN_LIFECYCLE -> svc-ln-loan-lifecycle)
+#   FBX_OIDC_ISSUER                -> --token-endpoint <issuer>/protocol/openid-connect/token
+#   FBX_ENV_FILE                   -> sourced, so PARITY_SECRET_<CLIENT_ID> / PARITY_PASSWORD_<ACTOR> reach the suite
+#   FBX_RESULTS_DIR                -> --out
+# Extra arguments are passed through (e.g. --context loan --require-all).
+set -euo pipefail
+
+: "${FBX_MONOLITH_BASE_URL:?FBX_MONOLITH_BASE_URL is required}"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+
+if [[ -n "${FBX_ENV_FILE:-}" && -f "${FBX_ENV_FILE}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${FBX_ENV_FILE}"
+  set +a
+fi
+
+args=(--monolith-url "${FBX_MONOLITH_BASE_URL}" --catalog "${root}/regression-parity/catalog"
+      --out "${FBX_RESULTS_DIR:-${root}/build/regression-parity}")
+while IFS='=' read -r name value; do
+  service="svc-$(echo "${name#FBX_BASE_URL_}" | tr '[:upper:]_' '[:lower:]-')"
+  args+=(--service-url "${service}=${value}")
+done < <(env | grep '^FBX_BASE_URL_' | sort)
+if [[ -n "${FBX_OIDC_ISSUER:-}" ]]; then
+  args+=(--token-endpoint "${FBX_OIDC_ISSUER%/}/protocol/openid-connect/token")
+fi
+
+cd "${root}"
+./gradlew --no-daemon -q :regression-parity:parity-harness:installDist
+exec regression-parity/parity-harness/build/install/parity-harness/bin/parity-harness "${args[@]}" "$@"

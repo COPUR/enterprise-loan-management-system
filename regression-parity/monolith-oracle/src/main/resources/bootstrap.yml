@@ -1,0 +1,5 @@
+spring:
+  cloud:
+    # shared-infrastructure brings the Spring Cloud Config bootstrap client; the oracle has no config server
+    config:
+      enabled: false

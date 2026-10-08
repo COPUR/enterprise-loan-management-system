@@ -8,11 +8,23 @@ spring:
     active: local
   jackson:
     time-zone: UTC
+  cloud:
+    # shared-infrastructure brings Spring Cloud Config and Rabbit onto the classpath; the oracle uses neither
+    config:
+      enabled: false
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration
 oracle:
   oidc:
     issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8180/realms/fintechbankx}
     jwk-set-uri: ${OIDC_JWK_SET_URI:${oracle.oidc.issuer-uri}/protocol/openid-connect/certs}
 management:
+  health:
+    # Redis, Rabbit and the like are on the classpath but unused; the oracle is healthy when it serves
+    defaults:
+      enabled: false
+    ping:
+      enabled: true
   endpoints:
     web:
       exposure:

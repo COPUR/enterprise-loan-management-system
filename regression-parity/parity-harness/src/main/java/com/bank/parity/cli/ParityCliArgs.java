@@ -9,12 +9,12 @@ import java.util.Map;
  * token endpoint come in as parameters, everything else has a default.
  */
 public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls, String tokenEndpoint,
-                            boolean localIssuer, int issuerPort, Path catalog, Path out, String context,
+                            boolean localIssuer, int issuerPort, Path issuerKeyFile, Path catalog, Path out, String context,
                             String scenario, String currency, boolean requireAll, String runId) {
 
     public static final String USAGE = """
             parity --monolith-url URL [--service-url SERVICE_ID=URL ...] [--service-urls ID=URL,ID=URL]
-                   [--token-endpoint URL | --local-issuer [--issuer-port N]]
+                   [--token-endpoint URL | --local-issuer [--issuer-port N] [--issuer-key-file PATH]]
                    [--catalog DIR] [--out DIR] [--context CTX] [--scenario ID]
                    [--currency ISO] [--require-all] [--run-id ID]
             """;
@@ -25,6 +25,7 @@ public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls,
         String tokenEndpoint = null;
         boolean localIssuer = false;
         int issuerPort = 0;
+        Path issuerKeyFile = null;
         Path catalog = Path.of("regression-parity/catalog");
         Path out = Path.of("build/regression-parity");
         String context = null;
@@ -47,6 +48,7 @@ public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls,
                 case "--token-endpoint" -> tokenEndpoint = value(argv, ++i, flag);
                 case "--local-issuer" -> localIssuer = true;
                 case "--issuer-port" -> issuerPort = Integer.parseInt(value(argv, ++i, flag));
+                case "--issuer-key-file" -> issuerKeyFile = Path.of(value(argv, ++i, flag));
                 case "--catalog" -> catalog = Path.of(value(argv, ++i, flag));
                 case "--out" -> out = Path.of(value(argv, ++i, flag));
                 case "--context" -> context = value(argv, ++i, flag);
@@ -60,7 +62,7 @@ public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls,
         if (monolith == null) {
             throw new IllegalArgumentException("--monolith-url is required\n" + USAGE);
         }
-        return new ParityCliArgs(monolith, services, tokenEndpoint, localIssuer, issuerPort, catalog, out, context,
+        return new ParityCliArgs(monolith, services, tokenEndpoint, localIssuer, issuerPort, issuerKeyFile, catalog, out, context,
                 scenario, currency, requireAll, runId);
     }
 

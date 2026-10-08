@@ -47,6 +47,18 @@ plugs into the cicd-templates `ephemeral-env.yml` workflow and also runs against
 Keycloak secrets come from `PARITY_SECRET_<CLIENT_ID>`, user passwords from `PARITY_PASSWORD_<ACTOR>`.
 Without Keycloak, `--local-issuer --issuer-port 9999` serves a JWKS at
 `http://127.0.0.1:9999/realms/fintechbankx` and mints realm-shaped tokens; point `OIDC_ISSUER_URI` /
-`OIDC_JWK_SET_URI` of both sides at it.
+`OIDC_JWK_SET_URI` of both sides at it. Services that call each other (loan to customer) get
+client-credentials tokens from its `/protocol/openid-connect/token` (set `OIDC_TOKEN_URI`); their `aud`
+lists every `--service-url` id. `--issuer-key-file PATH` keeps the signing key between runs, so services
+that cached the JWKS keep accepting tokens.
+
+The monolith side is `regression-parity/monolith-oracle` (`./gradlew :regression-parity:monolith-oracle:installDist`,
+then `build/install/monolith-oracle/bin/monolith-oracle` with `ORACLE_PORT`, `OIDC_ISSUER_URI`).
+
+### In the ephemeral environment
+
+`regression-parity/scripts/compare-monolith.sh` is the `test-command` for the cicd-templates
+`ephemeral-env.yml` workflow: it maps `FBX_MONOLITH_BASE_URL`, `FBX_BASE_URL_<SERVICE>`, `FBX_OIDC_ISSUER`,
+`FBX_ENV_FILE` and `FBX_RESULTS_DIR` to the arguments above and passes extra arguments through.
 
 Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = gate passed, 1 = failed.

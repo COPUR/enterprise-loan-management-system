@@ -42,7 +42,8 @@ public final class ParityCli {
         LocalJwtIssuer issuer = null;
         TokenProvider tokens;
         if (args.localIssuer()) {
-            issuer = LocalJwtIssuer.start(catalog.actors(), args.issuerPort());
+            issuer = LocalJwtIssuer.start(catalog.actors(), args.issuerPort(), args.issuerKeyFile(),
+                    List.copyOf(args.serviceUrls().keySet()));
             out.println("local issuer " + issuer.issuerUri());
             tokens = issuer;
         } else if (args.tokenEndpoint() != null) {

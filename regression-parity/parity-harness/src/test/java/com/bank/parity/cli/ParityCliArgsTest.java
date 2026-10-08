@@ -40,6 +40,7 @@ class ParityCliArgsTest {
 
         assertThat(args.currency()).isEqualTo("USD");
         assertThat(args.localIssuer()).isTrue();
+        assertThat(args.issuerKeyFile()).isNull();
         assertThatThrownBy(() -> ParityCliArgs.parse(new String[] {"--out", "x"}))
                 .hasMessageContaining("--monolith-url");
     }
@@ -50,6 +51,15 @@ class ParityCliArgsTest {
                 "--service-urls", "a=http://a:1,b=http://b:2"});
 
         assertThat(args.serviceUrls()).containsEntry("a", "http://a:1").containsEntry("b", "http://b:2");
+    }
+
+    @Test
+    void localIssuerCanKeepItsKeyInAFile() {
+        ParityCliArgs args = ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--local-issuer",
+                "--issuer-port", "18180", "--issuer-key-file", "build/issuer-key.json"});
+
+        assertThat(args.issuerPort()).isEqualTo(18180);
+        assertThat(args.issuerKeyFile()).isEqualTo(Path.of("build/issuer-key.json"));
     }
 
     @Test

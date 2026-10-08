@@ -8,8 +8,12 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -34,7 +38,9 @@ class LocalJwtIssuerTest {
         return new ActorRegistry(Map.of(
                 "banker", new Actor("banker", List.of("banker"), "banker-1", null, "fintechbankx-web", false),
                 "customer", new Actor("customer", List.of("customer"), null, "customerId", "fintechbankx-web", false),
-                "anonymous", new Actor("anonymous", List.of(), null, null, null, true)));
+                "anonymous", new Actor("anonymous", List.of(), null, null, null, true),
+                "svc_loan", new Actor("svc_loan", List.of("service"), "service-account-svc-ln-loan-lifecycle", null,
+                        "svc-ln-loan-lifecycle", false)));
     }
 
     @Test
@@ -85,5 +91,57 @@ class LocalJwtIssuerTest {
 
         assertThat(doc.get("issuer").asText()).isEqualTo(issuer.issuerUri());
         assertThat(doc.get("jwks_uri").asText()).isEqualTo(issuer.jwksUri());
+    }
+
+    @Test
+    void tokenEndpointIssuesClientCredentialsTokensForTheServicesAudiences() throws Exception {
+        issuer = LocalJwtIssuer.start(actors(), 0, null, List.of("svc-cus-profile-kyc", "svc-rsk-decisioning"));
+
+        String basic = Base64.getEncoder().encodeToString("svc-ln-loan-lifecycle:any-secret".getBytes());
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(issuer.issuerUri() + "/protocol/openid-connect/token"))
+                        .header("Authorization", "Basic " + basic)
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString("grant_type=client_credentials")).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = mapper.readTree(response.body());
+        assertThat(body.get("token_type").asText()).isEqualTo("Bearer");
+        assertThat(body.get("expires_in").asInt()).isPositive();
+        SignedJWT jwt = SignedJWT.parse(body.get("access_token").asText());
+        assertThat(jwt.getJWTClaimsSet().getAudience()).contains("svc-cus-profile-kyc", "svc-rsk-decisioning");
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("azp")).isEqualTo("svc-ln-loan-lifecycle");
+        assertThat(jwt.getJWTClaimsSet().getSubject()).isEqualTo("service-account-svc-ln-loan-lifecycle");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> realmAccess = (Map<String, Object>) jwt.getJWTClaimsSet().getClaim("realm_access");
+        assertThat(realmAccess.get("roles")).isEqualTo(List.of("service"));
+    }
+
+    @Test
+    void tokenEndpointRejectsOtherGrants() throws Exception {
+        issuer = LocalJwtIssuer.start(actors(), 0, null, List.of());
+
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(issuer.issuerUri() + "/protocol/openid-connect/token"))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString("grant_type=password&client_id=x")).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void keyFileKeepsTheSigningKeyAcrossRestarts(@TempDir Path dir) throws Exception {
+        Path keyFile = dir.resolve("issuer-key.json");
+        issuer = LocalJwtIssuer.start(actors(), 0, keyFile, List.of());
+        String first = SignedJWT.parse(issuer.tokenFor("banker", Map.of(), "svc").orElseThrow()).getHeader().getKeyID();
+        issuer.close();
+
+        issuer = LocalJwtIssuer.start(actors(), 0, keyFile, List.of());
+        String second = SignedJWT.parse(issuer.tokenFor("banker", Map.of(), "svc").orElseThrow()).getHeader().getKeyID();
+
+        assertThat(Files.exists(keyFile)).isTrue();
+        assertThat(second).isEqualTo(first);
     }
 }
