@@ -5,9 +5,9 @@
 // scans only com.enterprise.openfinance.paymentinitiation, so the
 // read-side and consent capabilities are served by no app today.
 // This module boots the monolith's own controllers, application
-// services and in-memory adapters for seven capabilities (atmdata,
+// services and in-memory adapters for eight capabilities (atmdata,
 // productcatalog, bankingmetadata, accountinformation,
-// corporatetreasury, payeeverification, consent) so the parity
+// corporatetreasury, payeeverification, consent, requesttopay) so the parity
 // harness can call them over HTTP. It adds only the Boot entry
 // point, a local resource-server security layer and two wiring
 // fixes (see OpenFinanceOracleApplication). No monolith code changes.

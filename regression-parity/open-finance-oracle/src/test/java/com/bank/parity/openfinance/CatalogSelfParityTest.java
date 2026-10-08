@@ -56,6 +56,44 @@ class CatalogSelfParityTest {
         }
     }
 
+    /**
+     * Request to pay (LP-10, context {@code requesttopay}): the same proof for the monolith's PayRequestController.
+     * Every LP-10 mapping scenario (S01..S04) and every accepted difference the API can show (D01..D10, D13) has
+     * a scenario.
+     */
+    @Test
+    void theRequestToPayMonolithMatchesItselfOnEveryScenario() {
+        try (OpenFinanceOracleFixture fixture = new OpenFinanceOracleFixture()) {
+            ConfigurableApplicationContext copy = fixture.startOracle();
+            try {
+                ParityRun.Catalog catalog = ParityRun.Catalog.load(OpenFinanceOracleFixture.CATALOG);
+                HttpTarget left = new HttpTarget("monolith", catalog.monolithRoutes(),
+                        Map.of("monolith-of", fixture.baseUrl), fixture.issuer);
+                HttpTarget right = new HttpTarget("monolith-copy", catalog.monolithRoutes(),
+                        Map.of("monolith-of", OpenFinanceOracleFixture.baseUrl(copy)), fixture.issuer);
+                List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),
+                        "requesttopay", null);
+
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "rtp-self-parity"))
+                        .run(scenarios, left, right, r -> { });
+                ParityReport.of(results, "rtp-self-parity").write(Path.of("build/self-parity-rtp"));
+
+                assertThat(results).extracting(ScenarioResult::scenarioId).containsExactlyInAnyOrder(
+                        "LP-10-S01", "LP-10-S02", "LP-10-S03", "LP-10-S04", "LP-10-D01", "LP-10-D02", "LP-10-D03",
+                        "LP-10-D04", "LP-10-D05", "LP-10-D06", "LP-10-D07", "LP-10-D08", "LP-10-D09", "LP-10-D10",
+                        "LP-10-D13");
+                assertThat(results).extracting(ScenarioResult::alignmentRow).containsOnly("LP-10");
+                assertThat(results)
+                        .filteredOn(r -> r.verdict() != Verdict.MATCH)
+                        .as("see build/self-parity-rtp/parity-report.md")
+                        .extracting(r -> r.scenarioId() + " " + r.verdict() + " " + r.note())
+                        .isEmpty();
+            } finally {
+                copy.close();
+            }
+        }
+    }
+
     @Test
     void everyRowCoversHappyPathValidationAuthzAndNotFound() {
         List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),

@@ -7,7 +7,7 @@ spring:
     time-zone: UTC
   autoconfigure:
     # open-finance-infrastructure puts JPA/Flyway/PostgreSQL, Redis, MongoDB and OpenTelemetry on the classpath;
-    # none of the seven capabilities the oracle serves uses them (all their adapters are in-memory).
+    # none of the eight capabilities the oracle serves uses them (all their adapters are in-memory).
     exclude:
       - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
       - org.springframework.boot.jdbc.autoconfigure.DataSourceInitializationAutoConfiguration

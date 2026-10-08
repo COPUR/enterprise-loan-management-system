@@ -84,3 +84,33 @@ actors:
     subjectVariable: runId
     clientId: TPP-001
     dpop: true
+  # Request to pay (LP-10, open-finance-oracle as monolith-of; svc-pay-request-to-pay as service). The service
+  # wants a DPoP-bound TPP token with aud = svc-pay-request-to-pay and scope payments (LP-10-D01, D02, D05);
+  # the monolith takes the TPP from x-fapi-financial-id, which the routes set to the actor's azp.
+  rtp_tpp:
+    roles: [tpp]
+    subject: service-account-tpp-001
+    clientId: TPP-001
+    dpop: true
+    scopes: [payments]
+  # Another TPP, for reads and decisions on TPP-001's pay requests (LP-10-D04)
+  rtp_tpp_other:
+    roles: [tpp]
+    subject: service-account-tpp-002
+    clientId: TPP-002
+    dpop: true
+    scopes: [payments]
+  # TPP-001 without the payments scope (LP-10-D02)
+  rtp_tpp_no_scope:
+    roles: [tpp]
+    subject: service-account-tpp-001
+    clientId: TPP-001
+    dpop: true
+    scopes: [read_accounts]
+  # A first-party channel client with the scope: not a TPP (LP-10-D02)
+  rtp_channel:
+    roles: [customer]
+    subject: CUST-12345678
+    clientId: fintechbankx-mobile
+    dpop: true
+    scopes: [payments]

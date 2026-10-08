@@ -263,3 +263,55 @@ operations:
     authScheme: dpop
     headers:
       X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  # ---- request to pay (LP-10): the same TPP paths on both sides (monolith PayRequestController). The route
+  # sends X-Idempotency-Key on both sides: the service requires it (LP-10-D06), the monolith ignores it.
+  rtp.create:
+    service: svc-pay-request-to-pay
+    method: POST
+    path: /open-finance/v1/par
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      X-Idempotency-Key: ${runId}-${scenarioId}-${stepId}
+  rtp.status:
+    service: svc-pay-request-to-pay
+    method: GET
+    path: /open-finance/v1/payment-consents/${consentId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  rtp.status.bearer:
+    service: svc-pay-request-to-pay
+    method: GET
+    path: /open-finance/v1/payment-consents/${consentId}
+    authScheme: bearer   # deliberately the wrong scheme
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  rtp.accept:
+    service: svc-pay-request-to-pay
+    method: POST
+    path: /open-finance/v1/payment-consents/${consentId}/accept
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  rtp.reject:
+    service: svc-pay-request-to-pay
+    method: POST
+    path: /open-finance/v1/payment-consents/${consentId}/reject
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  # the extraction seed's internal prefix, served by neither side's controller (LP-10-D13)
+  rtp.internal-prefix:
+    service: svc-pay-request-to-pay
+    method: GET
+    path: /api/v1/pay-requests/${consentId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001

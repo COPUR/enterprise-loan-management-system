@@ -913,3 +913,239 @@ differences:
       serviceValues:
         "$.Data.Balance[*].Amount.Amount": ['"15000.00"', '"14250.35"']
         "$headers.X-OF-Entitlement": ["FULL"]
+
+  # ---------------------------------------------------------------- request to pay (LP-10), proposed by the owning squad
+
+  - id: INT-RTP-PAYMENTS-SCOPE-403
+    description: >-
+      A token without scope payments, or from a first-party channel, is refused (the monolith accepted any token).
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D02 (d6049d7); ADR-030 open question 2"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D02"]
+      tags: [authz]
+      steps:
+        - "LP-10-D02/no-payments-scope"
+        - "LP-10-D02/channel-client"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "403"
+
+  - id: INT-RTP-TPP-FROM-TOKEN-403
+    description: >-
+      The TPP comes from the token; an x-fapi-financial-id naming another TPP is refused (the monolith trusted the header).
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D03 (d6049d7); platform security contract"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D03"]
+      tags: [authz]
+      steps:
+        - "LP-10-D03/header-other-tpp"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "403"
+
+  - id: INT-RTP-OTHER-TPP-403
+    description: >-
+      Another TPP's pay request is forbidden, not a 400 INVALID_REQUEST.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D04 (d6049d7); ADR-030"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D04"]
+      tags: [authz]
+      steps:
+        - "LP-10-D04/other-reads"
+        - "LP-10-D04/other-accepts"
+        - "LP-10-D04/other-rejects"
+      kinds: ["STATUS"]
+      monolithStatus: "400"
+      serviceStatus: "403"
+
+  - id: INT-RTP-DPOP-BEARER-401
+    description: >-
+      Bearer on a TPP path is refused; DPoP is required (the monolith accepted either scheme).
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D05 (d6049d7); platform DPoP contract"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D05"]
+      tags: [authz]
+      steps:
+        - "LP-10-D05/bearer"
+      kinds: ["STATUS"]
+      monolithStatus: "200"
+      serviceStatus: "401"
+
+  - id: INT-RTP-DPOP-NO-PROOF-401
+    description: >-
+      A blank DPoP proof is 401 with a DPoP challenge; the monolith crashed with 500.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D05 (d6049d7); platform DPoP contract"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D05"]
+      tags: [authz]
+      steps:
+        - "LP-10-D05/no-proof"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "401"
+
+  - id: INT-RTP-IDEMPOTENCY-CONFLICT-409
+    description: >-
+      Reusing an X-Idempotency-Key with another payload is 409 IDEMPOTENCY_KEY_REUSED (the monolith created another pay request).
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D06 (d6049d7); contracts skill, idempotent mutations"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D06"]
+      tags: [validation]
+      steps:
+        - "LP-10-D06/same-key-other-payload"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "409"
+
+  - id: INT-RTP-IDEMPOTENCY-KEY-REQUIRED-400
+    description: >-
+      X-Idempotency-Key is required on create.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D06 (d6049d7); contracts skill, idempotent mutations"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D06"]
+      tags: [validation]
+      steps:
+        - "LP-10-D06/no-key"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-RTP-PSU-ID-400
+    description: >-
+      Data.PsuId must be an opaque reference (letters, digits, hyphens); an e-mail address is 400 INVALID_REQUEST.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D07 (d6049d7); ADR-030; data classification of debtorId"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D07"]
+      tags: [validation]
+      steps:
+        - "LP-10-D07/email-psu-id"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-RTP-INTERACTION-ID-400
+    description: >-
+      X-FAPI-Interaction-ID must be a safe token (it becomes the event correlationId and a log field).
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D08 (d6049d7); event correlation and log safety"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D08"]
+      tags: [validation]
+      steps:
+        - "LP-10-D08/spaces-in-interaction-id"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-RTP-AMOUNT-400
+    description: >-
+      The amount needs an ISO 4217 currency and no more decimals than its minor unit (AED 500.105 and XYZ are 400).
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D09 (d6049d7); Money value object, ADR-021 data rules"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D09"]
+      tags: [money]
+      steps:
+        - "LP-10-D09/more-decimals-than-minor-unit"
+        - "LP-10-D09/not-iso-currency"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-RTP-REPEAT-ACCEPT-201
+    description: >-
+      Repeating the same accept returns the current state (201) and publishes nothing; the monolith answered 400 REQUEST_FINALIZED.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D10 (d6049d7); ADR-030, safe retries"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D10"]
+      tags: [validation]
+      steps:
+        - "LP-10-D10/accept-again"
+      kinds: ["STATUS"]
+      monolithStatus: "400"
+      serviceStatus: "201"
+
+  - id: INT-RTP-REPEAT-REJECT-200
+    description: >-
+      Repeating a reject returns the current state (200) and publishes nothing; the monolith answered 400 REQUEST_FINALIZED.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D10 (d6049d7); ADR-030, safe retries"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D10"]
+      tags: [validation]
+      steps:
+        - "LP-10-D10/reject-again"
+      kinds: ["STATUS"]
+      monolithStatus: "400"
+      serviceStatus: "200"
+
+  - id: INT-RTP-DENY-BY-DEFAULT-403
+    description: >-
+      The old /api/v1 prefix is denied (403) instead of 404 (deny by default).
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D13 (d6049d7); deny-by-default security"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D13"]
+      tags: [not-found]
+      steps:
+        - "LP-10-D13/internal-prefix"
+      kinds: ["STATUS"]
+      monolithStatus: "404"
+      serviceStatus: "403"
+
+  - id: INT-RTP-IDEMPOTENT-REPLAY
+    description: >-
+      The same X-Idempotency-Key and payload replays the first pay request; the monolith created a new one.
+      Pinned to the first request's id.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D06 (d6049d7); contracts skill, idempotent mutations"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-D06"]
+      kinds: ["VALUE"]
+      paths: ["$.Data.ConsentId", "$.Links.Self"]
+      stepValues:
+        "LP-10-D06/same-key-same-payload":
+          "$.Data.ConsentId": ["\"${consentId}\""]
+          "$.Links.Self": ["\"/open-finance/v1/payment-consents/${consentId}\""]
+
+  - id: INT-RTP-STATUS-READ-AFTER-DECISION
+    description: >-
+      A status read after a decision shows the decision. The monolith's 60 s status cache is not refreshed by
+      accept or reject, so it still answered AwaitingAuthorisation; the deciding replica refreshes at once.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D13 (d6049d7); ADR-021 own database"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-10-S03", "LP-10-S04"]
+      kinds: ["VALUE", "TYPE"]
+      paths: ["$.Data.Status", "$.Data.PaymentId"]
+      stepValues:
+        "LP-10-S03/status-after":
+          "$.Data.Status": ["\"Consumed\""]
+          "$.Data.PaymentId": ["\"PAY-RTP-S03\""]
+        "LP-10-S04/status-after":
+          "$.Data.Status": ["\"Rejected\""]
+          "$.Data.PaymentId": ["null"]
