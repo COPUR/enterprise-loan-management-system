@@ -18,16 +18,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
- * Tokens from the real Keycloak realm. Each actor maps to a confidential client
- * ({@code client_credentials}, secret in env {@code PARITY_SECRET_<CLIENT_ID>}) or, when the env
- * {@code PARITY_PASSWORD_<ACTOR>} is set, to a realm user with the actor's name ({@code password} grant
- * through {@code clientId}). Tokens are cached per actor; audiences come from the realm's Audience mappers.
- * Actors whose subject must be a scenario variable cannot be served by a fixed realm, so they are not
- * runnable here (the runner reports those scenarios as not runnable).
+ * Tokens from the real Keycloak realm, with the names the ephemeral-env workflow writes to FBX_ENV_FILE.
+ * Service actors (realm role {@code service}) use {@code client_credentials} with their own client and
+ * {@code PARITY_SECRET_<CLIENT_ID>}. User actors use the {@code password} grant through the
+ * {@code parity-suite} client ({@code PARITY_SECRET_PARITY_SUITE}) as realm user
+ * {@code PARITY_USERNAME_<ACTOR>} (default: the actor name) with {@code PARITY_PASSWORD_<ACTOR>}; a user
+ * actor without a password has no realm user and is not runnable. Tokens are cached per actor; audiences
+ * come from the realm's Audience mappers. Actors whose subject must be a scenario variable cannot be served
+ * by a fixed realm either.
  */
 public final class KeycloakTokenProvider implements TokenProvider {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    static final String USER_CLIENT_ID = "parity-suite";
 
     private final String tokenEndpoint;
     private final ActorRegistry actors;
@@ -50,23 +53,30 @@ public final class KeycloakTokenProvider implements TokenProvider {
         if (actor.subjectVariable() != null) {
             throw new UnsupportedActorException("actor " + actorName + " needs a per-scenario subject");
         }
-        return Optional.of(cache.computeIfAbsent(actorName, n -> fetch(actor)));
+        boolean service = actor.roles().contains("service");
+        String password = env.apply("PARITY_PASSWORD_" + envKey(actor.name()));
+        if (!service && password == null) {
+            throw new UnsupportedActorException("actor " + actorName + " has no realm user (PARITY_PASSWORD_"
+                    + envKey(actor.name()) + " not set)");
+        }
+        return Optional.of(cache.computeIfAbsent(actorName, n -> fetch(actor, service, password)));
     }
 
-    private String fetch(Actor actor) {
+    private String fetch(Actor actor, boolean service, String password) {
         Map<String, String> form = new LinkedHashMap<>();
-        String password = env.apply("PARITY_PASSWORD_" + envKey(actor.name()));
-        String secret = env.apply("PARITY_SECRET_" + envKey(actor.clientId()));
-        form.put("client_id", actor.clientId());
+        String clientId = service ? actor.clientId() : USER_CLIENT_ID;
+        String secret = env.apply("PARITY_SECRET_" + envKey(clientId));
+        form.put("client_id", clientId);
         if (secret != null) {
             form.put("client_secret", secret);
         }
-        if (password != null) {
-            form.put("grant_type", "password");
-            form.put("username", actor.subject() != null ? actor.subject() : actor.name());
-            form.put("password", password);
-        } else {
+        if (service) {
             form.put("grant_type", "client_credentials");
+        } else {
+            String username = env.apply("PARITY_USERNAME_" + envKey(actor.name()));
+            form.put("grant_type", "password");
+            form.put("username", username != null ? username : actor.name());
+            form.put("password", password);
         }
         StringJoiner body = new StringJoiner("&");
         form.forEach((k, v) -> body.add(URLEncoder.encode(k, StandardCharsets.UTF_8) + "="
