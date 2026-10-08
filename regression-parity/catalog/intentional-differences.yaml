@@ -619,22 +619,6 @@ differences:
       monolithStatus: "400"
       serviceStatus: "200"
 
-  - id: INT-OF-PRODUCTS-FILTER-UNVALIDATED
-    description: >-
-      Filter characters are not validated; an unknown value matches nothing (200, empty list) where the monolith
-      answered 400. Open question to the user in the mapping.
-    owner: open finance squad
-    decision: svc-of-open-products-catalog mapping, section 3 (Filter characters)
-    approval: {state: pending_decision}
-    match:
-      operations: [of.product.list]
-      tags: [products-filter-unvalidated]
-      scenarios: [OF-PRD-04]
-      steps: [OF-PRD-04/semicolon]
-      kinds: [STATUS]
-      monolithStatus: "400"
-      serviceStatus: "200"
-
   - id: INT-OF-TPP-FROM-TOKEN
     description: >-
       The TPP comes from the token (azp), not from x-fapi-financial-id, so a request without that header but with
@@ -734,19 +718,26 @@ differences:
 
   - id: INT-OF-MISSING-INPUT-400
     description: >-
-      A missing required header (X-FAPI-Interaction-ID) or a missing required body field (Data.Name) gets
-      400 Invalid request, as the published contracts declare; the monolith's catch-all handlers answered 500.
+      A missing required header (X-FAPI-Interaction-ID, X-Consent-ID) or a missing or blank required body field
+      (Data.Name, customerId, revoke reason) gets 400 Invalid request, as the published contracts declare; the
+      monolith's catch-all handlers answered 500. The X-Consent-ID and consent-validation steps (OF-AIS-03,
+      OF-META-03, OF-BFD-04, OF-CON-04, OF-CON-05) apply once the services' fixes land; until then those
+      services still answer 500 like the monolith.
     owner: open finance squad
     decision: >-
       Published OpenAPI of svc-of-atm-directory (atm-directory-service.yaml), svc-of-open-products-catalog
       (open-products-service.yaml) and svc-of-payee-verification (confirmation-of-payee-service.yaml): the
-      header and body fields are required and the error response is 400
+      header and body fields are required and the error response is 400; the open finance squad's answer to
+      the 2026-10-08 run extends it to X-Consent-ID and consent validation (PFD, metadata, BFD, consent)
     approval: {state: proposed}
     match:
-      operations: [of.atm.list, of.product.list, of.cop.confirm]
+      operations: [of.atm.list, of.product.list, of.cop.confirm, of.ais.accounts, of.meta.parties, of.bfd.accounts,
+                   of.consent.create, of.consent.revoke]
       tags: [validation]
-      scenarios: [OF-ATM-04, OF-PRD-06, OF-COP-03]
-      steps: [OF-ATM-04/no-interaction-id, OF-PRD-06/no-interaction-id, OF-COP-03/no-name]
+      scenarios: [OF-ATM-04, OF-PRD-06, OF-COP-03, OF-AIS-03, OF-META-03, OF-BFD-04, OF-CON-04, OF-CON-05]
+      steps: [OF-ATM-04/no-interaction-id, OF-PRD-06/no-interaction-id, OF-COP-03/no-name,
+              OF-AIS-03/no-consent-header, OF-META-03/no-consent-header, OF-BFD-04/no-consent-header,
+              OF-CON-04/no-customer, OF-CON-05/blank-reason]
       kinds: [STATUS]
       monolithStatus: "500"
       serviceStatus: "400"
@@ -768,3 +759,57 @@ differences:
       kinds: [STATUS]
       monolithStatus: "500"
       serviceStatus: "401"
+
+  - id: INT-OF-CONSENT-TPP-ISOLATION-404
+    description: >-
+      A TPP reads only consents it created (token azp equals the consent's TPP); another TPP gets 404 instead of
+      200, so the id's existence is not disclosed (FAPI consent isolation). The monolith let any TPP read any
+      consent by id.
+    owner: Open finance squad
+    decision: openfinance/decisions.md (decision 11)
+    approval: {state: proposed}
+    match:
+      operations: [of.consent.get]
+      tags: [consent-ownership]
+      scenarios: [OF-CON-08]
+      steps: [OF-CON-08/other-tpp-reads]
+      kinds: [STATUS]
+      monolithStatus: "200"
+      serviceStatus: "404"
+
+  - id: INT-OF-CONSENT-ACCOUNT-IDS-ADDITIVE
+    description: >-
+      Consent responses gain accountIds, the accounts the PSU selects at authorization; the value is [] before
+      authorization. Additive, nothing removed or renamed.
+    owner: Open finance squad
+    decision: openfinance/decisions.md (decision 12)
+    approval: {state: proposed}
+    match:
+      operations: [of.consent.create, of.consent.get, of.consent.authorize, of.consent.revoke, of.consent.list]
+      scenarios: [OF-CON-01, OF-CON-02, OF-CON-03, OF-CON-05, OF-CON-08]
+      steps: [OF-CON-01/create, OF-CON-01/get-pending, OF-CON-01/authorize, OF-CON-01/get-authorized,
+              OF-CON-02/create, OF-CON-02/revoke, OF-CON-03/create, OF-CON-03/list, OF-CON-05/create,
+              OF-CON-08/create]
+      kinds: [ADDED_IN_SERVICE]
+      paths: ["$.accountIds", "$[*].accountIds"]
+      serviceValues: {"$.accountIds": ["[]"], "$[*].accountIds": ["[]"]}
+
+  - id: INT-OF-BFD-ENTITLEMENT-FROM-SCOPES
+    description: >-
+      Corporate entitlement is derived from the consent's scopes (ReadBalances gives FULL) instead of being
+      stored, so the monolith's RESTRICTED consent, which grants ReadBalances, now reads unmasked balances with
+      X-OF-Entitlement FULL. Masked balances are not reachable until consent-auth issues a restricting scope.
+    owner: Open finance squad
+    decision: >-
+      openfinance/decisions.md (decision 4, still open; default: derived from scopes);
+      svc-of-business-financial-data mapping, behaviour changes at 585b736
+    approval: {state: pending_decision}
+    match:
+      operations: [of.bfd.balances]
+      scenarios: [OF-BFD-02]
+      steps: [OF-BFD-02/balances-restricted]
+      kinds: [VALUE]
+      paths: ["$.Data.Balance[*].Amount.Amount", "$headers.X-OF-Entitlement"]
+      serviceValues:
+        "$.Data.Balance[*].Amount.Amount": ['"15000.00"', '"14250.35"']
+        "$headers.X-OF-Entitlement": ["FULL"]
