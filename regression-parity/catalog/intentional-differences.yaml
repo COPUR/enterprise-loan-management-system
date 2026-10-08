@@ -572,9 +572,9 @@ differences:
         "$.ruleSetVersion": ["\"rsk-policy-v2\""]
 
   # ---- open finance (svc-of-*), appended for the OF-01..OF-07 scenarios in scenarios/openfinance.yaml.
-  # Scenario and step ids come from the open-finance-oracle self-parity run (no services run yet): each rule
-  # lists the scenarios that carry its tag or exercise its operation. Service values are pinned only where the
-  # mapping fixes them.
+  # Scenario and step ids are the ones each rule matched in the 2026-10-08 run against the seven svc-of-* PR
+  # heads (/mnt/project-files/regression/runs/2026-10-08-openfinance/). Service values are pinned where the
+  # answer is fixed.
 
   - id: INT-OF-ATM-CURRENCY
     description: >-
@@ -588,6 +588,7 @@ differences:
       steps: [OF-ATM-01/all, OF-ATM-02/radius-1km, OF-ATM-02/default-radius]
       kinds: [ADDED_IN_SERVICE]
       paths: ["$.Data.ATM[*].Currency"]
+      serviceValues: {"$.Data.ATM[*].Currency": ['"AED"']}
 
   - id: INT-OF-ATM-ABSOLUTE-SELF
     description: >-
@@ -730,3 +731,40 @@ differences:
       kinds: [STATUS]
       monolithStatus: "200"
       serviceStatus: "409"
+
+  - id: INT-OF-MISSING-INPUT-400
+    description: >-
+      A missing required header (X-FAPI-Interaction-ID) or a missing required body field (Data.Name) gets
+      400 Invalid request, as the published contracts declare; the monolith's catch-all handlers answered 500.
+    owner: open finance squad
+    decision: >-
+      Published OpenAPI of svc-of-atm-directory (atm-directory-service.yaml), svc-of-open-products-catalog
+      (open-products-service.yaml) and svc-of-payee-verification (confirmation-of-payee-service.yaml): the
+      header and body fields are required and the error response is 400
+    approval: {state: proposed}
+    match:
+      operations: [of.atm.list, of.product.list, of.cop.confirm]
+      tags: [validation]
+      scenarios: [OF-ATM-04, OF-PRD-06, OF-COP-03]
+      steps: [OF-ATM-04/no-interaction-id, OF-PRD-06/no-interaction-id, OF-COP-03/no-name]
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "400"
+
+  - id: INT-OF-MISSING-DPOP-PROOF-401
+    description: >-
+      A data API call without a DPoP proof is refused with 401; the monolith only checked that the header was
+      present and crashed with 500 when it was not.
+    owner: open finance squad
+    decision: >-
+      svc-of-personal-financial-data mapping, section 3 (Tokens: DPoP proofs must match cnf.jkt), and its
+      published OpenAPI (DPoP header required, 401)
+    approval: {state: proposed}
+    match:
+      operations: [of.ais.accounts]
+      tags: [validation]
+      scenarios: [OF-AIS-03]
+      steps: [OF-AIS-03/no-dpop-header]
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "401"

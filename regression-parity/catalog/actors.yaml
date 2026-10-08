@@ -4,23 +4,23 @@ actors:
   banker:
     roles: [banker]
     subject: parity-banker
-    clientId: fintechbankx-web
+    clientId: fintechbankx-staff-web
   admin:
     roles: [admin]
     subject: parity-admin
-    clientId: fintechbankx-web
+    clientId: fintechbankx-staff-web
   loan_officer:
     roles: [loan_officer]
     subject: parity-loan-officer
-    clientId: fintechbankx-web
+    clientId: fintechbankx-staff-web
   compliance_officer:
     roles: [compliance_officer]
     subject: parity-compliance-officer
-    clientId: fintechbankx-web
+    clientId: fintechbankx-staff-web
   auditor:
     roles: [auditor]
     subject: parity-auditor
-    clientId: fintechbankx-web
+    clientId: fintechbankx-staff-web
   # Seed customer known to the monolith's loan credit and payment mocks
   customer:
     roles: [customer]
