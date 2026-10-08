@@ -1,0 +1,67 @@
+// =================================================================
+// OPEN FINANCE ORACLE
+// =================================================================
+// The monolith's open-finance bootJar (OpenFinanceProviderApplication)
+// scans only com.enterprise.openfinance.paymentinitiation, so the
+// read-side and consent capabilities are served by no app today.
+// This module boots the monolith's own controllers, application
+// services and in-memory adapters for seven capabilities (atmdata,
+// productcatalog, bankingmetadata, accountinformation,
+// corporatetreasury, payeeverification, consent) so the parity
+// harness can call them over HTTP. It adds only the Boot entry
+// point, a local resource-server security layer and two wiring
+// fixes (see OpenFinanceOracleApplication). No monolith code changes.
+//
+// Versions: the same Spring Boot 4.0.7 / Spring Framework 7.0.8 /
+// Spring Security 7.0.6 set that open-finance-infrastructure
+// compiles and runs against (its build.gradle resolutionStrategy).
+// =================================================================
+
+apply plugin: 'application'
+
+description = 'Open finance oracle - boots the monolith open finance capabilities for parity runs'
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.springframework') {
+            details.useVersion '7.0.8'
+            details.because 'Same Spring Framework as open-finance-infrastructure'
+        }
+        if (details.requested.group == 'org.springframework.security' &&
+                details.requested.name != 'spring-security-rsa') {
+            details.useVersion '7.0.6'
+            details.because 'Same Spring Security as open-finance-infrastructure'
+        }
+    }
+}
+
+dependencies {
+    implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:4.0.7')
+
+    // The monolith's open finance code, with its own runtime classpath
+    implementation project(':open-finance-context:open-finance-infrastructure')
+
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // Plain JUnit + the harness's LocalJwtIssuer, as in monolith-oracle (no spring-test: the root build pins
+    // JUnit 5.10 for every module but open-finance-infrastructure, and Spring Framework 7's test stack wants 6)
+    testImplementation project(':regression-parity:parity-harness')
+    testImplementation libs.junit.jupiter
+    testImplementation libs.assertj.core
+}
+
+application {
+    mainClass = 'com.bank.parity.openfinance.OpenFinanceOracleApplication'
+    applicationDefaultJvmArgs = ['-Duser.timezone=UTC']
+}
+
+test {
+    systemProperty 'user.timezone', 'UTC'
+    // Each test class shares one oracle; in-memory caches make call order matter (X-OF-Cache HIT/MISS).
+    systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
+    inputs.dir(rootProject.file('regression-parity/catalog'))
+}

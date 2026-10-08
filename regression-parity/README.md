@@ -10,6 +10,8 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
 | Path | What it is |
 |---|---|
 | `parity-harness/` | The runner: plain Java, no Spring, built test-first. CLI `com.bank.parity.cli.ParityCli`. |
+| `monolith-oracle/` | Boots the monolith's loan, customer, payment, risk and compliance code (Spring Boot 3.3). |
+| `open-finance-oracle/` | Boots the monolith's open finance capabilities (atm data, product catalog, banking metadata, account information, corporate treasury, payee verification, consent) on their in-memory adapters (Spring Boot 4.0.7 / Spring Framework 7, like `open-finance-infrastructure`). |
 | `catalog/scenarios/*.yaml` | Scenarios, one file per context. Each one is keyed to a row of `docs/alignment/monolith-to-repo-alignment.csv` in the enterprise-architecture repo. |
 | `catalog/routes/monolith.yaml`, `catalog/routes/services.yaml` | How each neutral operation (`loan.create`, ...) is called on each side: service id, method, path, field renames, defaults such as `currency`. |
 | `catalog/actors.yaml` | Callers (banker, customer, service clients...) with realm roles, `sub` and `azp`. |
@@ -57,6 +59,15 @@ then `build/install/monolith-oracle/bin/monolith-oracle` with `ORACLE_PORT`, `OI
 `Dockerfile` packages that distribution as the image the ephemeral-env workflow takes as `monolith-image`.
 Both sides name a customer by the `customer_id` claim when present (Keycloak's `sub` is a UUID), else `sub`;
 the local issuer puts `customer_id` on tokens of actors with the `customer` role.
+
+The open finance side is `regression-parity/open-finance-oracle` (`installDist`, then
+`build/install/open-finance-oracle/bin/open-finance-oracle`, same `ORACLE_PORT` / `OIDC_ISSUER_URI` /
+`OIDC_JWK_SET_URI`). It serves the seed data of the monolith's in-memory adapters. The monolith verifies no
+tokens for these endpoints (its controllers only check the header shapes), so the oracle adds a local stand-in:
+data, payee and consent calls need a token from the issuer, sent as `Bearer` or `DPoP`; the `DPoP` proof is
+not verified and the TPP is still read from `x-fapi-financial-id`, as in the monolith. `GET /atms` and
+`GET /products` are public. Details in `OpenFinanceOracleSecurityConfiguration` and
+`OpenFinanceOracleApplication`.
 
 ### In the ephemeral environment
 
