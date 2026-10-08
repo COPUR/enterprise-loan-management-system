@@ -6,7 +6,7 @@ ignore:
   - $.**.timestamp
   - $.**._links
   - $.**.interactionId
-  - $.**.path
+  - $.path
 # Compared for presence only (null vs set): generated ids and event times.
 mask:
   - $.loanId

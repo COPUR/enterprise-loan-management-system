@@ -59,18 +59,16 @@ differences:
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
     approval: {state: proposed}
     match:
-      scenarios: ["CP-08", "CU-02", "CU-04", "CU-08", "CU-10", "LN-04", "LN-12", "LN-14", "PM-03", "RK-07"]
+      scenarios: ["CP-08", "CU-04", "CU-08", "LN-04", "LN-12", "LN-14", "PM-03", "RK-07"]
       steps:
         - "CP-08/blank-customer"
         - "CP-08/missing-transaction"
         - "CP-08/zero-amount"
-        - "CU-02/reserve-aed"
         - "CU-04/limit-too-high"
         - "CU-04/limit-too-low"
         - "CU-04/short-name"
         - "CU-08/negative"
         - "CU-08/zero"
-        - "CU-10/below-used"
         - "LN-04/above-maximum"
         - "LN-04/below-minimum"
         - "LN-04/rate-too-high"
@@ -144,9 +142,11 @@ differences:
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
     approval: {state: proposed}
     match:
-      scenarios: ["CU-07", "LN-05", "PM-04", "PM-05", "PM-06"]
+      scenarios: ["CU-02", "CU-07", "CU-10", "LN-05", "PM-04", "PM-05", "PM-06"]
       steps:
+        - "CU-02/reserve-aed"
         - "CU-07/over-reserve"
+        - "CU-10/below-used"
         - "LN-05/over-available"
         - "PM-04/inactive-from"
         - "PM-04/unknown-to"
