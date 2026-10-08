@@ -68,9 +68,17 @@ public final class ParityCli {
             out.println(e.getMessage());
             return 2;
         }
-        ParityRun.Catalog catalog = ParityRun.Catalog.load(args.catalog());
+        ParityRun.Catalog catalog;
         Path scenarioDir = args.catalog().resolve("scenarios");
-        List<Scenario> scenarios = ScenarioCatalog.load(scenarioDir, args.context(), args.scenario(), args.row());
+        List<Scenario> scenarios;
+        try {
+            catalog = ParityRun.Catalog.load(args.catalog());
+            scenarios = ScenarioCatalog.load(scenarioDir, args.context(), args.scenario(), args.row());
+        } catch (RuntimeException e) {
+            // an unusable catalog is a setup error (2), never confused with a parity failure (1)
+            out.println("invalid catalog " + args.catalog() + ": " + e.getMessage());
+            return 2;
+        }
         String filterError = filterError(args, scenarioDir, scenarios);
         if (filterError != null) {
             out.println(filterError);
@@ -109,19 +117,23 @@ public final class ParityCli {
             meta.put("currency", args.currency());
             meta.put("filters", "context=" + args.context() + " scenario=" + args.scenario() + " row=" + args.row());
             meta.put("scenarios", String.valueOf(results.size()));
-            meta.put("requireAll", String.valueOf(args.requireAll()));
+            meta.put("mode", args.explore() ? "explore" : args.cutover() ? "cutover" : "parity");
             meta.put("cutover", String.valueOf(args.cutover()));
             Map<String, IntentionalDifference> registry = new LinkedHashMap<>();
             catalog.classifier().rules().forEach(r -> registry.put(r.id(), r));
             ParityReport report = ParityReport.of(results, runId, meta, registry).withRevisions(args.revisions());
-            ParityReport.Gate gate = new ParityReport.Gate(args.requireAll(), args.cutover());
+            ParityReport.Gate gate = new ParityReport.Gate(args.explore(), args.cutover());
             report.write(args.out(), gate);
             boolean passed = report.passed(gate);
-            out.println("gate mode: " + (gate.cutover() ? "cutover" : gate.requireAll() ? "require-all" : "lenient")
+            out.println("gate mode: " + gate.mode()
                     + "; scope: " + ParityReport.SCOPE);
             out.println("totals " + report.totals());
             report.gateFailures(gate).stream().limit(20).forEach(r -> out.println("gate: " + r));
             out.println("report " + args.out().toAbsolutePath().resolve("parity-report.md"));
+            if (gate.explore()) {
+                out.println("EXPLORATORY, NOT PARITY EVIDENCE");
+                return 0;
+            }
             out.println(passed ? "PARITY PASSED" : "PARITY FAILED");
             return passed ? 0 : 1;
         } finally {

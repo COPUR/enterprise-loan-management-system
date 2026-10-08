@@ -37,17 +37,31 @@ public final class ParityReport {
      */
     public static final String SCOPE = "response-only";
 
+    /** The first gate line of an exploratory run. */
+    public static final String EXPLORATORY = "EXPLORATORY, NOT PARITY EVIDENCE (--explore): this run never passes";
+
     /** What ADR-029 section 2.3 asks for and no run compares yet; a cut-over run fails while this is not empty. */
     public static final List<String> NOT_COMPARED = List.of("domain events", "stored state after commands");
 
     /**
-     * What the gate demands. {@code requireAll}: every selected scenario must run. {@code cutover}: also every
-     * accepted difference must come from a rule the registry marks {@code approved} (ADR-029: no cut-over on
-     * proposed or pending rules); implies requireAll.
+     * What the gate demands. Every gate needs every selected scenario to run (ADR-029 section 2.5: NOT_RUNNABLE
+     * never passes). {@code explore}: a non-gating run for development; it never passes and is not parity
+     * evidence. {@code cutover}: also every accepted difference must come from a rule the registry marks
+     * {@code approved} (ADR-029: no cut-over on proposed or pending rules); cannot be combined with explore.
      */
-    public record Gate(boolean requireAll, boolean cutover) {
+    public record Gate(boolean explore, boolean cutover) {
+        public static final Gate PARITY = new Gate(false, false);
+        public static final Gate CUTOVER = new Gate(false, true);
+        public static final Gate EXPLORE = new Gate(true, false);
+
         public Gate {
-            requireAll = requireAll || cutover;
+            if (explore && cutover) {
+                throw new IllegalArgumentException("an exploratory run cannot be a cut-over run");
+            }
+        }
+
+        public String mode() {
+            return cutover ? "cutover" : explore ? "explore" : "parity";
         }
     }
 
@@ -124,25 +138,26 @@ public final class ParityReport {
     }
 
     /**
-     * Gate: at least one scenario executed and none has an unaccepted difference; with requireAll, every
-     * scenario must also have run.
+     * Gate: every scenario executed and none has an unaccepted difference. An exploratory run never passes.
      */
-    public boolean passed(boolean requireAll) {
-        return passed(new Gate(requireAll, false));
+    public boolean passed() {
+        return passed(Gate.PARITY);
     }
 
     public boolean passed(Gate gate) {
-        return gateFailures(gate).isEmpty();
+        return !gate.explore() && gateFailures(gate).isEmpty();
     }
 
-    public List<String> gateFailures(boolean requireAll) {
-        return gateFailures(new Gate(requireAll, false));
+    public List<String> gateFailures() {
+        return gateFailures(Gate.PARITY);
     }
 
-    /** Why the gate fails, one line per reason; empty when it passes. */
+    /** Why the gate fails, one line per reason; empty when it passes (an exploratory run still never passes). */
     public List<String> gateFailures(Gate gate) {
-        boolean requireAll = gate.requireAll();
         List<String> reasons = new ArrayList<>();
+        if (gate.explore()) {
+            reasons.add(EXPLORATORY);
+        }
         if (scenarios.isEmpty()) {
             reasons.add("no scenarios were selected");
             return reasons;
@@ -151,10 +166,8 @@ public final class ParityReport {
             reasons.add("no scenario executed: all " + scenarios.size() + " are NOT_RUNNABLE");
         }
         for (ScenarioResult s : scenarios) {
-            if (s.verdict().failsGate()) {
+            if (s.verdict().failsGate() || s.verdict() == Verdict.NOT_RUNNABLE) {
                 reasons.add(s.scenarioId() + " " + s.verdict());
-            } else if (requireAll && s.verdict() == Verdict.NOT_RUNNABLE) {
-                reasons.add(s.scenarioId() + " NOT_RUNNABLE (--require-all)");
             }
         }
         if (gate.cutover()) {
@@ -175,11 +188,7 @@ public final class ParityReport {
     }
 
     public void write(Path dir) {
-        write(dir, false);
-    }
-
-    public void write(Path dir, boolean requireAll) {
-        write(dir, new Gate(requireAll, false));
+        write(dir, Gate.PARITY);
     }
 
     public void write(Path dir, Gate gate) {
@@ -192,7 +201,8 @@ public final class ParityReport {
             json.put("notCompared", NOT_COMPARED);
             json.put("revisions", revisions);
             json.put("passed", passed(gate));
-            json.put("requireAll", gate.requireAll());
+            json.put("mode", gate.mode());
+            json.put("requireAll", true);
             json.put("cutover", gate.cutover());
             json.put("gateFailures", gateFailures(gate));
             json.put("totals", totals());
@@ -207,11 +217,7 @@ public final class ParityReport {
     }
 
     String markdown() {
-        return markdown(false);
-    }
-
-    String markdown(boolean requireAll) {
-        return markdown(new Gate(requireAll, false));
+        return markdown(Gate.PARITY);
     }
 
     String markdown(Gate gate) {
@@ -223,9 +229,8 @@ public final class ParityReport {
                 .append(" (HTTP status, bodies and listed headers; not compared: ").append(String.join(", ", NOT_COMPARED))
                 .append(")\n");
         List<String> failures = gateFailures(gate);
-        md.append("\nGate: ").append(failures.isEmpty() ? "PASSED" : "FAILED")
-                .append(" (at least one scenario must run and every difference must be an accepted intentional difference")
-                .append(gate.requireAll() ? "; every scenario must run" : "")
+        md.append("\nGate: ").append(gate.explore() ? "EXPLORATORY, NOT PARITY EVIDENCE" : failures.isEmpty() ? "PASSED" : "FAILED")
+                .append(" (every scenario must run and every difference must be an accepted intentional difference")
                 .append(gate.cutover() ? "; --cutover: every rule used must be approved" : "").append(")\n\n");
         int shown = 0;
         for (String reason : failures) {

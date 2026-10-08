@@ -16,39 +16,39 @@
 differences:
   - id: INT-CURRENCY
     description: >-
-      Currency is explicit in the services. The monolith keeps it inside Money only (no currency column, falls
-      back to USD), so responses gain a currency field. Pinned to the currencies the scenarios use (USD, the
-      parity currency, and AED for customers created in AED).
-    owner: "lending squad and customer, risk and compliance squad"
-    decision: "Project decision 2026-10-08 (USD while the monolith currency question is open); alignment rows LP-02 and CR-02"
+      Currency is explicit in the loan service. The monolith keeps it inside Money only (no currency column,
+      falls back to USD), so loan responses gain a currency field. Every loan scenario creates its loans in
+      USD, so only "USD" is accepted; a loan labelled in any other currency is a regression.
+    owner: "lending squad"
+    decision: "Project decision 2026-10-08 (USD while the monolith currency question is open); alignment row LP-02"
     approval: {state: proposed}
     match:
-      operations: ["loan.*", "customer.*", "compliance.*"]
-      scenarios:
-        - "CU-02"
-        - "CU-07"
-        - "CU-09"
-        - "CU-10"
-        - "LN-01"
-        - "LN-02"
-        - "LN-04"
-        - "LN-05"
-        - "LN-06"
-        - "LN-07"
-        - "LN-08"
-        - "LN-09"
-        - "LN-10"
-        - "LN-11"
-        - "LN-12"
-        - "LN-13"
-        - "LN-14"
-        - "LN-15"
-        - "LN-16"
-        - "LN-18"
+      operations: ["loan.*"]
+      scenarios: ["LN-01", "LN-02", "LN-04", "LN-05", "LN-06", "LN-07", "LN-08", "LN-09", "LN-10", "LN-11", "LN-12", "LN-13", "LN-14", "LN-15", "LN-16", "LN-18"]
       kinds: ["ADDED_IN_SERVICE"]
       paths: ["$.currency"]
       serviceValues:
-        "$.currency": ["\"USD\"", "\"AED\""]
+        "$.currency": ["\"USD\""]
+
+  - id: INT-CURRENCY-CUSTOMER
+    description: >-
+      Customer credit responses gain a currency field, pinned step by step to the currency the scenario uses:
+      USD for the reservation in CU-02, AED for the customers created and reserved in AED.
+    owner: "customer, risk and compliance squad"
+    decision: "Project decision 2026-10-08 (USD while the monolith currency question is open); alignment row CR-02"
+    approval: {state: proposed}
+    match:
+      operations: ["customer.*"]
+      scenarios: ["CU-02", "CU-07", "CU-09", "CU-10"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.currency"]
+      stepValues:
+        "CU-02/reserve-usd": {"$.currency": ["\"USD\""]}
+        "CU-07/reserve-4000": {"$.currency": ["\"AED\""]}
+        "CU-07/reserve-rest": {"$.currency": ["\"AED\""]}
+        "CU-09/reserve": {"$.currency": ["\"AED\""]}
+        "CU-09/release-more": {"$.currency": ["\"AED\""]}
+        "CU-10/reserve": {"$.currency": ["\"AED\""]}
 
   - id: INT-ERROR-400
     description: >-

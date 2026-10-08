@@ -83,3 +83,33 @@ differences:
       kinds: [VALUE]
       paths: [$.x]
       serviceValues: {"$.x": ["re:("]}
+  - id: INT-IMPOSSIBLE-DATE
+    description: an approval date in the right shape that is not a real date
+    owner: o
+    decision: d
+    approval: {state: approved, approvedBy: Architecture Board, approvedOn: "2026-99-99"}
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "409"
+  - id: INT-ONE-PATH-PINNED
+    description: two paths, only one pinned, so the second would accept anything
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [VALUE]
+      paths: [$.x, $.y]
+      serviceValues: {"$.x": ["1"]}
+  - id: INT-CATCH-ALL-REGEX
+    description: a pattern that accepts every value pins nothing
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [VALUE]
+      paths: [$.x]
+      serviceValues: {"$.x": ["re:.*"]}

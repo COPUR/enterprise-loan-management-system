@@ -88,6 +88,16 @@ class ShippedCatalogTest {
                                 "\"http://evil.example/x\""), Verdict.REGRESSION),
                 new Probe("OF-CON-04", "expiry-beyond-90-days", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.INTENTIONAL),
+                new Probe("LN-01", "create", "loan.create",
+                        new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""), Verdict.ADDITIVE),
+                new Probe("LN-01", "create", "loan.create",
+                        new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"USD\""), Verdict.INTENTIONAL),
+                new Probe("CU-07", "reserve-4000", "customer.reserveCredit",
+                        new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"USD\""), Verdict.ADDITIVE),
+                new Probe("CU-07", "reserve-4000", "customer.reserveCredit",
+                        new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""), Verdict.INTENTIONAL),
+                new Probe("CU-02", "reserve-usd", "customer.reserveCredit",
+                        new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""), Verdict.ADDITIVE),
                 new Probe("OF-CON-01", "create", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 

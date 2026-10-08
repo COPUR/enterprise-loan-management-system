@@ -34,10 +34,12 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
 4. Verdict per scenario, best to worst: `MATCH`, `INTENTIONAL`, `NOT_RUNNABLE` (no route, or no URL for that
    service yet), `ADDITIVE` (unaccepted new field), `REGRESSION`, `ORACLE_MISMATCH` (the monolith did not do
    what the catalog says), `ERROR` (unreachable).
-5. Gate: fails on `ADDITIVE`, `REGRESSION`, `ORACLE_MISMATCH` and `ERROR`, and when no scenario was selected
-   or none executed (all `NOT_RUNNABLE`); with `--require-all`, also on any `NOT_RUNNABLE`. A token endpoint
+5. Gate: fails on `ADDITIVE`, `REGRESSION`, `ORACLE_MISMATCH`, `ERROR` and `NOT_RUNNABLE` (ADR-029 section
+   2.5: a scenario that did not run never passes), and when no scenario was selected. `--require-all` is the
+   default and still accepted. `--explore` is a development run that exits 0 but never passes: its report says
+   `EXPLORATORY, NOT PARITY EVIDENCE`, `mode: explore`, `passed: false`; never cite it as parity. A token endpoint
    that refuses or cannot be reached makes the scenario `ERROR` (the report is still written); an actor the
-   realm cannot represent stays `NOT_RUNNABLE`. With `--cutover` (implies `--require-all`), also on every
+   realm cannot represent stays `NOT_RUNNABLE`. With `--cutover` (not combinable with `--explore`), also on every
    accepted difference whose rule is not `approved`, one gate line per rule naming the scenarios that used it.
    A cut-over run takes whole contexts only (no `--scenario` or `--row`) and needs `--revision` for the
    monolith and every service it calls; the report writes them as `revisions` and states its `scope`.
@@ -51,9 +53,10 @@ exact `scenarios`, that accepts a STATUS difference without both exact codes, th
 without an authorization tag, or that has a key it does not know (so a typo cannot widen a rule). Error
 mappings are listed step by step (`INT-ERROR-400`, `-404`, `-409`, `-422`), and where the service's answer is
 fixed the rule pins it (`serviceValues`, or `stepValues` per step; a value starting `re:` is an anchored
-pattern), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules without pins, so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
+pattern that must not accept any value), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules
+unless every listed path is pinned, so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
 loan schedule total of each step must be that loan's amortised amount. An `approved` rule needs `approvedBy`
-and `approvedOn` (YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting
+and `approvedOn` (a real date, YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting
 on the user) or `approved`; only approved rules count for cut-over: a `--cutover` run fails on any other.
 A green run without `--cutover` shows behaviour is explained, not that the explanation was approved.
 
@@ -160,12 +163,13 @@ FULL) into the respective services. See the header of `catalog/scenarios/openfin
 `--monolith-of-url` when the open-finance-oracle image runs) and passes extra arguments through. For Keycloak mode, set the workflow's `identity-ref` to a
 realm that declares the `customer_id` attribute and the `customer-id` client scope (identity PR #11,
 `claude/platform-deployable-tkl0z7`, until it merges). It adds
-`--require-all` by default; `PARITY_ALLOW_NOT_RUNNABLE=true` turns that off. `PARITY_CUTOVER=true` adds
-`--cutover` for the cut-over job and refuses `PARITY_ALLOW_NOT_RUNNABLE`. Both take exactly `true` or `false`;
-any other value exits 2. `PARITY_DRY_RUN=true` prints the arguments instead of running (the script's self-test,
+the parity gate by default. `PARITY_EXPLORE=true` adds `--explore` (not parity evidence); `PARITY_CUTOVER=true`
+adds `--cutover` for the cut-over job and refuses `PARITY_EXPLORE`. Both take exactly `true` or `false`; any other
+value exits 2. `PARITY_ALLOW_NOT_RUNNABLE` was removed and exits 2 if set. `PARITY_DRY_RUN=true` prints the
+arguments instead of running and exits 3, so it can never pass a job (the script's self-test,
 `CompareMonolithScriptTest`, uses it). `FBX_REVISION_<NAME>=<sha>` becomes
 `--revision <name>=<sha>`, recorded in the report so each result names the commits it tested.
-`parity-report.json` records the verdict the CLI exits with (`passed`, `requireAll`, `cutover`,
+`parity-report.json` records the verdict the CLI exits with (`passed`, `mode`, `cutover`,
 `gateFailures`, `rulesUsed`).
 
-Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = gate passed, 1 = failed, 2 = usage error (bad flags, or filters that select nothing).
+Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = gate passed (or an `--explore` run finished), 1 = failed, 2 = usage or setup error (bad flags, filters that select nothing, or an invalid catalog or registry).

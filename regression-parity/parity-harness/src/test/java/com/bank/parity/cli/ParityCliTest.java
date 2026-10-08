@@ -80,19 +80,22 @@ class ParityCliTest {
         both.start();
         String url = "http://127.0.0.1:" + both.getAddress().getPort();
         try {
-            // DEMO-01 matches, DEMO-02 has no route: passes on its own, fails under --require-all
-            int lenient = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo");
-            JsonNode lenientReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
-            int strict = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo",
-                    "--require-all");
+            // DEMO-01 matches, DEMO-02 has no route: NOT_RUNNABLE fails the default gate; --explore exits 0 but
+            // never passes
+            int strict = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo");
             JsonNode strictReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+            int explore = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo",
+                    "--explore");
+            JsonNode exploreReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
 
-            assertThat(lenient).isZero();
-            assertThat(lenientReport.get("passed").asBoolean()).isTrue();
-            assertThat(lenientReport.get("metadata").get("requireAll").asText()).isEqualTo("false");
             assertThat(strict).isEqualTo(1);
             assertThat(strictReport.get("passed").asBoolean()).isFalse();
-            assertThat(strictReport.get("metadata").get("requireAll").asText()).isEqualTo("true");
+            assertThat(strictReport.get("metadata").get("mode").asText()).isEqualTo("parity");
+            assertThat(explore).isZero();
+            assertThat(exploreReport.get("passed").asBoolean()).isFalse();
+            assertThat(exploreReport.get("mode").asText()).isEqualTo("explore");
+            assertThat(console()).contains("gate mode: explore").contains("EXPLORATORY, NOT PARITY EVIDENCE")
+                    .doesNotContain("PARITY PASSED");
 
             int recorded = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--scenario", "DEMO-01",
                     "--revision", "monolith=abc1234");
@@ -160,7 +163,7 @@ class ParityCliTest {
             int ordinary = run("--monolith-url", m, "--service-url", sv, "--catalog", "src/test/resources/cli-catalog-cutover",
                     "--context", "probe", "--require-all");
             assertThat(ordinary).isZero();
-            assertThat(console()).contains("gate mode: require-all");
+            assertThat(console()).contains("gate mode: parity");
 
             int cutover = run("--monolith-url", m, "--service-url", sv, "--catalog", "src/test/resources/cli-catalog-cutover",
                     "--context", "probe", "--cutover", "--revision", "monolith=abc1234", "--revision", "demo=def5678");
@@ -194,5 +197,27 @@ class ParityCliTest {
         assertThat(run("--context", "demo", "--cutover", "--revision", "monolith=a")).isEqualTo(2);
         assertThat(console()).contains("--revision").contains("svc-demo");
         assertThat(out.resolve("parity-report.json")).doesNotExist();
+    }
+
+    @Test
+    void anInvalidRegistryIsASetupErrorNotAParityFailure(@TempDir Path catalog) throws Exception {
+        Path source = Path.of("src/test/resources/cli-catalog-cutover");
+        try (var files = Files.walk(source)) {
+            for (Path f : files.toList()) {
+                Path target = catalog.resolve(source.relativize(f).toString());
+                if (Files.isDirectory(f)) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.copy(f, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+        Files.writeString(catalog.resolve("intentional-differences.yaml"),
+                Files.readString(catalog.resolve("intentional-differences.yaml")).replace("    owner: probe squad\n", ""));
+
+        int exit = run("--catalog", catalog.toString(), "--context", "probe");
+
+        assertThat(exit).isEqualTo(2);
+        assertThat(console()).contains("invalid catalog").contains("INT-PROBE-EXTRA: owner is required");
     }
 }

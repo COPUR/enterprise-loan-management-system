@@ -9,16 +9,20 @@
 #   FBX_OIDC_ISSUER                -> --token-endpoint <issuer>/protocol/openid-connect/token
 #   FBX_ENV_FILE                   -> sourced, so PARITY_SECRET_<CLIENT_ID> / PARITY_PASSWORD_<ACTOR> reach the suite
 #   FBX_RESULTS_DIR                -> --out
-#   PARITY_ALLOW_NOT_RUNNABLE=true -> drops the default --require-all (NOT_RUNNABLE scenarios then do not fail
-#                                     the gate, though a run where nothing executed still does)
-#   PARITY_CUTOVER=true            -> --cutover: the cut-over gate. Every scenario must run and every accepted
-#                                     difference must come from a rule whose approval.state is approved
-#                                     (ADR-029). PARITY_ALLOW_NOT_RUNNABLE is refused with it.
+#   (default)                      -> the parity gate: every scenario must run (NOT_RUNNABLE never passes,
+#                                     ADR-029 section 2.5) and every difference must be an accepted one
+#   PARITY_EXPLORE=true            -> --explore: a non-gating development run. Exits 0, writes passed=false and
+#                                     says EXPLORATORY, NOT PARITY EVIDENCE; never cite it as parity evidence.
+#   PARITY_CUTOVER=true            -> --cutover: the cut-over gate. Also every accepted difference must come
+#                                     from a rule whose approval.state is approved (ADR-029). PARITY_EXPLORE is
+#                                     refused with it.
 #   FBX_REVISION_<NAME>=<sha>      -> --revision <name>=<sha>, recorded in the report (MONOLITH, LN_LOAN_LIFECYCLE, ...);
 #                                     under PARITY_CUTOVER the monolith and every service URL need one
-# PARITY_CUTOVER and PARITY_ALLOW_NOT_RUNNABLE take exactly "true" or "false" (unset = false); any other value exits 2,
+# PARITY_ALLOW_NOT_RUNNABLE was removed (it let NOT_RUNNABLE scenarios pass); setting it exits 2.
+# PARITY_CUTOVER and PARITY_EXPLORE take exactly "true" or "false" (unset = false); any other value exits 2,
 # so a misspelt cut-over job cannot fall back to the ordinary gate.
-# PARITY_DRY_RUN=true prints the harness arguments, one per line, instead of building and running it (self-test).
+# PARITY_DRY_RUN=true prints the harness arguments, one per line, instead of building and running it (self-test),
+# and exits 3 so it can never pass a job.
 # Extra arguments are passed through (e.g. --context loan, --row OF-02).
 set -euo pipefail
 
@@ -40,20 +44,24 @@ boolean_env() {
   fi
   echo "${value}"
 }
+if [[ -n "${PARITY_ALLOW_NOT_RUNNABLE:-}" ]]; then
+  echo "PARITY_ALLOW_NOT_RUNNABLE was removed: NOT_RUNNABLE never passes. Use PARITY_EXPLORE=true for a run that is not parity evidence" >&2
+  exit 2
+fi
 cutover="$(boolean_env PARITY_CUTOVER)"
-allow_not_runnable="$(boolean_env PARITY_ALLOW_NOT_RUNNABLE)"
+explore="$(boolean_env PARITY_EXPLORE)"
 dry_run="$(boolean_env PARITY_DRY_RUN)"
 
 args=(--monolith-url "${FBX_MONOLITH_BASE_URL}" --catalog "${root}/regression-parity/catalog"
       --out "${FBX_RESULTS_DIR:-${root}/build/regression-parity}")
 if [[ "${cutover}" == "true" ]]; then
-  if [[ "${allow_not_runnable}" == "true" ]]; then
-    echo "PARITY_ALLOW_NOT_RUNNABLE cannot be combined with PARITY_CUTOVER" >&2
+  if [[ "${explore}" == "true" ]]; then
+    echo "PARITY_EXPLORE cannot be combined with PARITY_CUTOVER" >&2
     exit 2
   fi
   args+=(--cutover)
-elif [[ "${allow_not_runnable}" != "true" ]]; then
-  args+=(--require-all)
+elif [[ "${explore}" == "true" ]]; then
+  args+=(--explore)
 fi
 if [[ -n "${FBX_MONOLITH_OF_BASE_URL:-}" ]]; then
   args+=(--monolith-of-url "${FBX_MONOLITH_OF_BASE_URL}")
@@ -70,8 +78,10 @@ if [[ -n "${FBX_OIDC_ISSUER:-}" ]]; then
 fi
 
 if [[ "${dry_run}" == "true" ]]; then
+  # exits 3, never 0: a dry run is not a parity run, so a job that sets it by mistake cannot go green
   printf '%s\n' "${args[@]}" "$@"
-  exit 0
+  echo "PARITY_DRY_RUN: arguments printed, nothing compared" >&2
+  exit 3
 fi
 
 cd "${root}"

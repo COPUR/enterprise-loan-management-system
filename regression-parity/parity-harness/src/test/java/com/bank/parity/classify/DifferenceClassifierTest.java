@@ -140,7 +140,10 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-APPROVED-BAD-DATE: an approved rule needs approvedOn as YYYY-MM-DD")
                 .hasMessageContaining("INT-BAD-STEP-VALUES: stepValues key LN-05 must be SCENARIO/stepId")
                 .hasMessageContaining("INT-BAD-STEP-VALUES: stepValues key LN-06/create is not in scenarios")
-                .hasMessageContaining("INT-BAD-REGEX: serviceValues pattern re:( does not compile");
+                .hasMessageContaining("INT-BAD-REGEX: serviceValues pattern re:( does not compile")
+                .hasMessageContaining("INT-IMPOSSIBLE-DATE: an approved rule needs approvedOn as YYYY-MM-DD")
+                .hasMessageContaining("INT-ONE-PATH-PINNED: path $.y is not pinned")
+                .hasMessageContaining("INT-CATCH-ALL-REGEX: serviceValues pattern re:.* accepts any value");
     }
 
     @Test

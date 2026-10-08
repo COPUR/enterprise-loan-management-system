@@ -36,6 +36,8 @@ public final class DifferenceClassifier {
             Set.of(DifferenceKind.VALUE, DifferenceKind.TYPE, DifferenceKind.ADDED_IN_SERVICE);
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final String PATTERN_PREFIX = "re:";
+    /** Unrelated values of each JSON type; a pattern that accepts all of them pins nothing. */
+    private static final List<String> CATCH_ALL_PROBES = List.of("\"parity-probe ~!\"", "-0.5", "true", "null", "{}", "[]");
 
     /**
      * Loads and validates the registry. Unknown keys are refused (a typo must not widen a rule), and every rule
@@ -80,7 +82,7 @@ public final class DifferenceClassifier {
             if (blank(rule.approval().approvedBy())) {
                 problems.add(id + ": an approved rule needs approvedBy");
             }
-            if (rule.approval().approvedOn() == null || !ISO_DATE.matcher(rule.approval().approvedOn()).matches()) {
+            if (!isoDate(rule.approval().approvedOn())) {
                 problems.add(id + ": an approved rule needs approvedOn as YYYY-MM-DD");
             }
         }
@@ -103,9 +105,19 @@ public final class DifferenceClassifier {
         if (m.kinds().stream().anyMatch(k -> k != DifferenceKind.STATUS) && m.paths().isEmpty()) {
             problems.add(id + ": paths are required");
         }
-        if (m.kinds().stream().anyMatch(VALUE_KINDS::contains) && !m.paths().isEmpty()
-                && m.serviceValues().isEmpty() && m.stepValues().isEmpty()) {
-            problems.add(id + ": VALUE, TYPE and ADDED_IN_SERVICE rules must pin serviceValues or stepValues");
+        if (m.kinds().stream().anyMatch(VALUE_KINDS::contains) && !m.paths().isEmpty()) {
+            if (m.serviceValues().isEmpty() && m.stepValues().isEmpty()) {
+                problems.add(id + ": VALUE, TYPE and ADDED_IN_SERVICE rules must pin serviceValues or stepValues");
+            } else {
+                // every listed path must be pinned, or a second path would accept any value
+                for (String path : m.paths()) {
+                    boolean pinned = m.serviceValues().containsKey(path)
+                            || (!m.stepValues().isEmpty() && m.stepValues().values().stream().allMatch(v -> v.containsKey(path)));
+                    if (!pinned) {
+                        problems.add(id + ": path " + path + " is not pinned in serviceValues or in every stepValues entry");
+                    }
+                }
+            }
         }
         m.stepValues().forEach((key, values) -> {
             int slash = key.indexOf('/');
@@ -123,11 +135,26 @@ public final class DifferenceClassifier {
         for (String v : values) {
             if (v.startsWith(PATTERN_PREFIX)) {
                 try {
-                    Pattern.compile(v.substring(PATTERN_PREFIX.length()));
+                    Pattern pattern = Pattern.compile(v.substring(PATTERN_PREFIX.length()));
+                    if (CATCH_ALL_PROBES.stream().allMatch(probe -> pattern.matcher(probe).matches())) {
+                        problems.add(id + ": " + field + " pattern " + v + " accepts any value; pin the shape");
+                    }
                 } catch (java.util.regex.PatternSyntaxException e) {
                     problems.add(id + ": " + field + " pattern " + v + " does not compile");
                 }
             }
+        }
+    }
+
+    private static boolean isoDate(String value) {
+        if (value == null || !ISO_DATE.matcher(value).matches()) {
+            return false;
+        }
+        try {
+            java.time.LocalDate.parse(value);
+            return true;
+        } catch (java.time.format.DateTimeParseException e) {
+            return false;
         }
     }
 

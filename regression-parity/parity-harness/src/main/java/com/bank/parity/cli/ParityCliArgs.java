@@ -10,14 +10,17 @@ import java.util.Map;
  */
 public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String, String> serviceUrls, String tokenEndpoint,
                             boolean localIssuer, int issuerPort, Path issuerKeyFile, Path catalog, Path out, String context,
-                            String scenario, String currency, boolean requireAll, String runId, String row,
+                            String scenario, String currency, boolean explore, String runId, String row,
                             boolean cutover, Map<String, String> revisions) {
 
     public static final String USAGE = """
             parity --monolith-url URL [--monolith-of-url URL] [--service-url SERVICE_ID=URL ...] [--service-urls ID=URL,ID=URL]
                    [--token-endpoint URL | --local-issuer [--issuer-port N] [--issuer-key-file PATH]]
                    [--catalog DIR] [--out DIR] [--context CTX] [--scenario ID] [--row ALIGNMENT_ROW]
-                   [--currency ISO] [--require-all] [--cutover] [--run-id ID] [--revision NAME=SHA ...]
+                   [--currency ISO] [--explore | --cutover] [--run-id ID] [--revision NAME=SHA ...]
+            Every scenario must run (--require-all is the default and still accepted). --explore is a non-gating
+            development run: it reports and exits 0 unless the harness itself fails, and its report says
+            EXPLORATORY, NOT PARITY EVIDENCE with passed=false.
             """;
 
     public static ParityCliArgs parse(String[] argv) {
@@ -33,7 +36,7 @@ public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String
         String context = null;
         String scenario = null;
         String currency = "USD";
-        boolean requireAll = false;
+        boolean explore = false;
         String runId = null;
         String row = null;
         boolean cutover = false;
@@ -60,7 +63,10 @@ public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String
                 case "--context" -> context = value(argv, ++i, flag);
                 case "--scenario" -> scenario = value(argv, ++i, flag);
                 case "--currency" -> currency = value(argv, ++i, flag);
-                case "--require-all" -> requireAll = true;
+                case "--require-all" -> {
+                    // the default; kept so existing jobs keep working
+                }
+                case "--explore" -> explore = true;
                 case "--run-id" -> runId = value(argv, ++i, flag);
                 case "--row" -> row = value(argv, ++i, flag);
                 case "--cutover" -> cutover = true;
@@ -71,8 +77,11 @@ public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String
         if (monolith == null) {
             throw new IllegalArgumentException("--monolith-url is required\n" + USAGE);
         }
+        if (explore && cutover) {
+            throw new IllegalArgumentException("--explore cannot be combined with --cutover\n" + USAGE);
+        }
         return new ParityCliArgs(monolith, monolithOf, services, tokenEndpoint, localIssuer, issuerPort, issuerKeyFile, catalog, out, context,
-                scenario, currency, requireAll || cutover, runId, row, cutover, revisions);
+                scenario, currency, explore, runId, row, cutover, revisions);
     }
 
     /**
