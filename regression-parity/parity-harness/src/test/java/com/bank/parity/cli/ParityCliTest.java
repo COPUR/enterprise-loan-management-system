@@ -93,6 +93,13 @@ class ParityCliTest {
             assertThat(strict).isEqualTo(1);
             assertThat(strictReport.get("passed").asBoolean()).isFalse();
             assertThat(strictReport.get("metadata").get("requireAll").asText()).isEqualTo("true");
+
+            int recorded = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--scenario", "DEMO-01",
+                    "--revision", "monolith=abc1234");
+            JsonNode recordedReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+            assertThat(recorded).isZero();
+            assertThat(recordedReport.get("metadata").get("revisions").asText()).isEqualTo("{monolith=abc1234}");
+            assertThat(recordedReport.get("cutover").asBoolean()).isFalse();
         } finally {
             both.stop(0);
         }

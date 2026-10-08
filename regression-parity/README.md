@@ -37,7 +37,9 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
 5. Gate: fails on `ADDITIVE`, `REGRESSION`, `ORACLE_MISMATCH` and `ERROR`, and when no scenario was selected
    or none executed (all `NOT_RUNNABLE`); with `--require-all`, also on any `NOT_RUNNABLE`. A token endpoint
    that refuses or cannot be reached makes the scenario `ERROR` (the report is still written); an actor the
-   realm cannot represent stays `NOT_RUNNABLE`.
+   realm cannot represent stays `NOT_RUNNABLE`. With `--cutover` (implies `--require-all`), also on every
+   accepted difference whose rule is not `approved`, one gate line per rule naming the scenarios that used it.
+   Every report lists the rules it relied on with their owner, decision and approval state.
 
 ## Accepted differences
 
@@ -48,14 +50,15 @@ without an authorization tag, or that has a key it does not know (so a typo cann
 mappings are listed step by step (`INT-ERROR-400`, `-404`, `-409`, `-422`), and where the service's answer is
 fixed the rule pins it (`serviceValues`), so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
 loan schedule totals must be the amortised amounts. `approval.state` is `proposed`, `pending_decision` (waiting
-on the user) or `approved`; only approved rules count for cut-over.
+on the user) or `approved`; only approved rules count for cut-over: a `--cutover` run fails on any other.
+A green run without `--cutover` shows behaviour is explained, not that the explanation was approved.
 
 ## Where a parity run sits in a cut-over
 
 Per service, in this order (ADR-026 backfill, ADR-029 parity):
 
 1. Behaviour parity on fresh data, before the backfill: the scenarios in this catalog, against the monolith
-   oracle and the composed services, gate green with `--require-all`.
+   oracle and the composed services, gate green with `--cutover`.
 2. Backfill, then reconcile (the service repo's backfill and verify tooling).
 3. Read parity on migrated records: for a sample of migrated ids, GET the loan, customer and credit position on
    the monolith (pinned at the backfill snapshot) and on the service, comparing money exactly (for loans
@@ -77,7 +80,10 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 | svc-pay-bulk-orchestration, svc-pay-recurring-mandates, svc-pay-request-to-pay | - | none | not gateable: no scenarios yet (the gate fails on an empty selection) |
 
 Not compared yet: domain events (no Kafka tap; the oracle has no Kafka) and read-back of state after every
-money-moving command beyond the GET steps in the scenarios. Both are cut-over preconditions still to build.
+money-moving command beyond the GET steps in the scenarios. ADR-029 section 2.3 asks for events, so a green
+run today is **response-only parity**: matrix labels should say so, and no slice that emits events can cut
+over on it. Both are cut-over preconditions still to build. Money is compared by value (100.00 equals 100,
+100.01 does not); scale is a representation choice and is not compared.
 
 ## Running it
 
@@ -148,7 +154,10 @@ FULL) into the respective services. See the header of `catalog/scenarios/openfin
 `--monolith-of-url` when the open-finance-oracle image runs) and passes extra arguments through. For Keycloak mode, set the workflow's `identity-ref` to a
 realm that declares the `customer_id` attribute and the `customer-id` client scope (identity PR #11,
 `claude/platform-deployable-tkl0z7`, until it merges). It adds
-`--require-all` by default; `PARITY_ALLOW_NOT_RUNNABLE=true` turns that off. `parity-report.json` records the
-verdict the CLI exits with (`passed`, `requireAll`, `gateFailures`).
+`--require-all` by default; `PARITY_ALLOW_NOT_RUNNABLE=true` turns that off. `PARITY_CUTOVER=true` adds
+`--cutover` for the cut-over job and refuses `PARITY_ALLOW_NOT_RUNNABLE`. `FBX_REVISION_<NAME>=<sha>` becomes
+`--revision <name>=<sha>`, recorded in the report so each result names the commits it tested.
+`parity-report.json` records the verdict the CLI exits with (`passed`, `requireAll`, `cutover`,
+`gateFailures`, `rulesUsed`).
 
 Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = gate passed, 1 = failed, 2 = usage error (bad flags, or filters that select nothing).

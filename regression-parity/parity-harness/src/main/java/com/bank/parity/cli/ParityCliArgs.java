@@ -10,13 +10,14 @@ import java.util.Map;
  */
 public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String, String> serviceUrls, String tokenEndpoint,
                             boolean localIssuer, int issuerPort, Path issuerKeyFile, Path catalog, Path out, String context,
-                            String scenario, String currency, boolean requireAll, String runId, String row) {
+                            String scenario, String currency, boolean requireAll, String runId, String row,
+                            boolean cutover, Map<String, String> revisions) {
 
     public static final String USAGE = """
             parity --monolith-url URL [--monolith-of-url URL] [--service-url SERVICE_ID=URL ...] [--service-urls ID=URL,ID=URL]
                    [--token-endpoint URL | --local-issuer [--issuer-port N] [--issuer-key-file PATH]]
                    [--catalog DIR] [--out DIR] [--context CTX] [--scenario ID] [--row ALIGNMENT_ROW]
-                   [--currency ISO] [--require-all] [--run-id ID]
+                   [--currency ISO] [--require-all] [--cutover] [--run-id ID] [--revision NAME=SHA ...]
             """;
 
     public static ParityCliArgs parse(String[] argv) {
@@ -35,6 +36,8 @@ public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String
         boolean requireAll = false;
         String runId = null;
         String row = null;
+        boolean cutover = false;
+        Map<String, String> revisions = new LinkedHashMap<>();
         for (int i = 0; i < argv.length; i++) {
             String flag = argv[i];
             switch (flag) {
@@ -60,6 +63,8 @@ public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String
                 case "--require-all" -> requireAll = true;
                 case "--run-id" -> runId = value(argv, ++i, flag);
                 case "--row" -> row = value(argv, ++i, flag);
+                case "--cutover" -> cutover = true;
+                case "--revision" -> putPair(revisions, value(argv, ++i, flag), "NAME=SHA");
                 default -> throw new IllegalArgumentException("unknown flag " + flag + "\n" + USAGE);
             }
         }
@@ -67,7 +72,7 @@ public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String
             throw new IllegalArgumentException("--monolith-url is required\n" + USAGE);
         }
         return new ParityCliArgs(monolith, monolithOf, services, tokenEndpoint, localIssuer, issuerPort, issuerKeyFile, catalog, out, context,
-                scenario, currency, requireAll, runId, row);
+                scenario, currency, requireAll || cutover, runId, row, cutover, revisions);
     }
 
     /**
@@ -92,10 +97,14 @@ public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String
     }
 
     private static void putService(Map<String, String> services, String pair) {
+        putPair(services, pair, "SERVICE_ID=URL");
+    }
+
+    private static void putPair(Map<String, String> into, String pair, String shape) {
         int eq = pair.indexOf('=');
         if (eq <= 0) {
-            throw new IllegalArgumentException("expected SERVICE_ID=URL, got " + pair);
+            throw new IllegalArgumentException("expected " + shape + ", got " + pair);
         }
-        services.put(pair.substring(0, eq), pair.substring(eq + 1));
+        into.put(pair.substring(0, eq), pair.substring(eq + 1));
     }
 }

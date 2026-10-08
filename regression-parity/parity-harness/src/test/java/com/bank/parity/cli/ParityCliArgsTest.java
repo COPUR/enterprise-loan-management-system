@@ -32,6 +32,23 @@ class ParityCliArgsTest {
         assertThat(args.currency()).isEqualTo("AED");
         assertThat(args.requireAll()).isTrue();
         assertThat(args.localIssuer()).isFalse();
+        assertThat(args.cutover()).isFalse();
+    }
+
+    @Test
+    void revisionsAreRecordedByName() {
+        ParityCliArgs args = ParityCliArgs.parse(new String[] {"--monolith-url", "http://m",
+                "--revision", "monolith=f5379e6", "--revision", "ln-loan-lifecycle=c9de96c"});
+
+        assertThat(args.revisions()).containsEntry("monolith", "f5379e6").containsEntry("ln-loan-lifecycle", "c9de96c");
+    }
+
+    @Test
+    void cutoverImpliesRequireAll() {
+        ParityCliArgs args = ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--cutover"});
+
+        assertThat(args.cutover()).isTrue();
+        assertThat(args.requireAll()).isTrue();
     }
 
     @Test

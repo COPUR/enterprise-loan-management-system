@@ -11,6 +11,10 @@
 #   FBX_RESULTS_DIR                -> --out
 #   PARITY_ALLOW_NOT_RUNNABLE=true -> drops the default --require-all (NOT_RUNNABLE scenarios then do not fail
 #                                     the gate, though a run where nothing executed still does)
+#   PARITY_CUTOVER=true            -> --cutover: the cut-over gate. Every scenario must run and every accepted
+#                                     difference must come from a rule whose approval.state is approved
+#                                     (ADR-029). PARITY_ALLOW_NOT_RUNNABLE is refused with it.
+#   FBX_REVISION_<NAME>=<sha>      -> --revision <name>=<sha>, recorded in the report (MONOLITH, LN_LOAN_LIFECYCLE, ...)
 # Extra arguments are passed through (e.g. --context loan, --row OF-02).
 set -euo pipefail
 
@@ -26,7 +30,13 @@ fi
 
 args=(--monolith-url "${FBX_MONOLITH_BASE_URL}" --catalog "${root}/regression-parity/catalog"
       --out "${FBX_RESULTS_DIR:-${root}/build/regression-parity}")
-if [[ "${PARITY_ALLOW_NOT_RUNNABLE:-false}" != "true" ]]; then
+if [[ "${PARITY_CUTOVER:-false}" == "true" ]]; then
+  if [[ "${PARITY_ALLOW_NOT_RUNNABLE:-false}" == "true" ]]; then
+    echo "PARITY_ALLOW_NOT_RUNNABLE cannot be combined with PARITY_CUTOVER" >&2
+    exit 2
+  fi
+  args+=(--cutover)
+elif [[ "${PARITY_ALLOW_NOT_RUNNABLE:-false}" != "true" ]]; then
   args+=(--require-all)
 fi
 if [[ -n "${FBX_MONOLITH_OF_BASE_URL:-}" ]]; then
@@ -36,6 +46,9 @@ while IFS='=' read -r name value; do
   service="svc-$(echo "${name#FBX_BASE_URL_}" | tr '[:upper:]_' '[:lower:]-')"
   args+=(--service-url "${service}=${value}")
 done < <(env | grep '^FBX_BASE_URL_' | sort)
+while IFS='=' read -r name value; do
+  args+=(--revision "$(echo "${name#FBX_REVISION_}" | tr '[:upper:]_' '[:lower:]-')=${value}")
+done < <(env | grep '^FBX_REVISION_' | sort)
 if [[ -n "${FBX_OIDC_ISSUER:-}" ]]; then
   args+=(--token-endpoint "${FBX_OIDC_ISSUER%/}/protocol/openid-connect/token")
 fi

@@ -1,6 +1,7 @@
 package com.bank.parity.report;
 
 import com.bank.parity.classify.Classified;
+import com.bank.parity.classify.IntentionalDifference;
 import com.bank.parity.classify.Verdict;
 import com.bank.parity.run.ScenarioResult;
 import com.bank.parity.run.StepResult;
@@ -14,8 +15,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 
@@ -25,19 +28,70 @@ public final class ParityReport {
     private final String runId;
     private final List<ScenarioResult> scenarios;
     private final Map<String, String> metadata;
+    private final Map<String, IntentionalDifference> registry;
 
-    private ParityReport(String runId, List<ScenarioResult> scenarios, Map<String, String> metadata) {
+    /**
+     * What the gate demands. {@code requireAll}: every selected scenario must run. {@code cutover}: also every
+     * accepted difference must come from a rule the registry marks {@code approved} (ADR-029: no cut-over on
+     * proposed or pending rules); implies requireAll.
+     */
+    public record Gate(boolean requireAll, boolean cutover) {
+        public Gate {
+            requireAll = requireAll || cutover;
+        }
+    }
+
+    private ParityReport(String runId, List<ScenarioResult> scenarios, Map<String, String> metadata,
+                         Map<String, IntentionalDifference> registry) {
         this.runId = runId;
         this.scenarios = List.copyOf(scenarios);
         this.metadata = new LinkedHashMap<>(metadata);
+        this.registry = Map.copyOf(registry);
     }
 
     public static ParityReport of(List<ScenarioResult> scenarios, String runId) {
-        return new ParityReport(runId, scenarios, Map.of());
+        return new ParityReport(runId, scenarios, Map.of(), Map.of());
     }
 
     public static ParityReport of(List<ScenarioResult> scenarios, String runId, Map<String, String> metadata) {
-        return new ParityReport(runId, scenarios, metadata);
+        return new ParityReport(runId, scenarios, metadata, Map.of());
+    }
+
+    /** With the registry, so the report can name each used rule's owner, decision and approval state. */
+    public static ParityReport of(List<ScenarioResult> scenarios, String runId, Map<String, String> metadata,
+                                  Map<String, IntentionalDifference> registry) {
+        return new ParityReport(runId, scenarios, metadata, registry);
+    }
+
+    /** One accepted-difference rule this run relied on, and the scenarios that used it. */
+    public record RuleUse(String id, String approval, String owner, String decision, List<String> scenarios) {
+    }
+
+    /** Rules that accepted at least one difference, in rule-id order. */
+    public List<RuleUse> rulesUsed() {
+        Map<String, Set<String>> uses = new TreeMap<>();
+        for (ScenarioResult s : scenarios) {
+            for (StepResult st : s.steps()) {
+                for (Classified c : st.differences()) {
+                    if (c.verdict() == Verdict.INTENTIONAL && c.ruleId() != null) {
+                        uses.computeIfAbsent(c.ruleId(), k -> new LinkedHashSet<>()).add(s.scenarioId());
+                    }
+                }
+            }
+        }
+        List<RuleUse> used = new ArrayList<>();
+        uses.forEach((id, scenarioIds) -> {
+            IntentionalDifference rule = registry.get(id);
+            String approval = rule == null ? null : approvalOf(rule);
+            used.add(new RuleUse(id, approval, rule == null ? null : rule.owner(), rule == null ? null : rule.decision(),
+                    List.copyOf(scenarioIds)));
+        });
+        return used;
+    }
+
+    private static String approvalOf(IntentionalDifference rule) {
+        return rule.approval() == null || rule.approval().state() == null
+                ? null : rule.approval().state().name().toLowerCase();
     }
 
     public List<ScenarioResult> scenarios() {
@@ -58,11 +112,20 @@ public final class ParityReport {
      * scenario must also have run.
      */
     public boolean passed(boolean requireAll) {
-        return gateFailures(requireAll).isEmpty();
+        return passed(new Gate(requireAll, false));
+    }
+
+    public boolean passed(Gate gate) {
+        return gateFailures(gate).isEmpty();
+    }
+
+    public List<String> gateFailures(boolean requireAll) {
+        return gateFailures(new Gate(requireAll, false));
     }
 
     /** Why the gate fails, one line per reason; empty when it passes. */
-    public List<String> gateFailures(boolean requireAll) {
+    public List<String> gateFailures(Gate gate) {
+        boolean requireAll = gate.requireAll();
         List<String> reasons = new ArrayList<>();
         if (scenarios.isEmpty()) {
             reasons.add("no scenarios were selected");
@@ -78,6 +141,16 @@ public final class ParityReport {
                 reasons.add(s.scenarioId() + " NOT_RUNNABLE (--require-all)");
             }
         }
+        if (gate.cutover()) {
+            for (RuleUse use : rulesUsed()) {
+                if (use.approval() == null) {
+                    reasons.add(use.id() + " is not in the registry (--cutover): used by " + String.join(", ", use.scenarios()));
+                } else if (!"approved".equals(use.approval())) {
+                    reasons.add(use.id() + " is " + use.approval() + ", not approved (--cutover): used by "
+                            + String.join(", ", use.scenarios()));
+                }
+            }
+        }
         return reasons;
     }
 
@@ -86,19 +159,25 @@ public final class ParityReport {
     }
 
     public void write(Path dir, boolean requireAll) {
+        write(dir, new Gate(requireAll, false));
+    }
+
+    public void write(Path dir, Gate gate) {
         try {
             Files.createDirectories(dir);
             Map<String, Object> json = new LinkedHashMap<>();
             json.put("runId", runId);
             json.put("metadata", metadata);
-            json.put("passed", passed(requireAll));
-            json.put("requireAll", requireAll);
-            json.put("gateFailures", gateFailures(requireAll));
+            json.put("passed", passed(gate));
+            json.put("requireAll", gate.requireAll());
+            json.put("cutover", gate.cutover());
+            json.put("gateFailures", gateFailures(gate));
             json.put("totals", totals());
+            json.put("rulesUsed", rulesUsed());
             json.put("scenarios", scenarios);
             new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT)
                     .writeValue(dir.resolve("parity-report.json").toFile(), json);
-            Files.writeString(dir.resolve("parity-report.md"), markdown(requireAll));
+            Files.writeString(dir.resolve("parity-report.md"), markdown(gate));
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write report to " + dir, e);
         }
@@ -109,13 +188,18 @@ public final class ParityReport {
     }
 
     String markdown(boolean requireAll) {
+        return markdown(new Gate(requireAll, false));
+    }
+
+    String markdown(Gate gate) {
         StringBuilder md = new StringBuilder();
         md.append("# Parity report ").append(runId).append("\n\n");
         metadata.forEach((k, v) -> md.append("- ").append(k).append(": ").append(v).append('\n'));
-        List<String> failures = gateFailures(requireAll);
+        List<String> failures = gateFailures(gate);
         md.append("\nGate: ").append(failures.isEmpty() ? "PASSED" : "FAILED")
                 .append(" (at least one scenario must run and every difference must be an accepted intentional difference")
-                .append(requireAll ? "; every scenario must run" : "").append(")\n\n");
+                .append(gate.requireAll() ? "; every scenario must run" : "")
+                .append(gate.cutover() ? "; --cutover: every rule used must be approved" : "").append(")\n\n");
         int shown = 0;
         for (String reason : failures) {
             if (shown++ == 20) {
@@ -145,6 +229,20 @@ public final class ParityReport {
             }
             md.append('\n');
         });
+
+        md.append("\n## Accepted-difference rules used\n\n");
+        List<RuleUse> used = rulesUsed();
+        if (used.isEmpty()) {
+            md.append("None.\n");
+        } else {
+            md.append("A cut-over run (--cutover) passes only when every rule here is approved.\n\n")
+                    .append("| Rule | Approval | Owner | Decision | Scenarios |\n|---|---|---|---|---|\n");
+            for (RuleUse use : used) {
+                md.append("| ").append(use.id()).append(" | ").append(use.approval() == null ? "not in registry" : use.approval())
+                        .append(" | ").append(text(use.owner())).append(" | ").append(text(use.decision())).append(" | ")
+                        .append(String.join(", ", use.scenarios())).append(" |\n");
+            }
+        }
 
         section(md, "Regressions", "Differences no accepted rule covers; each one blocks cut-over.",
                 s -> s.verdict() == Verdict.REGRESSION || s.verdict() == Verdict.ADDITIVE, false);
@@ -201,6 +299,10 @@ public final class ParityReport {
         if (!any) {
             md.append("None.\n");
         }
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value.replace("|", "\\|").replace("\n", " ");
     }
 
     private static String cell(String value) {
