@@ -58,6 +58,7 @@ class LocalJwtIssuerTest {
         assertThat(jwt.getJWTClaimsSet().getSubject()).isEqualTo("banker-1");
         assertThat(jwt.getJWTClaimsSet().getAudience()).contains("svc-ln-loan-lifecycle");
         assertThat(jwt.getJWTClaimsSet().getStringClaim("azp")).isEqualTo("fintechbankx-web");
+        assertThat(jwt.getJWTClaimsSet().getClaim("customer_id")).as("only customers carry customer_id").isNull();
         @SuppressWarnings("unchecked")
         Map<String, Object> realmAccess = (Map<String, Object>) jwt.getJWTClaimsSet().getClaim("realm_access");
         assertThat(realmAccess.get("roles")).isEqualTo(List.of("banker"));
@@ -71,6 +72,7 @@ class LocalJwtIssuerTest {
                 .orElseThrow();
 
         assertThat(SignedJWT.parse(token).getJWTClaimsSet().getSubject()).isEqualTo("C-42");
+        assertThat(SignedJWT.parse(token).getJWTClaimsSet().getStringClaim("customer_id")).isEqualTo("C-42");
     }
 
     @Test

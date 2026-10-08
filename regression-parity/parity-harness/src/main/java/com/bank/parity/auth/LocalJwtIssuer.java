@@ -177,7 +177,12 @@ public final class LocalJwtIssuer implements TokenProvider, AutoCloseable {
 
     private String sign(String subject, List<String> audience, String clientId, List<String> roles) {
         Instant now = Instant.now();
-        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+        JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
+        if (roles.contains("customer")) {
+            // the platform contract names the end user by customer_id (Keycloak's sub is a UUID)
+            builder.claim("customer_id", subject);
+        }
+        JWTClaimsSet claims = builder
                 .issuer(issuer)
                 .subject(subject)
                 .audience(audience)

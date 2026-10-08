@@ -53,7 +53,10 @@ lists every `--service-url` id. `--issuer-key-file PATH` keeps the signing key b
 that cached the JWKS keep accepting tokens.
 
 The monolith side is `regression-parity/monolith-oracle` (`./gradlew :regression-parity:monolith-oracle:installDist`,
-then `build/install/monolith-oracle/bin/monolith-oracle` with `ORACLE_PORT`, `OIDC_ISSUER_URI`).
+then `build/install/monolith-oracle/bin/monolith-oracle` with `ORACLE_PORT`, `OIDC_ISSUER_URI`). Its
+`Dockerfile` packages that distribution as the image the ephemeral-env workflow takes as `monolith-image`.
+Both sides name a customer by the `customer_id` claim when present (Keycloak's `sub` is a UUID), else `sub`;
+the local issuer puts `customer_id` on tokens of actors with the `customer` role.
 
 ### In the ephemeral environment
 

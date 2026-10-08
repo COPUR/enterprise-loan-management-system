@@ -4,6 +4,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -14,7 +16,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import java.util.ArrayList;
@@ -29,7 +30,8 @@ import java.util.Set;
  * conflict with each other (same bean names, different URL rules). The oracle therefore enforces only what
  * the monolith's own controllers declare ({@code @PreAuthorize}), with the realm-role mapping the monolith's
  * JwtAuthenticationConverter intended ({@code roles}, falling back to {@code realm_access.roles}) and
- * {@code sub} as the principal name that the ownership expressions compare.
+ * {@code customer_id} (the platform contract's end-user claim; Keycloak's {@code sub} is a UUID), else
+ * {@code sub}, as the principal name that the ownership expressions compare.
  */
 @Configuration
 @EnableWebSecurity
@@ -56,10 +58,13 @@ public class OracleSecurityConfiguration {
         return decoder;
     }
 
-    static JwtAuthenticationConverter authenticationConverter() {
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(new RealmRoles());
-        return converter;
+    static Converter<Jwt, AbstractAuthenticationToken> authenticationConverter() {
+        RealmRoles roles = new RealmRoles();
+        return jwt -> {
+            String customerId = jwt.getClaimAsString("customer_id");
+            String name = customerId != null && !customerId.isBlank() ? customerId : jwt.getSubject();
+            return new JwtAuthenticationToken(jwt, roles.convert(jwt), name);
+        };
     }
 
     static final class RealmRoles implements Converter<Jwt, Collection<GrantedAuthority>> {
