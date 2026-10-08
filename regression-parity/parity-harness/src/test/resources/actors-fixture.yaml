@@ -19,3 +19,18 @@ actors:
     clientId: TPP-001
     dpop: true
     scopes: [read_accounts, read_balances]
+  tpp-keycloak:
+    roles: [tpp]
+    subject: service-account-tpp-001
+    clientId: TPP-001
+    dpop: true
+    keycloak:
+      clientIdEnv: PARITY_TPP_CLIENT_ID
+      clientKeyEnv: PARITY_TPP_PRIVATE_JWK
+      scopes: [parity-psu-PSU-001]
+  owner:
+    roles: [customer]
+    subjectVariable: customerId
+    clientId: fintechbankx-mobile
+    keycloak:
+      linkCustomerId: true

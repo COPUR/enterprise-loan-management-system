@@ -92,4 +92,27 @@ class CompareMonolithScriptTest {
         }
         assertThat(run(Map.of("PARITY_CUTOVER", "false")).args()).doesNotContain("--cutover", "--explore");
     }
+
+    /**
+     * cicd-templates init-env.sh writes FBX_ENV_FILE as unquoted KEY=VALUE lines; sourcing a JSON value strips its
+     * quotes, so the private JWK of private_key_jwt clients must reach the suite verbatim.
+     */
+    @Test
+    void privateJwksFromTheEnvFileReachTheSuiteVerbatim(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        String jwk = "{\"kty\":\"RSA\",\"kid\":\"k-1_x\",\"alg\":\"PS256\",\"n\":\"n-_1\",\"e\":\"AQAB\",\"d\":\"d-_2\"}";
+        Path envFile = dir.resolve("env");
+        java.nio.file.Files.writeString(envFile, "PARITY_PASSWORD_BANKER=Abc123-Aa1\nPARITY_TPP_PRIVATE_JWK=" + jwk
+                + "\nPARITY_TPP_OTHER_PRIVATE_JWK='" + jwk + "'\n");
+        ProcessBuilder pb = new ProcessBuilder("bash", "-c",
+                "set -euo pipefail; eval \"$(sed -n '/^load_env_file()/,/^}/p' \"$0\")\"; load_env_file \"$1\";"
+                        + " printf '%s\\n' \"$PARITY_TPP_PRIVATE_JWK\" \"$PARITY_TPP_OTHER_PRIVATE_JWK\" \"$PARITY_PASSWORD_BANKER\"",
+                SCRIPT.toString(), envFile.toString());
+        pb.environment().keySet().removeIf(k -> k.startsWith("FBX_") || k.startsWith("PARITY_"));
+        Process p = pb.start();
+        List<String> out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+        String err = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(p.waitFor()).as(err).isZero();
+        assertThat(out).containsExactly(jwk, jwk, "Abc123-Aa1");
+    }
 }

@@ -8,6 +8,7 @@
 #   FBX_BASE_URL_<SERVICE>         -> --service-url svc-<service>=URL (LN_LOAN_LIFECYCLE -> svc-ln-loan-lifecycle)
 #   FBX_OIDC_ISSUER                -> --token-endpoint <issuer>/protocol/openid-connect/token
 #   FBX_ENV_FILE                   -> sourced, so PARITY_SECRET_<CLIENT_ID> / PARITY_PASSWORD_<ACTOR> reach the suite
+#                                     (and *_PRIVATE_JWK verbatim, e.g. PARITY_TPP_PRIVATE_JWK)
 #   FBX_RESULTS_DIR                -> --out
 #   (default)                      -> the parity gate: every scenario must run (NOT_RUNNABLE never passes,
 #                                     ADR-029 section 2.5) and every difference must be an accepted one
@@ -29,11 +30,28 @@ set -euo pipefail
 : "${FBX_MONOLITH_BASE_URL:?FBX_MONOLITH_BASE_URL is required}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 
-if [[ -n "${FBX_ENV_FILE:-}" && -f "${FBX_ENV_FILE}" ]]; then
+# FBX_ENV_FILE holds unquoted KEY=VALUE lines (cicd-templates init-env.sh). Sourcing strips the quotes out of JSON
+# values, so the private JWKs of private_key_jwt clients (*_PRIVATE_JWK) are then exported verbatim from the file.
+load_env_file() {
+  local file=$1 line name value
   set -a
   # shellcheck disable=SC1090
-  source "${FBX_ENV_FILE}"
+  source "${file}"
   set +a
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    if [[ "${line}" =~ ^([A-Z][A-Z0-9_]*_PRIVATE_JWK)=(.*)$ ]]; then
+      name="${BASH_REMATCH[1]}"
+      value="${BASH_REMATCH[2]}"
+      if [[ "${value}" =~ ^\'(.*)\'$ ]]; then
+        value="${BASH_REMATCH[1]}"
+      fi
+      export "${name}=${value}"
+    fi
+  done < "${file}"
+}
+
+if [[ -n "${FBX_ENV_FILE:-}" && -f "${FBX_ENV_FILE}" ]]; then
+  load_env_file "${FBX_ENV_FILE}"
 fi
 
 boolean_env() {

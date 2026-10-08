@@ -29,6 +29,17 @@ class HttpTargetTest {
     private final AtomicReference<String> lastQuery = new AtomicReference<>();
     private final AtomicReference<com.sun.net.httpserver.Headers> lastHeaders = new AtomicReference<>();
 
+    private volatile String rsNonce;
+    private volatile boolean rotateRsNonce;
+
+    private static String nonceOf(String proof) {
+        try {
+            return proof == null ? null : (String) com.nimbusds.jwt.SignedJWT.parse(proof).getJWTClaimsSet().getClaim("nonce");
+        } catch (java.text.ParseException e) {
+            return null;
+        }
+    }
+
     @BeforeEach
     void start() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -39,6 +50,18 @@ class HttpTargetTest {
             String proof = exchange.getRequestHeaders().getFirst("DPoP");
             if (proof != null) {
                 proofs.add(proof);
+            }
+            String nonce = rsNonce;
+            if (nonce != null && !nonce.equals(nonceOf(proof))) {
+                exchange.getResponseHeaders().add("WWW-Authenticate",
+                        "DPoP error=\"use_dpop_nonce\", error_description=\"Resource server requires nonce in DPoP proof\"");
+                exchange.getResponseHeaders().add("DPoP-Nonce", nonce);
+                if (rotateRsNonce) {
+                    rsNonce = nonce + "x";
+                }
+                exchange.sendResponseHeaders(401, -1);
+                exchange.close();
+                return;
             }
             exchange.getResponseHeaders().add("ETag", "\"e-1\"");
             lastPath.set(exchange.getRequestURI().getPath());
@@ -183,6 +206,43 @@ class HttpTargetTest {
         assertThat(proof.getHeader().getJWK().computeThumbprint()).isEqualTo(keys.keyFor("tpp").computeThumbprint());
         assertThat(proof.getJWTClaimsSet().getJWTID())
                 .isNotEqualTo(com.nimbusds.jwt.SignedJWT.parse(proofs.get(1)).getJWTClaimsSet().getJWTID());
+    }
+
+    @Test
+    void aResourceServerUseDpopNonceIsAnsweredOnceWithANewProof() throws Exception {
+        rsNonce = "rs-1";
+
+        Exchange ex = dpopTarget("dpop").execute("of.get", "tpp", Map.of("thingId", "T-1"), null, Map.of(), RequestExtras.NONE);
+
+        assertThat(ex.status()).isEqualTo(201);
+        assertThat(proofs).hasSize(2);
+        com.nimbusds.jwt.SignedJWT retry = com.nimbusds.jwt.SignedJWT.parse(proofs.get(1));
+        assertThat(retry.getJWTClaimsSet().getStringClaim("nonce")).isEqualTo("rs-1");
+        assertThat(retry.getJWTClaimsSet().getStringClaim("ath")).isNotNull();
+        assertThat(retry.getJWTClaimsSet().getJWTID())
+                .isNotEqualTo(com.nimbusds.jwt.SignedJWT.parse(proofs.getFirst()).getJWTClaimsSet().getJWTID());
+    }
+
+    @Test
+    void aSecondResourceServerNonceChallengeIsTheResponse() {
+        rsNonce = "rs-1";
+        rotateRsNonce = true;
+
+        Exchange ex = dpopTarget("dpop").execute("of.get", "tpp", Map.of("thingId", "T-1"), null, Map.of(), RequestExtras.NONE);
+
+        assertThat(ex.status()).isEqualTo(401);
+        assertThat(proofs).hasSize(2);
+    }
+
+    @Test
+    void aStepThatSuppliesItsOwnProofIsNotRetried() {
+        rsNonce = "rs-1";
+
+        Exchange ex = dpopTarget("dpop").execute("of.get", "tpp", Map.of("thingId", "T-1"), null, Map.of(),
+                new RequestExtras(Map.of("DPoP", "unbound-proof"), Map.of()));
+
+        assertThat(ex.status()).isEqualTo(401);
+        assertThat(proofs).containsExactly("unbound-proof");
     }
 
     @Test

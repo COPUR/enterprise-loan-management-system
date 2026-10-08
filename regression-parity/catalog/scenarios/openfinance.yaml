@@ -394,14 +394,15 @@ scenarios:
     alignmentRow: OF-01
     tags: [happy-path]
     steps:
-      # the run's own PSU (customer_id = run id), so the list holds exactly this consent on both sides
+      # a PSU only this scenario uses (a realm TPP token cannot carry a per-run customer_id), so in a fresh
+      # environment the list holds exactly this consent on both sides
       - id: create
         operation: of.consent.create
-        actor: of_tpp_run_psu
-        body: {customerId: "${runId}", participantId: TPP-001, scopes: [ReadBalances, ReadAccounts], purpose: parity listing, expiresAt: "${consentExpiry}"}
+        actor: of_tpp_list_psu
+        body: {customerId: PSU-PARITY-LIST, participantId: TPP-001, scopes: [ReadBalances, ReadAccounts], purpose: parity listing, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
-      - {id: list, operation: of.consent.list, actor: of_tpp_run_psu, query: {customerId: "${runId}"}, expectStatus: 200}
+      - {id: list, operation: of.consent.list, actor: of_tpp_list_psu, query: {customerId: PSU-PARITY-LIST}, expectStatus: 200}
 
   - id: OF-CON-04
     title: Invalid consent requests

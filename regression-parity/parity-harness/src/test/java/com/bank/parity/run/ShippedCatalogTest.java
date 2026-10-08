@@ -113,4 +113,27 @@ class ShippedCatalogTest {
         }
         assertThat(wrong).isEmpty();
     }
+
+    /**
+     * Governance ruling 2026-10-08: in Keycloak mode NOT_RUNNABLE is not a pass. Every shipped actor therefore needs
+     * a way to a realm token whose identity is the one the scenarios assume: scenario-created subjects are linked to a
+     * realm user, open-finance TPPs authenticate as their own realm client (azp = clientId) with private_key_jwt.
+     */
+    @Test
+    void everyShippedActorHasAWayToARealmTokenInKeycloakMode() {
+        com.bank.parity.auth.ActorRegistry actors = ParityRun.Catalog.load(CATALOG).actors();
+        for (com.bank.parity.auth.Actor actor : actors.all().values()) {
+            if (actor.anonymous()) {
+                continue;
+            }
+            if (actor.subjectVariable() != null) {
+                assertThat(actor.keycloak()).as(actor.name() + " keycloak binding").isNotNull();
+                assertThat(actor.keycloak().linkCustomerId()).as(actor.name() + " links its scenario subject").isTrue();
+            }
+            if (actor.dpop()) {
+                assertThat(actor.keycloak()).as(actor.name() + " keycloak binding").isNotNull();
+                assertThat(actor.keycloak().privateKeyJwt()).as(actor.name() + " uses private_key_jwt").isTrue();
+            }
+        }
+    }
 }

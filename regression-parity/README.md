@@ -112,7 +112,8 @@ scenario is a usage error (exit 2) that lists the known contexts, so a typo cann
 
 The command takes the monolith URL, the service URLs and the Keycloak token endpoint as parameters, so it
 plugs into the cicd-templates `ephemeral-env.yml` workflow and also runs against the shared `compose/` stack.
-Keycloak secrets come from `PARITY_SECRET_<CLIENT_ID>`, user passwords from `PARITY_PASSWORD_<ACTOR>`.
+Keycloak secrets come from `PARITY_SECRET_<CLIENT_ID>`, user passwords from `PARITY_PASSWORD_<ACTOR>`, TPP client
+keys from `PARITY_TPP_PRIVATE_JWK` and `PARITY_TPP_OTHER_PRIVATE_JWK` (see "Keycloak mode actors" below).
 Without Keycloak, `--local-issuer --issuer-port 9999` serves a JWKS at
 `http://127.0.0.1:9999/realms/fintechbankx` and mints realm-shaped tokens; point `OIDC_ISSUER_URI` /
 `OIDC_JWK_SET_URI` of both sides at it. Services that call each other (loan to customer) get
@@ -146,9 +147,36 @@ DPoP: actors with `dpop: true` get tokens bound to a per-actor EC P-256 key (`cn
 `scope: openid profile <scopes>`. Routes with `authScheme: dpop` send `Authorization: DPoP <token>` plus a fresh
 proof per request (htm, htu = the request URL without query, iat, jti, ath); other routes send `Bearer`. With
 `--token-endpoint`, a DPoP actor sends a proof with its token request and the realm must answer
-`token_type: DPoP`; otherwise the actor is `NOT_RUNNABLE` with the reason. `of_tpp_client` and
-`of_tpp_other` are not realm users, so under Keycloak they need `PARITY_PASSWORD_<ACTOR>` users (or stay
-`NOT_RUNNABLE`), and `of_tpp_run_psu` (subject = run id) is `NOT_RUNNABLE` there.
+`token_type: DPoP`; otherwise the actor is `NOT_RUNNABLE` with the reason.
+
+### Keycloak mode actors
+
+With `--token-endpoint` every actor needs a realm identity that is the caller the scenarios assume; an actor the
+realm cannot serve is `NOT_RUNNABLE`, which fails the gate. How each kind gets its token (`KeycloakTokenProvider`,
+the optional `keycloak:` block in `catalog/actors.yaml`, which names env vars and files only):
+
+| Actor kind | Token | Inputs (FBX_ENV_FILE / environment) |
+|---|---|---|
+| staff and fixed customers (`banker`, `customer`, `other_customer`, ...) | `password` grant through `parity-suite` | `PARITY_USERNAME_<ACTOR>`, `PARITY_PASSWORD_<ACTOR>`, `PARITY_SECRET_PARITY_SUITE` |
+| services (`svc_loan`, `svc_payment`) | `client_credentials` with their own client | `PARITY_SECRET_<CLIENT_ID>` |
+| scenario-created customer (`customer_owner`, `keycloak.linkCustomerId`) | before each new subject the harness sets realm user `PARITY_USERNAME_CUSTOMER_OWNER`'s attribute `customer_id` to the captured id (admin API `GET`/`PUT /admin/realms/<realm>/users/{id}` as `parity-suite`, the call the customer service's identity link makes), then the `password` grant; tokens are cached per subject | `PARITY_USERNAME_CUSTOMER_OWNER`, `PARITY_PASSWORD_CUSTOMER_OWNER`, `PARITY_SECRET_PARITY_SUITE` |
+| open-finance TPPs (`of_tpp_*`, `keycloak.clientIdEnv` + `clientKeyEnv`/`clientKeyFile`) | `client_credentials` as the TPP's own realm client with `private_key_jwt` (assertion PS256 for RSA keys, ES256 for EC, `kid` header, `iss` = `sub` = client id, `aud` = the issuer, fresh `jti`, `exp` 60 s) and a DPoP proof; the PSU comes from the extra scope `parity-psu-<customer id>` | TPP-001: `PARITY_TPP_CLIENT_ID`, `PARITY_TPP_PRIVATE_JWK`; TPP-002: `PARITY_TPP_OTHER_CLIENT_ID`, `PARITY_TPP_OTHER_PRIVATE_JWK` |
+
+DPoP nonces: a token endpoint answer `400 use_dpop_nonce` with `DPoP-Nonce` is retried once with a new proof
+carrying the nonce (and a new client assertion); later proofs carry the newest nonce. A resource server answer
+`401` with `WWW-Authenticate: DPoP error="use_dpop_nonce"` and `DPoP-Nonce` is retried once the same way (not when
+the step supplies its own `DPoP` header). A second challenge is the result.
+
+Every token is checked before use: customer actors need `customer_id` = their subject; TPP actors need `azp` = their
+`clientId` (the TPP the services read from the token) and, if they act for no customer, no `customer_id`. A
+mismatch (for example a client named `parity-tpp` instead of `TPP-001`) makes the actor `NOT_RUNNABLE` with the
+claim it saw, instead of comparing a different caller. Private keys are read at run time only and never echoed;
+`compare-monolith.sh` exports `*_PRIVATE_JWK` lines of `FBX_ENV_FILE` verbatim, because sourcing the unquoted
+`KEY=VALUE` file strips the quotes out of JSON.
+
+OF-CON-03 lists the consents of `PSU-PARITY-LIST`, a PSU no seed and no other scenario uses (a realm TPP token
+cannot carry a per-run `customer_id`), so in a fresh environment the list holds exactly the consent it creates; a
+re-run against the same stack also lists earlier runs' consents, on both sides.
 
 Services-side fixtures for open finance: start svc-of-atm-directory, svc-of-open-products-catalog and
 svc-of-payee-verification with their `*_SEED_ENABLED=true` flags, and seed the AIS, metadata and treasury

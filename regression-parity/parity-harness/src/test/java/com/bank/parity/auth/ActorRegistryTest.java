@@ -37,4 +37,28 @@ class ActorRegistryTest {
 
         assertThatThrownBy(() -> registry.actor("nobody")).hasMessageContaining("nobody");
     }
+
+    @Test
+    void actorsNameWhereTheRealmKeepsTheirSecretsNeverTheSecrets() {
+        ActorRegistry registry = ActorRegistry.load(Path.of("src/test/resources/actors-fixture.yaml"));
+
+        KeycloakBinding tpp = registry.actor("tpp-keycloak").keycloak();
+        assertThat(tpp.privateKeyJwt()).isTrue();
+        assertThat(tpp.clientIdEnv()).isEqualTo("PARITY_TPP_CLIENT_ID");
+        assertThat(tpp.clientKeyEnv()).isEqualTo("PARITY_TPP_PRIVATE_JWK");
+        assertThat(tpp.scopes()).containsExactly("parity-psu-PSU-001");
+        assertThat(registry.actor("owner").keycloak().linkCustomerId()).isTrue();
+        assertThat(registry.actor("banker").keycloak()).isNull();
+    }
+
+    @Test
+    void aKeyPastedIntoTheCatalogIsRefused() {
+        assertThatThrownBy(() -> new KeycloakBinding("PARITY_TPP_CLIENT_ID", "{\"kty\":\"RSA\",\"d\":\"secret\"}", null,
+                null, false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("environment variable name")
+                .hasMessageNotContaining("secret");
+        assertThatThrownBy(() -> new KeycloakBinding(null, "PARITY_TPP_PRIVATE_JWK", null, null, false))
+                .hasMessageContaining("clientIdEnv");
+    }
 }

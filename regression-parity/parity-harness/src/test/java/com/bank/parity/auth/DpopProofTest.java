@@ -70,4 +70,13 @@ class DpopProofTest {
 
         assertThat(SignedJWT.parse(proof).getJWTClaimsSet().getClaim("ath")).isNull();
     }
+
+    @Test
+    void aServerNonceIsEchoedInTheProof() throws Exception {
+        String proof = DpopProof.create(keys.keyFor("tpp"), "POST", "http://kc/token", null, "n-42");
+
+        assertThat(SignedJWT.parse(proof).getJWTClaimsSet().getStringClaim("nonce")).isEqualTo("n-42");
+        assertThat(SignedJWT.parse(DpopProof.create(keys.keyFor("tpp"), "POST", "http://kc/token", null))
+                .getJWTClaimsSet().getClaim("nonce")).isNull();
+    }
 }

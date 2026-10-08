@@ -19,7 +19,8 @@ import java.util.UUID;
 
 /**
  * RFC 9449 proof JWTs: {@code typ=dpop+jwt}, ES256, the public key in {@code jwk}; claims htm, htu (request URL
- * without query and fragment), iat, a fresh jti and, when a token is given, ath = base64url(SHA-256(token)).
+ * without query and fragment), iat, a fresh jti, when a token is given ath = base64url(SHA-256(token)), and the
+ * server's {@code DPoP-Nonce} as {@code nonce} when one was asked for.
  */
 public final class DpopProof {
 
@@ -29,6 +30,11 @@ public final class DpopProof {
     }
 
     public static String create(ECKey key, String method, String url, String accessToken) {
+        return create(key, method, url, accessToken, null);
+    }
+
+    /** With {@code nonce}: the value a server sent in {@code DPoP-Nonce} (RFC 9449 section 8 and 9). */
+    public static String create(ECKey key, String method, String url, String accessToken, String nonce) {
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                 .claim("htm", method.toUpperCase(Locale.ROOT))
                 .claim("htu", htu(url))
@@ -36,6 +42,9 @@ public final class DpopProof {
                 .jwtID(UUID.randomUUID().toString());
         if (accessToken != null) {
             claims.claim("ath", ath(accessToken));
+        }
+        if (nonce != null) {
+            claims.claim("nonce", nonce);
         }
         try {
             SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256).type(TYPE)

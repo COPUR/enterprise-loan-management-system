@@ -15,10 +15,12 @@ import java.util.List;
  * @param dpop            tokens are sender-constrained (RFC 9449): bound to a per-actor EC key via
  *                        {@code cnf.jkt}, and every request on a DPoP route carries a proof signed with it
  * @param scopes          OAuth scopes added to {@code scope} after {@code openid profile}
+ * @param keycloak        how the real realm serves this actor ({@code --token-endpoint} only); null = the defaults
+ *                        of {@link KeycloakTokenProvider}
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record Actor(String name, List<String> roles, String subject, String subjectVariable, String clientId,
-                    boolean anonymous, boolean dpop, List<String> scopes) {
+                    boolean anonymous, boolean dpop, List<String> scopes, KeycloakBinding keycloak) {
 
     @JsonCreator
     public Actor {
@@ -31,7 +33,12 @@ public record Actor(String name, List<String> roles, String subject, String subj
         this(name, roles, subject, subjectVariable, clientId, anonymous, false, List.of());
     }
 
+    public Actor(String name, List<String> roles, String subject, String subjectVariable, String clientId,
+                 boolean anonymous, boolean dpop, List<String> scopes) {
+        this(name, roles, subject, subjectVariable, clientId, anonymous, dpop, scopes, null);
+    }
+
     Actor named(String newName) {
-        return new Actor(newName, roles, subject, subjectVariable, clientId, anonymous, dpop, scopes);
+        return new Actor(newName, roles, subject, subjectVariable, clientId, anonymous, dpop, scopes, keycloak);
     }
 }

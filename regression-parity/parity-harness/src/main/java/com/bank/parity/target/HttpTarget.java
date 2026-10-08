@@ -92,11 +92,15 @@ public final class HttpTarget implements Target {
             headers.remove(k);
             headers.put(k, Templates.renderText(v, vars));
         });
+        // set when this target signed the request's DPoP proof, so a nonce challenge can be answered
+        ECKey proofKey = null;
+        String proofToken = null;
         if (!headers.containsKey("Authorization")) {
             try {
                 Optional<AccessToken> token = tokens.accessTokenFor(actor, vars, route.service());
                 if (token.isPresent()) {
-                    authorize(headers, route, url, token.get(), extras.headers().keySet());
+                    proofKey = authorize(headers, route, url, token.get(), extras.headers().keySet());
+                    proofToken = token.get().value();
                 }
             } catch (KeycloakTokenProvider.UnsupportedActorException e) {
                 return Exchange.notRunnable(e.getMessage());
@@ -105,12 +109,6 @@ public final class HttpTarget implements Target {
                 return Exchange.transportError("no token for actor " + actor + ": " + e.getMessage());
             }
         }
-        headers.forEach((k, v) -> {
-            // an empty step header means: send this request without it (missing-header scenarios)
-            if (!v.isEmpty()) {
-                request.header(k, v);
-            }
-        });
         if (payload != null) {
             request.header("Content-Type", "application/json")
                     .method(route.method(), HttpRequest.BodyPublishers.ofString(payload.toString()));
@@ -119,7 +117,15 @@ public final class HttpTarget implements Target {
         }
 
         try {
-            HttpResponse<String> response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = client.send(withHeaders(request.copy(), headers).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            Optional<String> nonce = response.headers().firstValue("DPoP-Nonce");
+            if (proofKey != null && response.statusCode() == 401 && nonce.isPresent()
+                    && response.headers().allValues("WWW-Authenticate").stream().anyMatch(v -> v.contains("use_dpop_nonce"))) {
+                // RFC 9449 section 9: the resource server wants its nonce in the proof; answer once
+                headers.put("DPoP", DpopProof.create(proofKey, route.method(), url, proofToken, nonce.get()));
+                response = client.send(withHeaders(request.copy(), headers).build(), HttpResponse.BodyHandlers.ofString());
+            }
             return Exchange.of(response.statusCode(), route.transformResponse(parse(response.body())),
                     response.headers().map());
         } catch (IOException e) {
@@ -130,18 +136,33 @@ public final class HttpTarget implements Target {
         }
     }
 
-    /** Bearer, or DPoP with a proof signed by the token's bound key (or a throwaway key for unbound tokens). */
-    private void authorize(Map<String, String> headers, Route route, String url, AccessToken token,
-                           Set<String> stepHeaders) {
+    /**
+     * Bearer, or DPoP with a proof signed by the token's bound key (or a throwaway key for unbound tokens).
+     * Returns the key when this target signed the proof (not when the step supplies its own {@code DPoP}).
+     */
+    private ECKey authorize(Map<String, String> headers, Route route, String url, AccessToken token,
+                            Set<String> stepHeaders) {
         if (!route.dpop()) {
             headers.put("Authorization", "Bearer " + token.value());
-            return;
+            return null;
         }
         ECKey key = token.bound() ? token.dpopKey() : ephemeralKey;
         headers.put("Authorization", "DPoP " + token.value());
-        if (stepHeaders.stream().noneMatch("DPoP"::equalsIgnoreCase)) {
-            headers.put("DPoP", DpopProof.create(key, route.method(), url, token.value()));
+        if (stepHeaders.stream().anyMatch("DPoP"::equalsIgnoreCase)) {
+            return null;
         }
+        headers.put("DPoP", DpopProof.create(key, route.method(), url, token.value()));
+        return key;
+    }
+
+    private static HttpRequest.Builder withHeaders(HttpRequest.Builder request, Map<String, String> headers) {
+        headers.forEach((k, v) -> {
+            // an empty step header means: send this request without it (missing-header scenarios)
+            if (!v.isEmpty()) {
+                request.header(k, v);
+            }
+        });
+        return request;
     }
 
     private static String query(Map<String, String> params, Map<String, JsonNode> vars) {
