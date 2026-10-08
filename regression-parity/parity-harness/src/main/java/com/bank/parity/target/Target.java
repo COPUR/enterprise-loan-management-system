@@ -16,4 +16,10 @@ public interface Target {
      */
     Exchange execute(String operation, String actor, Map<String, String> pathParams, JsonNode body,
                      Map<String, JsonNode> variables);
+
+    /** As above, with step headers and query parameters. Targets that ignore them may keep the default. */
+    default Exchange execute(String operation, String actor, Map<String, String> pathParams, JsonNode body,
+                             Map<String, JsonNode> variables, RequestExtras extras) {
+        return execute(operation, actor, pathParams, body, variables);
+    }
 }

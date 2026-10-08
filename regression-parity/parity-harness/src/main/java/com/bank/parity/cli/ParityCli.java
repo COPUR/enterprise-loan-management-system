@@ -11,11 +11,14 @@ import com.bank.parity.scenario.ScenarioCatalog;
 import com.bank.parity.target.HttpTarget;
 
 import java.io.PrintStream;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SortedMap;
+import java.util.stream.Collectors;
 
 /** Entry point: exit 0 when the gate passes, 1 when it fails, 2 on bad usage. */
 public final class ParityCli {
@@ -27,6 +30,35 @@ public final class ParityCli {
         System.exit(run(argv, System.out));
     }
 
+    /** A filter that selects nothing is a mistake (typo, or a context whose scenarios do not exist yet). */
+    static String filterError(ParityCliArgs args, Path scenarioDir, List<Scenario> selected) {
+        if (!selected.isEmpty()) {
+            return null;
+        }
+        SortedMap<String, Integer> contexts = ScenarioCatalog.contexts(scenarioDir);
+        String known = "known contexts: " + contexts.entrySet().stream()
+                .map(e -> e.getKey() + " (" + e.getValue() + ")").collect(Collectors.joining(", "));
+        if (args.context() != null && !contexts.containsKey(args.context())) {
+            return "unknown --context '" + args.context() + "'; " + known;
+        }
+        if (args.context() != null && contexts.get(args.context()) == 0) {
+            return "--context '" + args.context() + "' has no scenarios yet; " + known;
+        }
+        StringBuilder filters = new StringBuilder();
+        if (args.context() != null) {
+            filters.append(" --context ").append(args.context());
+        }
+        if (args.scenario() != null) {
+            filters.append(" --scenario ").append(args.scenario());
+        }
+        if (args.row() != null) {
+            filters.append(" --row ").append(args.row());
+        }
+        return filters.isEmpty()
+                ? "the catalog " + scenarioDir + " has no scenarios; " + known
+                : "no scenario matches" + filters + "; " + known;
+    }
+
     static int run(String[] argv, PrintStream out) {
         ParityCliArgs args;
         try {
@@ -36,7 +68,13 @@ public final class ParityCli {
             return 2;
         }
         ParityRun.Catalog catalog = ParityRun.Catalog.load(args.catalog());
-        List<Scenario> scenarios = ScenarioCatalog.load(args.catalog().resolve("scenarios"), args.context(), args.scenario());
+        Path scenarioDir = args.catalog().resolve("scenarios");
+        List<Scenario> scenarios = ScenarioCatalog.load(scenarioDir, args.context(), args.scenario(), args.row());
+        String filterError = filterError(args, scenarioDir, scenarios);
+        if (filterError != null) {
+            out.println(filterError);
+            return 2;
+        }
         String runId = args.runId() != null ? args.runId() : "parity-" + Instant.now().toString().replace(':', '-');
 
         LocalJwtIssuer issuer = null;
@@ -53,21 +91,24 @@ public final class ParityCli {
         }
         try {
             HttpTarget monolith = new HttpTarget("monolith", catalog.monolithRoutes(),
-                    Map.of("monolith", args.monolithUrl()), tokens);
+                    args.monolithUrls(), tokens);
             HttpTarget services = new HttpTarget("services", catalog.serviceRoutes(), args.serviceUrls(), tokens);
             List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", args.currency(), "runId", runId))
                     .run(scenarios, monolith, services, r -> out.println(r.verdict() + "  " + r.scenarioId() + "  " + r.title()));
 
             Map<String, String> meta = new LinkedHashMap<>();
-            meta.put("monolith", args.monolithUrl());
+            meta.put("monolith", args.monolithUrls().toString());
             meta.put("services", args.serviceUrls().toString());
             meta.put("auth", args.localIssuer() ? "local issuer" : args.tokenEndpoint() != null ? args.tokenEndpoint() : "none");
             meta.put("currency", args.currency());
+            meta.put("filters", "context=" + args.context() + " scenario=" + args.scenario() + " row=" + args.row());
             meta.put("scenarios", String.valueOf(results.size()));
+            meta.put("requireAll", String.valueOf(args.requireAll()));
             ParityReport report = ParityReport.of(results, runId, meta);
-            report.write(args.out());
+            report.write(args.out(), args.requireAll());
             boolean passed = report.passed(args.requireAll());
             out.println("totals " + report.totals());
+            report.gateFailures(args.requireAll()).stream().limit(20).forEach(r -> out.println("gate: " + r));
             out.println("report " + args.out().toAbsolutePath().resolve("parity-report.md"));
             out.println(passed ? "PARITY PASSED" : "PARITY FAILED");
             return passed ? 0 : 1;

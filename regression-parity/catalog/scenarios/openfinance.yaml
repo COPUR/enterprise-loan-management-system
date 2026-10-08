@@ -1,0 +1,462 @@
+# Open finance: the seven open-finance-context capabilities (monolith side: regression-parity/open-finance-oracle,
+# base URL key monolith-of) against svc-of-*. One scenario group per alignment row (OF-01..OF-07, see
+# ea/docs/alignment/monolith-to-repo-alignment.csv); each row covers happy path, validation, authz/consent and
+# not-found. Inventory: /tmp/claude-0/inventory/open-finance-scenarios.md.
+#
+# Oracle facts used below (in-memory seeds of the monolith, all observed with the oracle):
+# - ATMs ATM-001..003, products PRD-PCA-001/002, PRD-SME-001/002, PRD-RET-001.
+# - AIS consents CONS-AIS-001 (PSU-001, all scopes, ACC-001 + ACC-002), CONS-AIS-BAL-ONLY, CONS-AIS-EXPIRED.
+# - Metadata consents CONS-META-001 (4 scopes, ACC-001 + ACC-002), CONS-META-TX-ONLY, CONS-META-EXPIRED.
+# - Treasury consents CONS-TRSY-001 (CORP-001, FULL, ACC-M-001 + ACC-V-101/102), CONS-TRSY-RESTRICTED,
+#   CONS-TRSY-ACCOUNTS (ReadAccounts only), CONS-TRSY-EXPIRED.
+# - Payee directory: GB82WEST12345698765432 "Al Tareq Trading LLC" ACTIVE, DE89370400440532013000 CLOSED.
+# - Missing required headers and bean-validation failures crash to 500 (catch-all handlers); the services
+#   answer 4xx (INT-ERROR-MAPPING).
+#
+# Environment the services side needs for a fair comparison (not expressible in the catalog):
+# ATM_DIRECTORY_SEED_ENABLED, OPEN_PRODUCTS_SEED_ENABLED, PAYEE_DIRECTORY_SEED_ENABLED = true; the AIS, metadata
+# and treasury consents and data above seeded into each service's Mongo with status AUTHORIZED (treasury consent
+# CONS-TRSY-001 with entitlement FULL, CONS-TRSY-RESTRICTED RESTRICTED).
+#
+# Note on OF-03: the row maps the monolith's corporatetreasury controller to svc-of-business-financial-data;
+# OF-08 (corporatetreasury as its own repo) is only proposed and has no service to compare yet.
+context: openfinance
+scenarios:
+
+  # ---------------------------------------------------------------- OF-07 ATM directory (public)
+  - id: OF-ATM-01
+    title: List every ATM
+    alignmentRow: OF-07
+    tags: [happy-path, atm-list]
+    steps:
+      - {id: all, operation: of.atm.list, actor: anonymous, expectStatus: 200}
+
+  - id: OF-ATM-02
+    title: ATMs near a point, with and without a radius
+    alignmentRow: OF-07
+    tags: [happy-path, atm-list]
+    steps:
+      - {id: radius-1km, operation: of.atm.list, actor: anonymous, query: {lat: "25.2048", long: "55.2708", radius: "1"}, expectStatus: 200}
+      - {id: default-radius, operation: of.atm.list, actor: anonymous, query: {lat: "25.2048", long: "55.2708"}, expectStatus: 200}
+
+  - id: OF-ATM-03
+    title: Repeat with the ETag gets 304
+    alignmentRow: OF-07
+    tags: [happy-path, etag]
+    steps:
+      - {id: first, operation: of.atm.list, actor: anonymous, query: {lat: "24.4539", long: "54.3773", radius: "2"}, capture: {etag: "header:ETag"}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: not-modified, operation: of.atm.list, actor: anonymous, query: {lat: "24.4539", long: "54.3773", radius: "2"}, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
+
+  - id: OF-ATM-04
+    title: Invalid ATM searches
+    alignmentRow: OF-07
+    tags: [validation]
+    steps:
+      - {id: radius-over-50, operation: of.atm.list, actor: anonymous, query: {lat: "25.2", long: "55.2", radius: "51"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: lat-without-long, operation: of.atm.list, actor: anonymous, query: {lat: "25.2"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: lat-out-of-range, operation: of.atm.list, actor: anonymous, query: {lat: "91", long: "55.2"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: basic-authorization, operation: of.atm.list, actor: anonymous, headers: {Authorization: "Basic dXNlcjpwYXNz"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: no-interaction-id, operation: of.atm.list, actor: anonymous, headers: {X-FAPI-Interaction-ID: ""}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: OF-ATM-05
+    title: Nothing near a remote point
+    alignmentRow: OF-07
+    tags: [not-found, atm-list]
+    steps:
+      - {id: empty, operation: of.atm.list, actor: anonymous, query: {lat: "0", long: "0", radius: "50"}, expectStatus: 200}
+
+  # ---------------------------------------------------------------- OF-06 open products catalog (public)
+  - id: OF-PRD-01
+    title: List products, all and filtered
+    alignmentRow: OF-06
+    tags: [happy-path]
+    steps:
+      - {id: all, operation: of.product.list, actor: anonymous, expectStatus: 200}
+      - {id: type-pca, operation: of.product.list, actor: anonymous, query: {type: pca}, expectStatus: 200}
+      - {id: sme-segment, operation: of.product.list, actor: anonymous, query: {segment: SME}, expectStatus: 200}
+
+  - id: OF-PRD-02
+    title: Repeat with the ETag gets 304
+    alignmentRow: OF-06
+    tags: [happy-path, etag]
+    steps:
+      - {id: first, operation: of.product.list, actor: anonymous, query: {type: CREDIT_CARD}, capture: {etag: "header:ETag"}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: not-modified, operation: of.product.list, actor: anonymous, query: {type: CREDIT_CARD}, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
+
+  - id: OF-PRD-03
+    title: Unknown product type matches nothing
+    alignmentRow: OF-06
+    tags: [not-found]
+    steps:
+      - {id: mortgage, operation: of.product.list, actor: anonymous, query: {type: MORTGAGE}, expectStatus: 200}
+
+  - id: OF-PRD-04
+    title: Invalid filter characters
+    alignmentRow: OF-06
+    tags: [validation, products-filter-unvalidated]
+    steps:
+      - {id: semicolon, operation: of.product.list, actor: anonymous, query: {type: "P;C"}, compare: STATUS_ONLY, expectStatus: 400}
+
+  - id: OF-PRD-05
+    title: Malformed Authorization header on the public endpoint
+    alignmentRow: OF-06
+    tags: [validation, products-authorization-ignored]
+    steps:
+      - {id: basic, operation: of.product.list, actor: anonymous, headers: {Authorization: "Basic dXNlcjpwYXNz"}, compare: STATUS_ONLY, expectStatus: 400}
+
+  - id: OF-PRD-06
+    title: Missing interaction id
+    alignmentRow: OF-06
+    tags: [validation]
+    steps:
+      - {id: no-interaction-id, operation: of.product.list, actor: anonymous, headers: {X-FAPI-Interaction-ID: ""}, compare: STATUS_ONLY, expectStatus: 500}
+
+  # ---------------------------------------------------------------- OF-02 personal financial data (AIS)
+  - id: OF-AIS-01
+    title: Accounts, account, balances and a transactions page under one consent
+    alignmentRow: OF-02
+    tags: [happy-path, money]
+    steps:
+      - {id: accounts, operation: of.ais.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-AIS-001}, expectStatus: 200}
+      - {id: account, operation: of.ais.account, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-AIS-001}, expectStatus: 200}
+      - {id: balances, operation: of.ais.balances, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-AIS-001}, expectStatus: 200}
+      - {id: transactions-page-2, operation: of.ais.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-002}, headers: {X-Consent-ID: CONS-AIS-001}, query: {page: "2", pageSize: "2"}, expectStatus: 200}
+
+  - id: OF-AIS-02
+    title: Transactions repeated with the ETag get 304
+    alignmentRow: OF-02
+    tags: [happy-path, etag]
+    steps:
+      - {id: first, operation: of.ais.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-002}, headers: {X-Consent-ID: CONS-AIS-001}, query: {page: "1", pageSize: "5"}, capture: {etag: "header:ETag"}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: not-modified, operation: of.ais.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-002}, headers: {X-Consent-ID: CONS-AIS-001, If-None-Match: "${etag}"}, query: {page: "1", pageSize: "5"}, compare: STATUS_ONLY, expectStatus: 304}
+
+  - id: OF-AIS-03
+    title: Missing consent or DPoP header
+    alignmentRow: OF-02
+    tags: [validation]
+    steps:
+      - {id: no-consent-header, operation: of.ais.accounts, actor: of_tpp_psu, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: no-dpop-header, operation: of.ais.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-AIS-001, DPoP: ""}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: OF-AIS-04
+    title: Consent rules (account outside, scope missing, expired, unknown)
+    alignmentRow: OF-02
+    tags: [authz, consent]
+    steps:
+      - {id: account-not-in-consent, operation: of.ais.account, actor: of_tpp_psu, pathParams: {accountId: ACC-003}, headers: {X-Consent-ID: CONS-AIS-001}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: scope-missing, operation: of.ais.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-AIS-BAL-ONLY}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: expired, operation: of.ais.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-AIS-EXPIRED}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: unknown-consent, operation: of.ais.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-NOPE}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: OF-AIS-05
+    title: Unknown account
+    alignmentRow: OF-02
+    tags: [not-found]
+    steps:
+      # no seeded consent links an account that does not exist, so an unknown account is always outside the consent
+      - {id: unknown-account, operation: of.ais.balances, actor: of_tpp_psu, pathParams: {accountId: ACC-999}, headers: {X-Consent-ID: CONS-AIS-001}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: OF-AIS-06
+    title: No token is refused
+    alignmentRow: OF-02
+    tags: [authz]
+    steps:
+      - {id: anonymous, operation: of.ais.accounts, actor: anonymous, headers: {X-Consent-ID: CONS-AIS-001}, compare: STATUS_ONLY, expectStatus: 401}
+
+  - id: OF-AIS-07
+    title: A Bearer token instead of a DPoP-bound one
+    alignmentRow: OF-02
+    tags: [authz, dpop-required]
+    steps:
+      - {id: bearer, operation: of.ais.accounts.bearer, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-AIS-001, DPoP: "unbound-proof"}, compare: STATUS_ONLY, expectStatus: 200}
+
+  - id: OF-AIS-08
+    title: The TPP header no longer identifies the caller
+    alignmentRow: OF-02
+    tags: [authz, tpp-from-token]
+    steps:
+      - {id: no-tpp-header, operation: of.ais.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-AIS-001, x-fapi-financial-id: ""}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: OF-AIS-09
+    title: A token without customer_id
+    alignmentRow: OF-02
+    tags: [authz, customer-id-required]
+    steps:
+      - {id: tpp-alone, operation: of.ais.accounts, actor: of_tpp_client, headers: {X-Consent-ID: CONS-AIS-001}, compare: STATUS_ONLY, expectStatus: 200}
+
+  # ---------------------------------------------------------------- OF-05 banking metadata
+  - id: OF-META-01
+    title: Parties, account metadata, standing orders and a transactions page
+    alignmentRow: OF-05
+    tags: [happy-path, money]
+    steps:
+      - {id: parties, operation: of.meta.parties, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-META-001}, expectStatus: 200}
+      - {id: account, operation: of.meta.account, actor: of_tpp_psu, pathParams: {accountId: ACC-002}, headers: {X-Consent-ID: CONS-META-001}, expectStatus: 200}
+      - {id: standing-orders, operation: of.meta.standingOrders, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-META-001}, query: {accountId: ACC-001}, expectStatus: 200}
+      - {id: transactions, operation: of.meta.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-META-001}, query: {pageSize: "2"}, expectStatus: 200}
+
+  - id: OF-META-02
+    title: Metadata transactions repeated with the ETag get 304
+    alignmentRow: OF-05
+    tags: [happy-path, etag]
+    steps:
+      - {id: first, operation: of.meta.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-002}, headers: {X-Consent-ID: CONS-META-001}, capture: {etag: "header:ETag"}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: not-modified, operation: of.meta.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-002}, headers: {X-Consent-ID: CONS-META-001, If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
+
+  - id: OF-META-03
+    title: Missing consent header
+    alignmentRow: OF-05
+    tags: [validation]
+    steps:
+      - {id: no-consent-header, operation: of.meta.parties, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: OF-META-04
+    title: Consent rules (scope missing, expired, account outside)
+    alignmentRow: OF-05
+    tags: [authz, consent]
+    steps:
+      - {id: scope-missing, operation: of.meta.parties, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-META-TX-ONLY}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: expired, operation: of.meta.standingOrders, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-META-EXPIRED}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: account-not-in-consent, operation: of.meta.account, actor: of_tpp_psu, pathParams: {accountId: ACC-003}, headers: {X-Consent-ID: CONS-META-001}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: OF-META-05
+    title: Unknown account
+    alignmentRow: OF-05
+    tags: [not-found]
+    steps:
+      # the seeds give every consented account parties and metadata, so the 404 branches cannot be reached
+      - {id: unknown-account, operation: of.meta.parties, actor: of_tpp_psu, pathParams: {accountId: ACC-999}, headers: {X-Consent-ID: CONS-META-001}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: OF-META-06
+    title: Caller identity and token scheme
+    alignmentRow: OF-05
+    tags: [authz]
+    steps:
+      - {id: anonymous, operation: of.meta.parties, actor: anonymous, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-META-001}, compare: STATUS_ONLY, expectStatus: 401}
+
+  - id: OF-META-07
+    title: The TPP header no longer identifies the caller
+    alignmentRow: OF-05
+    tags: [authz, tpp-from-token]
+    steps:
+      - {id: no-tpp-header, operation: of.meta.parties, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-META-001, x-fapi-financial-id: ""}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: OF-META-08
+    title: A token without customer_id
+    alignmentRow: OF-05
+    tags: [authz, customer-id-required]
+    steps:
+      - {id: tpp-alone, operation: of.meta.parties, actor: of_tpp_client, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-META-001}, compare: STATUS_ONLY, expectStatus: 200}
+
+  # ---------------------------------------------------------------- OF-03 business financial data (corporate treasury)
+  - id: OF-BFD-01
+    title: Corporate accounts, FULL balances and a transactions page
+    alignmentRow: OF-03
+    tags: [happy-path, money]
+    steps:
+      - {id: accounts, operation: of.bfd.accounts, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-001}, expectStatus: 200}
+      - {id: accounts-with-virtual, operation: of.bfd.accounts, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-001}, query: {includeVirtual: "true"}, expectStatus: 200}
+      - {id: balances-full, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-M-001}, headers: {X-Consent-ID: CONS-TRSY-001}, compareHeaders: [X-OF-Entitlement], expectStatus: 200}
+      - {id: transactions, operation: of.bfd.transactions, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-001}, query: {pageSize: "2"}, expectStatus: 200}
+
+  - id: OF-BFD-02
+    title: RESTRICTED entitlement masks balances
+    alignmentRow: OF-03
+    tags: [happy-path]
+    steps:
+      - {id: balances-restricted, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-M-001}, headers: {X-Consent-ID: CONS-TRSY-RESTRICTED}, compareHeaders: [X-OF-Entitlement], expectStatus: 200}
+
+  - id: OF-BFD-03
+    title: Corporate transactions repeated with the ETag get 304
+    alignmentRow: OF-03
+    tags: [happy-path, etag]
+    steps:
+      - {id: first, operation: of.bfd.transactions, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-001}, query: {accountId: ACC-M-001}, capture: {etag: "header:ETag"}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: not-modified, operation: of.bfd.transactions, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-001, If-None-Match: "${etag}"}, query: {accountId: ACC-M-001}, compare: STATUS_ONLY, expectStatus: 304}
+
+  - id: OF-BFD-04
+    title: Missing consent header
+    alignmentRow: OF-03
+    tags: [validation]
+    steps:
+      - {id: no-consent-header, operation: of.bfd.accounts, actor: of_tpp_corporate, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: OF-BFD-05
+    title: Consent rules (account outside, scope missing, expired)
+    alignmentRow: OF-03
+    tags: [authz, consent]
+    steps:
+      - {id: account-not-in-consent, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-M-002}, headers: {X-Consent-ID: CONS-TRSY-001}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: scope-missing, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-M-001}, headers: {X-Consent-ID: CONS-TRSY-ACCOUNTS}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: expired, operation: of.bfd.accounts, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-EXPIRED}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: OF-BFD-06
+    title: A consented virtual account without balances
+    alignmentRow: OF-03
+    tags: [not-found]
+    steps:
+      - {id: no-balances, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-V-101}, headers: {X-Consent-ID: CONS-TRSY-001}, compare: STATUS_ONLY, expectStatus: 404}
+
+  - id: OF-BFD-07
+    title: No token is refused
+    alignmentRow: OF-03
+    tags: [authz]
+    steps:
+      - {id: anonymous, operation: of.bfd.accounts, actor: anonymous, headers: {X-Consent-ID: CONS-TRSY-001}, compare: STATUS_ONLY, expectStatus: 401}
+
+  - id: OF-BFD-08
+    title: The token's customer must be the consent's corporate
+    alignmentRow: OF-03
+    tags: [authz, customer-id-required]
+    steps:
+      - {id: psu-not-corporate, operation: of.bfd.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-TRSY-001}, compare: STATUS_ONLY, expectStatus: 200}
+
+  - id: OF-BFD-09
+    title: The TPP header no longer identifies the caller
+    alignmentRow: OF-03
+    tags: [authz, tpp-from-token]
+    steps:
+      - {id: no-tpp-header, operation: of.bfd.accounts, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-001, x-fapi-financial-id: ""}, compare: STATUS_ONLY, expectStatus: 403}
+
+  # ---------------------------------------------------------------- OF-04 payee verification (confirmation of payee)
+  - id: OF-COP-01
+    title: Match, close match, no match and a closed account
+    alignmentRow: OF-04
+    tags: [happy-path]
+    steps:
+      - {id: match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Trading LLC}}, expectStatus: 200}
+      - {id: close-match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Tradng LLC}}, expectStatus: 200}
+      - {id: no-match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Someone Else Entirely}}, expectStatus: 200}
+      - {id: closed, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: DE89370400440532013000, Name: Closed Legacy Account}}, expectStatus: 200}
+
+  - id: OF-COP-02
+    title: Unknown but valid IBAN
+    alignmentRow: OF-04
+    tags: [not-found, cop-unknown-account]
+    steps:
+      - {id: unknown, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB33BUKB20201555555555, Name: Nobody}}, expectStatus: 200}
+
+  - id: OF-COP-03
+    title: Invalid requests
+    alignmentRow: OF-04
+    tags: [validation]
+    steps:
+      - {id: bad-check-digits, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: AE29000000123456789, Name: Al Tareq Trading LLC}}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: no-name, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432}}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: OF-COP-04
+    title: No token is refused
+    alignmentRow: OF-04
+    tags: [authz]
+    steps:
+      - {id: anonymous, operation: of.cop.confirm, actor: anonymous, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Trading LLC}}, compare: STATUS_ONLY, expectStatus: 401}
+
+  - id: OF-COP-05
+    title: Reusing an interaction id for another account
+    alignmentRow: OF-04
+    tags: [validation, cop-idempotency]
+    steps:
+      - {id: first, operation: of.cop.confirm, actor: of_tpp_client, headers: {X-FAPI-Interaction-ID: "${runId}-OF-COP-05-shared"}, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Trading LLC}}, expectStatus: 200}
+      - {id: same-id-other-account, operation: of.cop.confirm, actor: of_tpp_client, headers: {X-FAPI-Interaction-ID: "${runId}-OF-COP-05-shared"}, body: {Data: {SchemeName: IBAN, Identification: DE89370400440532013000, Name: Closed Legacy Account}}, compare: STATUS_ONLY, expectStatus: 200}
+
+  # ---------------------------------------------------------------- OF-01 consent and authorization
+  - id: OF-CON-01
+    title: Create, read, authorize and read a consent
+    alignmentRow: OF-01
+    tags: [happy-path]
+    steps:
+      - id: create
+        operation: of.consent.create
+        actor: of_tpp_psu
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts, ReadBalances, ReadTransactions], purpose: parity account access, expiresAt: "2099-12-31T00:00:00Z"}
+        capture: {consentId: $.consentId}
+        expectStatus: 201
+      - {id: get-pending, operation: of.consent.get, actor: of_tpp_psu, expectStatus: 200}
+      - {id: authorize, operation: of.consent.authorize, actor: of_tpp_psu, expectStatus: 200}
+      - {id: get-authorized, operation: of.consent.get, actor: of_tpp_psu, expectStatus: 200}
+
+  - id: OF-CON-02
+    title: Revoke, then authorizing again conflicts
+    alignmentRow: OF-01
+    tags: [happy-path]
+    steps:
+      - id: create
+        operation: of.consent.create
+        actor: of_tpp_psu
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity revoke, expiresAt: "2099-12-31T00:00:00Z"}
+        capture: {consentId: $.consentId}
+        expectStatus: 201
+      - {id: revoke, operation: of.consent.revoke, actor: of_tpp_psu, body: {reason: customer request}, expectStatus: 200}
+      - {id: authorize-revoked, operation: of.consent.authorize, actor: of_tpp_psu, compare: STATUS_ONLY, expectStatus: 409}
+
+  - id: OF-CON-03
+    title: Listing a customer's consents
+    alignmentRow: OF-01
+    tags: [happy-path]
+    steps:
+      # the run's own PSU (customer_id = run id), so the list holds exactly this consent on both sides
+      - id: create
+        operation: of.consent.create
+        actor: of_tpp_run_psu
+        body: {customerId: "${runId}", participantId: TPP-001, scopes: [ReadBalances, ReadAccounts], purpose: parity listing, expiresAt: "2099-12-31T00:00:00Z"}
+        capture: {consentId: $.consentId}
+        expectStatus: 201
+      - {id: list, operation: of.consent.list, actor: of_tpp_run_psu, query: {customerId: "${runId}"}, expectStatus: 200}
+
+  - id: OF-CON-04
+    title: Invalid consent requests
+    alignmentRow: OF-01
+    tags: [validation]
+    steps:
+      - {id: unknown-scope, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadEverything], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: expiry-in-past, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2020-01-01T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: no-customer, operation: of.consent.create, actor: of_tpp_psu, body: {participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: OF-CON-05
+    title: Revoking without a reason
+    alignmentRow: OF-01
+    tags: [validation]
+    steps:
+      - id: create
+        operation: of.consent.create
+        actor: of_tpp_psu
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity blank reason, expiresAt: "2099-12-31T00:00:00Z"}
+        capture: {consentId: $.consentId}
+        expectStatus: 201
+      - {id: blank-reason, operation: of.consent.revoke, actor: of_tpp_psu, body: {reason: ""}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: OF-CON-06
+    title: Unknown consent id
+    alignmentRow: OF-01
+    tags: [not-found]
+    steps:
+      - {id: get, operation: of.consent.get, actor: of_tpp_psu, pathParams: {consentId: CONSENT-DOES-NOT-EXIST}, expectStatus: 404}
+      - {id: authorize, operation: of.consent.authorize, actor: of_tpp_psu, pathParams: {consentId: CONSENT-DOES-NOT-EXIST}, expectStatus: 404}
+      - {id: revoke, operation: of.consent.revoke, actor: of_tpp_psu, pathParams: {consentId: CONSENT-DOES-NOT-EXIST}, body: {reason: test}, expectStatus: 404}
+
+  - id: OF-CON-07
+    title: Creating a consent with a Bearer token
+    alignmentRow: OF-01
+    tags: [authz, dpop-required]
+    steps:
+      - {id: bearer, operation: of.consent.create.bearer, actor: of_tpp_psu, headers: {DPoP: "unbound-proof"}, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
+
+  - id: OF-CON-08
+    title: Another TPP reads the consent
+    alignmentRow: OF-01
+    tags: [authz, consent-ownership]
+    steps:
+      - id: create
+        operation: of.consent.create
+        actor: of_tpp_psu
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity ownership, expiresAt: "2099-12-31T00:00:00Z"}
+        capture: {consentId: $.consentId}
+        expectStatus: 201
+      - {id: other-tpp-reads, operation: of.consent.get, actor: of_tpp_other, compare: STATUS_ONLY, expectStatus: 200}
+
+  - id: OF-CON-09
+    title: No token is refused
+    alignmentRow: OF-01
+    tags: [authz]
+    steps:
+      - {id: anonymous, operation: of.consent.get, actor: anonymous, pathParams: {consentId: CONSENT-DOES-NOT-EXIST}, compare: STATUS_ONLY, expectStatus: 401}

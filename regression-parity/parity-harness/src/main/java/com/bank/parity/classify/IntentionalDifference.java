@@ -1,29 +1,58 @@
 package com.bank.parity.classify;
 
 import com.bank.parity.compare.DifferenceKind;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * An accepted (intentional) behaviour change, with what it applies to. Empty lists mean "any".
- * Status matchers accept an exact code ("403") or a family ("2xx").
+ * An accepted (intentional) behaviour change (ADR-029 section 2.4): what it applies to, who owns it, the
+ * decision that allows it and whether the Architecture Board approved it. Empty match lists mean "any";
+ * {@link DifferenceClassifier#load} refuses rules that are not pinned to scenarios, statuses and paths.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
-public record IntentionalDifference(String id, String description, Match match) {
+public record IntentionalDifference(String id, String description, String owner, String decision,
+                                    Approval approval, Match match) {
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Match(List<String> operations, List<String> tags, List<String> scenarios,
+    /** A rule without governance fields, for tests and in-code registries that skip {@code load} validation. */
+    public IntentionalDifference(String id, String description, Match match) {
+        this(id, description, null, null, null, match);
+    }
+
+    public boolean approved() {
+        return approval != null && approval.state() == Approval.State.APPROVED;
+    }
+
+    /**
+     * PROPOSED by the owning squad, PENDING_DECISION while the user decides, APPROVED by the Architecture
+     * Board. Only approved rules let a cut-over run pass.
+     */
+    public record Approval(State state, String approvedBy, String approvedOn) {
+        public enum State { PROPOSED, PENDING_DECISION, APPROVED }
+    }
+
+    /**
+     * Status matchers accept an exact code ("403") or a family ("2xx"); the registry loader only allows exact
+     * codes. {@code steps} are "SCENARIO/stepId". {@code serviceValues} maps a path pattern to the compact
+     * JSON values the service may answer there; a difference at that path with any other value is not accepted.
+     */
+    public record Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
                         Set<DifferenceKind> kinds, List<String> paths,
-                        String monolithStatus, String serviceStatus) {
+                        String monolithStatus, String serviceStatus, Map<String, List<String>> serviceValues) {
 
         public Match {
             operations = operations == null ? List.of() : List.copyOf(operations);
             tags = tags == null ? List.of() : List.copyOf(tags);
             scenarios = scenarios == null ? List.of() : List.copyOf(scenarios);
+            steps = steps == null ? List.of() : List.copyOf(steps);
             kinds = kinds == null ? Set.of() : Set.copyOf(kinds);
             paths = paths == null ? List.of() : List.copyOf(paths);
+            serviceValues = serviceValues == null ? Map.of() : Map.copyOf(serviceValues);
+        }
+
+        public Match(List<String> operations, List<String> tags, List<String> scenarios,
+                     Set<DifferenceKind> kinds, List<String> paths, String monolithStatus, String serviceStatus) {
+            this(operations, tags, scenarios, List.of(), kinds, paths, monolithStatus, serviceStatus, Map.of());
         }
     }
 }

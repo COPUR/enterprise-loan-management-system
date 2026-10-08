@@ -1,5 +1,8 @@
 package com.bank.parity.target;
 
+import com.bank.parity.auth.AccessToken;
+import com.bank.parity.auth.DpopKeys;
+import com.bank.parity.auth.DpopProof;
 import com.bank.parity.auth.KeycloakTokenProvider;
 import com.bank.parity.auth.TokenProvider;
 import com.bank.parity.scenario.Templates;
@@ -7,15 +10,22 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
+import com.nimbusds.jose.jwk.ECKey;
+
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.StringJoiner;
+import java.util.TreeMap;
 
 /** Plays operations over HTTP using a route table, base URLs per service and a token provider. */
 public final class HttpTarget implements Target {
@@ -26,6 +36,7 @@ public final class HttpTarget implements Target {
     private final RouteTable routes;
     private final Map<String, String> baseUrls;
     private final TokenProvider tokens;
+    private final ECKey ephemeralKey = DpopKeys.ephemeral();
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .version(HttpClient.Version.HTTP_1_1)
@@ -46,6 +57,12 @@ public final class HttpTarget implements Target {
     @Override
     public Exchange execute(String operation, String actor, Map<String, String> pathParams, JsonNode body,
                             Map<String, JsonNode> variables) {
+        return execute(operation, actor, pathParams, body, variables, RequestExtras.NONE);
+    }
+
+    @Override
+    public Exchange execute(String operation, String actor, Map<String, String> pathParams, JsonNode body,
+                            Map<String, JsonNode> variables, RequestExtras extras) {
         Optional<Route> found = routes.route(operation);
         if (found.isEmpty()) {
             return Exchange.notRunnable("no route for " + operation + " on " + name);
@@ -59,17 +76,37 @@ public final class HttpTarget implements Target {
         Map<String, JsonNode> vars = new HashMap<>(variables);
         pathParams.forEach((k, v) -> vars.put(k, JsonNodeFactory.instance.textNode(Templates.renderText(v, variables))));
 
-        String path = Templates.renderText(route.path(), vars);
+        String url = stripSlash(base) + Templates.renderText(route.path(), vars);
+        String query = query(extras.query(), vars);
         JsonNode payload = route.transformRequest(body, vars);
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(stripSlash(base) + path))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(query.isEmpty() ? url : url + "?" + query))
                 .timeout(Duration.ofSeconds(30))
                 .header("Accept", "application/json");
-        route.headers().forEach((k, v) -> request.header(k, Templates.renderText(v, vars)));
-        try {
-            tokens.tokenFor(actor, vars, route.service()).ifPresent(t -> request.header("Authorization", "Bearer " + t));
-        } catch (KeycloakTokenProvider.UnsupportedActorException e) {
-            return Exchange.notRunnable(e.getMessage());
+        Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        route.headers().forEach((k, v) -> headers.put(k, Templates.renderText(v, vars)));
+        extras.headers().forEach((k, v) -> {
+            headers.remove(k);
+            headers.put(k, Templates.renderText(v, vars));
+        });
+        if (!headers.containsKey("Authorization")) {
+            try {
+                Optional<AccessToken> token = tokens.accessTokenFor(actor, vars, route.service());
+                if (token.isPresent()) {
+                    authorize(headers, route, url, token.get(), extras.headers().keySet());
+                }
+            } catch (KeycloakTokenProvider.UnsupportedActorException e) {
+                return Exchange.notRunnable(e.getMessage());
+            } catch (RuntimeException e) {
+                // token endpoint refused or unreachable: an environment error, never a crash of the run
+                return Exchange.transportError("no token for actor " + actor + ": " + e.getMessage());
+            }
         }
+        headers.forEach((k, v) -> {
+            // an empty step header means: send this request without it (missing-header scenarios)
+            if (!v.isEmpty()) {
+                request.header(k, v);
+            }
+        });
         if (payload != null) {
             request.header("Content-Type", "application/json")
                     .method(route.method(), HttpRequest.BodyPublishers.ofString(payload.toString()));
@@ -79,13 +116,35 @@ public final class HttpTarget implements Target {
 
         try {
             HttpResponse<String> response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            return Exchange.of(response.statusCode(), route.transformResponse(parse(response.body())));
+            return Exchange.of(response.statusCode(), route.transformResponse(parse(response.body())),
+                    response.headers().map());
         } catch (IOException e) {
             return Exchange.transportError(e.getClass().getSimpleName() + ": " + e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Exchange.transportError("interrupted");
         }
+    }
+
+    /** Bearer, or DPoP with a proof signed by the token's bound key (or a throwaway key for unbound tokens). */
+    private void authorize(Map<String, String> headers, Route route, String url, AccessToken token,
+                           Set<String> stepHeaders) {
+        if (!route.dpop()) {
+            headers.put("Authorization", "Bearer " + token.value());
+            return;
+        }
+        ECKey key = token.bound() ? token.dpopKey() : ephemeralKey;
+        headers.put("Authorization", "DPoP " + token.value());
+        if (stepHeaders.stream().noneMatch("DPoP"::equalsIgnoreCase)) {
+            headers.put("DPoP", DpopProof.create(key, route.method(), url, token.value()));
+        }
+    }
+
+    private static String query(Map<String, String> params, Map<String, JsonNode> vars) {
+        StringJoiner out = new StringJoiner("&");
+        params.forEach((k, v) -> out.add(URLEncoder.encode(k, StandardCharsets.UTF_8) + "="
+                + URLEncoder.encode(Templates.renderText(v, vars), StandardCharsets.UTF_8)));
+        return out.toString();
     }
 
     private static JsonNode parse(String raw) {

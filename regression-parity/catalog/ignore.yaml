@@ -16,3 +16,13 @@ mask:
   - $.assessedAt
   - $.checkedAt
   - $.completedAt
+  # open finance consents: transition times
+  - $.authorizedAt
+  - $.revokedAt
+  - $[*].authorizedAt
+  - $[*].revokedAt
+# Arrays whose order carries no meaning: compared as sets (sorted before comparing).
+unordered:
+  # consent scopes are a Set in both the monolith and svc-of-consent-authorization
+  - $.scopes
+  - $[*].scopes

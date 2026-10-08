@@ -16,6 +16,9 @@ scenarios:
         actor: banker
         pathParams:
           thingId: ${thingId}
+        headers: {X-Consent-ID: C-1}
+        query: {type: pca, segment: RETAIL}
+        compareHeaders: [X-OF-Cache]
   - id: FX-02
     title: Reject an invalid thing
     steps:

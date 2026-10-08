@@ -47,3 +47,40 @@ actors:
     clientId: svc-pay-initiation-settlement
   anonymous:
     anonymous: true
+  # Open finance callers (open-finance-oracle as monolith-of; svc-of-* as services). The services take the TPP
+  # from azp and the PSU from customer_id, so azp = the x-fapi-financial-id the monolith request sends
+  # (TPP-001) and customer_id = the consent's customer. dpop: tokens carry cnf.jkt and every call on a DPoP
+  # route sends a proof signed with the actor's key. scopes: what the svc-of-* security rules ask for.
+  # TPP-001 acting for PSU-001, the owner of the seeded AIS and metadata consents
+  of_tpp_psu:
+    roles: [customer]
+    subject: PSU-001
+    clientId: TPP-001
+    dpop: true
+    scopes: [read_accounts, read_balances, read_transactions, read_parties, read_metadata, read_standing_orders]
+  # TPP-001 acting for CORP-001, the owner of the seeded treasury consents
+  of_tpp_corporate:
+    roles: [customer]
+    subject: CORP-001
+    clientId: TPP-001
+    dpop: true
+    scopes: [read_accounts, read_balances, read_transactions]
+  # TPP-001 acting for itself (no customer_id): payee checks; on consented APIs it lacks the PSU
+  of_tpp_client:
+    roles: [tpp]
+    subject: service-account-tpp-001
+    clientId: TPP-001
+    dpop: true
+    scopes: [read_accounts, read_balances, read_transactions, read_parties, read_metadata, read_standing_orders]
+  # Another TPP with no PSU: may not see TPP-001's consents on the new side
+  of_tpp_other:
+    roles: [tpp]
+    subject: service-account-tpp-002
+    clientId: TPP-002
+    dpop: true
+  # TPP-001 for a PSU that exists only in this run (customer_id = run id), so consent listings start empty
+  of_tpp_run_psu:
+    roles: [customer]
+    subjectVariable: runId
+    clientId: TPP-001
+    dpop: true

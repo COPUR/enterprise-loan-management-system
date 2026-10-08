@@ -8,19 +8,20 @@ import java.util.Map;
  * Command line of the parity run. Shaped for the cicd-templates ephemeral-env workflow: base URLs and the
  * token endpoint come in as parameters, everything else has a default.
  */
-public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls, String tokenEndpoint,
+public record ParityCliArgs(String monolithUrl, String monolithOfUrl, Map<String, String> serviceUrls, String tokenEndpoint,
                             boolean localIssuer, int issuerPort, Path issuerKeyFile, Path catalog, Path out, String context,
-                            String scenario, String currency, boolean requireAll, String runId) {
+                            String scenario, String currency, boolean requireAll, String runId, String row) {
 
     public static final String USAGE = """
-            parity --monolith-url URL [--service-url SERVICE_ID=URL ...] [--service-urls ID=URL,ID=URL]
+            parity --monolith-url URL [--monolith-of-url URL] [--service-url SERVICE_ID=URL ...] [--service-urls ID=URL,ID=URL]
                    [--token-endpoint URL | --local-issuer [--issuer-port N] [--issuer-key-file PATH]]
-                   [--catalog DIR] [--out DIR] [--context CTX] [--scenario ID]
+                   [--catalog DIR] [--out DIR] [--context CTX] [--scenario ID] [--row ALIGNMENT_ROW]
                    [--currency ISO] [--require-all] [--run-id ID]
             """;
 
     public static ParityCliArgs parse(String[] argv) {
         String monolith = null;
+        String monolithOf = null;
         Map<String, String> services = new LinkedHashMap<>();
         String tokenEndpoint = null;
         boolean localIssuer = false;
@@ -33,10 +34,12 @@ public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls,
         String currency = "USD";
         boolean requireAll = false;
         String runId = null;
+        String row = null;
         for (int i = 0; i < argv.length; i++) {
             String flag = argv[i];
             switch (flag) {
                 case "--monolith-url" -> monolith = value(argv, ++i, flag);
+                case "--monolith-of-url" -> monolithOf = value(argv, ++i, flag);
                 case "--service-url" -> putService(services, value(argv, ++i, flag));
                 case "--service-urls" -> {
                     for (String pair : value(argv, ++i, flag).split(",")) {
@@ -56,14 +59,29 @@ public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls,
                 case "--currency" -> currency = value(argv, ++i, flag);
                 case "--require-all" -> requireAll = true;
                 case "--run-id" -> runId = value(argv, ++i, flag);
+                case "--row" -> row = value(argv, ++i, flag);
                 default -> throw new IllegalArgumentException("unknown flag " + flag + "\n" + USAGE);
             }
         }
         if (monolith == null) {
             throw new IllegalArgumentException("--monolith-url is required\n" + USAGE);
         }
-        return new ParityCliArgs(monolith, services, tokenEndpoint, localIssuer, issuerPort, issuerKeyFile, catalog, out, context,
-                scenario, currency, requireAll, runId);
+        return new ParityCliArgs(monolith, monolithOf, services, tokenEndpoint, localIssuer, issuerPort, issuerKeyFile, catalog, out, context,
+                scenario, currency, requireAll, runId, row);
+    }
+
+    /**
+     * Base URLs of the monolith side, by route service: {@code monolith}, and {@code monolith-of} (the
+     * open-finance oracle, a separate process because those capabilities run in their own Boot app) when
+     * {@code --monolith-of-url} is given. Without it, open finance scenarios are NOT_RUNNABLE.
+     */
+    public Map<String, String> monolithUrls() {
+        Map<String, String> urls = new LinkedHashMap<>();
+        urls.put("monolith", monolithUrl);
+        if (monolithOfUrl != null && !monolithOfUrl.isBlank()) {
+            urls.put("monolith-of", monolithOfUrl);
+        }
+        return urls;
     }
 
     private static String value(String[] argv, int i, String flag) {

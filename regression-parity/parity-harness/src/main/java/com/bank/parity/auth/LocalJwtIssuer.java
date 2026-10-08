@@ -6,6 +6,7 @@ import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -46,6 +47,7 @@ public final class LocalJwtIssuer implements TokenProvider, AutoCloseable {
     private final HttpServer server;
     private final String issuer;
     private final List<String> clientAudiences;
+    private final DpopKeys dpopKeys = new DpopKeys();
 
     private LocalJwtIssuer(ActorRegistry actors, RSAKey key, HttpServer server, List<String> clientAudiences) {
         this.actors = actors;
@@ -134,7 +136,7 @@ public final class LocalJwtIssuer implements TokenProvider, AutoCloseable {
         String subject = actor != null && actor.subject() != null ? actor.subject() : "service-account-" + client;
         List<String> audience = new ArrayList<>(clientAudiences);
         audience.add("account");
-        String token = sign(subject, audience, client, List.of("service"));
+        String token = sign(subject, audience, client, List.of("service"), List.of(), null);
         respond(ex, 200, "{\"access_token\":\"" + token + "\",\"token_type\":\"Bearer\",\"expires_in\":900}");
     }
 
@@ -160,6 +162,12 @@ public final class LocalJwtIssuer implements TokenProvider, AutoCloseable {
 
     @Override
     public Optional<String> tokenFor(String actorName, Map<String, JsonNode> variables, String audience) {
+        return accessTokenFor(actorName, variables, audience).map(AccessToken::value);
+    }
+
+    /** DPoP actors get {@code cnf.jkt} naming their stable proof key, which comes back with the token. */
+    @Override
+    public Optional<AccessToken> accessTokenFor(String actorName, Map<String, JsonNode> variables, String audience) {
         Actor actor = actors.actor(actorName);
         if (actor.anonymous()) {
             return Optional.empty();
@@ -172,16 +180,23 @@ public final class LocalJwtIssuer implements TokenProvider, AutoCloseable {
             }
             subject = value.asText();
         }
-        return Optional.of(sign(subject, List.of(audience, "account"), actor.clientId(), actor.roles()));
+        ECKey dpopKey = actor.dpop() ? dpopKeys.keyFor(actor.name()) : null;
+        return Optional.of(new AccessToken(sign(subject, List.of(audience, "account"), actor.clientId(), actor.roles(),
+                actor.scopes(), dpopKey), dpopKey));
     }
 
-    private String sign(String subject, List<String> audience, String clientId, List<String> roles) {
+    private String sign(String subject, List<String> audience, String clientId, List<String> roles,
+                        List<String> scopes, ECKey dpopKey) {
         Instant now = Instant.now();
         JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
         if (roles.contains("customer")) {
             // the platform contract names the end user by customer_id (Keycloak's sub is a UUID)
             builder.claim("customer_id", subject);
         }
+        if (dpopKey != null) {
+            builder.claim("cnf", Map.of("jkt", DpopKeys.thumbprint(dpopKey)));
+        }
+        String scope = scopes.isEmpty() ? "openid profile" : "openid profile " + String.join(" ", scopes);
         JWTClaimsSet claims = builder
                 .issuer(issuer)
                 .subject(subject)
@@ -189,7 +204,7 @@ public final class LocalJwtIssuer implements TokenProvider, AutoCloseable {
                 .claim("azp", clientId)
                 .claim("preferred_username", subject)
                 .claim("realm_access", Map.of("roles", roles))
-                .claim("scope", "openid profile")
+                .claim("scope", scope)
                 .issueTime(Date.from(now))
                 .notBeforeTime(Date.from(now.minusSeconds(5)))
                 .expirationTime(Date.from(now.plusSeconds(900)))

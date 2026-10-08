@@ -13,3 +13,9 @@ actors:
     clientId: svc-ln-loan-lifecycle
   anonymous:
     anonymous: true
+  tpp-psu:
+    roles: [customer]
+    subject: PSU-001
+    clientId: TPP-001
+    dpop: true
+    scopes: [read_accounts, read_balances]

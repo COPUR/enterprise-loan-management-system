@@ -4,10 +4,13 @@ import com.bank.parity.compare.Difference;
 import com.bank.parity.compare.DifferenceKind;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DifferenceClassifierTest {
 
@@ -112,5 +115,63 @@ class DifferenceClassifierTest {
         assertThat(c.classify(new DifferenceContext("LN-01", Set.of(), "loan.create"),
                 new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"USD\"")).ruleId())
                 .isEqualTo("INT-CURRENCY");
+    }
+
+    @Test
+    void registryRejectsUnknownKeysSoATypoCannotWidenARule() {
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/typo.yaml")))
+                .hasMessageContaining("path");
+    }
+
+    @Test
+    void registryRequiresOwnerDecisionApprovalScenariosAndPinnedStatuses() {
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/incomplete.yaml")))
+                .hasMessageContaining("INT-NO-OWNER: owner is required")
+                .hasMessageContaining("INT-NO-OWNER: decision is required")
+                .hasMessageContaining("INT-NO-OWNER: approval is required")
+                .hasMessageContaining("INT-NO-OWNER: scenarios must list scenario ids")
+                .hasMessageContaining("INT-WIDE-STATUS: scenarios must list scenario ids")
+                .hasMessageContaining("INT-WIDE-STATUS: serviceStatus must be an exact code")
+                .hasMessageContaining("INT-AUTH-AS-ERROR: accepting 403 needs an authorization tag")
+                .hasMessageContaining("INT-NO-PATHS: paths are required");
+    }
+
+    @Test
+    void approvalStateIsLoaded() {
+        DifferenceClassifier c = DifferenceClassifier.load(Path.of("src/test/resources/intentional-fixture.yaml"));
+
+        assertThat(c.rule("INT-CURRENCY").approved()).isTrue();
+        assertThat(c.rule("INT-CURRENCY").owner()).isEqualTo("lending squad");
+    }
+
+    @Test
+    void ruleCanBeScopedToSteps() {
+        IntentionalDifference rule = new IntentionalDifference("INT-ERR-409", "state conflict", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-08"), List.of("LN-08/approve-twice"),
+                        Set.of(DifferenceKind.STATUS), List.of(), "500", "409", Map.of()));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        Difference conflict = new Difference("status", DifferenceKind.STATUS, "500", "409");
+
+        assertThat(c.classify(new DifferenceContext("LN-08", Set.of(), "loan.approve", "approve-twice"), conflict).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(new DifferenceContext("LN-08", Set.of(), "loan.cancel", "cancel-after-reject"), conflict).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void serviceValuesPinWhatTheServiceMayAnswer() {
+        IntentionalDifference rule = new IntentionalDifference("INT-USD-ONLY", "non-USD is reviewed", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("RK-12"), List.of(),
+                        Set.of(DifferenceKind.VALUE), List.of("$.decision"), null, null,
+                        Map.of("$.decision", List.of("\"REVIEW\""))));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        DifferenceContext rk12 = new DifferenceContext("RK-12", Set.of(), "risk.assess", "assess");
+
+        assertThat(c.classify(rk12, new Difference("$.decision", DifferenceKind.VALUE, "\"ALLOW\"", "\"REVIEW\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(rk12, new Difference("$.decision", DifferenceKind.VALUE, "\"ALLOW\"", "\"BLOCK\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
     }
 }

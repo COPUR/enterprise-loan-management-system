@@ -91,4 +91,14 @@ class JsonNormalizerTest {
 
         assertThat(normalizer.normalize(null).isNull()).isTrue();
     }
+
+    @Test
+    void unorderedArraysAreSortedSoOrderDoesNotMatter() throws Exception {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of(), List.of(), List.of("$.scopes", "$.items[*].tags"), Map.of());
+
+        assertThat(normalizer.normalize(json("{\"scopes\":[\"B\",\"A\"],\"items\":[{\"tags\":[2,1]}],\"order\":[2,1]}")))
+                .isEqualTo(normalizer.normalize(json("{\"scopes\":[\"A\",\"B\"],\"items\":[{\"tags\":[1,2]}],\"order\":[2,1]}")));
+        assertThat(normalizer.normalize(json("{\"order\":[2,1]}")))
+                .isNotEqualTo(normalizer.normalize(json("{\"order\":[1,2]}")));
+    }
 }

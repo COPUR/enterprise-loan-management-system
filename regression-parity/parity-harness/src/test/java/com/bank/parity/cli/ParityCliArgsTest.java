@@ -67,4 +67,16 @@ class ParityCliArgsTest {
         assertThatThrownBy(() -> ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--bogus"}))
                 .hasMessageContaining("--bogus");
     }
+
+    @Test
+    void theOpenFinanceOracleHasItsOwnMonolithUrl() {
+        ParityCliArgs args = ParityCliArgs.parse(new String[] {
+                "--monolith-url", "http://monolith:8080", "--monolith-of-url", "http://monolith-of:8080"});
+
+        assertThat(args.monolithOfUrl()).isEqualTo("http://monolith-of:8080");
+        assertThat(args.monolithUrls()).containsEntry("monolith", "http://monolith:8080")
+                .containsEntry("monolith-of", "http://monolith-of:8080");
+        assertThat(ParityCliArgs.parse(new String[] {"--monolith-url", "http://m"}).monolithUrls())
+                .containsOnlyKeys("monolith");
+    }
 }

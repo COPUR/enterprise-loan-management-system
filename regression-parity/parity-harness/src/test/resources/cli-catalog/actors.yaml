@@ -1,0 +1,4 @@
+actors:
+  svc:
+    roles: [service]
+    clientId: svc-demo-client

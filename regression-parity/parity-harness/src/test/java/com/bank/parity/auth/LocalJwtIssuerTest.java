@@ -146,4 +146,26 @@ class LocalJwtIssuerTest {
         assertThat(Files.exists(keyFile)).isTrue();
         assertThat(second).isEqualTo(first);
     }
+
+    @Test
+    void dpopActorsGetTokensBoundToTheirProofKey() throws Exception {
+        ActorRegistry registry = new ActorRegistry(Map.of(
+                "tpp", new Actor("tpp", List.of("customer"), "PSU-001", null, "TPP-001", false, true,
+                        List.of("read_accounts", "read_balances")),
+                "banker", new Actor("banker", List.of("banker"), "banker-1", null, "fintechbankx-web", false)));
+        issuer = LocalJwtIssuer.start(registry);
+
+        AccessToken bound = issuer.accessTokenFor("tpp", Map.of(), "svc-of-personal-financial-data").orElseThrow();
+        AccessToken plain = issuer.accessTokenFor("banker", Map.of(), "monolith").orElseThrow();
+
+        assertThat(bound.dpopKey()).isNotNull();
+        assertThat(issuer.accessTokenFor("tpp", Map.of(), "x").orElseThrow().dpopKey()).isSameAs(bound.dpopKey());
+        com.nimbusds.jwt.JWTClaimsSet claims = SignedJWT.parse(bound.value()).getJWTClaimsSet();
+        assertThat(claims.getJSONObjectClaim("cnf")).containsEntry("jkt", bound.dpopKey().computeThumbprint().toString());
+        assertThat(claims.getStringClaim("scope")).isEqualTo("openid profile read_accounts read_balances");
+        assertThat(claims.getStringClaim("azp")).isEqualTo("TPP-001");
+        assertThat(plain.dpopKey()).isNull();
+        assertThat(SignedJWT.parse(plain.value()).getJWTClaimsSet().getClaim("cnf")).isNull();
+        assertThat(issuer.tokenFor("tpp", Map.of(), "x")).isPresent();
+    }
 }

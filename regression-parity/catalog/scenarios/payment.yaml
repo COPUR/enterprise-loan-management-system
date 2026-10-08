@@ -24,6 +24,12 @@ scenarios:
     steps:
       - {id: wire, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 2500.50, currency: USD, paymentType: WIRE_TRANSFER}, expectStatus: 201}
       - {id: ach-rounding, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 100.005, currency: USD, paymentType: ACH}, expectStatus: 201}
+
+  # Kept right after PM-02: the monolith debits the account here, and PM-05 depends on that balance.
+  - id: PM-15
+    title: Payment in another currency than the debit account
+    tags: [money, currency-mismatch]
+    steps:
       - {id: ach-jpy, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 1000, currency: JPY, paymentType: ACH}, expectStatus: 201}
 
   - id: PM-03

@@ -1,0 +1,6 @@
+target: services
+operations:
+  demo.get:
+    service: svc-demo
+    method: GET
+    path: /things/T-1

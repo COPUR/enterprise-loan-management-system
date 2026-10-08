@@ -24,6 +24,7 @@ public final class JsonNormalizer {
 
     private final List<PathPattern> ignored;
     private final List<PathPattern> masked;
+    private final List<PathPattern> unordered;
     private final List<Map.Entry<String, String>> captured;
 
     public JsonNormalizer(List<String> ignoredPaths, Map<String, String> capturedValues) {
@@ -35,8 +36,18 @@ public final class JsonNormalizer {
      *                    presence matters: any non-null value becomes {@code <present>}
      */
     public JsonNormalizer(List<String> ignoredPaths, List<String> maskedPaths, Map<String, String> capturedValues) {
+        this(ignoredPaths, maskedPaths, List.of(), capturedValues);
+    }
+
+    /**
+     * @param unorderedPaths arrays whose order carries no meaning (e.g. consent scopes): their normalised
+     *                       elements are sorted, so they compare as multisets
+     */
+    public JsonNormalizer(List<String> ignoredPaths, List<String> maskedPaths, List<String> unorderedPaths,
+                          Map<String, String> capturedValues) {
         this.ignored = PathPattern.all(ignoredPaths);
         this.masked = PathPattern.all(maskedPaths);
+        this.unordered = PathPattern.all(unorderedPaths);
         List<Map.Entry<String, String>> entries = new ArrayList<>();
         capturedValues.forEach((name, value) -> {
             if (value != null && !value.isEmpty()) {
@@ -78,6 +89,14 @@ public final class JsonNormalizer {
                 if (!isIgnored(child)) {
                     out.add(normalize(node.get(i), child));
                 }
+            }
+            if (matchesAny(unordered, path)) {
+                List<JsonNode> elements = new ArrayList<>();
+                out.forEach(elements::add);
+                elements.sort(Comparator.comparing(JsonNode::toString));
+                ArrayNode sorted = NODES.arrayNode();
+                elements.forEach(sorted::add);
+                return sorted;
             }
             return out;
         }

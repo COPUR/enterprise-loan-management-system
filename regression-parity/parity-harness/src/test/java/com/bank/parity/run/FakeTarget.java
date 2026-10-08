@@ -1,6 +1,7 @@
 package com.bank.parity.run;
 
 import com.bank.parity.target.Exchange;
+import com.bank.parity.target.RequestExtras;
 import com.bank.parity.target.Target;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,7 +15,7 @@ import java.util.function.Function;
 /** Scripted target: each operation answers with a status and a body built from the rendered path params. */
 final class FakeTarget implements Target {
 
-    record Call(String operation, String actor, Map<String, String> pathParams, JsonNode body) { }
+    record Call(String operation, String actor, Map<String, String> pathParams, JsonNode body, RequestExtras extras) { }
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private final String name;
@@ -51,7 +52,13 @@ final class FakeTarget implements Target {
     @Override
     public Exchange execute(String operation, String actor, Map<String, String> renderedPathParams,
                             JsonNode renderedBody, Map<String, JsonNode> variables) {
-        Call call = new Call(operation, actor, renderedPathParams, renderedBody);
+        return execute(operation, actor, renderedPathParams, renderedBody, variables, RequestExtras.NONE);
+    }
+
+    @Override
+    public Exchange execute(String operation, String actor, Map<String, String> renderedPathParams,
+                            JsonNode renderedBody, Map<String, JsonNode> variables, RequestExtras extras) {
+        Call call = new Call(operation, actor, renderedPathParams, renderedBody, extras);
         calls.add(call);
         Function<Call, Exchange> handler = handlers.get(operation);
         return handler == null ? Exchange.notRunnable("no route for " + operation) : handler.apply(call);

@@ -22,6 +22,8 @@ class KeycloakTokenProviderTest {
     private HttpServer keycloak;
     private final List<Map<String, String>> requests = new CopyOnWriteArrayList<>();
     private String tokenEndpoint;
+    private final List<String> dpopHeaders = new CopyOnWriteArrayList<>();
+    private volatile boolean realmBindsDpop = true;
 
     @BeforeEach
     void start() throws Exception {
@@ -33,7 +35,11 @@ class KeycloakTokenProviderTest {
                 form.put(URLDecoder.decode(kv[0], StandardCharsets.UTF_8), URLDecoder.decode(kv[1], StandardCharsets.UTF_8));
             }
             requests.add(form);
-            byte[] body = ("{\"access_token\":\"tok-" + requests.size() + "\"}").getBytes(StandardCharsets.UTF_8);
+            String proof = ex.getRequestHeaders().getFirst("DPoP");
+            dpopHeaders.add(proof == null ? "" : proof);
+            String type = proof != null && realmBindsDpop ? "DPoP" : "Bearer";
+            byte[] body = ("{\"access_token\":\"tok-" + requests.size() + "\",\"token_type\":\"" + type + "\"}")
+                    .getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(200, body.length);
             ex.getResponseBody().write(body);
             ex.close();
@@ -91,5 +97,62 @@ class KeycloakTokenProviderTest {
                 .isInstanceOf(KeycloakTokenProvider.UnsupportedActorException.class)
                 .hasMessageContaining("PARITY_PASSWORD_OTHER_CUSTOMER");
         assertThat(requests).isEmpty();
+    }
+
+    private ActorRegistry tppActors() {
+        return new ActorRegistry(Map.of("tpp", new Actor("tpp", List.of("customer"), "PSU-001", null, "TPP-001", false,
+                true, List.of("read_accounts"))));
+    }
+
+    @Test
+    void dpopActorsSendAProofWithTheTokenRequestAndGetABoundToken() throws Exception {
+        Map<String, String> env = Map.of("PARITY_PASSWORD_TPP", "pw");
+        KeycloakTokenProvider tokens = new KeycloakTokenProvider(tokenEndpoint, tppActors(), env::get);
+
+        AccessToken token = tokens.accessTokenFor("tpp", Map.of(), "svc-of-personal-financial-data").orElseThrow();
+
+        assertThat(token.value()).isEqualTo("tok-1");
+        assertThat(token.dpopKey()).isNotNull();
+        com.nimbusds.jwt.SignedJWT proof = com.nimbusds.jwt.SignedJWT.parse(dpopHeaders.getFirst());
+        assertThat(proof.getJWTClaimsSet().getStringClaim("htm")).isEqualTo("POST");
+        assertThat(proof.getJWTClaimsSet().getStringClaim("htu")).isEqualTo(tokenEndpoint);
+        assertThat(proof.getHeader().getJWK().computeThumbprint()).isEqualTo(token.dpopKey().computeThumbprint());
+    }
+
+    @Test
+    void aRealmThatDoesNotBindDpopMakesTheActorNotRunnable() {
+        realmBindsDpop = false;
+        Map<String, String> env = Map.of("PARITY_PASSWORD_TPP", "pw");
+        KeycloakTokenProvider tokens = new KeycloakTokenProvider(tokenEndpoint, tppActors(), env::get);
+
+        assertThatThrownBy(() -> tokens.accessTokenFor("tpp", Map.of(), "svc-of-personal-financial-data"))
+                .isInstanceOf(KeycloakTokenProvider.UnsupportedActorException.class)
+                .hasMessageContaining("DPoP");
+    }
+
+    @Test
+    void aRejectedTokenRequestIsATokenFailureWithTheStatus() {
+        keycloak.removeContext("/realms/fintechbankx/protocol/openid-connect/token");
+        keycloak.createContext("/realms/fintechbankx/protocol/openid-connect/token", ex -> {
+            byte[] body = "{\"error\":\"invalid_client\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(401, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        KeycloakTokenProvider tokens = new KeycloakTokenProvider(tokenEndpoint, tppActors(), Map.of("PARITY_PASSWORD_TPP", "pw")::get);
+
+        assertThatThrownBy(() -> tokens.tokenFor("tpp", Map.of(), "x"))
+                .isInstanceOf(TokenUnavailableException.class)
+                .hasMessageContaining("401");
+    }
+
+    @Test
+    void anUnreachableTokenEndpointIsATokenFailure() {
+        KeycloakTokenProvider tokens = new KeycloakTokenProvider("http://127.0.0.1:1/token", tppActors(),
+                Map.of("PARITY_PASSWORD_TPP", "pw")::get);
+
+        assertThatThrownBy(() -> tokens.tokenFor("tpp", Map.of(), "x"))
+                .isInstanceOf(TokenUnavailableException.class)
+                .hasMessageContaining("127.0.0.1:1");
     }
 }

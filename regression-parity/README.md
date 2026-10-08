@@ -14,24 +14,70 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
 | `open-finance-oracle/` | Boots the monolith's open finance capabilities (atm data, product catalog, banking metadata, account information, corporate treasury, payee verification, consent) on their in-memory adapters (Spring Boot 4.0.7 / Spring Framework 7, like `open-finance-infrastructure`). |
 | `catalog/scenarios/*.yaml` | Scenarios, one file per context. Each one is keyed to a row of `docs/alignment/monolith-to-repo-alignment.csv` in the enterprise-architecture repo. |
 | `catalog/routes/monolith.yaml`, `catalog/routes/services.yaml` | How each neutral operation (`loan.create`, ...) is called on each side: service id, method, path, field renames, defaults such as `currency`. |
-| `catalog/actors.yaml` | Callers (banker, customer, service clients...) with realm roles, `sub` and `azp`. |
-| `catalog/intentional-differences.yaml` | Accepted behaviour changes, each with an id, a reason and the exact differences it covers. |
-| `catalog/ignore.yaml` | Volatile fields that are never compared (timestamps, links). |
+| `catalog/actors.yaml` | Callers (banker, customer, service clients, open finance TPPs...) with realm roles, `sub`, `azp`, and for TPPs `dpop: true` and `scopes`. |
+| `catalog/intentional-differences.yaml` | Accepted behaviour changes (ADR-029 section 2.4), each with an owner, the decision that allows it, its approval state and the exact scenarios, steps, statuses, paths and service values it covers. |
+| `catalog/ignore.yaml` | Volatile fields that are never compared (timestamps, links), fields compared for presence only (`mask`) and arrays compared as sets (`unordered`, e.g. consent `scopes`). |
 
 ## How a comparison works
 
 1. Each step renders its body and path from the scenario variables of that side. Generated ids are captured
    per side (`capture: {loanId: $.loanId}`), so the monolith's `LOAN-1` and the service's `LOAN-9` are
    both compared as `${loanId}`.
-2. Bodies are normalized: ignored paths dropped, numbers compared by exact value (`100.00` equals `100`,
-   `100.01` does not).
+   `capture: {etag: "header:ETag"}` reads a response header instead. Steps may add request `headers`
+   (overriding route headers; an empty value drops the header, for missing-header cases) and ordered
+   `query` parameters, and list response headers to compare (`compareHeaders: [X-OF-Entitlement]`, reported
+   as `$headers.<Name>`).
+2. Bodies are normalized: ignored paths dropped, `unordered` arrays sorted, numbers compared by exact value
+   (`100.00` equals `100`, `100.01` does not).
 3. Differences are `STATUS`, `VALUE`, `TYPE`, `MISSING_IN_SERVICE` or `ADDED_IN_SERVICE`. Each is looked up
    in the intentional-differences registry.
 4. Verdict per scenario, best to worst: `MATCH`, `INTENTIONAL`, `NOT_RUNNABLE` (no route, or no URL for that
    service yet), `ADDITIVE` (unaccepted new field), `REGRESSION`, `ORACLE_MISMATCH` (the monolith did not do
    what the catalog says), `ERROR` (unreachable).
-5. Gate: fails on `ADDITIVE`, `REGRESSION`, `ORACLE_MISMATCH` and `ERROR`; with `--require-all`, also on
-   `NOT_RUNNABLE`.
+5. Gate: fails on `ADDITIVE`, `REGRESSION`, `ORACLE_MISMATCH` and `ERROR`, and when no scenario was selected
+   or none executed (all `NOT_RUNNABLE`); with `--require-all`, also on any `NOT_RUNNABLE`. A token endpoint
+   that refuses or cannot be reached makes the scenario `ERROR` (the report is still written); an actor the
+   realm cannot represent stays `NOT_RUNNABLE`.
+
+## Accepted differences
+
+A rule in `intentional-differences.yaml` is proposed by the owning squad and approved by the Architecture
+Board (project default, 2026-10-08). The loader refuses a rule that has no `owner`, `decision`, `approval` or
+exact `scenarios`, that accepts a STATUS difference without both exact codes, that accepts 401, 403 or 429
+without an authorization tag, or that has a key it does not know (so a typo cannot widen a rule). Error
+mappings are listed step by step (`INT-ERROR-400`, `-404`, `-409`, `-422`), and where the service's answer is
+fixed the rule pins it (`serviceValues`), so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
+loan schedule totals must be the amortised amounts. `approval.state` is `proposed`, `pending_decision` (waiting
+on the user) or `approved`; only approved rules count for cut-over.
+
+## Where a parity run sits in a cut-over
+
+Per service, in this order (ADR-026 backfill, ADR-029 parity):
+
+1. Behaviour parity on fresh data, before the backfill: the scenarios in this catalog, against the monolith
+   oracle and the composed services, gate green with `--require-all`.
+2. Backfill, then reconcile (the service repo's backfill and verify tooling).
+3. Read parity on migrated records: for a sample of migrated ids, GET the loan, customer and credit position on
+   the monolith (pinned at the backfill snapshot) and on the service, comparing money exactly (for loans
+   `flatTotalRate`, `monthlyPayment` and outstanding amounts). This is a required gate for rows LP-02 and
+   CR-02 (project default, 2026-10-08). **Not built yet**: it needs a monolith with the production data model,
+   which the in-memory oracle does not have. Until it exists, loan and customer cannot pass the cut-over gate.
+4. Behaviour parity again just before the flag flip.
+
+## Coverage and known gaps
+
+| Service | Rows | Scenarios | State |
+|---|---|---|---|
+| svc-ln-loan-lifecycle | LP-01 | LN-01..LN-20 | runnable; LP-02 (migrated loans) not covered |
+| svc-pay-initiation-settlement | LP-05 | PM-01..PM-15 | runnable |
+| svc-cus-profile-kyc | CR-01 | CU-01..CU-13 | runnable; CR-02 (migrated customers) not covered |
+| svc-rsk-decisioning | CR-04 | RK-01..RK-12 | runnable |
+| svc-cmp-evidence | CR-08 | CP-01..CP-10 | runnable |
+| seven svc-of-* services | OF-01..OF-07 | `openfinance.yaml` | oracle self-parity only; service runs pending |
+| svc-pay-bulk-orchestration, svc-pay-recurring-mandates, svc-pay-request-to-pay | - | none | not gateable: no scenarios yet (the gate fails on an empty selection) |
+
+Not compared yet: domain events (no Kafka tap; the oracle has no Kafka) and read-back of state after every
+money-moving command beyond the GET steps in the scenarios. Both are cut-over preconditions still to build.
 
 ## Running it
 
@@ -41,8 +87,13 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
   --service-url svc-ln-loan-lifecycle=http://localhost:8091 \
   --service-url svc-cus-profile-kyc=http://localhost:8092 \
   --token-endpoint http://localhost:8180/realms/fintechbankx/protocol/openid-connect/token \
+  --monolith-of-url http://localhost:8081 \
+  --service-url svc-of-personal-financial-data=http://localhost:8101 \
   --out build/regression-parity"
 ```
+
+Filters: `--context CTX`, `--scenario ID`, `--row ALIGNMENT_ROW` (e.g. `OF-02`). A filter that selects no
+scenario is a usage error (exit 2) that lists the known contexts, so a typo cannot pass the gate.
 
 The command takes the monolith URL, the service URLs and the Keycloak token endpoint as parameters, so it
 plugs into the cicd-templates `ephemeral-env.yml` workflow and also runs against the shared `compose/` stack.
@@ -67,12 +118,37 @@ tokens for these endpoints (its controllers only check the header shapes), so th
 data, payee and consent calls need a token from the issuer, sent as `Bearer` or `DPoP`; the `DPoP` proof is
 not verified and the TPP is still read from `x-fapi-financial-id`, as in the monolith. `GET /atms` and
 `GET /products` are public. Details in `OpenFinanceOracleSecurityConfiguration` and
-`OpenFinanceOracleApplication`.
+`OpenFinanceOracleApplication`. Its `Dockerfile` packages the distribution like the monolith oracle's.
+
+It is a second monolith process, so the run takes its URL separately: `--monolith-of-url URL` maps route
+service `monolith-of` (all `of.*` operations in `routes/monolith.yaml`). A dedicated flag was chosen over
+`--service-url monolith-of=URL` because `--service-url` feeds the services side (and the local issuer's
+client audiences); the monolith side gets `{monolith, monolith-of}`. Without the flag the `openfinance`
+scenarios are `NOT_RUNNABLE`. `open-finance-oracle`'s `CatalogSelfParityTest` plays every `openfinance`
+scenario against two oracles and requires `MATCH` (the monolith oracle's self-parity test skips that context).
+
+DPoP: actors with `dpop: true` get tokens bound to a per-actor EC P-256 key (`cnf.jkt`, RFC 9449) and
+`scope: openid profile <scopes>`. Routes with `authScheme: dpop` send `Authorization: DPoP <token>` plus a fresh
+proof per request (htm, htu = the request URL without query, iat, jti, ath); other routes send `Bearer`. With
+`--token-endpoint`, a DPoP actor sends a proof with its token request and the realm must answer
+`token_type: DPoP`; otherwise the actor is `NOT_RUNNABLE` with the reason. `of_tpp_client` and
+`of_tpp_other` are not realm users, so under Keycloak they need `PARITY_PASSWORD_<ACTOR>` users (or stay
+`NOT_RUNNABLE`), and `of_tpp_run_psu` (subject = run id) is `NOT_RUNNABLE` there.
+
+Services-side fixtures for open finance: start svc-of-atm-directory, svc-of-open-products-catalog and
+svc-of-payee-verification with their `*_SEED_ENABLED=true` flags, and seed the AIS, metadata and treasury
+consents and data of the monolith's in-memory adapters (status AUTHORIZED; CONS-TRSY-001 with entitlement
+FULL) into the respective services. See the header of `catalog/scenarios/openfinance.yaml`.
 
 ### In the ephemeral environment
 
 `regression-parity/scripts/compare-monolith.sh` is the `test-command` for the cicd-templates
 `ephemeral-env.yml` workflow: it maps `FBX_MONOLITH_BASE_URL`, `FBX_BASE_URL_<SERVICE>`, `FBX_OIDC_ISSUER`,
-`FBX_ENV_FILE` and `FBX_RESULTS_DIR` to the arguments above and passes extra arguments through.
+`FBX_ENV_FILE` and `FBX_RESULTS_DIR` to the arguments above (plus `FBX_MONOLITH_OF_BASE_URL` to
+`--monolith-of-url` when the open-finance-oracle image runs) and passes extra arguments through. For Keycloak mode, set the workflow's `identity-ref` to a
+realm that declares the `customer_id` attribute and the `customer-id` client scope (identity PR #11,
+`claude/platform-deployable-tkl0z7`, until it merges). It adds
+`--require-all` by default; `PARITY_ALLOW_NOT_RUNNABLE=true` turns that off. `parity-report.json` records the
+verdict the CLI exits with (`passed`, `requireAll`, `gateFailures`).
 
-Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = gate passed, 1 = failed.
+Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = gate passed, 1 = failed, 2 = usage error (bad flags, or filters that select nothing).

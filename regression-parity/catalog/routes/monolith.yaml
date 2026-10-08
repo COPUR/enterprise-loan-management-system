@@ -89,3 +89,167 @@ operations:
     service: monolith
     method: GET
     path: /api/v1/compliance/screenings/${transactionId}
+
+# Open finance (open-finance-context) as served by regression-parity/open-finance-oracle, a second monolith
+# process: base URL key monolith-of, given with --monolith-of-url. Without it these routes are NOT_RUNNABLE.
+# Every call carries a fresh interaction id (svc-of-payee-verification treats a reused one as a replay) and
+# the TPP header the monolith reads (the services take the TPP from the token instead). Protected routes use
+# the DPoP scheme with a real proof; the monolith only checks that the DPoP header is present.
+  of.atm.list:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/atms
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  of.product.list:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/products
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  of.ais.accounts:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/accounts
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.ais.accounts.bearer:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/accounts
+    authScheme: bearer   # deliberately the wrong scheme
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.ais.account:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/accounts/${accountId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.ais.balances:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/accounts/${accountId}/balances
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.ais.transactions:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/accounts/${accountId}/transactions
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.meta.transactions:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/metadata/accounts/${accountId}/transactions
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.meta.parties:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/metadata/accounts/${accountId}/parties
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.meta.account:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/metadata/accounts/${accountId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.meta.standingOrders:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/metadata/standing-orders
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.bfd.accounts:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/corporate/accounts
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.bfd.balances:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/corporate/accounts/${accountId}/balances
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.bfd.transactions:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/corporate/transactions
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.cop.confirm:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/confirmation-of-payee/confirmation
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  of.consent.create:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/consents
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  of.consent.create.bearer:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/consents
+    authScheme: bearer   # deliberately the wrong scheme
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  of.consent.get:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/consents/${consentId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  of.consent.list:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/consents
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  of.consent.authorize:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/consents/${consentId}/authorize
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  of.consent.revoke:
+    service: monolith-of
+    method: PATCH
+    path: /open-finance/v1/consents/${consentId}/revoke
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}

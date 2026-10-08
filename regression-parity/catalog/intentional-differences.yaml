@@ -1,166 +1,732 @@
-# Accepted behaviour changes between the monolith and the extracted services (ADR-029: every difference
-# must be listed here or the parity run fails). A rule without `match` documents a change that a
-# black-box API run cannot observe; it never accepts anything.
+# Accepted behaviour changes between the monolith and the extracted services (ADR-029 section 2.4: every
+# difference must be listed here, with its scenario ids and the decision that allows it, or the run fails).
+# A rule without `match` documents a change that a black-box API run cannot observe; it never accepts anything.
 #
-# match fields (all optional, empty = any): operations (globs), tags (any of), scenarios (globs),
-# kinds (STATUS, VALUE, TYPE, MISSING_IN_SERVICE, ADDED_IN_SERVICE), paths (JSON path globs),
-# monolithStatus / serviceStatus ("403" or "4xx", for STATUS differences).
+# Required on every rule with a match (DifferenceClassifier.load refuses the file otherwise; unknown keys too):
+#   owner     the squad that proposes the change
+#   decision  the mapping section, ADR or user decision that allows it
+#   approval  {state: proposed | pending_decision | approved, approvedBy, approvedOn}; accepted differences are
+#             proposed by the owning squad and approved by the Architecture Board (default 2026-10-08), and only
+#             approved rules let a cut-over run pass (--cutover)
+#   match.scenarios  exact scenario ids
+# match fields: operations (globs), tags (any of), scenarios, steps ("SCENARIO/stepId"), kinds (STATUS, VALUE,
+# TYPE, MISSING_IN_SERVICE, ADDED_IN_SERVICE), paths (JSON path globs; required for non-STATUS kinds),
+# monolithStatus / serviceStatus (exact codes; required for STATUS; 401, 403 and 429 only with tags),
+# serviceValues (path glob -> the compact JSON values the service may answer there).
 differences:
   - id: INT-CURRENCY
     description: >-
-      Currency is explicit in the services. The monolith keeps it inside Money only (no currency column,
-      falls back to USD), so responses gain a currency field. Source: project decision 2026-10-08,
-      alignment rows LP-02 and CR-02.
+      Currency is explicit in the services. The monolith keeps it inside Money only (no currency column, falls
+      back to USD), so responses gain a currency field. Pinned to the currencies the scenarios use (USD, the
+      parity currency, and AED for customers created in AED).
+    owner: "lending squad and customer, risk and compliance squad"
+    decision: "Project decision 2026-10-08 (USD while the monolith currency question is open); alignment rows LP-02 and CR-02"
+    approval: {state: proposed}
     match:
-      operations: [loan.*, customer.*, compliance.*]
-      kinds: [ADDED_IN_SERVICE]
-      paths: [$.currency]
+      operations: ["loan.*", "customer.*", "compliance.*"]
+      scenarios:
+        - "CU-02"
+        - "CU-07"
+        - "CU-09"
+        - "CU-10"
+        - "LN-01"
+        - "LN-02"
+        - "LN-04"
+        - "LN-05"
+        - "LN-06"
+        - "LN-07"
+        - "LN-08"
+        - "LN-09"
+        - "LN-10"
+        - "LN-11"
+        - "LN-12"
+        - "LN-13"
+        - "LN-14"
+        - "LN-15"
+        - "LN-16"
+        - "LN-18"
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.currency"]
+      serviceValues:
+        "$.currency": ["\"USD\"", "\"AED\""]
 
-  - id: INT-ERROR-MAPPING
+  - id: INT-ERROR-400
     description: >-
       Domain errors that crash the monolith with 500 (no exception handler is compiled into it:
-      shared-infrastructure builds no sources) are mapped to 4xx by the services, as the published
-      OpenAPI already promised (404 not found, 409 state conflict, 422 business rule, 400 invalid input).
+      shared-infrastructure builds no sources) are answered 400 (invalid input) by the services, as the
+      published OpenAPI promised. Listed step by step, so a 400 anywhere else is still a regression.
+    owner: "lending squad and customer, risk and compliance squad"
+    decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
+    approval: {state: proposed}
     match:
-      kinds: [STATUS]
+      scenarios: ["CP-08", "CU-02", "CU-04", "CU-08", "CU-10", "LN-04", "LN-12", "LN-14", "PM-03", "RK-07"]
+      steps:
+        - "CP-08/blank-customer"
+        - "CP-08/missing-transaction"
+        - "CP-08/zero-amount"
+        - "CU-02/reserve-aed"
+        - "CU-04/limit-too-high"
+        - "CU-04/limit-too-low"
+        - "CU-04/short-name"
+        - "CU-08/negative"
+        - "CU-08/zero"
+        - "CU-10/below-used"
+        - "LN-04/above-maximum"
+        - "LN-04/below-minimum"
+        - "LN-04/rate-too-high"
+        - "LN-04/term-too-long"
+        - "LN-04/term-too-short"
+        - "LN-12/negative"
+        - "LN-12/overpay"
+        - "LN-12/zero"
+        - "LN-14/bad-code"
+        - "LN-14/missing-currency"
+        - "LN-14/wrong-currency"
+        - "PM-03/bad-currency"
+        - "PM-03/below-minimum"
+        - "PM-03/same-account"
+        - "RK-07/missing-currency"
+        - "RK-07/missing-transaction"
+        - "RK-07/velocity-101"
+        - "RK-07/velocity-negative"
+        - "RK-07/zero-amount"
+      kinds: ["STATUS"]
       monolithStatus: "500"
-      serviceStatus: "4xx"
+      serviceStatus: "400"
 
-  - id: INT-OWNERSHIP
+  - id: INT-ERROR-404
     description: >-
-      Ownership checks were added: a customer may only act on their own customer, loan and payment
-      records. The monolith's plain controllers check roles only.
+      Domain errors that crash the monolith with 500 (no exception handler is compiled into it:
+      shared-infrastructure builds no sources) are answered 404 (not found) by the services, as the published
+      OpenAPI promised. Listed step by step, so a 404 anywhere else is still a regression.
+    owner: "lending squad and customer, risk and compliance squad"
+    decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
+    approval: {state: proposed}
     match:
-      tags: [ownership]
-      kinds: [STATUS]
-      monolithStatus: "2xx"
-      serviceStatus: "4xx"
+      scenarios: ["CU-12", "LN-17", "PM-14"]
+      steps: ["CU-12/get", "LN-17/get", "PM-14/get"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "404"
+
+  - id: INT-ERROR-409
+    description: >-
+      Domain errors that crash the monolith with 500 (no exception handler is compiled into it:
+      shared-infrastructure builds no sources) are answered 409 (state conflict) by the services, as the
+      published OpenAPI promised. Listed step by step, so a 409 anywhere else is still a regression.
+    owner: "lending squad and customer, risk and compliance squad"
+    decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
+    approval: {state: proposed}
+    match:
+      scenarios: ["CU-05", "LN-07", "LN-08", "LN-13", "LN-18", "PM-08", "PM-09", "PM-10", "PM-11"]
+      steps:
+        - "CU-05/duplicate"
+        - "LN-07/disburse"
+        - "LN-08/approve-again"
+        - "LN-08/approve-rejected"
+        - "LN-08/cancel-rejected"
+        - "LN-13/pay"
+        - "LN-18/disburse-unapproved"
+        - "PM-08/refund-again"
+        - "PM-09/confirm-failed"
+        - "PM-10/cancel-completed"
+        - "PM-11/refund-pending"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "409"
+
+  - id: INT-ERROR-422
+    description: >-
+      Domain errors that crash the monolith with 500 (no exception handler is compiled into it:
+      shared-infrastructure builds no sources) are answered 422 (business rule refusal) by the services, as the
+      published OpenAPI promised. Listed step by step, so a 422 anywhere else is still a regression.
+    owner: "lending squad and customer, risk and compliance squad"
+    decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
+    approval: {state: proposed}
+    match:
+      scenarios: ["CU-07", "LN-05", "PM-04", "PM-05", "PM-06"]
+      steps:
+        - "CU-07/over-reserve"
+        - "LN-05/over-available"
+        - "PM-04/inactive-from"
+        - "PM-04/unknown-to"
+        - "PM-05/over-balance"
+        - "PM-06/large-mobile"
+        - "PM-06/round-amount"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "422"
+
+  - id: INT-OWNERSHIP-READ
+    description: >-
+      A customer may only read their own loans and payments (customer_id claim); the monolith checked roles
+      only.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 3; svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
+    approval: {state: proposed}
+    match:
+      tags: ["ownership"]
+      scenarios: ["LN-16", "PM-13"]
+      steps: ["LN-16/other-customer-reads", "PM-13/other-customer-reads"]
+      kinds: ["STATUS"]
+      monolithStatus: "200"
+      serviceStatus: "403"
+
+  - id: INT-OWNERSHIP-WRITE
+    description: >-
+      A customer may only pay for themselves from an account they hold; the monolith checked roles only.
+    owner: "lending squad"
+    decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
+    approval: {state: proposed}
+    match:
+      tags: ["ownership"]
+      scenarios: ["PM-13"]
+      steps: ["PM-13/pays-for-someone-else"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "403"
+
+  - id: INT-PAYMENT-ACCOUNT-HOLDER
+    description: >-
+      The debit account must be held by the paying customer, also when staff initiate the payment (403). PM-07
+      pays for CUST-PENDING_KYC-1 from ACC-11111111, which CUST-12345678 holds, so the service refuses it before
+      screening; the monolith applied its KYC rule (refuse above 3000, accept at 3000).
+    owner: "lending squad"
+    decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
+    approval: {state: proposed}
+    match:
+      tags: ["screening-rules"]
+      scenarios: ["PM-07"]
+      steps: ["PM-07/at-threshold"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "403"
+
+  - id: INT-PAYMENT-ACCOUNT-HOLDER-OVER-KYC
+    description: >-
+      As INT-PAYMENT-ACCOUNT-HOLDER, for the PM-07 step the monolith refused with 500 (KYC above 3000).
+    owner: "lending squad"
+    decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
+    approval: {state: proposed}
+    match:
+      tags: ["screening-rules"]
+      scenarios: ["PM-07"]
+      steps: ["PM-07/above-threshold"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "403"
 
   - id: INT-SERVICE-CREDIT-CALLS
     description: >-
       Other services move customer credit with a service token (realm role service, azp allow-listed) through
-      the credit-position API instead of reading full customer records. The monolith allowed BANKER and
-      ADMIN only.
+      the credit-position API instead of reading full customer records. The monolith allowed BANKER and ADMIN
+      only.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-cus-profile-kyc mapping (customer PR #13, c3596f2), credit API"
+    approval: {state: proposed}
     match:
-      tags: [service-caller]
-      operations: [customer.reserveCredit, customer.releaseCredit]
-      kinds: [STATUS]
+      tags: ["service-caller"]
+      operations: ["customer.reserveCredit", "customer.releaseCredit"]
+      scenarios: ["CU-13"]
+      steps: ["CU-13/service-reserves"]
+      kinds: ["STATUS"]
       monolithStatus: "403"
-      serviceStatus: "2xx"
+      serviceStatus: "200"
 
   - id: INT-AUTHZ-RISK-COMPLIANCE
     description: >-
       Risk and compliance endpoints now require roles (risk: banker, admin or an allow-listed service;
-      compliance: service, compliance_officer, admin, plus auditor for reads). The monolith declared none,
-      so any authenticated caller was served.
+      compliance: service, compliance_officer, admin, plus auditor for reads). The monolith declared none, so
+      any authenticated caller was served.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e) and svc-cmp-evidence mapping (compliance PR #13, 68c6357), security"
+    approval: {state: proposed}
     match:
-      tags: [authz]
-      operations: [risk.*, compliance.*]
-      kinds: [STATUS]
-      monolithStatus: "2xx"
+      tags: ["authz"]
+      operations: ["risk.*", "compliance.*"]
+      scenarios: ["CP-10", "RK-11"]
+      steps: ["CP-10/banker-screens", "RK-11/customer-assesses"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
       serviceStatus: "403"
 
   - id: INT-REPLAY-CONFLICT
     description: >-
-      Re-submitting a risk assessment or compliance screening for an existing transactionId with different
-      facts is rejected with 409. The monolith silently returned the stored result. Source: Customer, risk
-      and compliance pillar (default "reject", 2026-10-08).
+      Re-submitting a risk assessment or compliance screening for an existing transactionId with different facts
+      is rejected with 409. The monolith silently returned the stored result.
+    owner: "customer, risk and compliance squad"
+    decision: "Customer, risk and compliance pillar default \"reject\" (2026-10-08), open user decision"
+    approval: {state: proposed}
     match:
-      tags: [replay-different-input]
-      operations: [risk.assess, compliance.screen]
-      kinds: [STATUS]
+      operations: ["risk.assess", "compliance.screen"]
+      scenarios: ["CP-07", "RK-06"]
+      steps: ["CP-07/clean-facts", "RK-06/different-facts"]
+      kinds: ["STATUS"]
       monolithStatus: "201"
       serviceStatus: "409"
 
   - id: INT-RISK-STRICT-VALIDATION
     description: >-
-      Risk validates its input (upper-case ISO currency, amount scale and size, transactionId length) and,
-      since d51d33e, requires highRiskCountry and velocityScore. The monolith accepted any non-blank
-      currency and defaulted the two facts to false and 0.
+      Risk validates its input (upper-case ISO currency, amount scale and size, transactionId length) and
+      requires highRiskCountry and velocityScore. The monolith accepted any non-blank currency and defaulted the
+      two facts to false and 0.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e) (waived breaking change)"
+    approval: {state: proposed}
     match:
-      tags: [strict-validation]
-      operations: [risk.assess]
-      kinds: [STATUS]
+      tags: ["strict-validation"]
+      operations: ["risk.assess"]
+      scenarios: ["RK-08", "RK-09"]
+      steps: ["RK-08/defaults", "RK-09/lowercase"]
+      kinds: ["STATUS"]
       monolithStatus: "201"
       serviceStatus: "400"
+
+  - id: INT-COMPLIANCE-STRICT-VALIDATION
+    description: >-
+      Compliance requires the caller to state the screening facts and answers 400 when sanctionsHit or pep is
+      missing. The monolith treated a missing flag as false.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-cmp-evidence mapping (compliance PR #13, 68c6357)"
+    approval: {state: proposed}
+    match:
+      tags: ["strict-validation"]
+      operations: ["compliance.screen"]
+      scenarios: ["CP-04"]
+      steps: ["CP-04/screen"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-LOAN-CURRENCY-REQUIRED
+    description: >-
+      Loan applications must state their currency (ISO 4217); there is no USD default. The monolith fell back to
+      USD.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 1"
+    approval: {state: proposed}
+    match:
+      tags: ["strict-validation"]
+      operations: ["loan.create"]
+      scenarios: ["LN-19"]
+      steps: ["LN-19/create"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-LOAN-CURRENCY-MISMATCH
+    description: >-
+      A loan in a currency the customer's credit is not held in is refused with 422 CURRENCY_MISMATCH (no
+      conversion). The monolith's credit check compared amounts across currencies.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 1"
+    approval: {state: proposed}
+    match:
+      tags: ["currency-mismatch"]
+      operations: ["loan.create"]
+      scenarios: ["LN-20"]
+      steps: ["LN-20/create"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "422"
+
+  - id: INT-LOAN-SCHEDULE-BALANCE
+    description: >-
+      New loans carry an amortised schedule: outstandingBalance is everything still due (principal plus
+      scheduled interest) and payments are allocated interest first. The monolith's outstandingBalance was the
+      principal only. The pinned service values are the schedule totals of the scenario loans, checked
+      independently on 2026-10-08 (monthly rate = annual/12, payment rounded half-up to cents, last installment
+      absorbs the rounding; for example 10000 at 6.5% over 24 months is 24 payments totalling 10691.12). Goes
+      with INT-LOAN-PRINCIPAL-PAYOFF; both wait on the user's decision (recommendation: match the monolith for
+      cut-over).
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
+    approval: {state: pending_decision}
+    match:
+      operations: ["loan.*"]
+      scenarios:
+        - "LN-01"
+        - "LN-02"
+        - "LN-04"
+        - "LN-05"
+        - "LN-06"
+        - "LN-07"
+        - "LN-08"
+        - "LN-09"
+        - "LN-10"
+        - "LN-11"
+        - "LN-12"
+        - "LN-13"
+        - "LN-14"
+        - "LN-15"
+        - "LN-16"
+        - "LN-18"
+      kinds: ["VALUE"]
+      paths: ["$.outstandingBalance"]
+      serviceValues:
+        "$.outstandingBalance": ["691.12", "1035.56", "2071.1", "2082.18", "3081.87", "5345.55", "10245.66", "10691.12", "10691.7", "21001.6", "32073.3"]
+
+  - id: INT-LOAN-PRINCIPAL-PAYOFF
+    description: >-
+      Consequence of INT-LOAN-SCHEDULE-BALANCE for LN-11: paying the principal leaves scheduled interest due, so
+      the loan stays DISBURSED and a further payment is accepted instead of refused. Pending the user's decision
+      (recommendation: match the monolith for cut-over).
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
+    approval: {state: pending_decision}
+    match:
+      tags: ["schedule-balance"]
+      operations: ["loan.pay"]
+      scenarios: ["LN-11"]
+      steps: ["LN-11/payoff", "LN-11/pay-after-payoff"]
+      kinds: ["VALUE", "STATUS"]
+      paths: ["$.status"]
+      monolithStatus: "500"
+      serviceStatus: "200"
+      serviceValues:
+        "$.status": ["\"DISBURSED\""]
+
+  - id: INT-LOAN-RATE-BASIS
+    description: >-
+      Loans state how annualInterestRate is meant (rateBasis NOMINAL_ANNUAL for loans the service creates,
+      FLAT_TOTAL for migrated loans) and carry flatTotalRate (null for new loans).
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 2"
+    approval: {state: proposed}
+    match:
+      operations: ["loan.*"]
+      scenarios:
+        - "LN-01"
+        - "LN-02"
+        - "LN-04"
+        - "LN-05"
+        - "LN-06"
+        - "LN-07"
+        - "LN-08"
+        - "LN-09"
+        - "LN-10"
+        - "LN-11"
+        - "LN-12"
+        - "LN-13"
+        - "LN-14"
+        - "LN-15"
+        - "LN-16"
+        - "LN-18"
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.rateBasis", "$.flatTotalRate"]
+      serviceValues:
+        "$.rateBasis": ["\"NOMINAL_ANNUAL\""]
+        "$.flatTotalRate": ["null"]
+
+  - id: INT-PAYMENT-CURRENCY-MISMATCH
+    description: >-
+      A payment in another currency than the debit account is refused with 422 CURRENCY_MISMATCH (no
+      conversion). The monolith debited the amount as if it were in the account's currency.
+    owner: "lending squad"
+    decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 10"
+    approval: {state: proposed}
+    match:
+      tags: ["currency-mismatch"]
+      operations: ["payment.create"]
+      scenarios: ["PM-15"]
+      steps: ["PM-15/ach-jpy"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "422"
 
   - id: INT-LOAN-DISBURSE-GUARD
     description: >-
       Disbursing a loan that is not approved no longer reserves customer credit first. In the monolith
-      reserveCredit runs before the state check and its result is ignored, so a failed disburse leaks
-      credit and later loans are refused (LoanManagementService.java:104-106).
+      reserveCredit runs before the state check and its result is ignored, so a failed disburse leaks credit and
+      later loans are refused (LoanManagementService.java:104-106).
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 2 (a failed disbursement cancels its reservation)"
+    approval: {state: proposed}
     match:
-      tags: [credit-leak]
-      kinds: [STATUS]
+      tags: ["credit-leak"]
+      scenarios: ["LN-18"]
+      steps: ["LN-18/next-loan"]
+      kinds: ["STATUS"]
       monolithStatus: "500"
-      serviceStatus: "2xx"
+      serviceStatus: "201"
 
   - id: INT-AUDIENCE
     description: >-
-      Services reject tokens whose aud does not contain their own service id (platform contract
-      addendum). The parity runs mint correct audiences, so this is not exercised black-box.
+      Services reject tokens whose aud does not contain their own service id (platform contract addendum). The
+      parity runs mint correct audiences, so this is not exercised black-box.
 
   - id: INT-INFLIGHT-REPAYMENTS
     description: >-
-      Repayments already in flight at cut-over finish in the monolith (project default 2026-10-08);
-      a migration concern, not API behaviour.
-
-  - id: INT-COMPLIANCE-ATTESTED
-    description: >-
-      Compliance screenings state that the facts were caller-attested (attestation CALLER_ATTESTED),
-      because payments supplies the sanctions, KYC and PEP flags. Source: svc-cmp-evidence mapping.
-    match:
-      operations: [compliance.*]
-      kinds: [ADDED_IN_SERVICE]
-      paths: [$.attestation]
-
-  - id: INT-PAYMENT-LOAN-LINK
-    description: >-
-      Payments carry the loan they repay (loanId, null for other payment types); loan repayments run
-      through payments instead of POST /loans/{id}/payments. Source: svc-pay-initiation-settlement mapping.
-    match:
-      operations: [payment.*]
-      kinds: [ADDED_IN_SERVICE]
-      paths: [$.loanId]
+      Repayments already in flight at cut-over finish in the monolith (project default 2026-10-08); a migration
+      concern, not API behaviour.
 
   - id: INT-PAYMENT-SCREENING-DELEGATED
     description: >-
-      Fraud and compliance decisions moved to svc-rsk-decisioning and svc-cmp-evidence. The monolith's
-      in-process payment rules (round-amount and night-time fraud scoring, KYC above 3000, EDD above
-      50000) no longer apply. Source: svc-pay-initiation-settlement mapping, change 5.
+      Fraud and compliance decisions moved to svc-rsk-decisioning and svc-cmp-evidence; the monolith's
+      in-process payment rules (round-amount and night-time fraud scoring, KYC above 3000, EDD above 50000) no
+      longer apply in deployments. Black-box, PM-06 shows the refusals as 422 under INT-ERROR-422 and PM-07
+      never reaches screening (INT-PAYMENT-ACCOUNT-HOLDER), so this rule documents only. Source:
+      svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 5.
+
+  - id: INT-COMPLIANCE-ATTESTED
+    description: >-
+      Compliance screenings state that the facts were caller-attested (attestation CALLER_ATTESTED) and by whom
+      (attestedBy, the caller's azp; every compliance scenario calls as svc-pay-initiation-settlement).
+    owner: "customer, risk and compliance squad"
+    decision: "svc-cmp-evidence mapping (compliance PR #13, 68c6357)"
+    approval: {state: proposed}
     match:
-      tags: [screening-rules]
-      operations: [payment.create]
-      kinds: [STATUS]
+      operations: ["compliance.*"]
+      scenarios: ["CP-01", "CP-02", "CP-03", "CP-05", "CP-06", "CP-07", "CP-10"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.attestation", "$.attestedBy"]
+      serviceValues:
+        "$.attestation": ["\"CALLER_ATTESTED\""]
+        "$.attestedBy": ["\"svc-pay-initiation-settlement\""]
+
+  - id: INT-PAYMENT-LOAN-LINK
+    description: >-
+      Payments carry the loan they repay (loanId, null for other payment types); loan repayments run through
+      payments instead of POST /loans/{id}/payments.
+    owner: "lending squad"
+    decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 2"
+    approval: {state: proposed}
+    match:
+      operations: ["payment.*"]
+      scenarios: ["PM-01", "PM-02", "PM-05", "PM-08", "PM-09", "PM-10", "PM-11", "PM-12", "PM-13"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.loanId"]
+      serviceValues:
+        "$.loanId": ["null"]
 
   - id: INT-CREDIT-POSITION-RESPONSE
     description: >-
       Reserve and release answer with the customer's credit position only (id, currency, limit, used,
-      available); the monolith returned the whole customer record, including name, e-mail and phone. The
-      credit figures are still compared exactly. Source: svc-cus-profile-kyc mapping (customer PR #13,
-      c3596f2).
+      available); the monolith returned the whole customer record, including name, e-mail and phone. The credit
+      figures are still compared exactly.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-cus-profile-kyc mapping (customer PR #13, c3596f2), credit API (final 2026-10-08)"
+    approval: {state: proposed}
     match:
-      operations: [customer.reserveCredit, customer.releaseCredit]
-      kinds: [MISSING_IN_SERVICE]
-      paths: [$.firstName, $.lastName, $.email, $.phoneNumber, $.status, $.creditScore, $.monthlyIncome]
+      operations: ["customer.reserveCredit", "customer.releaseCredit"]
+      scenarios: ["CU-02", "CU-07", "CU-09", "CU-10"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths:
+        - "$.firstName"
+        - "$.lastName"
+        - "$.email"
+        - "$.phoneNumber"
+        - "$.status"
+        - "$.creditScore"
+        - "$.monthlyIncome"
 
   - id: INT-RISK-ATTESTED
     description: >-
       Risk assessments state that the facts were caller-attested (attestationSource CALLER_ATTESTED) and by
-      which service (attestedBy), because payments supplies the country flag and velocity score.
-      Source: svc-rsk-decisioning mapping (risk PR #13, d51d33e).
+      which service (attestedBy; every risk scenario that gets this far calls as svc-pay-initiation-settlement).
+    owner: "customer, risk and compliance squad"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e)"
+    approval: {state: proposed}
     match:
-      operations: [risk.*]
-      kinds: [ADDED_IN_SERVICE]
-      paths: [$.attestationSource, $.attestedBy]
+      operations: ["risk.*"]
+      scenarios: ["RK-01", "RK-02", "RK-03", "RK-04", "RK-05", "RK-06", "RK-12"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.attestationSource", "$.attestedBy"]
+      serviceValues:
+        "$.attestationSource": ["\"CALLER_ATTESTED\""]
+        "$.attestedBy": ["\"svc-pay-initiation-settlement\""]
 
   - id: INT-RISK-USD-ONLY
     description: >-
-      The monolith scored every amount as if it were USD. Risk now scores USD only and answers REVIEW with
-      reason UNSUPPORTED_CURRENCY for any other currency, until FX-normalised thresholds exist.
-      Source: risk PR #13, d51d33e.
+      The monolith scored every amount as if it were USD. Risk scores USD only and answers REVIEW, score 0,
+      reason UNSUPPORTED_CURRENCY for any other currency, until FX-normalised thresholds exist. The service
+      values are pinned, so any other answer for RK-12 is a regression.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e); monolith currency question open with the user (USD default)"
+    approval: {state: proposed}
     match:
-      operations: [risk.*]
-      tags: [non-usd-review]
-      kinds: [VALUE, ADDED_IN_SERVICE, MISSING_IN_SERVICE]
-      paths: [$.decision, $.score, "$.reasons[*]"]
+      tags: ["non-usd-review"]
+      operations: ["risk.*"]
+      scenarios: ["RK-12"]
+      steps: ["RK-12/assess"]
+      kinds: ["VALUE", "ADDED_IN_SERVICE", "MISSING_IN_SERVICE"]
+      paths: ["$.decision", "$.score", "$.reasons[*]"]
+      serviceValues:
+        "$.decision": ["\"REVIEW\""]
+        "$.score": ["0"]
+        "$.reasons[*]": ["\"UNSUPPORTED_CURRENCY\""]
+
+  - id: INT-RISK-RULESET-VERSION
+    description: >-
+      Risk assessments name the rule set that decided them (ruleSetVersion, rsk-policy-v2 since risk 2f94027),
+      so a decision can be traced to its policy. Additive.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, 2f94027)"
+    approval: {state: proposed}
+    match:
+      operations: ["risk.*"]
+      scenarios: ["RK-01", "RK-02", "RK-03", "RK-04", "RK-05", "RK-06", "RK-12"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.ruleSetVersion"]
+      serviceValues:
+        "$.ruleSetVersion": ["\"rsk-policy-v2\""]
+
+  # ---- open finance (svc-of-*), appended for the OF-01..OF-07 scenarios in scenarios/openfinance.yaml.
+  # Scenario and step ids come from the open-finance-oracle self-parity run (no services run yet): each rule
+  # lists the scenarios that carry its tag or exercise its operation. Service values are pinned only where the
+  # mapping fixes them.
+
+  - id: INT-OF-ATM-CURRENCY
+    description: >-
+      Each ATM gains an additive Currency field.
+    owner: open finance squad
+    decision: svc-of-atm-directory mapping, section 3 (New field)
+    approval: {state: proposed}
+    match:
+      operations: [of.atm.list]
+      scenarios: [OF-ATM-01, OF-ATM-02]
+      steps: [OF-ATM-01/all, OF-ATM-02/radius-1km, OF-ATM-02/default-radius]
+      kinds: [ADDED_IN_SERVICE]
+      paths: ["$.Data.ATM[*].Currency"]
+
+  - id: INT-OF-ATM-ABSOLUTE-SELF
+    description: >-
+      Links.Self is an absolute URL in the ATM directory; the monolith's was relative.
+    owner: open finance squad
+    decision: svc-of-atm-directory mapping, section 3 (Caching)
+    approval: {state: proposed}
+    match:
+      operations: [of.atm.list]
+      scenarios: [OF-ATM-01, OF-ATM-02, OF-ATM-05]
+      steps: [OF-ATM-01/all, OF-ATM-02/radius-1km, OF-ATM-02/default-radius, OF-ATM-05/empty]
+      kinds: [VALUE]
+      paths: [$.Links.Self]
+
+  - id: INT-OF-PRODUCTS-AUTHORIZATION-IGNORED
+    description: >-
+      The public products endpoint ignores the Authorization header, so a malformed value gets 200 where the
+      monolith answered 400.
+    owner: open finance squad
+    decision: svc-of-open-products-catalog mapping, section 3 (Authorization header)
+    approval: {state: proposed}
+    match:
+      operations: [of.product.list]
+      tags: [products-authorization-ignored]
+      scenarios: [OF-PRD-05]
+      steps: [OF-PRD-05/basic]
+      kinds: [STATUS]
+      monolithStatus: "400"
+      serviceStatus: "200"
+
+  - id: INT-OF-PRODUCTS-FILTER-UNVALIDATED
+    description: >-
+      Filter characters are not validated; an unknown value matches nothing (200, empty list) where the monolith
+      answered 400. Open question to the user in the mapping.
+    owner: open finance squad
+    decision: svc-of-open-products-catalog mapping, section 3 (Filter characters)
+    approval: {state: pending_decision}
+    match:
+      operations: [of.product.list]
+      tags: [products-filter-unvalidated]
+      scenarios: [OF-PRD-04]
+      steps: [OF-PRD-04/semicolon]
+      kinds: [STATUS]
+      monolithStatus: "400"
+      serviceStatus: "200"
+
+  - id: INT-OF-TPP-FROM-TOKEN
+    description: >-
+      The TPP comes from the token (azp), not from x-fapi-financial-id, so a request without that header but with
+      the right token is served where the monolith refused it (participant mismatch).
+    owner: open finance squad
+    decision: >-
+      svc-of-personal-financial-data, svc-of-banking-metadata and svc-of-business-financial-data mappings,
+      section 3 (Caller identity)
+    approval: {state: proposed}
+    match:
+      operations: [of.ais.accounts, of.meta.parties, of.bfd.accounts]
+      tags: [tpp-from-token]
+      scenarios: [OF-AIS-08, OF-META-07, OF-BFD-09]
+      steps: [OF-AIS-08/no-tpp-header, OF-META-07/no-tpp-header, OF-BFD-09/no-tpp-header]
+      kinds: [STATUS]
+      monolithStatus: "403"
+      serviceStatus: "200"
+
+  - id: INT-OF-CUSTOMER-ID-REQUIRED
+    description: >-
+      The token's customer_id is mandatory and must be the consent's customer (for treasury, its corporate);
+      the monolith never read it.
+    owner: open finance squad
+    decision: >-
+      svc-of-personal-financial-data and svc-of-banking-metadata mappings, section 3 (Caller identity);
+      svc-of-business-financial-data mapping, section 3 (Caller identity, Corporate id)
+    approval: {state: proposed}
+    match:
+      operations: [of.ais.accounts, of.meta.parties, of.bfd.accounts]
+      tags: [customer-id-required]
+      scenarios: [OF-AIS-09, OF-META-08, OF-BFD-08]
+      steps: [OF-AIS-09/tpp-alone, OF-META-08/tpp-alone, OF-BFD-08/psu-not-corporate]
+      kinds: [STATUS]
+      monolithStatus: "200"
+      serviceStatus: "403"
+
+  - id: INT-OF-DPOP-REQUIRED-DATA
+    description: >-
+      Data APIs need a DPoP-bound token and a matching proof; a Bearer token gets 401 where the monolith served it.
+    owner: open finance squad
+    decision: svc-of-personal-financial-data mapping, section 3 (Tokens)
+    approval: {state: proposed}
+    match:
+      operations: [of.ais.accounts.bearer]
+      tags: [dpop-required]
+      scenarios: [OF-AIS-07]
+      steps: [OF-AIS-07/bearer]
+      kinds: [STATUS]
+      monolithStatus: "200"
+      serviceStatus: "401"
+
+  - id: INT-OF-DPOP-REQUIRED-CONSENT
+    description: >-
+      Consent calls need a DPoP-bound token and proof; a Bearer token gets 401 where the monolith answered 400
+      (it only checked the scheme name).
+    owner: open finance squad
+    decision: svc-of-consent-authorization mapping, section 3 (DPoP)
+    approval: {state: proposed}
+    match:
+      operations: [of.consent.create.bearer]
+      tags: [dpop-required]
+      scenarios: [OF-CON-07]
+      steps: [OF-CON-07/bearer]
+      kinds: [STATUS]
+      monolithStatus: "400"
+      serviceStatus: "401"
+
+  - id: INT-OF-COP-UNKNOWN-AS-CLOSED
+    description: >-
+      An unknown account shows as Closed, because the published enum has no Unknown (the monolith said Unknown).
+    owner: open finance squad
+    decision: svc-of-payee-verification mapping, section 3 (Unknown account)
+    approval: {state: proposed}
+    match:
+      operations: [of.cop.confirm]
+      tags: [cop-unknown-account]
+      scenarios: [OF-COP-02]
+      steps: [OF-COP-02/unknown]
+      kinds: [VALUE]
+      paths: [$.Data.AccountStatus]
+      serviceValues: {"$.Data.AccountStatus": ['"Closed"']}
+
+  - id: INT-OF-COP-IDEMPOTENCY
+    description: >-
+      Reusing an interaction id for another account returns 409; the monolith had no idempotency.
+    owner: open finance squad
+    decision: svc-of-payee-verification mapping, section 3 (Idempotency)
+    approval: {state: proposed}
+    match:
+      operations: [of.cop.confirm]
+      tags: [cop-idempotency]
+      scenarios: [OF-COP-05]
+      steps: [OF-COP-05/same-id-other-account]
+      kinds: [STATUS]
+      monolithStatus: "200"
+      serviceStatus: "409"

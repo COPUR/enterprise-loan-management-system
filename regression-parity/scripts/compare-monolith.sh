@@ -2,11 +2,16 @@
 # Runs the parity suite inside the cicd-templates ephemeral-env workflow (test-command). Translates the
 # workflow's FBX_* variables into parity-harness arguments:
 #   FBX_MONOLITH_BASE_URL          -> --monolith-url
+#   FBX_MONOLITH_OF_BASE_URL       -> --monolith-of-url (the open-finance-oracle image; optional, without it
+#                                     the openfinance scenarios are NOT_RUNNABLE). A dedicated flag rather than
+#                                     --service-url monolith-of=URL, so service URLs stay svc-* only.
 #   FBX_BASE_URL_<SERVICE>         -> --service-url svc-<service>=URL (LN_LOAN_LIFECYCLE -> svc-ln-loan-lifecycle)
 #   FBX_OIDC_ISSUER                -> --token-endpoint <issuer>/protocol/openid-connect/token
 #   FBX_ENV_FILE                   -> sourced, so PARITY_SECRET_<CLIENT_ID> / PARITY_PASSWORD_<ACTOR> reach the suite
 #   FBX_RESULTS_DIR                -> --out
-# Extra arguments are passed through (e.g. --context loan --require-all).
+#   PARITY_ALLOW_NOT_RUNNABLE=true -> drops the default --require-all (NOT_RUNNABLE scenarios then do not fail
+#                                     the gate, though a run where nothing executed still does)
+# Extra arguments are passed through (e.g. --context loan, --row OF-02).
 set -euo pipefail
 
 : "${FBX_MONOLITH_BASE_URL:?FBX_MONOLITH_BASE_URL is required}"
@@ -21,6 +26,12 @@ fi
 
 args=(--monolith-url "${FBX_MONOLITH_BASE_URL}" --catalog "${root}/regression-parity/catalog"
       --out "${FBX_RESULTS_DIR:-${root}/build/regression-parity}")
+if [[ "${PARITY_ALLOW_NOT_RUNNABLE:-false}" != "true" ]]; then
+  args+=(--require-all)
+fi
+if [[ -n "${FBX_MONOLITH_OF_BASE_URL:-}" ]]; then
+  args+=(--monolith-of-url "${FBX_MONOLITH_OF_BASE_URL}")
+fi
 while IFS='=' read -r name value; do
   service="svc-$(echo "${name#FBX_BASE_URL_}" | tr '[:upper:]_' '[:lower:]-')"
   args+=(--service-url "${service}=${value}")

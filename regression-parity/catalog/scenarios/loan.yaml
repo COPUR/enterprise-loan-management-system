@@ -8,13 +8,13 @@ context: loan
 alignmentRow: LP-01
 scenarios:
   - id: LN-01
-    title: Create a loan with the default currency and read it back
+    title: Create a USD loan and read it back
     tags: [happy-path]
     steps:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - id: get
@@ -23,13 +23,13 @@ scenarios:
         expectStatus: 200
 
   - id: LN-02
-    title: Create in AED rounds the principal to currency scale
+    title: Create rounds the principal to currency scale
     tags: [money]
     steps:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000.555, currency: AED, annualInterestRate: 6.5, termInMonths: 24}
+        body: {customerId: CUST-12345678, principalAmount: 10000.555, currency: USD, annualInterestRate: 6.5, termInMonths: 24}
         expectStatus: 201
 
   - id: LN-03
@@ -39,25 +39,25 @@ scenarios:
       - id: missing-principal
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 400
       - id: negative-principal
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: -1, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: -1, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 400
       - id: zero-term
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 0}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 0}
         compare: STATUS_ONLY
         expectStatus: 400
       - id: blank-customer
         operation: loan.create
         actor: banker
-        body: {customerId: "", principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: "", principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 400
 
@@ -68,37 +68,37 @@ scenarios:
       - id: below-minimum
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 999.99, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 999.99, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 500
       - id: above-maximum
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000000.01, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000000.01, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 500
       - id: rate-too-high
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 50.01, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 50.01, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 500
       - id: term-too-short
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 5}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 5}
         compare: STATUS_ONLY
         expectStatus: 500
       - id: term-too-long
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 481}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 481}
         compare: STATUS_ONLY
         expectStatus: 500
       - id: boundary-accepted
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 1000, annualInterestRate: 50, termInMonths: 480}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 1000, annualInterestRate: 50, termInMonths: 480}
         expectStatus: 201
 
   - id: LN-05
@@ -108,13 +108,13 @@ scenarios:
       - id: over-available
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-11111111, principalAmount: 6000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-11111111, principalAmount: 6000, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 500
       - id: within-available
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-11111111, principalAmount: 5000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-11111111, principalAmount: 5000, annualInterestRate: 6.5, termInMonths: 24}
         expectStatus: 201
 
   - id: LN-06
@@ -124,7 +124,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - id: approve
@@ -147,7 +147,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 1000, annualInterestRate: 6.5, termInMonths: 12}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 1000, annualInterestRate: 6.5, termInMonths: 12}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - id: disburse
@@ -167,7 +167,7 @@ scenarios:
       - id: create-a
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 7.5, termInMonths: 12}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 7.5, termInMonths: 12}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - id: approve
@@ -182,7 +182,7 @@ scenarios:
       - id: create-b
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 7.5, termInMonths: 12}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 7.5, termInMonths: 12}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - id: reject
@@ -209,7 +209,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 3000, annualInterestRate: 5, termInMonths: 12}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 3000, annualInterestRate: 5, termInMonths: 12}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - id: approve
@@ -229,7 +229,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
@@ -242,12 +242,12 @@ scenarios:
 
   - id: LN-11
     title: Full payoff closes the loan and refuses further payments
-    tags: [money, repayment, credit]
+    tags: [money, repayment, credit, schedule-balance]
     steps:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
@@ -271,12 +271,13 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
       - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
-      - {id: overpay, operation: loan.pay, actor: customer, body: {amount: 10000.01, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
+      # 0.01 over the service's schedule total for this loan (10691.12), so over both sides' balance
+      - {id: overpay, operation: loan.pay, actor: customer, body: {amount: 10691.13, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
       - {id: zero, operation: loan.pay, actor: customer, body: {amount: 0, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
       - {id: negative, operation: loan.pay, actor: customer, body: {amount: -5, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
       - {id: get, operation: loan.get, actor: banker, expectStatus: 200}
@@ -288,7 +289,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
@@ -301,7 +302,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
@@ -317,7 +318,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: customer-approves, operation: loan.approve, actor: customer, compare: STATUS_ONLY, expectStatus: 403}
@@ -331,7 +332,7 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
+        body: {currency: USD, customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: other-customer-reads, operation: loan.get, actor: other_customer, compare: STATUS_ONLY, expectStatus: 200}
@@ -349,13 +350,35 @@ scenarios:
       - id: create
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-87654321, principalAmount: 30000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-87654321, principalAmount: 30000, annualInterestRate: 6.5, termInMonths: 24}
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: disburse-unapproved, operation: loan.disburse, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
       - id: next-loan
         operation: loan.create
         actor: banker
-        body: {customerId: CUST-87654321, principalAmount: 20000, annualInterestRate: 6.5, termInMonths: 24}
+        body: {currency: USD, customerId: CUST-87654321, principalAmount: 20000, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 500
+
+  - id: LN-19
+    title: Create without a currency
+    tags: [strict-validation]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 1000, annualInterestRate: 6.5, termInMonths: 12}
+        compare: STATUS_ONLY
+        expectStatus: 201
+
+  - id: LN-20
+    title: Create in a currency the customer's credit is not held in
+    tags: [currency-mismatch]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 1000, currency: AED, annualInterestRate: 6.5, termInMonths: 12}
+        compare: STATUS_ONLY
+        expectStatus: 201

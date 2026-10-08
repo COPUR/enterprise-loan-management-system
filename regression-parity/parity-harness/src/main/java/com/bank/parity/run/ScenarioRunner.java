@@ -5,6 +5,7 @@ import com.bank.parity.classify.DifferenceClassifier;
 import com.bank.parity.classify.DifferenceContext;
 import com.bank.parity.classify.Verdict;
 import com.bank.parity.compare.Difference;
+import com.bank.parity.compare.DifferenceKind;
 import com.bank.parity.compare.ResponseComparator;
 import com.bank.parity.json.JsonNormalizer;
 import com.bank.parity.json.JsonPaths;
@@ -12,6 +13,7 @@ import com.bank.parity.scenario.Scenario;
 import com.bank.parity.scenario.Step;
 import com.bank.parity.scenario.Templates;
 import com.bank.parity.target.Exchange;
+import com.bank.parity.target.RequestExtras;
 import com.bank.parity.target.Target;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -21,6 +23,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -32,8 +35,10 @@ public final class ScenarioRunner {
     private final DifferenceClassifier classifier;
     private final List<String> globalIgnores;
     private final List<String> globalMasks;
+    private final List<String> unordered;
     private final Map<String, String> runVariables;
     private final ResponseComparator comparator = new ResponseComparator();
+    private static final String HEADER_CAPTURE = "header:";
 
     /**
      * @param runVariables variables seeded into both targets (run id, currency, seed customer ids...)
@@ -44,7 +49,14 @@ public final class ScenarioRunner {
 
     public ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
                           Map<String, String> runVariables) {
+        this(classifier, globalIgnores, globalMasks, List.of(), runVariables);
+    }
+
+    /** @param unordered array paths compared as sets (order ignored) */
+    public ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
+                          List<String> unordered, Map<String, String> runVariables) {
         this.classifier = classifier;
+        this.unordered = List.copyOf(unordered);
         this.globalIgnores = List.copyOf(globalIgnores);
         this.globalMasks = List.copyOf(globalMasks);
         this.runVariables = Map.copyOf(runVariables);
@@ -99,12 +111,15 @@ public final class ScenarioRunner {
 
             List<String> ignores = new ArrayList<>(globalIgnores);
             ignores.addAll(step.ignore());
-            JsonNode mBody = new JsonNormalizer(ignores, globalMasks, mCaptured).normalize(m.body());
-            JsonNode sBody = new JsonNormalizer(ignores, globalMasks, sCaptured).normalize(s.body());
+            JsonNode mBody = new JsonNormalizer(ignores, globalMasks, unordered, mCaptured).normalize(m.body());
+            JsonNode sBody = new JsonNormalizer(ignores, globalMasks, unordered, sCaptured).normalize(s.body());
             List<Classified> classified = new ArrayList<>();
             Verdict stepVerdict = Verdict.MATCH;
-            for (Difference d : comparator.compare(m.status(), mBody, s.status(), sBody, step.compare())) {
-                Classified c = classifier.classify(new DifferenceContext(scenario.id(), scenario.tags(), step.operation()), d);
+            List<Difference> differences = new ArrayList<>(
+                    comparator.compare(m.status(), mBody, s.status(), sBody, step.compare()));
+            differences.addAll(headerDifferences(step, m, s));
+            for (Difference d : differences) {
+                Classified c = classifier.classify(new DifferenceContext(scenario.id(), scenario.tags(), step.operation(), step.id()), d);
                 classified.add(c);
                 stepVerdict = stepVerdict.worst(c.verdict());
             }
@@ -134,13 +149,39 @@ public final class ScenarioRunner {
         Map<String, String> params = new LinkedHashMap<>();
         step.pathParams().forEach((k, v) -> params.put(k, Templates.renderText(v, vars)));
         JsonNode body = Templates.render(step.body(), vars);
-        return target.execute(step.operation(), step.actor(), params, body, vars);
+        RequestExtras extras = new RequestExtras(renderAll(step.headers(), vars), renderAll(step.query(), vars));
+        return target.execute(step.operation(), step.actor(), params, body, vars, extras);
+    }
+
+    private static Map<String, String> renderAll(Map<String, String> templates, Map<String, JsonNode> vars) {
+        Map<String, String> out = new LinkedHashMap<>();
+        templates.forEach((k, v) -> out.put(k, Templates.renderText(v, vars)));
+        return out;
+    }
+
+    /** Listed response headers, compared by value (names case-insensitive); captured ids are not substituted. */
+    private static List<Difference> headerDifferences(Step step, Exchange m, Exchange s) {
+        List<Difference> out = new ArrayList<>();
+        for (String name : step.compareHeaders()) {
+            String mv = m.header(name).orElse(null);
+            String sv = s.header(name).orElse(null);
+            if (Objects.equals(mv, sv)) {
+                continue;
+            }
+            DifferenceKind kind = mv == null ? DifferenceKind.ADDED_IN_SERVICE
+                    : sv == null ? DifferenceKind.MISSING_IN_SERVICE : DifferenceKind.VALUE;
+            out.add(new Difference("$headers." + name, kind, mv, sv));
+        }
+        return out;
     }
 
     /** @return the first variable that could not be captured, or null */
     private static String capture(Step step, Exchange ex, Map<String, JsonNode> vars, Map<String, String> captured) {
         for (Map.Entry<String, String> c : step.captures().entrySet()) {
-            Optional<JsonNode> value = JsonPaths.read(ex.body(), c.getValue());
+            Optional<JsonNode> value = c.getValue().startsWith(HEADER_CAPTURE)
+                    ? ex.header(c.getValue().substring(HEADER_CAPTURE.length()).trim())
+                            .map(v -> (JsonNode) JsonNodeFactory.instance.textNode(v))
+                    : JsonPaths.read(ex.body(), c.getValue());
             if (value.isEmpty() || value.get().isNull()) {
                 return c.getKey() + " at " + c.getValue();
             }

@@ -1,0 +1,132 @@
+package com.bank.parity.cli;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** The gate around a run: filters that select nothing, token failures, runs where nothing executed. */
+class ParityCliTest {
+
+    private static final String CATALOG = "src/test/resources/cli-catalog";
+
+    @TempDir
+    Path out;
+
+    private final ByteArrayOutputStream console = new ByteArrayOutputStream();
+
+    private int run(String... extra) {
+        List<String> argv = new ArrayList<>(List.of("--monolith-url", "http://127.0.0.1:1", "--service-url",
+                "svc-demo=http://127.0.0.1:1", "--catalog", CATALOG, "--out", out.toString(), "--run-id", "t"));
+        argv.addAll(List.of(extra));
+        return ParityCli.run(argv.toArray(String[]::new), new PrintStream(console, true, StandardCharsets.UTF_8));
+    }
+
+    private String console() {
+        return console.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void aTypoedContextIsAUsageErrorThatListsTheKnownContexts() {
+        assertThat(run("--context", "dmeo")).isEqualTo(2);
+        assertThat(console()).contains("dmeo").contains("known contexts").contains("demo").contains("bulk");
+        assertThat(out.resolve("parity-report.json")).doesNotExist();
+    }
+
+    @Test
+    void aContextWithoutScenariosIsAnError() {
+        assertThat(run("--context", "bulk")).isEqualTo(2);
+        assertThat(console()).contains("bulk").contains("no scenarios");
+    }
+
+    @Test
+    void scenarioAndRowFiltersThatMatchNothingAreErrors() {
+        assertThat(run("--scenario", "DEMO-99")).isEqualTo(2);
+        assertThat(console()).contains("DEMO-99");
+        assertThat(run("--row", "NOPE-1")).isEqualTo(2);
+        assertThat(console()).contains("NOPE-1");
+    }
+
+    @Test
+    void aRunWhereNothingExecutedFailsTheGate() throws Exception {
+        assertThat(run("--scenario", "DEMO-02")).isEqualTo(1);
+        assertThat(console()).contains("PARITY FAILED");
+        JsonNode report = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+        assertThat(report.get("totals").get("NOT_RUNNABLE").asInt()).isEqualTo(1);
+        assertThat(report.get("passed").asBoolean()).isFalse();
+    }
+
+    @Test
+    void theWrittenVerdictIsTheOneTheCliExitsWithUnderRequireAll() throws Exception {
+        HttpServer both = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        both.createContext("/things/T-1", ex -> {
+            byte[] body = "{\"id\":\"T-1\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        both.start();
+        String url = "http://127.0.0.1:" + both.getAddress().getPort();
+        try {
+            // DEMO-01 matches, DEMO-02 has no route: passes on its own, fails under --require-all
+            int lenient = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo");
+            JsonNode lenientReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+            int strict = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo",
+                    "--require-all");
+            JsonNode strictReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+
+            assertThat(lenient).isZero();
+            assertThat(lenientReport.get("passed").asBoolean()).isTrue();
+            assertThat(lenientReport.get("metadata").get("requireAll").asText()).isEqualTo("false");
+            assertThat(strict).isEqualTo(1);
+            assertThat(strictReport.get("passed").asBoolean()).isFalse();
+            assertThat(strictReport.get("metadata").get("requireAll").asText()).isEqualTo("true");
+        } finally {
+            both.stop(0);
+        }
+    }
+
+    @Test
+    void aTokenEndpointThatRejectsTheClientMakesTheScenarioAnErrorAndStillWritesTheReport() throws Exception {
+        HttpServer keycloak = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        keycloak.createContext("/token", ex -> {
+            byte[] body = "{\"error\":\"unauthorized_client\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(401, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        keycloak.start();
+        try {
+            int exit = run("--row", "DEMO-01", "--scenario", "DEMO-01", "--token-endpoint",
+                    "http://127.0.0.1:" + keycloak.getAddress().getPort() + "/token");
+
+            assertThat(exit).isEqualTo(1);
+            JsonNode report = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+            JsonNode scenario = report.get("scenarios").get(0);
+            assertThat(scenario.get("verdict").asText()).isEqualTo("ERROR");
+            assertThat(scenario.get("note").asText()).contains("401");
+            assertThat(Files.readString(out.resolve("parity-report.md"))).contains("Gate: FAILED");
+        } finally {
+            keycloak.stop(0);
+        }
+    }
+
+    @Test
+    void anUnreachableTokenEndpointIsAnErrorNotACrash() throws Exception {
+        assertThat(run("--scenario", "DEMO-01", "--token-endpoint", "http://127.0.0.1:1/token")).isEqualTo(1);
+        JsonNode report = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+        assertThat(report.get("scenarios").get(0).get("verdict").asText()).isEqualTo("ERROR");
+    }
+}

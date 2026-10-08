@@ -1,0 +1,6 @@
+target: monolith
+operations:
+  demo.get:
+    service: monolith
+    method: GET
+    path: /things/T-1

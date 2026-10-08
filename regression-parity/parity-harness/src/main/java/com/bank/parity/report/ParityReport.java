@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,35 +53,80 @@ public final class ParityReport {
         return totals;
     }
 
-    /** Gate: no unaccepted difference; with requireAll, every scenario must also have run. */
+    /**
+     * Gate: at least one scenario executed and none has an unaccepted difference; with requireAll, every
+     * scenario must also have run.
+     */
     public boolean passed(boolean requireAll) {
-        return scenarios.stream().noneMatch(s -> s.verdict().failsGate()
-                || (requireAll && s.verdict() == Verdict.NOT_RUNNABLE));
+        return gateFailures(requireAll).isEmpty();
+    }
+
+    /** Why the gate fails, one line per reason; empty when it passes. */
+    public List<String> gateFailures(boolean requireAll) {
+        List<String> reasons = new ArrayList<>();
+        if (scenarios.isEmpty()) {
+            reasons.add("no scenarios were selected");
+            return reasons;
+        }
+        if (scenarios.stream().allMatch(s -> s.verdict() == Verdict.NOT_RUNNABLE)) {
+            reasons.add("no scenario executed: all " + scenarios.size() + " are NOT_RUNNABLE");
+        }
+        for (ScenarioResult s : scenarios) {
+            if (s.verdict().failsGate()) {
+                reasons.add(s.scenarioId() + " " + s.verdict());
+            } else if (requireAll && s.verdict() == Verdict.NOT_RUNNABLE) {
+                reasons.add(s.scenarioId() + " NOT_RUNNABLE (--require-all)");
+            }
+        }
+        return reasons;
     }
 
     public void write(Path dir) {
+        write(dir, false);
+    }
+
+    public void write(Path dir, boolean requireAll) {
         try {
             Files.createDirectories(dir);
             Map<String, Object> json = new LinkedHashMap<>();
             json.put("runId", runId);
             json.put("metadata", metadata);
-            json.put("passed", passed(false));
+            json.put("passed", passed(requireAll));
+            json.put("requireAll", requireAll);
+            json.put("gateFailures", gateFailures(requireAll));
             json.put("totals", totals());
             json.put("scenarios", scenarios);
             new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT)
                     .writeValue(dir.resolve("parity-report.json").toFile(), json);
-            Files.writeString(dir.resolve("parity-report.md"), markdown());
+            Files.writeString(dir.resolve("parity-report.md"), markdown(requireAll));
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write report to " + dir, e);
         }
     }
 
     String markdown() {
+        return markdown(false);
+    }
+
+    String markdown(boolean requireAll) {
         StringBuilder md = new StringBuilder();
         md.append("# Parity report ").append(runId).append("\n\n");
         metadata.forEach((k, v) -> md.append("- ").append(k).append(": ").append(v).append('\n'));
-        md.append("\nGate: ").append(passed(false) ? "PASSED" : "FAILED")
-                .append(" (every difference must be an accepted intentional difference)\n\n");
+        List<String> failures = gateFailures(requireAll);
+        md.append("\nGate: ").append(failures.isEmpty() ? "PASSED" : "FAILED")
+                .append(" (at least one scenario must run and every difference must be an accepted intentional difference")
+                .append(requireAll ? "; every scenario must run" : "").append(")\n\n");
+        int shown = 0;
+        for (String reason : failures) {
+            if (shown++ == 20) {
+                md.append("- ... ").append(failures.size() - 20).append(" more\n");
+                break;
+            }
+            md.append("- ").append(reason).append('\n');
+        }
+        if (!failures.isEmpty()) {
+            md.append('\n');
+        }
 
         md.append("## Summary\n\n| Context | Scenarios |");
         for (Verdict v : Verdict.values()) {

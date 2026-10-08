@@ -64,7 +64,7 @@ scenarios:
       - {id: velocity-negative, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07e", amount: 100, currency: USD, highRiskCountry: false, velocityScore: -1}, compare: STATUS_ONLY, expectStatus: 500}
 
   - id: RK-08
-    title: Omitted flags default to false and zero
+    title: Omitted flags (the monolith defaulted them to false and zero; risk now refuses)
     tags: [rules, strict-validation]
     steps:
       - {id: defaults, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK08", amount: 100, currency: USD}, expectStatus: 201}

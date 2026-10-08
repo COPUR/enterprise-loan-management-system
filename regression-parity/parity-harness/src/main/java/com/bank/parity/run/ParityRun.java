@@ -2,6 +2,7 @@ package com.bank.parity.run;
 
 import com.bank.parity.auth.ActorRegistry;
 import com.bank.parity.classify.DifferenceClassifier;
+import com.bank.parity.classify.Verdict;
 import com.bank.parity.scenario.Scenario;
 import com.bank.parity.target.RouteTable;
 import com.bank.parity.target.Target;
@@ -27,21 +28,28 @@ public final class ParityRun {
      */
     public record Catalog(RouteTable monolithRoutes, RouteTable serviceRoutes, ActorRegistry actors,
                           DifferenceClassifier classifier, List<String> ignoredPaths,
-                          List<String> maskedPaths) {
+                          List<String> maskedPaths, List<String> unorderedPaths) {
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        record IgnoreModel(List<String> ignore, List<String> mask) {
+        record IgnoreModel(List<String> ignore, List<String> mask, List<String> unordered) {
+        }
+
+        public Catalog(RouteTable monolithRoutes, RouteTable serviceRoutes, ActorRegistry actors,
+                       DifferenceClassifier classifier, List<String> ignoredPaths, List<String> maskedPaths) {
+            this(monolithRoutes, serviceRoutes, actors, classifier, ignoredPaths, maskedPaths, List.of());
         }
 
         public static Catalog load(Path dir) {
             List<String> ignored = List.of();
             List<String> masked = List.of();
+            List<String> unordered = List.of();
             Path ignoreFile = dir.resolve("ignore.yaml");
             if (Files.exists(ignoreFile)) {
                 try {
                     IgnoreModel model = new ObjectMapper(new YAMLFactory()).readValue(ignoreFile.toFile(), IgnoreModel.class);
                     ignored = model.ignore() == null ? List.of() : model.ignore();
                     masked = model.mask() == null ? List.of() : model.mask();
+                    unordered = model.unordered() == null ? List.of() : model.unordered();
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
@@ -52,21 +60,30 @@ public final class ParityRun {
                     ActorRegistry.load(dir.resolve("actors.yaml")),
                     DifferenceClassifier.load(dir.resolve("intentional-differences.yaml")),
                     ignored,
-                    masked);
+                    masked,
+                    unordered);
         }
     }
 
     private final ScenarioRunner runner;
 
     public ParityRun(Catalog catalog, Map<String, String> runVariables) {
-        this.runner = new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(), runVariables);
+        this.runner = new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(),
+                catalog.unorderedPaths(), runVariables);
     }
 
     public List<ScenarioResult> run(List<Scenario> scenarios, Target monolith, Target services,
                                     Consumer<ScenarioResult> progress) {
         List<ScenarioResult> results = new ArrayList<>();
         for (Scenario scenario : scenarios) {
-            ScenarioResult result = runner.run(scenario, monolith, services);
+            ScenarioResult result;
+            try {
+                result = runner.run(scenario, monolith, services);
+            } catch (RuntimeException e) {
+                // one broken scenario must not lose the report of the others
+                result = new ScenarioResult(scenario.id(), scenario.context(), scenario.title(), scenario.alignmentRow(),
+                        Verdict.ERROR, List.of(), e.getClass().getSimpleName() + ": " + e.getMessage());
+            }
             progress.accept(result);
             results.add(result);
         }

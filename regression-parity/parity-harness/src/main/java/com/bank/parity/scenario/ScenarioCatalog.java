@@ -13,10 +13,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 /** Loads every {@code *.yaml} under a directory; one file per context. */
@@ -32,7 +35,9 @@ public final class ScenarioCatalog {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record StepModel(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
-                     Map<String, String> capture, CompareMode compare, List<String> ignore, Integer expectStatus) {
+                     Map<String, String> capture, CompareMode compare, List<String> ignore, Integer expectStatus,
+                     LinkedHashMap<String, String> headers, LinkedHashMap<String, String> query,
+                     List<String> compareHeaders) {
     }
 
     // money must survive parsing exactly: 10000.555 stays a decimal, never a double
@@ -47,12 +52,44 @@ public final class ScenarioCatalog {
     }
 
     public static List<Scenario> load(Path dir, String context, String scenarioId) {
-        List<Path> files;
+        return load(dir, context, scenarioId, null);
+    }
+
+    /** @param row alignment row filter (e.g. {@code OF-01}); null for all */
+    public static List<Scenario> load(Path dir, String context, String scenarioId, String row) {
+        List<Scenario> all = new ArrayList<>();
+        for (Scenario scenario : loadAll(dir)) {
+            if ((context == null || context.equals(scenario.context()))
+                    && (scenarioId == null || scenarioId.equals(scenario.id()))
+                    && (row == null || row.equals(scenario.alignmentRow()))) {
+                all.add(scenario);
+            }
+        }
+        return all;
+    }
+
+    /** Every context declared by a scenario file, with its number of scenarios (0 for a placeholder file). */
+    public static SortedMap<String, Integer> contexts(Path dir) {
+        SortedMap<String, Integer> contexts = new TreeMap<>();
+        for (Path file : files(dir)) {
+            FileModel model = read(file);
+            if (model.context() != null) {
+                contexts.merge(model.context(), model.scenarios() == null ? 0 : model.scenarios().size(), Integer::sum);
+            }
+        }
+        return contexts;
+    }
+
+    private static List<Path> files(Path dir) {
         try (Stream<Path> walk = Files.walk(dir)) {
-            files = walk.filter(p -> p.toString().endsWith(".yaml") || p.toString().endsWith(".yml")).sorted().toList();
+            return walk.filter(p -> p.toString().endsWith(".yaml") || p.toString().endsWith(".yml")).sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException("cannot list scenarios in " + dir, e);
         }
+    }
+
+    private static List<Scenario> loadAll(Path dir) {
+        List<Path> files = files(dir);
         List<Scenario> all = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (Path file : files) {
@@ -64,11 +101,7 @@ public final class ScenarioCatalog {
                 if (!seen.add(s.id())) {
                     throw new IllegalStateException("duplicate scenario id " + s.id() + " in " + file);
                 }
-                Scenario scenario = toScenario(model, s, file);
-                if ((context == null || context.equals(scenario.context()))
-                        && (scenarioId == null || scenarioId.equals(scenario.id()))) {
-                    all.add(scenario);
-                }
+                all.add(toScenario(model, s, file));
             }
         }
         return all;
@@ -93,7 +126,8 @@ public final class ScenarioCatalog {
                 throw new IllegalStateException("scenario " + s.id() + " step " + n + " needs operation and actor");
             }
             steps.add(new Step(m.id() == null ? "step" + n : m.id(), m.operation(), m.actor(), m.pathParams(),
-                    m.body(), m.capture(), m.compare(), m.ignore(), m.expectStatus()));
+                    m.body(), m.capture(), m.compare(), m.ignore(), m.expectStatus(), m.headers(), m.query(),
+                    m.compareHeaders()));
             n++;
         }
         Set<String> tags = s.tags() == null ? Set.of() : new LinkedHashSet<>(s.tags());

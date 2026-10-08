@@ -27,7 +27,7 @@ public final class ActorRegistry {
             Model model = new ObjectMapper(new YAMLFactory()).readValue(yaml.toFile(), Model.class);
             Map<String, Actor> named = new HashMap<>();
             model.actors().forEach((name, a) -> named.put(name,
-                    new Actor(name, a.roles(), a.subject(), a.subjectVariable(), a.clientId(), a.anonymous())));
+                    a.named(name)));
             return new ActorRegistry(named);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read actors " + yaml, e);

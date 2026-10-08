@@ -1,7 +1,11 @@
 differences:
   - id: INT-CURRENCY
     description: currency required
+    owner: lending squad
+    decision: svc-ln-loan-lifecycle mapping section 3
+    approval: {state: approved, approvedBy: Architecture Board, approvedOn: 2026-10-08}
     match:
+      scenarios: [LN-01]
       operations: [loan.*]
       kinds: [ADDED_IN_SERVICE]
       paths: [$.currency]

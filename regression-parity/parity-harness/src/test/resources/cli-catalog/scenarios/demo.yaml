@@ -1,0 +1,13 @@
+context: demo
+alignmentRow: DEMO-01
+scenarios:
+  - id: DEMO-01
+    title: Read a thing as a service
+    steps:
+      - operation: demo.get
+        actor: svc
+  - id: DEMO-02
+    title: Operation neither side routes
+    steps:
+      - operation: demo.unrouted
+        actor: svc

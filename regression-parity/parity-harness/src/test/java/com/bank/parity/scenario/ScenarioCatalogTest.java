@@ -27,6 +27,10 @@ class ScenarioCatalogTest {
         assertThat(create.captures()).containsEntry("thingId", "$.id");
         assertThat(create.compare().name()).isEqualTo("STATUS_AND_BODY");
         assertThat(first.steps().get(1).pathParams()).containsEntry("thingId", "${thingId}");
+        Step get = first.steps().get(1);
+        assertThat(get.headers()).containsEntry("X-Consent-ID", "C-1");
+        assertThat(get.query()).containsExactly(java.util.Map.entry("type", "pca"), java.util.Map.entry("segment", "RETAIL"));
+        assertThat(get.compareHeaders()).containsExactly("X-OF-Cache");
     }
 
     @Test

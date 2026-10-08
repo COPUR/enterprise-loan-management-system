@@ -51,10 +51,44 @@ class ParityReportTest {
 
     @Test
     void notRunnableFailsOnlyWhenAllScenariosAreRequired() {
-        List<ScenarioResult> notRunnable = List.of(result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
+        List<ScenarioResult> mixed = List.of(result("LN-01", "loan", Verdict.MATCH),
+                result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
 
-        assertThat(ParityReport.of(notRunnable, "r").passed(false)).isTrue();
-        assertThat(ParityReport.of(notRunnable, "r").passed(true)).isFalse();
+        assertThat(ParityReport.of(mixed, "r").passed(false)).isTrue();
+        assertThat(ParityReport.of(mixed, "r").passed(true)).isFalse();
+        assertThat(ParityReport.of(mixed, "r").gateFailures(true)).anyMatch(r -> r.contains("CUS-01"));
+    }
+
+    @Test
+    void aRunWhereNoScenarioExecutedFailsTheGate() {
+        List<ScenarioResult> allNotRunnable = List.of(result("CUS-01", "customer", Verdict.NOT_RUNNABLE),
+                result("CUS-02", "customer", Verdict.NOT_RUNNABLE));
+
+        assertThat(ParityReport.of(allNotRunnable, "r").passed(false)).isFalse();
+        assertThat(ParityReport.of(allNotRunnable, "r").gateFailures(false)).anyMatch(r -> r.contains("no scenario executed"));
+    }
+
+    @Test
+    void anEmptyRunFailsTheGate(@TempDir Path dir) throws Exception {
+        ParityReport empty = ParityReport.of(List.of(), "r");
+
+        assertThat(empty.passed(false)).isFalse();
+        assertThat(empty.gateFailures(false)).anyMatch(r -> r.contains("no scenarios"));
+        empty.write(dir);
+        assertThat(new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json"))).get("passed").asBoolean())
+                .isFalse();
+        assertThat(Files.readString(dir.resolve("parity-report.md"))).contains("Gate: FAILED").contains("no scenarios");
+    }
+
+    @Test
+    void theWrittenGateHonoursRequireAll(@TempDir Path dir) throws Exception {
+        List<ScenarioResult> mixed = List.of(result("LN-01", "loan", Verdict.MATCH),
+                result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
+
+        ParityReport.of(mixed, "r").write(dir, true);
+
+        assertThat(new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json"))).get("passed").asBoolean())
+                .isFalse();
     }
 
     @Test

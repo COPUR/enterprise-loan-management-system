@@ -157,4 +157,72 @@ class ScenarioRunnerTest {
 
         assertThat(monolith.calls.getFirst().pathParams()).containsEntry("loanId", "LN-01-reserve");
     }
+
+    private static Step ofStep(String id, Map<String, String> headers, Map<String, String> query,
+                               Map<String, String> captures, List<String> compareHeaders) {
+        return new Step(id, "of.list", "tpp", Map.of(), null, captures, CompareMode.STATUS_AND_BODY, List.of(), null,
+                headers, query, compareHeaders);
+    }
+
+    @Test
+    void stepHeadersAndQueryAreRenderedPerTargetAndHeadersCanBeCaptured() {
+        Step first = ofStep("first", Map.of("X-Consent-ID", "${customerId}-consent"), Map.of("page", "1"),
+                Map.of("etag", "header:ETag"), List.of());
+        Step second = ofStep("second", Map.of("If-None-Match", "${etag}"), Map.of(), Map.of(), List.of());
+        FakeTarget monolith = new FakeTarget("monolith").on("of.list", c -> c.extras().headers().containsKey("If-None-Match")
+                ? new Exchange(true, null, 304, null, null, Map.of())
+                : new Exchange(true, null, 200, FakeTarget.json("{\"n\":1}"), null, Map.of("ETag", List.of("\"m\""))));
+        FakeTarget services = new FakeTarget("services").on("of.list", c -> c.extras().headers().containsKey("If-None-Match")
+                ? new Exchange(true, null, 304, null, null, Map.of())
+                : new Exchange(true, null, 200, FakeTarget.json("{\"n\":1}"), null, Map.of("etag", List.of("\"s\""))));
+
+        ScenarioResult result = runner.run(scenario(first, second), monolith, services);
+
+        assertThat(result.verdict()).isEqualTo(Verdict.MATCH);
+        assertThat(monolith.calls.getFirst().extras().headers()).containsEntry("X-Consent-ID", "C-1-consent");
+        assertThat(monolith.calls.getFirst().extras().query()).containsEntry("page", "1");
+        assertThat(monolith.calls.get(1).extras().headers()).containsEntry("If-None-Match", "\"m\"");
+        assertThat(services.calls.get(1).extras().headers()).containsEntry("If-None-Match", "\"s\"");
+    }
+
+    @Test
+    void missingHeaderCaptureOnTheServiceSideIsARegression() {
+        Step first = ofStep("first", Map.of(), Map.of(), Map.of("etag", "header:ETag"), List.of());
+        FakeTarget monolith = new FakeTarget("monolith").on("of.list", c ->
+                new Exchange(true, null, 200, FakeTarget.json("{}"), null, Map.of("ETag", List.of("\"m\""))));
+        FakeTarget services = new FakeTarget("services").on("of.list", 200, "{}");
+
+        ScenarioResult result = runner.run(scenario(first), monolith, services);
+
+        assertThat(result.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(result.note()).contains("header:ETag");
+    }
+
+    @Test
+    void listedResponseHeadersAreCompared() {
+        Step step = ofStep("balances", Map.of(), Map.of(), Map.of(), List.of("X-OF-Entitlement"));
+        FakeTarget monolith = new FakeTarget("monolith").on("of.list", c ->
+                new Exchange(true, null, 200, FakeTarget.json("{}"), null, Map.of("X-OF-Entitlement", List.of("FULL"))));
+        FakeTarget services = new FakeTarget("services").on("of.list", c ->
+                new Exchange(true, null, 200, FakeTarget.json("{}"), null, Map.of("x-of-entitlement", List.of("RESTRICTED"))));
+
+        ScenarioResult result = runner.run(scenario(step), monolith, services);
+
+        assertThat(result.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(result.steps().getFirst().differences())
+                .extracting(c -> c.difference().path())
+                .containsExactly("$headers.X-OF-Entitlement");
+    }
+
+    @Test
+    void unorderedArraysCompareAsSets() {
+        ScenarioRunner sets = new ScenarioRunner(new DifferenceClassifier(List.of()), List.of(), List.of(),
+                List.of("$.scopes"), Map.of());
+        Step step = new Step("get", "loan.get", "banker", Map.of(), null, Map.of(), CompareMode.STATUS_AND_BODY,
+                List.of(), null);
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 200, "{\"scopes\":[\"B\",\"A\"]}");
+        FakeTarget services = new FakeTarget("services").on("loan.get", 200, "{\"scopes\":[\"A\",\"B\"]}");
+
+        assertThat(sets.run(scenario(step), monolith, services).verdict()).isEqualTo(Verdict.MATCH);
+    }
 }
