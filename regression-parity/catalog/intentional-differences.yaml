@@ -800,6 +800,66 @@ differences:
       monolithStatus: "201"
       serviceStatus: "400"
 
+  - id: INT-OF-CONSENT-CUSTOMER-AUTHORIZES-403
+    description: >-
+      Only the customer authorizes a consent, through the first-party POST /api/v1/consents/{id}/authorize; a TPP
+      token on the open-finance authorize gets 403, where the monolith authorized (200) or refused a revoked
+      consent (409).
+    owner: open finance squad
+    decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
+    approval: {state: proposed}
+    match:
+      tags: [customer-authorizes]
+      operations: [of.consent.authorize]
+      scenarios: [OF-CON-01]
+      steps: [OF-CON-01/authorize]
+      kinds: [STATUS]
+      monolithStatus: "200"
+      serviceStatus: "403"
+
+  - id: INT-OF-CONSENT-CUSTOMER-AUTHORIZES-403-REVOKED
+    description: The same rule on a revoked consent (monolith 409).
+    owner: open finance squad
+    decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
+    approval: {state: proposed}
+    match:
+      tags: [customer-authorizes]
+      operations: [of.consent.authorize]
+      scenarios: [OF-CON-02]
+      steps: [OF-CON-02/authorize-revoked]
+      kinds: [STATUS]
+      monolithStatus: "409"
+      serviceStatus: "403"
+
+  - id: INT-OF-CONSENT-CUSTOMER-AUTHORIZES-STAYS-PENDING
+    description: >-
+      Consequence of INT-OF-CONSENT-CUSTOMER-AUTHORIZES-403 for OF-CON-01: the consent the TPP could not authorize
+      reads back PENDING, inactive and without authorizedAt. Pinned to exactly that state.
+    owner: open finance squad
+    decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
+    approval: {state: proposed}
+    match:
+      operations: [of.consent.get]
+      scenarios: [OF-CON-01]
+      kinds: [VALUE, TYPE]
+      paths: [$.status, $.active, $.authorizedAt]
+      stepValues:
+        "OF-CON-01/get-authorized": {"$.status": ['"PENDING"'], "$.active": ["false"], "$.authorizedAt": ["null"]}
+
+  - id: INT-OF-CONSENT-REQUESTED-ACCOUNT-IDS-ADDITIVE
+    description: >-
+      Consent responses carry requestedAccountIds, the accounts the TPP asked for, separate from the granted
+      accountIds; [] when the TPP named none (as in every scenario here).
+    owner: open finance squad
+    decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
+    approval: {state: proposed}
+    match:
+      operations: [of.consent.create, of.consent.get, of.consent.revoke, of.consent.list]
+      scenarios: [OF-CON-01, OF-CON-02, OF-CON-03, OF-CON-05, OF-CON-08]
+      kinds: [ADDED_IN_SERVICE]
+      paths: [$.requestedAccountIds, "$[*].requestedAccountIds"]
+      serviceValues: {"$.requestedAccountIds": ["[]"], "$[*].requestedAccountIds": ["[]"]}
+
   - id: INT-OF-CONSENT-TPP-ISOLATION-404
     description: >-
       A TPP reads only consents it created (token azp equals the consent's TPP); another TPP gets 404 instead of

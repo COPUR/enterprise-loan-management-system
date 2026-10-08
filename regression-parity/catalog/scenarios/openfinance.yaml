@@ -363,7 +363,7 @@ scenarios:
   - id: OF-CON-01
     title: Create, read, authorize and read a consent
     alignmentRow: OF-01
-    tags: [happy-path]
+    tags: [happy-path, customer-authorizes]
     steps:
       - id: create
         operation: of.consent.create
@@ -378,7 +378,7 @@ scenarios:
   - id: OF-CON-02
     title: Revoke, then authorizing again conflicts
     alignmentRow: OF-01
-    tags: [happy-path]
+    tags: [happy-path, customer-authorizes]
     steps:
       - id: create
         operation: of.consent.create
