@@ -131,3 +131,14 @@ differences:
       tags: [screening-rules]
       operations: [payment.create]
       kinds: [STATUS]
+
+  - id: INT-CREDIT-POSITION-RESPONSE
+    description: >-
+      Reserve and release answer with the customer's credit position only (id, currency, limit, used,
+      available); the monolith returned the whole customer record, including name, e-mail and phone. The
+      credit figures are still compared exactly. Source: svc-cus-profile-kyc mapping (customer PR #13,
+      c3596f2).
+    match:
+      operations: [customer.reserveCredit, customer.releaseCredit]
+      kinds: [MISSING_IN_SERVICE]
+      paths: [$.firstName, $.lastName, $.email, $.phoneNumber, $.status, $.creditScore, $.monthlyIncome]
