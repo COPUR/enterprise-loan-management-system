@@ -3,7 +3,7 @@
 # svc-pay-recurring-mandates. Source: the service's docs/migration/REGRESSION_MAPPING.md at e608975 (PR #13 head),
 # status Proposed. The mapping numbers nothing, so the scenarios name its rows: "Endpoints" (one row per endpoint:
 # field changes and status code changes), the paragraph under it (500 to 400/405/415, firewall, htu) and
-# "Intentional behaviour changes" (one row per area). S01..S04 are the behaviour both sides must share; D01..D14
+# "Intentional behaviour changes" (one row per area). S01..S04 are the behaviour both sides must share; D01..D13
 # each show one mapping statement; U01..U02 show changes the service made after the mapping (commits f333741,
 # e6426fc) that the mapping does not list, so without a rule they stay regressions.
 #

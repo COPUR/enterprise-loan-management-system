@@ -1184,7 +1184,7 @@ differences:
 
   - id: INT-VRP-CONSENT-REQUIRED-403
     description: >-
-      A mandate needs a consent the PSU authorised in consent-authorization-service for this TPP with INITIATEVRP, and a stated PsuId or ExpiryDateTime may not differ from it or extend it (the monolith created an AUTHORISED mandate for any PsuId).
+      A mandate needs a consent the PSU authorised in consent-authorization-service for this TPP with INITIATEVRP, and a stated PsuId or ExpiryDateTime may not differ from it or extend it (the monolith created an AUTHORISED mandate for any PsuId). Only the TPP's own consents: an unknown or another TPP's consent id must get the ADR-025 item 5 404 (lending's change), so LP-08-D02/unknown-consent and other-tpps-consent stay unaccepted until then.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '403 when the consent is missing, not usable, of another TPP, without INITIATEVRP, or when PsuId or a later ExpiryDateTime differ'; Intentional behaviour changes, Mandate authorisation (e608975)"
     approval: {state: proposed}
@@ -1192,9 +1192,7 @@ differences:
       scenarios: ["LP-08-D02"]
       tags: [authz]
       steps:
-        - "LP-08-D02/unknown-consent"
         - "LP-08-D02/not-authorised-consent"
-        - "LP-08-D02/other-tpps-consent"
         - "LP-08-D02/consent-without-initiatevrp"
         - "LP-08-D02/other-psu-id"
         - "LP-08-D02/expiry-after-the-consent"
@@ -1204,7 +1202,7 @@ differences:
 
   - id: INT-VRP-MANDATE-EXISTS-409
     description: >-
-      A second mandate on one consent is 409 MANDATE_EXISTS (the monolith created another mandate).
+      A second mandate on one consent is 409 (the monolith created another mandate; the mapping names MANDATE_EXISTS, the step compares the status only).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '409 MANDATE_EXISTS for a second mandate on one consent' (e608975)"
     approval: {state: proposed}
@@ -1236,7 +1234,7 @@ differences:
 
   - id: INT-VRP-DEBTOR-ACCOUNT-400
     description: >-
-      A debtor account outside the consent or not usable is 400 BUSINESS_RULE_VIOLATION (the monolith had no debtor account).
+      A debtor account outside the consent or not usable is 400 (the monolith had no debtor account; the mapping names BUSINESS_RULE_VIOLATION, the steps compare the status only).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents 'the same 400 BUSINESS_RULE_VIOLATION ... for a debtor account outside the consent, unknown to the accounts API, inactive, ...'; Intentional behaviour changes, Debtor account (e608975)"
     approval: {state: proposed}
@@ -1342,7 +1340,7 @@ differences:
 
   - id: INT-VRP-ERROR-MAPPING-400
     description: >-
-      A missing required header or an unreadable body is 400 INVALID_REQUEST; the monolith's catch-all answered 500 INTERNAL_ERROR.
+      A missing required header or an unreadable body is 400; the monolith's catch-all answered 500 (the mapping names INVALID_REQUEST, the steps compare the status only).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints, paragraph 'Missing required headers or a malformed body were 500 INTERNAL_ERROR in the monolith ... now 400 INVALID_REQUEST' (e608975)"
     approval: {state: proposed}
@@ -1358,7 +1356,7 @@ differences:
 
   - id: INT-VRP-CURRENCY-UPPER-CASE
     description: >-
-      Limit.Currency is upper-cased (ISO 4217 code); the monolith echoed the currency as sent. Pinned to AED.
+      Limit.Currency is upper-cased (ISO 4217 code); the monolith echoed the currency as sent. Pinned to AED. The registry pins only the service value; the monolith's "aed" is the step's request echoed back, not pinned.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents, field changes 'Limit.Currency upper-cased' (e608975)"
     approval: {state: proposed}
