@@ -1208,6 +1208,75 @@ differences:
       monolithStatus: "201"
       serviceStatus: "403"
 
+  - id: INT-VRP-UNIFORM-404-UNKNOWN
+    description: >-
+      Another TPP's mandate or payment, named by a path id, answers the same 404 as an unknown id (ADR-025 item 5),
+      not the monolith's 403 "Consent participant mismatch": GET and DELETE payment-consents/{id} give 404
+      "Consent not found", GET payments/{id} gives 404 "Payment not found". The steps compare the status; unknown
+      ids were already 404 in the monolith (their body change is INT-VRP-UNIFORM-404-UNKNOWN-BODY).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-recurring-mandates REGRESSION_MAPPING.md Endpoints GET/DELETE payment-consents and GET payments 'Unknown and another TPP's id: the same 404' (46ab41c, in 3fb136b)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D10"]
+      tags: [authz, not-found]
+      steps:
+        - "LP-08-D10/other-tpp-reads-mandate"
+        - "LP-08-D10/other-tpp-revokes-mandate"
+        - "LP-08-D10/other-tpp-reads-payment"
+      kinds: ["STATUS"]
+      monolithStatus: "403"
+      serviceStatus: "404"
+
+  - id: INT-VRP-UNIFORM-404-UNKNOWN-BODY
+    description: >-
+      An unknown mandate or payment read stays 404, but the service answers the uniform NOT_FOUND body where the
+      monolith sent none (ADR-025 item 5: one 404 with one fixed message per resource type). Pinned per step to
+      the service's two bodies.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-recurring-mandates REGRESSION_MAPPING.md Endpoints GET payment-consents and GET payments (46ab41c, in 3fb136b)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D10"]
+      tags: [authz, not-found]
+      steps:
+        - "LP-08-D10/unknown-mandate-read"
+        - "LP-08-D10/unknown-payment-read"
+      kinds: ["TYPE"]
+      paths: ["$"]
+      monolithStatus: "404"
+      serviceStatus: "404"
+      stepValues:
+        "LP-08-D10/unknown-mandate-read":
+          "$": ["{\"code\":\"NOT_FOUND\",\"message\":\"Consent not found\"}"]
+        "LP-08-D10/unknown-payment-read":
+          "$": ["{\"code\":\"NOT_FOUND\",\"message\":\"Payment not found\"}"]
+
+  - id: INT-VRP-COLLECT-UNIFORM-403
+    description: >-
+      A collection names its mandate by Data.ConsentId, an id the body only references, so per the governance
+      ruling on ADR-025 item 5 (adr-runbooks 7401e04) an unknown mandate and another TPP's both get the one 403
+      "Consent not found or not authorised" (the monolith answered 404 for an unknown mandate and 403 "Consent
+      participant mismatch" for another TPP's).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "ADR-025 item 5 ruling on body ids (adr-runbooks 7401e04); svc-pay-recurring-mandates REGRESSION_MAPPING.md Endpoints POST payments, commit e6426fc 'one 403 on collections' (3fb136b)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-U02"]
+      tags: [authz]
+      steps:
+        - "LP-08-U02/unknown-mandate-collect"
+        - "LP-08-U02/other-tpp-collects"
+      kinds: ["STATUS", "VALUE"]
+      paths: ["$.message"]
+      monolithStatus: "404"
+      serviceStatus: "403"
+      stepValues:
+        "LP-08-U02/unknown-mandate-collect":
+          "$.message": ["\"Consent not found or not authorised\""]
+        "LP-08-U02/other-tpp-collects":
+          "$.message": ["\"Consent not found or not authorised\""]
+
   - id: INT-VRP-MANDATE-EXISTS-409
     description: >-
       A second mandate on one consent is 409 (the monolith created another mandate; the mapping names MANDATE_EXISTS, the step compares the status only).

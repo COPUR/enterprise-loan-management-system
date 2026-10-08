@@ -111,6 +111,17 @@ class ShippedCatalogTest {
                         new Difference("status", DifferenceKind.STATUS, "201", "404"), Verdict.REGRESSION),
                 new Probe("LP-08-D02", "not-authorised-consent", "vrp.mandate.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "403"), Verdict.INTENTIONAL),
+                // LP-08 path ids get the uniform 404, body ids the uniform 403 (ADR-025 item 5, ruling 7401e04)
+                new Probe("LP-08-D10", "other-tpp-reads-mandate", "vrp.mandate.get",
+                        new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.INTENTIONAL),
+                new Probe("LP-08-U02", "unknown-mandate-collect", "vrp.payment.create",
+                        new Difference("status", DifferenceKind.STATUS, "404", "403"), Verdict.INTENTIONAL),
+                new Probe("LP-08-U02", "other-tpp-collects", "vrp.payment.create",
+                        new Difference("$.message", DifferenceKind.VALUE, "\"Consent participant mismatch\"",
+                                "\"Consent not found or not authorised\""), Verdict.INTENTIONAL),
+                new Probe("LP-08-U02", "other-tpp-collects", "vrp.payment.create",
+                        new Difference("$.message", DifferenceKind.VALUE, "\"Consent participant mismatch\"",
+                                "\"Mandate belongs to TPP-001\""), Verdict.REGRESSION),
                 new Probe("OF-CON-01", "create", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 
