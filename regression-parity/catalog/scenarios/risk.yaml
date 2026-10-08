@@ -9,65 +9,65 @@ scenarios:
     title: Low-risk transaction is allowed with no reasons, and can be read back
     tags: [happy-path]
     steps:
-      - {id: assess, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK01", amount: 5000, currency: AED, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
+      - {id: assess, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK01", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
       - {id: get, operation: risk.get, actor: svc_payment, pathParams: {transactionId: "TX-${runId}-RK01"}, expectStatus: 200}
 
   - id: RK-02
     title: Amount boundary at 10000
     tags: [rules]
     steps:
-      - {id: at-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02a", amount: 10000, currency: AED, highRiskCountry: false, velocityScore: 0}, expectStatus: 201}
-      - {id: above-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02b", amount: 10000.01, currency: AED, highRiskCountry: false, velocityScore: 0}, expectStatus: 201}
+      - {id: at-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02a", amount: 10000, currency: USD, highRiskCountry: false, velocityScore: 0}, expectStatus: 201}
+      - {id: above-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02b", amount: 10000.01, currency: USD, highRiskCountry: false, velocityScore: 0}, expectStatus: 201}
 
   - id: RK-03
     title: Velocity bands
     tags: [rules]
     steps:
-      - {id: v39, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03a", amount: 15000, currency: AED, highRiskCountry: false, velocityScore: 39}, expectStatus: 201}
-      - {id: v40, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03b", amount: 15000, currency: AED, highRiskCountry: false, velocityScore: 40}, expectStatus: 201}
-      - {id: v69, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03c", amount: 15000, currency: AED, highRiskCountry: false, velocityScore: 69}, expectStatus: 201}
-      - {id: v70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03d", amount: 15000, currency: AED, highRiskCountry: false, velocityScore: 70}, expectStatus: 201}
+      - {id: v39, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03a", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 39}, expectStatus: 201}
+      - {id: v40, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03b", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 40}, expectStatus: 201}
+      - {id: v69, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03c", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 69}, expectStatus: 201}
+      - {id: v70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03d", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 70}, expectStatus: 201}
 
   - id: RK-04
     title: Review and block decisions
     tags: [rules]
     steps:
-      - {id: review-by-amount, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04a", amount: 60000, currency: AED, highRiskCountry: false, velocityScore: 0}, expectStatus: 201}
-      - {id: review-by-country, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04b", amount: 100, currency: AED, highRiskCountry: true, velocityScore: 40}, expectStatus: 201}
-      - {id: block-boundary, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04c", amount: 10000.01, currency: AED, highRiskCountry: true, velocityScore: 40}, expectStatus: 201}
-      - {id: review-at-70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04d", amount: 100, currency: AED, highRiskCountry: true, velocityScore: 70}, expectStatus: 201}
-      - {id: block-90, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04e", amount: 60000, currency: AED, highRiskCountry: true, velocityScore: 0}, expectStatus: 201}
-      - {id: capped-at-100, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04f", amount: 60000, currency: AED, highRiskCountry: true, velocityScore: 70}, expectStatus: 201}
+      - {id: review-by-amount, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04a", amount: 60000, currency: USD, highRiskCountry: false, velocityScore: 0}, expectStatus: 201}
+      - {id: review-by-country, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04b", amount: 100, currency: USD, highRiskCountry: true, velocityScore: 40}, expectStatus: 201}
+      - {id: block-boundary, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04c", amount: 10000.01, currency: USD, highRiskCountry: true, velocityScore: 40}, expectStatus: 201}
+      - {id: review-at-70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04d", amount: 100, currency: USD, highRiskCountry: true, velocityScore: 70}, expectStatus: 201}
+      - {id: block-90, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04e", amount: 60000, currency: USD, highRiskCountry: true, velocityScore: 0}, expectStatus: 201}
+      - {id: capped-at-100, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04f", amount: 60000, currency: USD, highRiskCountry: true, velocityScore: 70}, expectStatus: 201}
 
   - id: RK-05
     title: Identical retry returns the stored assessment
     tags: [idempotency]
     steps:
-      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK05", amount: 5000, currency: AED, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
-      - {id: retry, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK05", amount: 5000, currency: AED, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
+      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK05", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
+      - {id: retry, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK05", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
 
   - id: RK-06
     title: Retry with different facts for the same transaction
     tags: [replay-different-input]
     steps:
-      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 5000, currency: AED, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
-      - {id: different-facts, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 999999, currency: AED, highRiskCountry: true, velocityScore: 10}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10}, expectStatus: 201}
+      - {id: different-facts, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 999999, currency: USD, highRiskCountry: true, velocityScore: 10}, compare: STATUS_ONLY, expectStatus: 201}
 
   - id: RK-07
     title: Guard failures on the assessment input
     tags: [validation]
     steps:
-      - {id: missing-transaction, operation: risk.assess, actor: svc_payment, body: {amount: 100, currency: AED, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 500}
-      - {id: zero-amount, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07b", amount: 0, currency: AED, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: missing-transaction, operation: risk.assess, actor: svc_payment, body: {amount: 100, currency: USD, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: zero-amount, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07b", amount: 0, currency: USD, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 500}
       - {id: missing-currency, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07c", amount: 100, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 500}
-      - {id: velocity-101, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07d", amount: 100, currency: AED, highRiskCountry: false, velocityScore: 101}, compare: STATUS_ONLY, expectStatus: 500}
-      - {id: velocity-negative, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07e", amount: 100, currency: AED, highRiskCountry: false, velocityScore: -1}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: velocity-101, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07d", amount: 100, currency: USD, highRiskCountry: false, velocityScore: 101}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: velocity-negative, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK07e", amount: 100, currency: USD, highRiskCountry: false, velocityScore: -1}, compare: STATUS_ONLY, expectStatus: 500}
 
   - id: RK-08
     title: Omitted flags default to false and zero
-    tags: [rules]
+    tags: [rules, strict-validation]
     steps:
-      - {id: defaults, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK08", amount: 100, currency: AED}, expectStatus: 201}
+      - {id: defaults, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK08", amount: 100, currency: USD}, expectStatus: 201}
 
   - id: RK-09
     title: Lower-case currency
@@ -85,5 +85,15 @@ scenarios:
     title: Callers without a risk role
     tags: [authz]
     steps:
-      - {id: customer-assesses, operation: risk.assess, actor: customer, body: {transactionId: "TX-${runId}-RK11", amount: 100, currency: AED, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 201}
-      - {id: anonymous-assesses, operation: risk.assess, actor: anonymous, body: {transactionId: "TX-${runId}-RK11b", amount: 100, currency: AED, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 401}
+      - {id: customer-assesses, operation: risk.assess, actor: customer, body: {transactionId: "TX-${runId}-RK11", amount: 100, currency: USD, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: anonymous-assesses, operation: risk.assess, actor: anonymous, body: {transactionId: "TX-${runId}-RK11b", amount: 100, currency: USD, highRiskCountry: false, velocityScore: 0}, compare: STATUS_ONLY, expectStatus: 401}
+
+  - id: RK-12
+    title: Non-USD amounts are scored as if they were USD
+    tags: [non-usd-review]
+    steps:
+      - id: assess
+        operation: risk.assess
+        actor: svc_payment
+        body: {transactionId: "TX-${runId}-RK12", amount: 15000, currency: AED, highRiskCountry: false, velocityScore: 0}
+        expectStatus: 201

@@ -74,8 +74,9 @@ differences:
 
   - id: INT-RISK-STRICT-VALIDATION
     description: >-
-      Risk validates its input (upper-case ISO currency, amount scale and size, transactionId length).
-      The monolith accepted any non-blank currency.
+      Risk validates its input (upper-case ISO currency, amount scale and size, transactionId length) and,
+      since d51d33e, requires highRiskCountry and velocityScore. The monolith accepted any non-blank
+      currency and defaulted the two facts to false and 0.
     match:
       tags: [strict-validation]
       operations: [risk.assess]
@@ -142,3 +143,24 @@ differences:
       operations: [customer.reserveCredit, customer.releaseCredit]
       kinds: [MISSING_IN_SERVICE]
       paths: [$.firstName, $.lastName, $.email, $.phoneNumber, $.status, $.creditScore, $.monthlyIncome]
+
+  - id: INT-RISK-ATTESTED
+    description: >-
+      Risk assessments state that the facts were caller-attested (attestationSource CALLER_ATTESTED) and by
+      which service (attestedBy), because payments supplies the country flag and velocity score.
+      Source: svc-rsk-decisioning mapping (risk PR #13, d51d33e).
+    match:
+      operations: [risk.*]
+      kinds: [ADDED_IN_SERVICE]
+      paths: [$.attestationSource, $.attestedBy]
+
+  - id: INT-RISK-USD-ONLY
+    description: >-
+      The monolith scored every amount as if it were USD. Risk now scores USD only and answers REVIEW with
+      reason UNSUPPORTED_CURRENCY for any other currency, until FX-normalised thresholds exist.
+      Source: risk PR #13, d51d33e.
+    match:
+      operations: [risk.*]
+      tags: [non-usd-review]
+      kinds: [VALUE, ADDED_IN_SERVICE, MISSING_IN_SERVICE]
+      paths: [$.decision, $.score, "$.reasons[*]"]
