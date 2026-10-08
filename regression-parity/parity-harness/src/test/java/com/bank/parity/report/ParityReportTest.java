@@ -63,17 +63,34 @@ class ParityReportTest {
     }
 
     @Test
-    void anExploratoryRunNeverPassesAndSaysItIsNotEvidence(@TempDir Path dir) throws Exception {
-        ParityReport report = ParityReport.of(List.of(result("LN-01", "loan", Verdict.MATCH)), "r");
+    void allowNotRunnableMakesARunThatOnlyLacksScenariosIncompleteNeverPassed(@TempDir Path dir) throws Exception {
+        List<ScenarioResult> mixed = List.of(result("LN-01", "loan", Verdict.MATCH),
+                result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
+        ParityReport report = ParityReport.of(mixed, "r");
 
-        assertThat(report.passed(ParityReport.Gate.EXPLORE)).isFalse();
-        assertThat(report.gateFailures(ParityReport.Gate.EXPLORE)).containsExactly(ParityReport.EXPLORATORY);
-        report.write(dir, ParityReport.Gate.EXPLORE);
+        assertThat(report.outcome(ParityReport.Gate.PARITY)).isEqualTo(ParityReport.Outcome.FAILED);
+        assertThat(report.outcome(ParityReport.Gate.ALLOW_NOT_RUNNABLE)).isEqualTo(ParityReport.Outcome.INCOMPLETE);
+        assertThat(report.passed(ParityReport.Gate.ALLOW_NOT_RUNNABLE)).isFalse();
+        report.write(dir, ParityReport.Gate.ALLOW_NOT_RUNNABLE);
         JsonNode json = new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json")));
         assertThat(json.get("passed").asBoolean()).isFalse();
-        assertThat(json.get("mode").asText()).isEqualTo("explore");
-        assertThat(Files.readString(dir.resolve("parity-report.md"))).contains("Gate: EXPLORATORY, NOT PARITY EVIDENCE");
+        assertThat(json.get("verdict").asText()).isEqualTo("INCOMPLETE");
+        assertThat(json.get("notRunnable").asInt()).isEqualTo(1);
+        assertThat(Files.readString(dir.resolve("parity-report.md"))).contains("Gate: INCOMPLETE")
+                .contains("Not runnable: 1. These numbers may not be used as a matrix parity label.");
         assertThatThrownBy(() -> new ParityReport.Gate(true, true)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void allowNotRunnableStillFailsOnARegressionOrWhenNothingRan() {
+        List<ScenarioResult> withRegression = List.of(result("LN-01", "loan", Verdict.REGRESSION),
+                result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
+        List<ScenarioResult> nothingRan = List.of(result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
+
+        assertThat(ParityReport.of(withRegression, "r").outcome(ParityReport.Gate.ALLOW_NOT_RUNNABLE))
+                .isEqualTo(ParityReport.Outcome.FAILED);
+        assertThat(ParityReport.of(nothingRan, "r").outcome(ParityReport.Gate.ALLOW_NOT_RUNNABLE))
+                .isEqualTo(ParityReport.Outcome.FAILED);
     }
 
     @Test

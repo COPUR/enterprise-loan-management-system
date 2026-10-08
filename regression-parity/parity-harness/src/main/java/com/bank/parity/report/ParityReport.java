@@ -17,6 +17,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -37,33 +38,34 @@ public final class ParityReport {
      */
     public static final String SCOPE = "response-only";
 
-    /** The first gate line of an exploratory run. */
-    public static final String EXPLORATORY = "EXPLORATORY, NOT PARITY EVIDENCE (--explore): this run never passes";
-
     /** What ADR-029 section 2.3 asks for and no run compares yet; a cut-over run fails while this is not empty. */
     public static final List<String> NOT_COMPARED = List.of("domain events", "stored state after commands");
 
     /**
-     * What the gate demands. Every gate needs every selected scenario to run (ADR-029 section 2.5: NOT_RUNNABLE
-     * never passes). {@code explore}: a non-gating run for development; it never passes and is not parity
-     * evidence. {@code cutover}: also every accepted difference must come from a rule the registry marks
-     * {@code approved} (ADR-029: no cut-over on proposed or pending rules); cannot be combined with explore.
+     * What the gate demands (governance ruling 2026-10-08, ADR-029 section 2.5). Every gate fails on NOT_RUNNABLE.
+     * {@code allowNotRunnable}: for local debugging only, a run whose only failures are NOT_RUNNABLE scenarios is
+     * INCOMPLETE (exit 0) instead of FAILED; never PASSED, and never a matrix parity label. {@code cutover}: also
+     * every accepted difference must come from a rule the registry marks {@code approved} (no cut-over on proposed
+     * or pending rules); cannot be combined with allowNotRunnable.
      */
-    public record Gate(boolean explore, boolean cutover) {
+    public record Gate(boolean allowNotRunnable, boolean cutover) {
         public static final Gate PARITY = new Gate(false, false);
         public static final Gate CUTOVER = new Gate(false, true);
-        public static final Gate EXPLORE = new Gate(true, false);
+        public static final Gate ALLOW_NOT_RUNNABLE = new Gate(true, false);
 
         public Gate {
-            if (explore && cutover) {
-                throw new IllegalArgumentException("an exploratory run cannot be a cut-over run");
+            if (allowNotRunnable && cutover) {
+                throw new IllegalArgumentException("a cut-over run cannot allow NOT_RUNNABLE scenarios");
             }
         }
 
         public String mode() {
-            return cutover ? "cutover" : explore ? "explore" : "parity";
+            return cutover ? "cutover" : allowNotRunnable ? "allow-not-runnable" : "parity";
         }
     }
+
+    /** The gate verdict. INCOMPLETE: only NOT_RUNNABLE scenarios failed and the run allowed them (exit 0). */
+    public enum Outcome { PASSED, FAILED, INCOMPLETE }
 
     private ParityReport(String runId, List<ScenarioResult> scenarios, Map<String, String> metadata,
                          Map<String, IntentionalDifference> registry, Map<String, String> revisions) {
@@ -138,26 +140,38 @@ public final class ParityReport {
     }
 
     /**
-     * Gate: every scenario executed and none has an unaccepted difference. An exploratory run never passes.
+     * Gate: every scenario executed and none has an unaccepted difference.
      */
     public boolean passed() {
         return passed(Gate.PARITY);
     }
 
     public boolean passed(Gate gate) {
-        return !gate.explore() && gateFailures(gate).isEmpty();
+        return outcome(gate) == Outcome.PASSED;
+    }
+
+    public Outcome outcome(Gate gate) {
+        List<String> failures = gateFailures(gate);
+        if (failures.isEmpty()) {
+            return Outcome.PASSED;
+        }
+        Set<String> notRunnableLines = scenarios.stream().filter(s -> s.verdict() == Verdict.NOT_RUNNABLE)
+                .map(s -> s.scenarioId() + " " + Verdict.NOT_RUNNABLE).collect(Collectors.toSet());
+        boolean onlyNotRunnable = notRunnableLines.containsAll(failures);
+        return gate.allowNotRunnable() && onlyNotRunnable ? Outcome.INCOMPLETE : Outcome.FAILED;
+    }
+
+    public int notRunnable() {
+        return (int) scenarios.stream().filter(s -> s.verdict() == Verdict.NOT_RUNNABLE).count();
     }
 
     public List<String> gateFailures() {
         return gateFailures(Gate.PARITY);
     }
 
-    /** Why the gate fails, one line per reason; empty when it passes (an exploratory run still never passes). */
+    /** Why the gate fails, one line per reason; empty when it passes. */
     public List<String> gateFailures(Gate gate) {
         List<String> reasons = new ArrayList<>();
-        if (gate.explore()) {
-            reasons.add(EXPLORATORY);
-        }
         if (scenarios.isEmpty()) {
             reasons.add("no scenarios were selected");
             return reasons;
@@ -201,8 +215,10 @@ public final class ParityReport {
             json.put("notCompared", NOT_COMPARED);
             json.put("revisions", revisions);
             json.put("passed", passed(gate));
+            json.put("verdict", outcome(gate));
+            json.put("notRunnable", notRunnable());
             json.put("mode", gate.mode());
-            json.put("requireAll", true);
+            json.put("requireAll", !gate.allowNotRunnable());
             json.put("cutover", gate.cutover());
             json.put("gateFailures", gateFailures(gate));
             json.put("totals", totals());
@@ -229,9 +245,13 @@ public final class ParityReport {
                 .append(" (HTTP status, bodies and listed headers; not compared: ").append(String.join(", ", NOT_COMPARED))
                 .append(")\n");
         List<String> failures = gateFailures(gate);
-        md.append("\nGate: ").append(gate.explore() ? "EXPLORATORY, NOT PARITY EVIDENCE" : failures.isEmpty() ? "PASSED" : "FAILED")
+        md.append("\nGate: ").append(outcome(gate))
                 .append(" (every scenario must run and every difference must be an accepted intentional difference")
                 .append(gate.cutover() ? "; --cutover: every rule used must be approved" : "").append(")\n\n");
+        if (notRunnable() > 0) {
+            md.append("Not runnable: ").append(notRunnable())
+                    .append(". These numbers may not be used as a matrix parity label.\n\n");
+        }
         int shown = 0;
         for (String reason : failures) {
             if (shown++ == 20) {

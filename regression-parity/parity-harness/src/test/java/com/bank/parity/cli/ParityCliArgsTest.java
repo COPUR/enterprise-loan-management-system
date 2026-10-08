@@ -30,7 +30,7 @@ class ParityCliArgsTest {
         assertThat(args.out()).isEqualTo(Path.of("build/parity"));
         assertThat(args.context()).isEqualTo("loan");
         assertThat(args.currency()).isEqualTo("AED");
-        assertThat(args.explore()).isFalse();
+        assertThat(args.allowNotRunnable()).isFalse();
         assertThat(args.localIssuer()).isFalse();
         assertThat(args.cutover()).isFalse();
     }
@@ -44,13 +44,14 @@ class ParityCliArgsTest {
     }
 
     @Test
-    void exploreIsExplicitAndCannotBeACutover() {
-        ParityCliArgs args = ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--explore"});
-
-        assertThat(args.explore()).isTrue();
-        assertThat(ParityCliArgs.parse(new String[] {"--monolith-url", "http://m"}).explore()).isFalse();
-        assertThatThrownBy(() -> ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--explore", "--cutover"}))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("--explore cannot be combined");
+    void allowNotRunnableIsRefusedWithRequireAllOrCutover() {
+        assertThat(ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--allow-not-runnable"})
+                .allowNotRunnable()).isTrue();
+        assertThat(ParityCliArgs.parse(new String[] {"--monolith-url", "http://m"}).allowNotRunnable()).isFalse();
+        assertThatThrownBy(() -> ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--allow-not-runnable", "--cutover"}))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot be combined with --cutover");
+        assertThatThrownBy(() -> ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--require-all", "--allow-not-runnable"}))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot be combined with --require-all");
     }
 
     @Test

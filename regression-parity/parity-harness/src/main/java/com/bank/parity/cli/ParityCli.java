@@ -117,25 +117,21 @@ public final class ParityCli {
             meta.put("currency", args.currency());
             meta.put("filters", "context=" + args.context() + " scenario=" + args.scenario() + " row=" + args.row());
             meta.put("scenarios", String.valueOf(results.size()));
-            meta.put("mode", args.explore() ? "explore" : args.cutover() ? "cutover" : "parity");
             meta.put("cutover", String.valueOf(args.cutover()));
             Map<String, IntentionalDifference> registry = new LinkedHashMap<>();
             catalog.classifier().rules().forEach(r -> registry.put(r.id(), r));
             ParityReport report = ParityReport.of(results, runId, meta, registry).withRevisions(args.revisions());
-            ParityReport.Gate gate = new ParityReport.Gate(args.explore(), args.cutover());
+            ParityReport.Gate gate = new ParityReport.Gate(args.allowNotRunnable(), args.cutover());
             report.write(args.out(), gate);
-            boolean passed = report.passed(gate);
             out.println("gate mode: " + gate.mode()
                     + "; scope: " + ParityReport.SCOPE);
-            out.println("totals " + report.totals());
+            out.println("totals " + report.totals() + "; not runnable: " + report.notRunnable()
+                    + (report.notRunnable() > 0 ? " (not usable as a matrix parity label)" : ""));
             report.gateFailures(gate).stream().limit(20).forEach(r -> out.println("gate: " + r));
             out.println("report " + args.out().toAbsolutePath().resolve("parity-report.md"));
-            if (gate.explore()) {
-                out.println("EXPLORATORY, NOT PARITY EVIDENCE");
-                return 0;
-            }
-            out.println(passed ? "PARITY PASSED" : "PARITY FAILED");
-            return passed ? 0 : 1;
+            ParityReport.Outcome outcome = report.outcome(gate);
+            out.println("PARITY " + outcome);
+            return outcome == ParityReport.Outcome.FAILED ? 1 : 0;
         } finally {
             if (issuer != null) {
                 issuer.close();

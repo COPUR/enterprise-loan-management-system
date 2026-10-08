@@ -80,21 +80,23 @@ class ParityCliTest {
         both.start();
         String url = "http://127.0.0.1:" + both.getAddress().getPort();
         try {
-            // DEMO-01 matches, DEMO-02 has no route: NOT_RUNNABLE fails the default gate; --explore exits 0 but
-            // never passes
+            // DEMO-01 matches, DEMO-02 has no route: NOT_RUNNABLE fails the default gate; --allow-not-runnable
+            // makes it INCOMPLETE (exit 0), never PASSED
             int strict = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo");
             JsonNode strictReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
-            int explore = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo",
-                    "--explore");
-            JsonNode exploreReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+            int allow = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--context", "demo",
+                    "--allow-not-runnable");
+            JsonNode allowReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
 
             assertThat(strict).isEqualTo(1);
             assertThat(strictReport.get("passed").asBoolean()).isFalse();
-            assertThat(strictReport.get("metadata").get("mode").asText()).isEqualTo("parity");
-            assertThat(explore).isZero();
-            assertThat(exploreReport.get("passed").asBoolean()).isFalse();
-            assertThat(exploreReport.get("mode").asText()).isEqualTo("explore");
-            assertThat(console()).contains("gate mode: explore").contains("EXPLORATORY, NOT PARITY EVIDENCE")
+            assertThat(strictReport.get("mode").asText()).isEqualTo("parity");
+            assertThat(strictReport.get("verdict").asText()).isEqualTo("FAILED");
+            assertThat(allow).isZero();
+            assertThat(allowReport.get("passed").asBoolean()).isFalse();
+            assertThat(allowReport.get("verdict").asText()).isEqualTo("INCOMPLETE");
+            assertThat(console()).contains("PARITY FAILED").contains("gate mode: allow-not-runnable")
+                    .contains("not runnable: 1 (not usable as a matrix parity label)").contains("PARITY INCOMPLETE")
                     .doesNotContain("PARITY PASSED");
 
             int recorded = run("--monolith-url", url, "--service-url", "svc-demo=" + url, "--scenario", "DEMO-01",

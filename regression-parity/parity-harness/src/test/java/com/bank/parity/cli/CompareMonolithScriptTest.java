@@ -40,7 +40,7 @@ class CompareMonolithScriptTest {
 
         assertThat(r.exit()).isEqualTo(DRY_RUN_EXIT);
         assertThat(r.args()).contains("--service-url", "svc-ln-loan-lifecycle=http://loan:8080")
-                .doesNotContain("--cutover", "--explore");
+                .doesNotContain("--cutover", "--allow-not-runnable");
         assertThat(r.args().subList(r.args().size() - 2, r.args().size())).containsExactly("--context", "loan");
     }
 
@@ -51,46 +51,36 @@ class CompareMonolithScriptTest {
 
         assertThat(r.exit()).isEqualTo(DRY_RUN_EXIT);
         assertThat(r.args()).contains("--cutover", "monolith=abc1234", "ln-loan-lifecycle=c9de96c")
-                .doesNotContain("--explore");
+                .doesNotContain("--allow-not-runnable");
     }
 
     @Test
-    void exploreIsANonGatingRunOutsideCutover() throws Exception {
-        Result r = run(Map.of("PARITY_EXPLORE", "true"));
+    void allowNotRunnableAddsTheDebuggingFlagOutsideCutover() throws Exception {
+        Result r = run(Map.of("PARITY_ALLOW_NOT_RUNNABLE", "true"));
 
         assertThat(r.exit()).isEqualTo(DRY_RUN_EXIT);
-        assertThat(r.args()).contains("--explore").doesNotContain("--cutover");
+        assertThat(r.args()).contains("--allow-not-runnable").doesNotContain("--cutover");
     }
 
     @Test
-    void cutoverRefusesExplore() throws Exception {
-        Result r = run(Map.of("PARITY_CUTOVER", "true", "PARITY_EXPLORE", "true"));
+    void cutoverRefusesAllowNotRunnable() throws Exception {
+        Result r = run(Map.of("PARITY_CUTOVER", "true", "PARITY_ALLOW_NOT_RUNNABLE", "true"));
 
         assertThat(r.exit()).isEqualTo(2);
         assertThat(r.stderr()).contains("cannot be combined");
     }
 
     @Test
-    void theRemovedAllowNotRunnableSwitchIsRefusedWhateverItsValue() throws Exception {
-        for (String value : List.of("true", "false")) {
-            Result r = run(Map.of("PARITY_ALLOW_NOT_RUNNABLE", value));
-
-            assertThat(r.exit()).as("PARITY_ALLOW_NOT_RUNNABLE=" + value).isEqualTo(2);
-            assertThat(r.stderr()).contains("NOT_RUNNABLE never passes");
-        }
-    }
-
-    @Test
     void anythingButTrueOrFalseIsRefusedSoACutoverJobCannotFallBackToTheOrdinaryGate() throws Exception {
         for (String value : List.of("TRUE", "1", "yes", "True")) {
             Result cutover = run(Map.of("PARITY_CUTOVER", value));
-            Result explore = run(Map.of("PARITY_EXPLORE", value));
+            Result allow = run(Map.of("PARITY_ALLOW_NOT_RUNNABLE", value));
 
             assertThat(cutover.exit()).as("PARITY_CUTOVER=" + value).isEqualTo(2);
             assertThat(cutover.stderr()).contains("PARITY_CUTOVER must be true or false");
-            assertThat(explore.exit()).as("PARITY_EXPLORE=" + value).isEqualTo(2);
+            assertThat(allow.exit()).as("PARITY_ALLOW_NOT_RUNNABLE=" + value).isEqualTo(2);
         }
-        assertThat(run(Map.of("PARITY_CUTOVER", "false")).args()).doesNotContain("--cutover", "--explore");
+        assertThat(run(Map.of("PARITY_CUTOVER", "false")).args()).doesNotContain("--cutover", "--allow-not-runnable");
     }
 
     /**
