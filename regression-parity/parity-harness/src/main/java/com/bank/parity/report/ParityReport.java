@@ -37,6 +37,9 @@ public final class ParityReport {
      */
     public static final String SCOPE = "response-only";
 
+    /** What ADR-029 section 2.3 asks for and no run compares yet; a cut-over run fails while this is not empty. */
+    public static final List<String> NOT_COMPARED = List.of("domain events", "stored state after commands", "money scale");
+
     /**
      * What the gate demands. {@code requireAll}: every selected scenario must run. {@code cutover}: also every
      * accepted difference must come from a rule the registry marks {@code approved} (ADR-029: no cut-over on
@@ -155,6 +158,10 @@ public final class ParityReport {
             }
         }
         if (gate.cutover()) {
+            if (!NOT_COMPARED.isEmpty()) {
+                reasons.add(SCOPE + " parity (--cutover): not compared: " + String.join(", ", NOT_COMPARED)
+                        + " (ADR-029 section 2.3)");
+            }
             for (RuleUse use : rulesUsed()) {
                 if (use.approval() == null) {
                     reasons.add(use.id() + " is not in the registry (--cutover): used by " + String.join(", ", use.scenarios()));
@@ -182,6 +189,7 @@ public final class ParityReport {
             json.put("runId", runId);
             json.put("metadata", metadata);
             json.put("scope", SCOPE);
+            json.put("notCompared", NOT_COMPARED);
             json.put("revisions", revisions);
             json.put("passed", passed(gate));
             json.put("requireAll", gate.requireAll());
@@ -212,7 +220,8 @@ public final class ParityReport {
         metadata.forEach((k, v) -> md.append("- ").append(k).append(": ").append(v).append('\n'));
         revisions.forEach((k, v) -> md.append("- revision ").append(k).append(": ").append(v).append('\n'));
         md.append("- scope: ").append(SCOPE)
-                .append(" (HTTP status, bodies and listed headers; domain events and stored state are not compared)\n");
+                .append(" (HTTP status, bodies and listed headers; not compared: ").append(String.join(", ", NOT_COMPARED))
+                .append(")\n");
         List<String> failures = gateFailures(gate);
         md.append("\nGate: ").append(failures.isEmpty() ? "PASSED" : "FAILED")
                 .append(" (at least one scenario must run and every difference must be an accepted intentional difference")

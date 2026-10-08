@@ -69,7 +69,19 @@ public final class ParityRun {
 
     public ParityRun(Catalog catalog, Map<String, String> runVariables) {
         this.runner = new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(),
-                catalog.unorderedPaths(), runVariables);
+                catalog.unorderedPaths(), withDefaults(runVariables, java.time.Clock.systemUTC()));
+    }
+
+    /**
+     * Run variables every catalog may use. {@code consentExpiry}: midnight UTC 30 days ahead, inside the open
+     * finance consent service's 90-day maximum validity and in the future for the monolith, so a consent
+     * scenario tests what it names rather than the expiry cap (OF-CON-04 tests the cap itself).
+     */
+    static Map<String, String> withDefaults(Map<String, String> runVariables, java.time.Clock clock) {
+        Map<String, String> vars = new java.util.LinkedHashMap<>(runVariables);
+        vars.putIfAbsent("consentExpiry", java.time.LocalDate.now(clock).plusDays(30)
+                .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString());
+        return vars;
     }
 
     public List<ScenarioResult> run(List<Scenario> scenarios, Target monolith, Target services,

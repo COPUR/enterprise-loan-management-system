@@ -86,9 +86,10 @@ class ShippedCatalogTest {
                 new Probe("OF-ATM-01", "all", "of.atm.list",
                         new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
                                 "\"http://evil.example/x\""), Verdict.REGRESSION),
-                new Probe("OF-ATM-01", "all", "of.atm.list",
-                        new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
-                                "\"http://atm.payments.svc:8080/open-finance/v1/atms\""), Verdict.INTENTIONAL));
+                new Probe("OF-CON-04", "expiry-beyond-90-days", "of.consent.create",
+                        new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.INTENTIONAL),
+                new Probe("OF-CON-01", "create", "of.consent.create",
+                        new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 
         List<String> wrong = new ArrayList<>();
         for (Probe p : probes) {

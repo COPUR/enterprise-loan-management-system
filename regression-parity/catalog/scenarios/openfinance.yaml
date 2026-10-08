@@ -368,7 +368,7 @@ scenarios:
       - id: create
         operation: of.consent.create
         actor: of_tpp_psu
-        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts, ReadBalances, ReadTransactions], purpose: parity account access, expiresAt: "2099-12-31T00:00:00Z"}
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts, ReadBalances, ReadTransactions], purpose: parity account access, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
       - {id: get-pending, operation: of.consent.get, actor: of_tpp_psu, expectStatus: 200}
@@ -383,7 +383,7 @@ scenarios:
       - id: create
         operation: of.consent.create
         actor: of_tpp_psu
-        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity revoke, expiresAt: "2099-12-31T00:00:00Z"}
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity revoke, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
       - {id: revoke, operation: of.consent.revoke, actor: of_tpp_psu, body: {reason: customer request}, expectStatus: 200}
@@ -398,7 +398,7 @@ scenarios:
       - id: create
         operation: of.consent.create
         actor: of_tpp_run_psu
-        body: {customerId: "${runId}", participantId: TPP-001, scopes: [ReadBalances, ReadAccounts], purpose: parity listing, expiresAt: "2099-12-31T00:00:00Z"}
+        body: {customerId: "${runId}", participantId: TPP-001, scopes: [ReadBalances, ReadAccounts], purpose: parity listing, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
       - {id: list, operation: of.consent.list, actor: of_tpp_run_psu, query: {customerId: "${runId}"}, expectStatus: 200}
@@ -408,9 +408,10 @@ scenarios:
     alignmentRow: OF-01
     tags: [validation]
     steps:
-      - {id: unknown-scope, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadEverything], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: unknown-scope, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadEverything], purpose: parity, expiresAt: "${consentExpiry}"}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: expiry-in-past, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2020-01-01T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
-      - {id: no-customer, operation: of.consent.create, actor: of_tpp_psu, body: {participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: expiry-beyond-90-days, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: no-customer, operation: of.consent.create, actor: of_tpp_psu, body: {participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "${consentExpiry}"}, compare: STATUS_ONLY, expectStatus: 500}
 
   - id: OF-CON-05
     title: Revoking without a reason
@@ -420,7 +421,7 @@ scenarios:
       - id: create
         operation: of.consent.create
         actor: of_tpp_psu
-        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity blank reason, expiresAt: "2099-12-31T00:00:00Z"}
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity blank reason, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
       - {id: blank-reason, operation: of.consent.revoke, actor: of_tpp_psu, body: {reason: ""}, compare: STATUS_ONLY, expectStatus: 500}
@@ -439,7 +440,7 @@ scenarios:
     alignmentRow: OF-01
     tags: [authz, dpop-required]
     steps:
-      - {id: bearer, operation: of.consent.create.bearer, actor: of_tpp_psu, headers: {DPoP: "unbound-proof"}, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: bearer, operation: of.consent.create.bearer, actor: of_tpp_psu, headers: {DPoP: "unbound-proof"}, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "${consentExpiry}"}, compare: STATUS_ONLY, expectStatus: 400}
 
   - id: OF-CON-08
     title: Another TPP reads the consent
@@ -449,7 +450,7 @@ scenarios:
       - id: create
         operation: of.consent.create
         actor: of_tpp_psu
-        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity ownership, expiresAt: "2099-12-31T00:00:00Z"}
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity ownership, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
       - {id: other-tpp-reads, operation: of.consent.get, actor: of_tpp_other, compare: STATUS_ONLY, expectStatus: 200}

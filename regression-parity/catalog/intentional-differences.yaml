@@ -627,21 +627,6 @@ differences:
       paths: ["$.Data.ATM[*].Currency"]
       serviceValues: {"$.Data.ATM[*].Currency": ['"AED"']}
 
-  - id: INT-OF-ATM-ABSOLUTE-SELF
-    description: >-
-      Links.Self is an absolute URL in the ATM directory; the monolith's was relative.
-    owner: open finance squad
-    decision: svc-of-atm-directory mapping, section 3 (Caching)
-    approval: {state: proposed}
-    match:
-      operations: [of.atm.list]
-      scenarios: [OF-ATM-01, OF-ATM-02, OF-ATM-05]
-      steps: [OF-ATM-01/all, OF-ATM-02/radius-1km, OF-ATM-02/default-radius, OF-ATM-05/empty]
-      kinds: [VALUE]
-      paths: [$.Links.Self]
-      serviceValues:
-        "$.Links.Self": ['re:"https?://[^/"]+/open-finance/v1/atms(\?[^"]*)?"']
-
   - id: INT-OF-PRODUCTS-AUTHORIZATION-IGNORED
     description: >-
       The public products endpoint ignores the Authorization header, so a malformed value gets 200 where the
@@ -798,6 +783,22 @@ differences:
       kinds: [STATUS]
       monolithStatus: "500"
       serviceStatus: "401"
+
+  - id: INT-OF-CONSENT-MAX-VALIDITY-90D
+    description: >-
+      A consent may be valid for at most 90 days after creation; a later expiresAt is 400 in the consent service.
+      The monolith accepted any future expiry. The other consent scenarios use ${consentExpiry} (30 days ahead),
+      so only this step tests the cap.
+    owner: open finance squad
+    decision: svc-of-consent-authorization mapping (consent 5f8243d, Consent.MAX_VALIDITY)
+    approval: {state: proposed}
+    match:
+      operations: [of.consent.create]
+      scenarios: [OF-CON-04]
+      steps: [OF-CON-04/expiry-beyond-90-days]
+      kinds: [STATUS]
+      monolithStatus: "201"
+      serviceStatus: "400"
 
   - id: INT-OF-CONSENT-TPP-ISOLATION-404
     description: >-

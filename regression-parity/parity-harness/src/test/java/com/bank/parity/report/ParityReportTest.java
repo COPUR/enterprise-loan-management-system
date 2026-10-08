@@ -136,15 +136,18 @@ class ParityReportTest {
         assertThat(report.passed(new ParityReport.Gate(false, false))).isTrue();
         assertThat(report.passed(new ParityReport.Gate(false, true))).isFalse();
         assertThat(report.gateFailures(new ParityReport.Gate(false, true)))
-                .containsExactly("INT-CURRENCY is proposed, not approved (--cutover): used by LN-02");
+                .contains("INT-CURRENCY is proposed, not approved (--cutover): used by LN-02");
     }
 
     @Test
-    void cutoverPassesWhenEveryUsedRuleIsApproved() {
+    void withEveryUsedRuleApprovedCutoverStillFailsOnWhatIsNotCompared() {
         ParityReport report = ParityReport.of(accepted, "r", Map.of(),
                 Map.of("INT-CURRENCY", rule("INT-CURRENCY", IntentionalDifference.Approval.State.APPROVED)));
 
-        assertThat(report.passed(new ParityReport.Gate(false, true))).isTrue();
+        assertThat(report.passed(new ParityReport.Gate(true, false))).isTrue();
+        assertThat(report.gateFailures(new ParityReport.Gate(false, true))).containsExactly(
+                "response-only parity (--cutover): not compared: domain events, stored state after commands, money scale"
+                        + " (ADR-029 section 2.3)");
     }
 
     @Test
@@ -152,7 +155,7 @@ class ParityReportTest {
         ParityReport report = ParityReport.of(accepted, "r", Map.of(), Map.of());
 
         assertThat(report.gateFailures(new ParityReport.Gate(false, true)))
-                .containsExactly("INT-CURRENCY is not in the registry (--cutover): used by LN-02");
+                .contains("INT-CURRENCY is not in the registry (--cutover): used by LN-02");
     }
 
     @Test
