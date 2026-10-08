@@ -11,7 +11,7 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
 |---|---|
 | `parity-harness/` | The runner: plain Java, no Spring, built test-first. CLI `com.bank.parity.cli.ParityCli`. |
 | `monolith-oracle/` | Boots the monolith's loan, customer, payment, risk and compliance code (Spring Boot 3.3). |
-| `open-finance-oracle/` | Boots the monolith's open finance capabilities (atm data, product catalog, banking metadata, account information, corporate treasury, payee verification, consent) on their in-memory adapters (Spring Boot 4.0.7 / Spring Framework 7, like `open-finance-infrastructure`). |
+| `open-finance-oracle/` | Boots the monolith's open finance capabilities (atm data, product catalog, banking metadata, account information, corporate treasury, payee verification, consent, request to pay, recurring payments) on their in-memory adapters (Spring Boot 4.0.7 / Spring Framework 7, like `open-finance-infrastructure`). |
 | `catalog/scenarios/*.yaml` | Scenarios, one file per context. Each one is keyed to a row of `docs/alignment/monolith-to-repo-alignment.csv` in the enterprise-architecture repo. |
 | `catalog/routes/monolith.yaml`, `catalog/routes/services.yaml` | How each neutral operation (`loan.create`, ...) is called on each side: service id, method, path, field renames, defaults such as `currency`. |
 | `catalog/actors.yaml` | Callers (banker, customer, service clients, open finance TPPs...) with realm roles, `sub`, `azp`, and for TPPs `dpop: true` and `scopes`. |
@@ -85,8 +85,10 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 | svc-cus-profile-kyc | CR-01 | CU-01..CU-13 | runnable; CR-02 (migrated customers) not covered |
 | svc-rsk-decisioning | CR-04 | RK-01..RK-12 | runnable |
 | svc-cmp-evidence | CR-08 | CP-01..CP-10 | runnable |
-| seven svc-of-* services | OF-01..OF-07 | `openfinance.yaml` | oracle self-parity only; service runs pending |
-| svc-pay-bulk-orchestration, svc-pay-recurring-mandates, svc-pay-request-to-pay | - | none | not gateable: no scenarios yet (the gate fails on an empty selection) |
+| seven svc-of-* services | OF-01..OF-07 | `openfinance.yaml` | runnable |
+| svc-pay-recurring-mandates | LP-08 | LP-08-S01..S04, D01..D13, U01..U02 (`recurring-mandates.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`), the PSU's consents live there |
+| svc-pay-request-to-pay | LP-10 | LP-10-S01..S04, D01..D10, D13 (`request-to-pay.yaml`) | runnable |
+| svc-pay-bulk-orchestration | - | none | not gateable: no scenarios yet (the gate fails on an empty selection) |
 
 Not compared yet: domain events (no Kafka tap; the oracle has no Kafka) and read-back of state after every
 money-moving command beyond the GET steps in the scenarios. ADR-029 section 2.3 asks for events, so a green

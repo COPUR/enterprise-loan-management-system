@@ -163,3 +163,18 @@ actors:
       clientIdEnv: PARITY_CHANNEL_CLIENT_ID
       clientKeyEnv: PARITY_CHANNEL_PRIVATE_JWK
       scopes: [payments, parity-psu-CUST-12345678]
+  # Recurring mandates (LP-08, open-finance-oracle as monolith-of; svc-pay-recurring-mandates as service). The TPP
+  # calls are of_tpp_client (TPP-001) and of_tpp_other (TPP-002); the service wants aud = svc-pay-recurring-mandates
+  # and takes the TPP from azp. vrp_psu is PSU-001 in a first-party channel (azp fintechbankx-mobile, customer_id
+  # PSU-001): it authorises and withdraws the PSU's consent in svc-of-consent-authorization's /api/v1/consents
+  # (Bearer) and on the monolith's consent path (DPoP, which the monolith demands there). Keycloak mode: the parity
+  # channel client with the extra scope parity-psu-PSU-001, as rtp_channel.
+  vrp_psu:
+    roles: [customer]
+    subject: PSU-001
+    clientId: fintechbankx-mobile
+    dpop: true
+    keycloak:
+      clientIdEnv: PARITY_CHANNEL_CLIENT_ID
+      clientKeyEnv: PARITY_CHANNEL_PRIVATE_JWK
+      scopes: [parity-psu-PSU-001]

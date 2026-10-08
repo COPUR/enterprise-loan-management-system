@@ -94,6 +94,45 @@ class CatalogSelfParityTest {
         }
     }
 
+    /**
+     * Recurring mandates (LP-08, context {@code recurringmandates}): the same proof for the monolith's
+     * RecurringPaymentController, with the PSU's consent set up through the monolith's consent capability. Every
+     * statement of the service's REGRESSION_MAPPING.md the API can show has a scenario (S01..S04, D01..D13), plus the
+     * two later service changes the mapping does not list (U01, U02).
+     */
+    @Test
+    void theRecurringMandatesMonolithMatchesItselfOnEveryScenario() {
+        try (OpenFinanceOracleFixture fixture = new OpenFinanceOracleFixture()) {
+            ConfigurableApplicationContext copy = fixture.startOracle();
+            try {
+                ParityRun.Catalog catalog = ParityRun.Catalog.load(OpenFinanceOracleFixture.CATALOG);
+                HttpTarget left = new HttpTarget("monolith", catalog.monolithRoutes(),
+                        Map.of("monolith-of", fixture.baseUrl), fixture.issuer);
+                HttpTarget right = new HttpTarget("monolith-copy", catalog.monolithRoutes(),
+                        Map.of("monolith-of", OpenFinanceOracleFixture.baseUrl(copy)), fixture.issuer);
+                List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),
+                        "recurringmandates", null);
+
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "vrp-self-parity"))
+                        .run(scenarios, left, right, r -> { });
+                ParityReport.of(results, "vrp-self-parity").write(Path.of("build/self-parity-vrp"));
+
+                assertThat(results).extracting(ScenarioResult::scenarioId).containsExactlyInAnyOrder(
+                        "LP-08-S01", "LP-08-S02", "LP-08-S03", "LP-08-S04", "LP-08-D01", "LP-08-D02", "LP-08-D03",
+                        "LP-08-D04", "LP-08-D05", "LP-08-D06", "LP-08-D07", "LP-08-D08", "LP-08-D09", "LP-08-D10",
+                        "LP-08-D11", "LP-08-D12", "LP-08-D13", "LP-08-U01", "LP-08-U02");
+                assertThat(results).extracting(ScenarioResult::alignmentRow).containsOnly("LP-08");
+                assertThat(results)
+                        .filteredOn(r -> r.verdict() != Verdict.MATCH)
+                        .as("see build/self-parity-vrp/parity-report.md")
+                        .extracting(r -> r.scenarioId() + " " + r.verdict() + " " + r.note())
+                        .isEmpty();
+            } finally {
+                copy.close();
+            }
+        }
+    }
+
     @Test
     void everyRowCoversHappyPathValidationAuthzAndNotFound() {
         List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),

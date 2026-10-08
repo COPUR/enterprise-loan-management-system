@@ -305,3 +305,78 @@ operations:
     headers:
       X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
       x-fapi-financial-id: TPP-001
+  # ---- recurring mandates (LP-08): the same TPP paths on both sides (monolith RecurringPaymentController). The
+  # PSU's consent is set up first through the consent capability: the TPP creates it (of.consent.create) and the
+  # PSU authorises or withdraws it (vrp.psu.*: the monolith's TPP consent path, the service's first-party channel).
+  vrp.mandate.create:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/vrp/payment-consents
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  vrp.mandate.create.bearer:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/vrp/payment-consents
+    authScheme: bearer   # deliberately the wrong scheme
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  vrp.mandate.get:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/vrp/payment-consents/${mandateId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  vrp.mandate.revoke:
+    service: monolith-of
+    method: DELETE
+    path: /open-finance/v1/vrp/payment-consents/${mandateId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  vrp.payment.create:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/vrp/payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  vrp.payment.get:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/vrp/payments/${paymentId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  # a path outside /open-finance/v1/vrp, served by neither side's controller
+  vrp.other-path:
+    service: monolith-of
+    method: GET
+    path: /api/v1/vrp/payment-consents/${mandateId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  vrp.psu.authorize:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/consents/${psuConsentId}/authorize
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  vrp.psu.revoke:
+    service: monolith-of
+    method: PATCH
+    path: /open-finance/v1/consents/${psuConsentId}/revoke
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}

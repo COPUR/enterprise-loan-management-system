@@ -1149,3 +1149,234 @@ differences:
         "LP-10-S04/status-after":
           "$.Data.Status": ["\"Rejected\""]
           "$.Data.PaymentId": ["null"]
+
+  - id: INT-VRP-DPOP-BEARER-401
+    description: >-
+      A Bearer token on the VRP API is refused; DPoP is required (the monolith accepted either scheme).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '401 without a valid DPoP-bound token and proof'; Intentional behaviour changes, DPoP (e608975); platform DPoP contract"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D01"]
+      tags: [authz]
+      steps:
+        - "LP-08-D01/bearer"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "401"
+
+  - id: INT-VRP-DPOP-NO-PROOF-401
+    description: >-
+      A request without a DPoP proof is 401; the monolith failed on the missing header with 500.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Intentional behaviour changes, DPoP ('a missing ... proof is 401') (e608975); platform DPoP contract"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D01"]
+      tags: [authz]
+      steps:
+        - "LP-08-D01/no-proof"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "401"
+
+  - id: INT-VRP-CONSENT-REQUIRED-403
+    description: >-
+      A mandate needs a consent the PSU authorised in consent-authorization-service for this TPP with INITIATEVRP, and a stated PsuId or ExpiryDateTime may not differ from it or extend it (the monolith created an AUTHORISED mandate for any PsuId).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '403 when the consent is missing, not usable, of another TPP, without INITIATEVRP, or when PsuId or a later ExpiryDateTime differ'; Intentional behaviour changes, Mandate authorisation (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D02"]
+      tags: [authz]
+      steps:
+        - "LP-08-D02/unknown-consent"
+        - "LP-08-D02/not-authorised-consent"
+        - "LP-08-D02/other-tpps-consent"
+        - "LP-08-D02/consent-without-initiatevrp"
+        - "LP-08-D02/other-psu-id"
+        - "LP-08-D02/expiry-after-the-consent"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "403"
+
+  - id: INT-VRP-MANDATE-EXISTS-409
+    description: >-
+      A second mandate on one consent is 409 MANDATE_EXISTS (the monolith created another mandate).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '409 MANDATE_EXISTS for a second mandate on one consent' (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D03"]
+      tags: [validation]
+      steps:
+        - "LP-08-D03/second-mandate"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "409"
+
+  - id: INT-VRP-CREATE-400
+    description: >-
+      ExpiryDateTime must be in the future and the limit an ISO 4217 amount with no more decimals than the currency allows (the monolith accepted all three).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '400 if ExpiryDateTime is not in the future, if the amount has more decimals than the currency allows or the currency is unknown'; Intentional behaviour changes, Expiry at creation and Money (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D04"]
+      tags: [validation]
+      steps:
+        - "LP-08-D04/expiry-in-the-past"
+        - "LP-08-D04/more-decimals-than-minor-unit"
+        - "LP-08-D04/not-iso-currency"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-VRP-DEBTOR-ACCOUNT-400
+    description: >-
+      A debtor account outside the consent or not usable is 400 BUSINESS_RULE_VIOLATION (the monolith had no debtor account).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents 'the same 400 BUSINESS_RULE_VIOLATION ... for a debtor account outside the consent, unknown to the accounts API, inactive, ...'; Intentional behaviour changes, Debtor account (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D05"]
+      tags: [validation]
+      steps:
+        - "LP-08-D05/account-outside-the-consent"
+        - "LP-08-D05/inactive-account"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-VRP-DEBTOR-ACCOUNT-REQUIRED-400
+    description: >-
+      Data.DebtorAccount.Identification is required when the consent covers several accounts (400).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents, field changes 'optional Data.DebtorAccount.Identification (must be a consent account; required when the consent has several)' (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D05"]
+      tags: [validation]
+      steps:
+        - "LP-08-D05/no-account-among-several"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-VRP-TPP-FROM-TOKEN-403
+    description: >-
+      The TPP is the token's azp; an x-fapi-financial-id naming another TPP is 403 (the monolith trusted the header).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Intentional behaviour changes, TPP identity 'a different x-fapi-financial-id is 403' (e608975); platform security contract"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D06"]
+      tags: [authz]
+      steps:
+        - "LP-08-D06/header-other-tpp"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "403"
+
+  - id: INT-VRP-ETAG-CURRENT-STATE
+    description: >-
+      If-None-Match is compared with an ETag of the current state, so a revoked mandate answers 200, not the monolith's stale 304.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints GET payment-consents 'If-None-Match 304 is computed from current state, so a revoked mandate no longer returns a stale 304' (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D07"]
+      tags: [etag]
+      steps:
+        - "LP-08-D07/stale-etag"
+      kinds: ["STATUS"]
+      monolithStatus: "304"
+      serviceStatus: "200"
+
+  - id: INT-VRP-PSU-WITHDREW-403
+    description: >-
+      A collection after the PSU withdrew the consent in consent-authorization-service is 403 (the monolith never re-checked).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payments '403 once the PSU withdrew the consent in the consent service'; Intentional behaviour changes, Mandate authorisation (re-checked before every collection) (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D08"]
+      tags: [authz]
+      steps:
+        - "LP-08-D08/collect-after-withdrawal"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "403"
+
+  - id: INT-VRP-COLLECTION-DECIMALS-400
+    description: >-
+      A collection amount with more decimals than the currency allows is 400.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payments '400 for extra decimals'; Intentional behaviour changes, Money (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D09"]
+      tags: [money]
+      steps:
+        - "LP-08-D09/more-decimals-than-minor-unit"
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-VRP-DENY-BY-DEFAULT-403
+    description: >-
+      A path outside /open-finance/v1/vrp is denied (403 when authenticated) instead of the monolith's 404.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints 'any other path: not served, 401 anonymous, 403 authenticated (denyAll)' (e608975); deny-by-default security"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D11"]
+      tags: [authz]
+      steps:
+        - "LP-08-D11/authenticated"
+      kinds: ["STATUS"]
+      monolithStatus: "404"
+      serviceStatus: "403"
+
+  - id: INT-VRP-ERROR-MAPPING-400
+    description: >-
+      A missing required header or an unreadable body is 400 INVALID_REQUEST; the monolith's catch-all answered 500 INTERNAL_ERROR.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints, paragraph 'Missing required headers or a malformed body were 500 INTERNAL_ERROR in the monolith ... now 400 INVALID_REQUEST' (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D12"]
+      tags: [validation]
+      steps:
+        - "LP-08-D12/no-interaction-id"
+        - "LP-08-D12/body-not-an-object"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "400"
+
+  - id: INT-VRP-CURRENCY-UPPER-CASE
+    description: >-
+      Limit.Currency is upper-cased (ISO 4217 code); the monolith echoed the currency as sent. Pinned to AED.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents, field changes 'Limit.Currency upper-cased' (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D04"]
+      kinds: ["VALUE"]
+      paths: ["$.Data.Limit.Currency"]
+      stepValues:
+        "LP-08-D04/lower-case-currency":
+          "$.Data.Limit.Currency": ["\"AED\""]
+
+  - id: INT-VRP-X-OF-CACHE-REMOVED
+    description: >-
+      The X-OF-Cache response header is gone (the cache is internal).
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Intentional behaviour changes, Response headers 'X-OF-Cache: HIT/MISS removed' (e608975)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-08-D13"]
+      steps:
+        - "LP-08-D13/read"
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$headers.X-OF-Cache"]

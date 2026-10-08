@@ -1,0 +1,487 @@
+# Recurring mandates, alignment row LP-08: the monolith's open-finance-context recurringpayments capability
+# (RecurringPaymentController, served by regression-parity/open-finance-oracle, base URL key monolith-of) against
+# svc-pay-recurring-mandates. Source: the service's docs/migration/REGRESSION_MAPPING.md at e608975 (PR #13 head),
+# status Proposed. The mapping numbers nothing, so the scenarios name its rows: "Endpoints" (one row per endpoint:
+# field changes and status code changes), the paragraph under it (500 to 400/405/415, firewall, htu) and
+# "Intentional behaviour changes" (one row per area). S01..S04 are the behaviour both sides must share; D01..D14
+# each show one mapping statement; U01..U02 show changes the service made after the mapping (commits f333741,
+# e6426fc) that the mapping does not list, so without a rule they stay regressions.
+#
+# Monolith facts (all observed with the oracle; RecurringPaymentsOracleTest):
+# - The TPP is x-fapi-financial-id (UNKNOWN_TPP when absent); Authorization must start with Bearer or DPoP and a
+#   DPoP header must be present (never parsed). The oracle adds a signed-token check (401 without a valid token).
+# - Any PsuId gets an AUTHORISED mandate CONS-VRP-<uuid>; ExpiryDateTime is required but not checked; the limit is
+#   any BigDecimal (shown at scale 2, HALF_UP) in any currency string, echoed as sent.
+# - Unknown mandate: GET 404 with no body, DELETE and collections 404 NOT_FOUND "Consent not found"; another TPP's
+#   mandate or payment: 403 FORBIDDEN "Consent participant mismatch"; unknown payment: GET 404 with no body.
+# - Collections check the mandate (owner, revoked, expiry, currency) before the idempotency replay, so a replay
+#   after a revoke is 403 "Consent Revoked". GET answers 304 from an ETag cache that a revoke does not refresh.
+# - Missing headers and unreadable bodies are caught by its Exception handler: 500 INTERNAL_ERROR.
+#
+# Every request carries the service's adjusted shape (mapping, Endpoints, POST payment-consents: "Data.ConsentId
+# required"): before each mandate the TPP creates a consent with INITIATEVRP for PSU-001 (svc-of-consent-
+# authorization on the service side, the monolith's consent capability on the other; status-only, OF-01 compares
+# those bodies) and the PSU authorises it selecting ACC-AED-ACTIVE. The monolith ignores Data.ConsentId and
+# DebtorAccount. The service's mandate id is that consent id; on the services side the captured psuConsentId and
+# mandateId hold the same value and are compared as ${mandateId}. Tokens are DPoP-bound with real proofs.
+# Service environment: ACCOUNTS_ADAPTER=in-memory (ACC-AED-ACTIVE usable, ACC-AED-BLOCKED inactive; no accounts
+# API exists yet, see the service's AccountsServiceHttpAdapter), CONSENT_SERVICE_BASE_URL = consent-auth.
+# Not observable here: 503 when consent-auth or the accounts API is down, 409 CONCURRENT_UPDATE, persistence,
+# locks, events, the htu built from X-Forwarded-*, DPoP jti replay and wrong ath (the harness signs a fresh,
+# correct proof), 405/415 (the harness always sends JSON with the route's method), INITIATEVRP re-checked per
+# collection (consent-auth cannot narrow a consent's scopes after it was authorised, so no API path changes them
+# between creation and a collection).
+context: recurringmandates
+scenarios:
+
+  # ---------------------------------------------------------------- behaviour both sides share
+  - id: LP-08-S01
+    title: "Create a mandate under the PSU-authorised consent, read it, 304 with the ETag"
+    alignmentRow: LP-08
+    tags: [happy-path, etag]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: read, operation: vrp.mandate.get, actor: of_tpp_client, capture: {etag: "header:ETag"}, expectStatus: 200}
+      - {id: not-modified, operation: vrp.mandate.get, actor: of_tpp_client, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
+
+  - id: LP-08-S02
+    title: "Revoke, revoke again, read the revoked mandate; a collection is refused"
+    alignmentRow: LP-08
+    tags: [happy-path]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
+      - {id: revoke-again, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
+      - {id: read-revoked, operation: vrp.mandate.get, actor: of_tpp_client, ignore: [$.Data.RevokedAt], expectStatus: 200}
+      - {id: collect-after-revoke, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 403}
+
+  - id: LP-08-S03
+    title: "Collect, read the payment, replay, idempotency conflict, limit and currency checks"
+    alignmentRow: LP-08
+    tags: [happy-path, validation, money]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - id: collect
+        operation: vrp.payment.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}
+        capture: {paymentId: $.Data.PaymentId}
+        ignore: [$.Data.CreationDateTime]
+        expectStatus: 201
+      - {id: read-payment, operation: vrp.payment.get, actor: of_tpp_client, ignore: [$.Data.CreationDateTime], expectStatus: 200}
+      - {id: replay, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, ignore: [$.Data.CreationDateTime], expectStatus: 201}
+      - {id: same-key-other-amount, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "26.00", Currency: AED}}}, expectStatus: 409}
+      - {id: over-the-limit, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "480.00", Currency: AED}}}, expectStatus: 400}
+      - {id: other-currency, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: USD}}}, expectStatus: 400}
+
+  - id: LP-08-S04
+    title: "Whole amounts: the limit and the payment are shown at the currency scale"
+    alignmentRow: LP-08
+    tags: [happy-path, money]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - id: collect
+        operation: vrp.payment.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25", Currency: AED}}}
+        capture: {paymentId: $.Data.PaymentId}
+        ignore: [$.Data.CreationDateTime]
+        expectStatus: 201
+      - {id: read-payment, operation: vrp.payment.get, actor: of_tpp_client, ignore: [$.Data.CreationDateTime], expectStatus: 200}
+
+  # ---------------------------------------------------------------- mapping statements, one scenario each
+  - id: LP-08-D01
+    title: "No valid DPoP-bound token and proof (Endpoints, every row: 401; Intentional changes, DPoP)"
+    alignmentRow: LP-08
+    tags: [authz]
+    steps:
+      - {id: no-token, operation: vrp.mandate.create, actor: anonymous, headers: {DPoP: proof-not-a-jwt}, body: {Data: {ConsentId: "CONS-DOES-NOT-EXIST", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 401}
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: bearer, operation: vrp.mandate.create.bearer, actor: of_tpp_client, headers: {DPoP: proof-not-a-jwt}, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: no-proof, operation: vrp.mandate.get, actor: of_tpp_client, headers: {DPoP: ""}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: LP-08-D02
+    title: "The mandate needs a consent the PSU authorised for this TPP with INITIATEVRP (Endpoints, POST payment-consents: 403)"
+    alignmentRow: LP-08
+    tags: [authz]
+    steps:
+      - {id: unknown-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "CONS-DOES-NOT-EXIST", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: consent-pending
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity pending, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: not-authorised-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: consent-of-other-tpp
+        operation: of.consent.create
+        actor: of_tpp_other
+        body: {customerId: PSU-001, participantId: TPP-002, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity other tpp, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes-other-tpp, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: other-tpps-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: consent-without-vrp
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity no vrp, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes-without-vrp, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: consent-without-initiatevrp, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mismatch, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: other-psu-id, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-002, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: expiry-after-the-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "2099-01-01T00:00:00Z"}}, compare: STATUS_ONLY, expectStatus: 201}
+
+  - id: LP-08-D03
+    title: "A second mandate on one consent (Endpoints, POST payment-consents: 409 MANDATE_EXISTS)"
+    alignmentRow: LP-08
+    tags: [validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: second-mandate, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+
+  - id: LP-08-D04
+    title: "Expiry, amount scale and currency at creation (Endpoints, POST payment-consents: 400; field change Limit.Currency upper-cased)"
+    alignmentRow: LP-08
+    tags: [validation, money]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: expiry-in-the-past, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "2020-01-01T00:00:00Z"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: more-decimals-than-minor-unit, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.001", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: not-iso-currency, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: XYZ}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: lower-case-currency
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: aed}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+
+  - id: LP-08-D05
+    title: "Debtor account outside the consent, inactive, or not chosen among several (Endpoints, POST payment-consents)"
+    alignmentRow: LP-08
+    tags: [validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE, ACC-AED-BLOCKED], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE, ACC-AED-BLOCKED]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: account-outside-the-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}", DebtorAccount: {Identification: ACC-AED-OTHER}}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: inactive-account, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}", DebtorAccount: {Identification: ACC-AED-BLOCKED}}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: no-account-among-several, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: usable-account
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}", DebtorAccount: {Identification: ACC-AED-ACTIVE}}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+
+  - id: LP-08-D06
+    title: "x-fapi-financial-id names another TPP than the token (Intentional changes, TPP identity)"
+    alignmentRow: LP-08
+    tags: [authz]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: header-other-tpp, operation: vrp.mandate.create, actor: of_tpp_client, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+
+  - id: LP-08-D07
+    title: "If-None-Match after a revoke (Endpoints, GET payment-consents: 304 from current state)"
+    alignmentRow: LP-08
+    tags: [etag]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: read, operation: vrp.mandate.get, actor: of_tpp_client, capture: {etag: "header:ETag"}, expectStatus: 200}
+      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
+      - {id: stale-etag, operation: vrp.mandate.get, actor: of_tpp_client, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
+
+  - id: LP-08-D08
+    title: "The PSU withdraws the consent before a collection (Endpoints, POST payments: 403)"
+    alignmentRow: LP-08
+    tags: [authz]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - id: collect
+        operation: vrp.payment.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}
+        capture: {paymentId: $.Data.PaymentId}
+        ignore: [$.Data.CreationDateTime]
+        expectStatus: 201
+      - {id: psu-withdraws, operation: vrp.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: collect-after-withdrawal, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: replay-after-withdrawal, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, ignore: [$.Data.CreationDateTime], expectStatus: 201}
+
+  - id: LP-08-D09
+    title: "A collection with more decimals than the currency allows (Endpoints, POST payments: 400)"
+    alignmentRow: LP-08
+    tags: [validation, money]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: more-decimals-than-minor-unit, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "10.001", Currency: AED}}}, compare: STATUS_ONLY, expectStatus: 201}
+
+  - id: LP-08-D10
+    title: "Unknown and other TPPs' mandates and payments (Endpoints, GET and DELETE payment-consents, GET payments)"
+    alignmentRow: LP-08
+    tags: [authz, not-found]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - id: collect
+        operation: vrp.payment.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}
+        capture: {paymentId: $.Data.PaymentId}
+        ignore: [$.Data.CreationDateTime]
+        expectStatus: 201
+      - {id: other-tpp-reads-mandate, operation: vrp.mandate.get, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
+      - {id: other-tpp-revokes-mandate, operation: vrp.mandate.revoke, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, query: {reason: not mine}, expectStatus: 403}
+      - {id: other-tpp-reads-payment, operation: vrp.payment.get, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
+      - {id: unknown-mandate-read, operation: vrp.mandate.get, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, expectStatus: 404}
+      - {id: unknown-mandate-revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, query: {reason: unknown}, expectStatus: 404}
+      - {id: unknown-payment-read, operation: vrp.payment.get, actor: of_tpp_client, pathParams: {paymentId: PAY-VRP-unknown}, expectStatus: 404}
+
+  - id: LP-08-D11
+    title: "A path outside the VRP API (Endpoints, any other path: 401 anonymous, 403 authenticated)"
+    alignmentRow: LP-08
+    tags: [authz, not-found]
+    steps:
+      - {id: anonymous, operation: vrp.other-path, actor: anonymous, pathParams: {mandateId: CONS-VRP-unknown}, compare: STATUS_ONLY, expectStatus: 401}
+      - {id: authenticated, operation: vrp.other-path, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, compare: STATUS_ONLY, expectStatus: 404}
+
+  - id: LP-08-D12
+    title: "Missing header, unreadable body (Endpoints, paragraph: 500 becomes 400)"
+    alignmentRow: LP-08
+    tags: [validation]
+    steps:
+      - {id: no-interaction-id, operation: vrp.mandate.get, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, headers: {X-FAPI-Interaction-ID: ""}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: body-not-an-object, operation: vrp.mandate.create, actor: of_tpp_client, body: "not a mandate", compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: LP-08-D13
+    title: "The X-OF-Cache response header (Intentional changes, Response headers: removed)"
+    alignmentRow: LP-08
+    tags: [happy-path]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: read, operation: vrp.mandate.get, actor: of_tpp_client, compareHeaders: [X-OF-Cache], expectStatus: 200}
+
+  # ---------------------------------------------------------------- service changes the mapping does not list
+  - id: LP-08-U01
+    title: "A collection replayed after the TPP revoked the mandate (commit f333741: replay before the consent checks)"
+    alignmentRow: LP-08
+    tags: [validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - id: collect
+        operation: vrp.payment.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}
+        capture: {paymentId: $.Data.PaymentId}
+        ignore: [$.Data.CreationDateTime]
+        expectStatus: 201
+      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
+      - {id: replay-after-revoke, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, ignore: [$.Data.CreationDateTime], expectStatus: 403}
+
+  - id: LP-08-U02
+    title: "Collections on an unknown or another TPP's mandate (commit e6426fc: one 403 on collections too)"
+    alignmentRow: LP-08
+    tags: [authz, not-found]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEVRP], accountIds: [ACC-AED-ACTIVE], purpose: parity mandate, expiresAt: "${consentExpiry}"}
+        capture: {psuConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: mandate
+        operation: vrp.mandate.create
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
+        capture: {mandateId: $.Data.ConsentId}
+        expectStatus: 201
+      - {id: unknown-mandate-collect, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "CONS-VRP-unknown", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 404}
+      - {id: other-tpp-collects, operation: vrp.payment.create, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 403}
