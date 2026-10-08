@@ -366,8 +366,8 @@ differences:
       stepValues:
         "LN-01/create": {"$.outstandingBalance": ["10691.12"]}
         "LN-01/get": {"$.outstandingBalance": ["10691.12"]}
-        "LN-02/create": {"$.outstandingBalance": ["10691.7"]}
-        "LN-04/boundary-accepted": {"$.outstandingBalance": ["21001.6"]}
+        "LN-02/create": {"$.outstandingBalance": ["10691.70"]}
+        "LN-04/boundary-accepted": {"$.outstandingBalance": ["21001.60"]}
         "LN-05/within-available": {"$.outstandingBalance": ["5345.55"]}
         "LN-06/create": {"$.outstandingBalance": ["10691.12"]}
         "LN-06/approve": {"$.outstandingBalance": ["10691.12"]}
@@ -394,14 +394,14 @@ differences:
         "LN-12/approve": {"$.outstandingBalance": ["10691.12"]}
         "LN-12/disburse": {"$.outstandingBalance": ["10691.12"]}
         "LN-12/get": {"$.outstandingBalance": ["10691.12"]}
-        "LN-13/create": {"$.outstandingBalance": ["2071.1"]}
-        "LN-13/approve": {"$.outstandingBalance": ["2071.1"]}
+        "LN-13/create": {"$.outstandingBalance": ["2071.10"]}
+        "LN-13/approve": {"$.outstandingBalance": ["2071.10"]}
         "LN-14/create": {"$.outstandingBalance": ["10691.12"]}
         "LN-14/approve": {"$.outstandingBalance": ["10691.12"]}
         "LN-14/disburse": {"$.outstandingBalance": ["10691.12"]}
-        "LN-15/create": {"$.outstandingBalance": ["2071.1"]}
-        "LN-16/create": {"$.outstandingBalance": ["2071.1"]}
-        "LN-18/create": {"$.outstandingBalance": ["32073.3"]}
+        "LN-15/create": {"$.outstandingBalance": ["2071.10"]}
+        "LN-16/create": {"$.outstandingBalance": ["2071.10"]}
+        "LN-18/create": {"$.outstandingBalance": ["32073.30"]}
 
   - id: INT-LOAN-PRINCIPAL-PAYOFF
     description: >-

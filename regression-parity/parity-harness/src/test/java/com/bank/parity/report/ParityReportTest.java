@@ -146,7 +146,7 @@ class ParityReportTest {
 
         assertThat(report.passed(new ParityReport.Gate(true, false))).isTrue();
         assertThat(report.gateFailures(new ParityReport.Gate(false, true))).containsExactly(
-                "response-only parity (--cutover): not compared: domain events, stored state after commands, money scale"
+                "response-only parity (--cutover): not compared: domain events, stored state after commands"
                         + " (ADR-029 section 2.3)");
     }
 

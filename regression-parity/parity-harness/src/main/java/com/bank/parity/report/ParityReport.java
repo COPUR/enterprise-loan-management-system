@@ -38,7 +38,7 @@ public final class ParityReport {
     public static final String SCOPE = "response-only";
 
     /** What ADR-029 section 2.3 asks for and no run compares yet; a cut-over run fails while this is not empty. */
-    public static final List<String> NOT_COMPARED = List.of("domain events", "stored state after commands", "money scale");
+    public static final List<String> NOT_COMPARED = List.of("domain events", "stored state after commands");
 
     /**
      * What the gate demands. {@code requireAll}: every selected scenario must run. {@code cutover}: also every

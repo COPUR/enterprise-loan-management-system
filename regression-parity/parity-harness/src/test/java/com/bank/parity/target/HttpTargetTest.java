@@ -252,4 +252,12 @@ class HttpTargetTest {
         assertThat(lastAuth.get()).isEqualTo("DPoP tok-tpp");
         assertThat(proofs).isEmpty();
     }
+
+    @Test
+    void responsesKeepTheScaleAndPrecisionOfDecimals() {
+        com.fasterxml.jackson.databind.JsonNode body = HttpTarget.parse("{\"a\":100.10,\"b\":12345678901234567.89}");
+
+        assertThat(body.get("a").toString()).isEqualTo("100.10");
+        assertThat(body.get("b").toString()).isEqualTo("12345678901234567.89");
+    }
 }

@@ -32,13 +32,24 @@ class JsonNormalizerTest {
     }
 
     @Test
-    void canonicalisesNumbersSoScaleDoesNotMatter() throws Exception {
+    void moneyIsComparedExactlyIncludingScale() throws Exception {
         JsonNormalizer normalizer = new JsonNormalizer(List.of(), Map.of());
 
-        JsonNode a = normalizer.normalize(json("{\"amount\":100.00,\"rate\":0.050}"));
-        JsonNode b = normalizer.normalize(json("{\"amount\":100,\"rate\":0.05}"));
+        JsonNode twoDecimals = normalizer.normalize(decimals("{\"amount\":100.00}"));
+        JsonNode sameAgain = normalizer.normalize(decimals("{\"amount\":100.00}"));
+        JsonNode integer = normalizer.normalize(decimals("{\"amount\":100}"));
+        JsonNode oneDecimal = normalizer.normalize(decimals("{\"amount\":100.0}"));
 
-        assertThat(a).isEqualTo(b);
+        assertThat(twoDecimals.toString()).isEqualTo(sameAgain.toString()).isEqualTo("{\"amount\":100.00}");
+        assertThat(integer.toString()).isEqualTo("{\"amount\":100}");
+        assertThat(oneDecimal.toString()).isEqualTo("{\"amount\":100.0}");
+    }
+
+    private static JsonNode decimals(String raw) throws Exception {
+        return com.fasterxml.jackson.databind.json.JsonMapper.builder()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .disable(com.fasterxml.jackson.databind.cfg.JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
+                .build().readTree(raw);
     }
 
     @Test

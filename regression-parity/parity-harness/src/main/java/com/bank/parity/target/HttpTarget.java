@@ -30,7 +30,11 @@ import java.util.TreeMap;
 /** Plays operations over HTTP using a route table, base URLs per service and a token provider. */
 public final class HttpTarget implements Target {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    // decimals as BigDecimal: money keeps its exact value and scale (ADR-029 section 2.3)
+    private static final ObjectMapper MAPPER = com.fasterxml.jackson.databind.json.JsonMapper.builder()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .disable(com.fasterxml.jackson.databind.cfg.JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
+            .build();
 
     private final String name;
     private final RouteTable routes;
@@ -147,7 +151,7 @@ public final class HttpTarget implements Target {
         return out.toString();
     }
 
-    private static JsonNode parse(String raw) {
+    static JsonNode parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }

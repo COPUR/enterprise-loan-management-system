@@ -96,4 +96,18 @@ class ResponseComparatorTest {
         assertThat(comparator.compare(400, json("{}"), 500, json("{}"), CompareMode.STATUS_CLASS))
                 .extracting(Difference::kind).containsExactly(DifferenceKind.STATUS);
     }
+
+    @Test
+    void aDifferentScaleIsAValueDifference() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper exact = com.fasterxml.jackson.databind.json.JsonMapper.builder()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .disable(com.fasterxml.jackson.databind.cfg.JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).build();
+
+        List<Difference> diffs = comparator.compare(
+                200, exact.readTree("{\"amount\":100.00,\"fee\":2.50}"),
+                200, exact.readTree("{\"amount\":100.0,\"fee\":2.50}"),
+                CompareMode.STATUS_AND_BODY);
+
+        assertThat(diffs).containsExactly(new Difference("$.amount", DifferenceKind.VALUE, "100.00", "100.0"));
+    }
 }

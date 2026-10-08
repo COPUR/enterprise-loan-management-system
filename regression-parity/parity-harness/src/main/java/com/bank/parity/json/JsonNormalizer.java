@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Makes two responses comparable: drops volatile paths, gives numbers one canonical form
- * (value-exact, scale-free, so 100.00 == 100 but 100.01 != 100), and replaces values captured
+ * Makes two responses comparable: drops volatile paths, keeps numbers exact including their scale
+ * (ADR-029 section 2.3: 100.00, 100.0 and 100 all differ), and replaces values captured
  * earlier in the scenario (generated ids) with their symbolic {@code ${name}}.
  */
 public final class JsonNormalizer {
@@ -105,7 +105,7 @@ public final class JsonNormalizer {
             if (symbolic != null) {
                 return NODES.textNode(symbolic);
             }
-            return NODES.numberNode(node.decimalValue().stripTrailingZeros());
+            return node.isIntegralNumber() ? NODES.numberNode(node.bigIntegerValue()) : com.fasterxml.jackson.databind.node.DecimalNode.valueOf(node.decimalValue());
         }
         if (node.isTextual()) {
             return NODES.textNode(substitute(node.asText()));

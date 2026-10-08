@@ -86,10 +86,10 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 Not compared yet: domain events (no Kafka tap; the oracle has no Kafka) and read-back of state after every
 money-moving command beyond the GET steps in the scenarios. ADR-029 section 2.3 asks for events, so a green
 run today is **response-only parity**: matrix labels should say so, and no slice that emits events can cut
-over on it. Both are cut-over preconditions still to build. Money scale is not compared yet either (the
-normalizer compares 100.00 and 100 by value). The report lists all three under `notCompared`, and a `--cutover`
+over on it. Both are cut-over preconditions still to build. The report lists both under `notCompared`, and a `--cutover`
 run fails while that list is not empty, so only a full run can be cut-over evidence (governance ruling,
-2026-10-08).
+2026-10-08). Numbers are compared exactly, scale included: responses are parsed as BigDecimal without
+stripping zeros, so 100.00, 100.0 and 100 all differ (ADR-029 section 2.3).
 
 ## Running it
 

@@ -77,7 +77,8 @@ public final class ResponseComparator {
             for (int i = 0; i < n; i++) {
                 diff(path + "[" + i + "]", m.get(i), s.get(i), out);
             }
-        } else if (!m.equals(s)) {
+        } else if (!m.equals(s) || (m.isNumber() && !m.toString().equals(s.toString()))) {
+            // numbers compare exactly, scale included (Jackson's DecimalNode.equals ignores scale)
             out.add(new Difference(path, DifferenceKind.VALUE, m.toString(), s.toString()));
         }
     }
