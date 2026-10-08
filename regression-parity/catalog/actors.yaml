@@ -1,0 +1,49 @@
+# Callers. Realm roles are the lowercase Keycloak realm roles (PLATFORM_CONTRACT.md, Identity).
+# clientId becomes azp; for Keycloak runs it is the client used to get the token.
+actors:
+  banker:
+    roles: [banker]
+    subject: parity-banker
+    clientId: fintechbankx-web
+  admin:
+    roles: [admin]
+    subject: parity-admin
+    clientId: fintechbankx-web
+  loan_officer:
+    roles: [loan_officer]
+    subject: parity-loan-officer
+    clientId: fintechbankx-web
+  compliance_officer:
+    roles: [compliance_officer]
+    subject: parity-compliance-officer
+    clientId: fintechbankx-web
+  auditor:
+    roles: [auditor]
+    subject: parity-auditor
+    clientId: fintechbankx-web
+  # Seed customer known to the monolith's loan credit and payment mocks
+  customer:
+    roles: [customer]
+    subject: CUST-12345678
+    clientId: fintechbankx-mobile
+  # A customer acting on someone else's resource
+  other_customer:
+    roles: [customer]
+    subject: CUST-99999999
+    clientId: fintechbankx-mobile
+  # The customer created earlier in the scenario (sub = captured customerId)
+  customer_owner:
+    roles: [customer]
+    subjectVariable: customerId
+    clientId: fintechbankx-mobile
+  # Service clients (client credentials, realm role service)
+  svc_loan:
+    roles: [service]
+    subject: service-account-svc-ln-loan-lifecycle
+    clientId: svc-ln-loan-lifecycle
+  svc_payment:
+    roles: [service]
+    subject: service-account-svc-pay-initiation-settlement
+    clientId: svc-pay-initiation-settlement
+  anonymous:
+    anonymous: true

@@ -94,4 +94,23 @@ class DifferenceClassifierTest {
                 new Difference("$.installments[0].amount", DifferenceKind.VALUE, "1", "2")).verdict())
                 .isEqualTo(Verdict.REGRESSION);
     }
+
+    @Test
+    void documentationOnlyRuleWithoutMatchNeverMatches() {
+        DifferenceClassifier c = new DifferenceClassifier(List.of(
+                new IntentionalDifference("INT-DOC", "not observable over the API", null)));
+
+        assertThat(c.classify(new DifferenceContext("LN-01", Set.of(), "loan.get"),
+                new Difference("$.status", DifferenceKind.VALUE, "1", "2")).verdict()).isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void loadsTheRegistryFromYaml() {
+        DifferenceClassifier c = DifferenceClassifier.load(java.nio.file.Path.of("src/test/resources/intentional-fixture.yaml"));
+
+        assertThat(c.rules()).extracting(IntentionalDifference::id).containsExactly("INT-CURRENCY", "INT-DOC");
+        assertThat(c.classify(new DifferenceContext("LN-01", Set.of(), "loan.create"),
+                new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"USD\"")).ruleId())
+                .isEqualTo("INT-CURRENCY");
+    }
 }

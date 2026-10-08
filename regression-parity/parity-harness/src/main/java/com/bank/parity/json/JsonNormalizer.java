@@ -20,11 +20,23 @@ public final class JsonNormalizer {
 
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
+    private static final String PRESENT = "<present>";
+
     private final List<PathPattern> ignored;
+    private final List<PathPattern> masked;
     private final List<Map.Entry<String, String>> captured;
 
     public JsonNormalizer(List<String> ignoredPaths, Map<String, String> capturedValues) {
+        this(ignoredPaths, List.of(), capturedValues);
+    }
+
+    /**
+     * @param maskedPaths values that legitimately differ per run (generated ids, timestamps) but whose
+     *                    presence matters: any non-null value becomes {@code <present>}
+     */
+    public JsonNormalizer(List<String> ignoredPaths, List<String> maskedPaths, Map<String, String> capturedValues) {
         this.ignored = PathPattern.all(ignoredPaths);
+        this.masked = PathPattern.all(maskedPaths);
         List<Map.Entry<String, String>> entries = new ArrayList<>();
         capturedValues.forEach((name, value) -> {
             if (value != null && !value.isEmpty()) {
@@ -44,6 +56,9 @@ public final class JsonNormalizer {
     }
 
     private JsonNode normalize(JsonNode node, String path) {
+        if (!node.isNull() && matchesAny(masked, path)) {
+            return NODES.textNode(PRESENT);
+        }
         if (node.isObject()) {
             ObjectNode out = NODES.objectNode();
             Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
@@ -80,7 +95,11 @@ public final class JsonNormalizer {
     }
 
     private boolean isIgnored(String path) {
-        for (PathPattern p : ignored) {
+        return matchesAny(ignored, path);
+    }
+
+    private static boolean matchesAny(List<PathPattern> patterns, String path) {
+        for (PathPattern p : patterns) {
             if (p.matches(path)) {
                 return true;
             }

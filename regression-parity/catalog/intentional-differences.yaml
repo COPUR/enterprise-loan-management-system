@@ -1,0 +1,133 @@
+# Accepted behaviour changes between the monolith and the extracted services (ADR-029: every difference
+# must be listed here or the parity run fails). A rule without `match` documents a change that a
+# black-box API run cannot observe; it never accepts anything.
+#
+# match fields (all optional, empty = any): operations (globs), tags (any of), scenarios (globs),
+# kinds (STATUS, VALUE, TYPE, MISSING_IN_SERVICE, ADDED_IN_SERVICE), paths (JSON path globs),
+# monolithStatus / serviceStatus ("403" or "4xx", for STATUS differences).
+differences:
+  - id: INT-CURRENCY
+    description: >-
+      Currency is explicit in the services. The monolith keeps it inside Money only (no currency column,
+      falls back to USD), so responses gain a currency field. Source: project decision 2026-10-08,
+      alignment rows LP-02 and CR-02.
+    match:
+      operations: [loan.*, customer.*, compliance.*]
+      kinds: [ADDED_IN_SERVICE]
+      paths: [$.currency]
+
+  - id: INT-ERROR-MAPPING
+    description: >-
+      Domain errors that crash the monolith with 500 (no exception handler is compiled into it:
+      shared-infrastructure builds no sources) are mapped to 4xx by the services, as the published
+      OpenAPI already promised (404 not found, 409 state conflict, 422 business rule, 400 invalid input).
+    match:
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "4xx"
+
+  - id: INT-OWNERSHIP
+    description: >-
+      Ownership checks were added: a customer may only act on their own customer, loan and payment
+      records. The monolith's plain controllers check roles only.
+    match:
+      tags: [ownership]
+      kinds: [STATUS]
+      monolithStatus: "2xx"
+      serviceStatus: "4xx"
+
+  - id: INT-SERVICE-CREDIT-CALLS
+    description: >-
+      Other services move customer credit with a service token (realm role service, azp allow-listed) through
+      the credit-position API instead of reading full customer records. The monolith allowed BANKER and
+      ADMIN only.
+    match:
+      tags: [service-caller]
+      operations: [customer.reserveCredit, customer.releaseCredit]
+      kinds: [STATUS]
+      monolithStatus: "403"
+      serviceStatus: "2xx"
+
+  - id: INT-AUTHZ-RISK-COMPLIANCE
+    description: >-
+      Risk and compliance endpoints now require roles (risk: banker, admin or an allow-listed service;
+      compliance: service, compliance_officer, admin, plus auditor for reads). The monolith declared none,
+      so any authenticated caller was served.
+    match:
+      tags: [authz]
+      operations: [risk.*, compliance.*]
+      kinds: [STATUS]
+      monolithStatus: "2xx"
+      serviceStatus: "403"
+
+  - id: INT-REPLAY-CONFLICT
+    description: >-
+      Re-submitting a risk assessment or compliance screening for an existing transactionId with different
+      facts is rejected with 409. The monolith silently returned the stored result. Source: Customer, risk
+      and compliance pillar (default "reject", 2026-10-08).
+    match:
+      tags: [replay-different-input]
+      operations: [risk.assess, compliance.screen]
+      kinds: [STATUS]
+      monolithStatus: "201"
+      serviceStatus: "409"
+
+  - id: INT-RISK-STRICT-VALIDATION
+    description: >-
+      Risk validates its input (upper-case ISO currency, amount scale and size, transactionId length).
+      The monolith accepted any non-blank currency.
+    match:
+      tags: [strict-validation]
+      operations: [risk.assess]
+      kinds: [STATUS]
+      monolithStatus: "201"
+      serviceStatus: "400"
+
+  - id: INT-LOAN-DISBURSE-GUARD
+    description: >-
+      Disbursing a loan that is not approved no longer reserves customer credit first. In the monolith
+      reserveCredit runs before the state check and its result is ignored, so a failed disburse leaks
+      credit and later loans are refused (LoanManagementService.java:104-106).
+    match:
+      tags: [credit-leak]
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "2xx"
+
+  - id: INT-AUDIENCE
+    description: >-
+      Services reject tokens whose aud does not contain their own service id (platform contract
+      addendum). The parity runs mint correct audiences, so this is not exercised black-box.
+
+  - id: INT-INFLIGHT-REPAYMENTS
+    description: >-
+      Repayments already in flight at cut-over finish in the monolith (project default 2026-10-08);
+      a migration concern, not API behaviour.
+
+  - id: INT-COMPLIANCE-ATTESTED
+    description: >-
+      Compliance screenings state that the facts were caller-attested (attestation CALLER_ATTESTED),
+      because payments supplies the sanctions, KYC and PEP flags. Source: svc-cmp-evidence mapping.
+    match:
+      operations: [compliance.*]
+      kinds: [ADDED_IN_SERVICE]
+      paths: [$.attestation]
+
+  - id: INT-PAYMENT-LOAN-LINK
+    description: >-
+      Payments carry the loan they repay (loanId, null for other payment types); loan repayments run
+      through payments instead of POST /loans/{id}/payments. Source: svc-pay-initiation-settlement mapping.
+    match:
+      operations: [payment.*]
+      kinds: [ADDED_IN_SERVICE]
+      paths: [$.loanId]
+
+  - id: INT-PAYMENT-SCREENING-DELEGATED
+    description: >-
+      Fraud and compliance decisions moved to svc-rsk-decisioning and svc-cmp-evidence. The monolith's
+      in-process payment rules (round-amount and night-time fraud scoring, KYC above 3000, EDD above
+      50000) no longer apply. Source: svc-pay-initiation-settlement mapping, change 5.
+    match:
+      tags: [screening-rules]
+      operations: [payment.create]
+      kinds: [STATUS]

@@ -103,6 +103,7 @@ include 'masrufi-framework'
 
 // Regression parity suite: monolith (oracle) vs extracted fintechbankx services
 include 'regression-parity:parity-harness'
+include 'regression-parity:monolith-oracle'
 
 // Plugin compatibility test module
 include 'test-plugin-compatibility'

@@ -2,6 +2,7 @@ package com.bank.parity.scenario;
 
 import com.bank.parity.compare.CompareMode;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
@@ -34,7 +35,9 @@ public final class ScenarioCatalog {
                      Map<String, String> capture, CompareMode compare, List<String> ignore, Integer expectStatus) {
     }
 
-    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
+    // money must survive parsing exactly: 10000.555 stays a decimal, never a double
+    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory())
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
     private ScenarioCatalog() {
     }

@@ -1,0 +1,18 @@
+# Never compared: wall-clock timestamps and hypermedia.
+ignore:
+  - $.**.createdAt
+  - $.**.lastModifiedAt
+  - $.**.updatedAt
+  - $.**.timestamp
+  - $.**._links
+  - $.**.interactionId
+  - $.**.path
+# Compared for presence only (null vs set): generated ids and event times.
+mask:
+  - $.loanId
+  - $.paymentId
+  - $.assessmentId
+  - $.screeningId
+  - $.assessedAt
+  - $.checkedAt
+  - $.completedAt

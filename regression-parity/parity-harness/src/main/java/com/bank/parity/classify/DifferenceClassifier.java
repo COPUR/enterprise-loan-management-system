@@ -40,7 +40,7 @@ public final class DifferenceClassifier {
 
     public Classified classify(DifferenceContext ctx, Difference diff) {
         for (IntentionalDifference rule : rules) {
-            if (applies(rule.match(), ctx, diff)) {
+            if (rule.match() != null && applies(rule.match(), ctx, diff)) {
                 return new Classified(diff, Verdict.INTENTIONAL, rule.id());
             }
         }

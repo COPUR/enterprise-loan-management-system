@@ -1,0 +1,361 @@
+# Loan lifecycle. Alignment row LP-01 (fintechbankx-lendingpayments-loan-lifecycle-core).
+# Oracle facts (monolith master): the loan credit check is an in-process mock seeded with
+# CUST-12345678 (limit 100000, used 0), CUST-87654321 (50000 / 10000), CUST-11111111 (25000 / 20000);
+# credit is reserved on disburse and released on full payoff. Scenarios run in file order and
+# depend on that running balance, so a run needs fresh environments on both sides.
+# Monthly payments are the monolith's own formula (Loan.java:395-418).
+context: loan
+alignmentRow: LP-01
+scenarios:
+  - id: LN-01
+    title: Create a loan with the default currency and read it back
+    tags: [happy-path]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - id: get
+        operation: loan.get
+        actor: banker
+        expectStatus: 200
+
+  - id: LN-02
+    title: Create in AED rounds the principal to currency scale
+    tags: [money]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000.555, currency: AED, annualInterestRate: 6.5, termInMonths: 24}
+        expectStatus: 201
+
+  - id: LN-03
+    title: Bean validation rejects malformed loan applications
+    tags: [validation]
+    steps:
+      - id: missing-principal
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, annualInterestRate: 6.5, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 400
+      - id: negative-principal
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: -1, annualInterestRate: 6.5, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 400
+      - id: zero-term
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 0}
+        compare: STATUS_ONLY
+        expectStatus: 400
+      - id: blank-customer
+        operation: loan.create
+        actor: banker
+        body: {customerId: "", principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 400
+
+  - id: LN-04
+    title: Business limits on principal, rate and term
+    tags: [validation]
+    steps:
+      - id: below-minimum
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 999.99, annualInterestRate: 6.5, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: above-maximum
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000000.01, annualInterestRate: 6.5, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: rate-too-high
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 50.01, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: term-too-short
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 5}
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: term-too-long
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 481}
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: boundary-accepted
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 1000, annualInterestRate: 50, termInMonths: 480}
+        expectStatus: 201
+
+  - id: LN-05
+    title: Insufficient credit refuses the application
+    tags: [credit]
+    steps:
+      - id: over-available
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-11111111, principalAmount: 6000, annualInterestRate: 6.5, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: within-available
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-11111111, principalAmount: 5000, annualInterestRate: 6.5, termInMonths: 24}
+        expectStatus: 201
+
+  - id: LN-06
+    title: Approve then disburse sets dates and reserves credit
+    tags: [happy-path, credit]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - id: approve
+        operation: loan.approve
+        actor: loan_officer
+        expectStatus: 200
+      - id: disburse
+        operation: loan.disburse
+        actor: banker
+        expectStatus: 200
+      - id: get
+        operation: loan.get
+        actor: banker
+        expectStatus: 200
+
+  - id: LN-07
+    title: Disburse before approval is refused and the loan stays created
+    tags: [state-machine]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 1000, annualInterestRate: 6.5, termInMonths: 12}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - id: disburse
+        operation: loan.disburse
+        actor: banker
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: get
+        operation: loan.get
+        actor: banker
+        expectStatus: 200
+
+  - id: LN-08
+    title: Double approval, approve after reject and cancel after reject are refused
+    tags: [state-machine]
+    steps:
+      - id: create-a
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 7.5, termInMonths: 12}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - id: approve
+        operation: loan.approve
+        actor: loan_officer
+        expectStatus: 200
+      - id: approve-again
+        operation: loan.approve
+        actor: loan_officer
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: create-b
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 7.5, termInMonths: 12}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - id: reject
+        operation: loan.reject
+        actor: loan_officer
+        body: {reason: Policy}
+        expectStatus: 200
+      - id: approve-rejected
+        operation: loan.approve
+        actor: loan_officer
+        compare: STATUS_ONLY
+        expectStatus: 500
+      - id: cancel-rejected
+        operation: loan.cancel
+        actor: banker
+        body: {reason: too late}
+        compare: STATUS_ONLY
+        expectStatus: 500
+
+  - id: LN-09
+    title: Customer cancels an approved loan
+    tags: [state-machine]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 3000, annualInterestRate: 5, termInMonths: 12}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - id: approve
+        operation: loan.approve
+        actor: loan_officer
+        expectStatus: 200
+      - id: cancel
+        operation: loan.cancel
+        actor: customer
+        body: {reason: Customer request}
+        expectStatus: 200
+
+  - id: LN-10
+    title: Partial repayment reduces the outstanding balance only
+    tags: [money, repayment]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - id: pay
+        operation: loan.pay
+        actor: customer
+        body: {amount: 445.46, currency: USD}
+        expectStatus: 200
+
+  - id: LN-11
+    title: Full payoff closes the loan and refuses further payments
+    tags: [money, repayment, credit]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - id: payoff
+        operation: loan.pay
+        actor: customer
+        body: {amount: 10000.00, currency: USD}
+        expectStatus: 200
+      - id: pay-after-payoff
+        operation: loan.pay
+        actor: customer
+        body: {amount: 1.00, currency: USD}
+        compare: STATUS_ONLY
+        expectStatus: 500
+
+  - id: LN-12
+    title: Overpayment and non-positive payments are refused
+    tags: [money, repayment]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - {id: overpay, operation: loan.pay, actor: customer, body: {amount: 10000.01, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: zero, operation: loan.pay, actor: customer, body: {amount: 0, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: negative, operation: loan.pay, actor: customer, body: {amount: -5, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: get, operation: loan.get, actor: banker, expectStatus: 200}
+
+  - id: LN-13
+    title: Payment before disbursement is refused
+    tags: [state-machine, repayment]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
+      - {id: pay, operation: loan.pay, actor: customer, body: {amount: 100, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: LN-14
+    title: Repayment currency must match the loan and be a valid code
+    tags: [money, repayment]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 10000, annualInterestRate: 6.5, termInMonths: 24}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - {id: wrong-currency, operation: loan.pay, actor: customer, body: {amount: 100, currency: AED}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: missing-currency, operation: loan.pay, actor: customer, body: {amount: 100}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: bad-code, operation: loan.pay, actor: customer, body: {amount: 100, currency: XYZ}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: LN-15
+    title: Role checks on loan operations
+    tags: [authz]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: customer-approves, operation: loan.approve, actor: customer, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: officer-disburses, operation: loan.disburse, actor: loan_officer, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: anonymous-reads, operation: loan.get, actor: anonymous, compare: STATUS_ONLY, expectStatus: 401}
+
+  - id: LN-16
+    title: A customer reads another customer's loan
+    tags: [ownership]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-12345678, principalAmount: 2000, annualInterestRate: 6.5, termInMonths: 12}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: other-customer-reads, operation: loan.get, actor: other_customer, compare: STATUS_ONLY, expectStatus: 200}
+
+  - id: LN-17
+    title: Unknown loan id
+    tags: [not-found]
+    steps:
+      - {id: get, operation: loan.get, actor: banker, pathParams: {loanId: LOAN-DEADBEEF}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: LN-18
+    title: A failed disburse leaks credit in the monolith and blocks the next loan
+    tags: [credit-leak]
+    steps:
+      - id: create
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-87654321, principalAmount: 30000, annualInterestRate: 6.5, termInMonths: 24}
+        capture: {loanId: $.loanId}
+        expectStatus: 201
+      - {id: disburse-unapproved, operation: loan.disburse, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
+      - id: next-loan
+        operation: loan.create
+        actor: banker
+        body: {customerId: CUST-87654321, principalAmount: 20000, annualInterestRate: 6.5, termInMonths: 24}
+        compare: STATUS_ONLY
+        expectStatus: 500

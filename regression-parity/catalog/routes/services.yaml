@@ -1,0 +1,104 @@
+# Extracted services. Base URL per service id comes from --service-url <id>=<url>.
+# Source: each service's controller on its runnable head (see catalog README).
+target: services
+operations:
+  loan.create:
+    service: svc-ln-loan-lifecycle
+    method: POST
+    path: /api/v1/loans
+  loan.get:
+    service: svc-ln-loan-lifecycle
+    method: GET
+    path: /api/v1/loans/${loanId}
+  loan.approve:
+    service: svc-ln-loan-lifecycle
+    method: POST
+    path: /api/v1/loans/${loanId}/approve
+  loan.reject:
+    service: svc-ln-loan-lifecycle
+    method: POST
+    path: /api/v1/loans/${loanId}/reject
+  loan.disburse:
+    service: svc-ln-loan-lifecycle
+    method: POST
+    path: /api/v1/loans/${loanId}/disburse
+  loan.pay:
+    service: svc-ln-loan-lifecycle
+    method: POST
+    path: /api/v1/loans/${loanId}/payments
+  loan.cancel:
+    service: svc-ln-loan-lifecycle
+    method: POST
+    path: /api/v1/loans/${loanId}/cancel
+  customer.create:
+    service: svc-cus-profile-kyc
+    method: POST
+    path: /api/v1/customers
+  customer.get:
+    service: svc-cus-profile-kyc
+    method: GET
+    path: /api/v1/customers/${customerId}
+  customer.updateCreditLimit:
+    service: svc-cus-profile-kyc
+    method: PUT
+    path: /api/v1/customers/${customerId}/credit-limit
+  customer.reserveCredit:
+    service: svc-cus-profile-kyc
+    method: POST
+    path: /api/v1/customers/${customerId}/credit/reserve
+    headers:
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+    request:
+      set:
+        reference: ${scenarioId}-${stepId}
+  customer.releaseCredit:
+    service: svc-cus-profile-kyc
+    method: POST
+    path: /api/v1/customers/${customerId}/credit/release
+    headers:
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+    request:
+      set:
+        reference: ${scenarioId}-${stepId}
+  payment.create:
+    service: svc-pay-initiation-settlement
+    method: POST
+    path: /api/v1/payments
+    headers:
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  payment.get:
+    service: svc-pay-initiation-settlement
+    method: GET
+    path: /api/v1/payments/${paymentId}
+  payment.confirm:
+    service: svc-pay-initiation-settlement
+    method: POST
+    path: /api/v1/payments/${paymentId}/confirm
+  payment.fail:
+    service: svc-pay-initiation-settlement
+    method: POST
+    path: /api/v1/payments/${paymentId}/fail
+  payment.cancel:
+    service: svc-pay-initiation-settlement
+    method: POST
+    path: /api/v1/payments/${paymentId}/cancel
+  payment.refund:
+    service: svc-pay-initiation-settlement
+    method: POST
+    path: /api/v1/payments/${paymentId}/refund
+  risk.assess:
+    service: svc-rsk-decisioning
+    method: POST
+    path: /api/v1/risk/assess
+  risk.get:
+    service: svc-rsk-decisioning
+    method: GET
+    path: /api/v1/risk/assessments/${transactionId}
+  compliance.screen:
+    service: svc-cmp-evidence
+    method: POST
+    path: /api/v1/compliance/screen
+  compliance.get:
+    service: svc-cmp-evidence
+    method: GET
+    path: /api/v1/compliance/screenings/${transactionId}

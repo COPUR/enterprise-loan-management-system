@@ -31,6 +31,7 @@ public final class ScenarioRunner {
 
     private final DifferenceClassifier classifier;
     private final List<String> globalIgnores;
+    private final List<String> globalMasks;
     private final Map<String, String> runVariables;
     private final ResponseComparator comparator = new ResponseComparator();
 
@@ -38,20 +39,28 @@ public final class ScenarioRunner {
      * @param runVariables variables seeded into both targets (run id, currency, seed customer ids...)
      */
     public ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, Map<String, String> runVariables) {
+        this(classifier, globalIgnores, List.of(), runVariables);
+    }
+
+    public ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
+                          Map<String, String> runVariables) {
         this.classifier = classifier;
         this.globalIgnores = List.copyOf(globalIgnores);
+        this.globalMasks = List.copyOf(globalMasks);
         this.runVariables = Map.copyOf(runVariables);
     }
 
     public ScenarioResult run(Scenario scenario, Target monolith, Target services) {
-        Map<String, JsonNode> mVars = seed();
-        Map<String, JsonNode> sVars = seed();
+        Map<String, JsonNode> mVars = seed(scenario);
+        Map<String, JsonNode> sVars = seed(scenario);
         Map<String, String> mCaptured = new LinkedHashMap<>();
         Map<String, String> sCaptured = new LinkedHashMap<>();
         List<StepResult> steps = new ArrayList<>();
         Verdict verdict = Verdict.MATCH;
 
         for (Step step : scenario.steps()) {
+            mVars.put("stepId", JsonNodeFactory.instance.textNode(step.id()));
+            sVars.put("stepId", JsonNodeFactory.instance.textNode(step.id()));
             Exchange m;
             Exchange s;
             try {
@@ -90,8 +99,8 @@ public final class ScenarioRunner {
 
             List<String> ignores = new ArrayList<>(globalIgnores);
             ignores.addAll(step.ignore());
-            JsonNode mBody = new JsonNormalizer(ignores, mCaptured).normalize(m.body());
-            JsonNode sBody = new JsonNormalizer(ignores, sCaptured).normalize(s.body());
+            JsonNode mBody = new JsonNormalizer(ignores, globalMasks, mCaptured).normalize(m.body());
+            JsonNode sBody = new JsonNormalizer(ignores, globalMasks, sCaptured).normalize(s.body());
             List<Classified> classified = new ArrayList<>();
             Verdict stepVerdict = Verdict.MATCH;
             for (Difference d : comparator.compare(m.status(), mBody, s.status(), sBody, step.compare())) {
@@ -114,9 +123,10 @@ public final class ScenarioRunner {
         return done(scenario, verdict, steps, null);
     }
 
-    private Map<String, JsonNode> seed() {
+    private Map<String, JsonNode> seed(Scenario scenario) {
         Map<String, JsonNode> vars = new HashMap<>();
         runVariables.forEach((k, v) -> vars.put(k, JsonNodeFactory.instance.textNode(v)));
+        vars.put("scenarioId", JsonNodeFactory.instance.textNode(scenario.id()));
         return vars;
     }
 

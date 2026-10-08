@@ -1,0 +1,155 @@
+# Customer profile and credit. Alignment row CR-01 (fintechbankx-customer-profile-kyc-core).
+# Customers are created per scenario; emails carry the run id so re-runs never collide.
+context: customer
+alignmentRow: CR-01
+scenarios:
+  - id: CU-01
+    title: Create a customer in AED and read it back
+    tags: [happy-path]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Ali, lastName: Sample, email: "cu01-${runId}@example.com", phoneNumber: "+971500000001", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: get, operation: customer.get, actor: banker, expectStatus: 200}
+
+  - id: CU-02
+    title: Default currency is USD, so an AED reservation is refused
+    tags: [money]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Dana, lastName: Default, email: "cu02-${runId}@example.com", initialCreditLimit: 5000}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: reserve-aed, operation: customer.reserveCredit, actor: banker, body: {amount: 100, currency: AED}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: reserve-usd, operation: customer.reserveCredit, actor: banker, body: {amount: 100, currency: USD}, expectStatus: 200}
+
+  - id: CU-03
+    title: Bean validation rejects malformed customers
+    tags: [validation]
+    steps:
+      - {id: bad-email, operation: customer.create, actor: banker, body: {firstName: Ali, lastName: Sample, email: not-an-email, initialCreditLimit: 10000}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: blank-first-name, operation: customer.create, actor: banker, body: {firstName: "", lastName: Sample, email: "cu03a-${runId}@example.com", initialCreditLimit: 10000}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: zero-limit, operation: customer.create, actor: banker, body: {firstName: Ali, lastName: Sample, email: "cu03b-${runId}@example.com", initialCreditLimit: 0}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: missing-limit, operation: customer.create, actor: banker, body: {firstName: Ali, lastName: Sample, email: "cu03c-${runId}@example.com"}, compare: STATUS_ONLY, expectStatus: 400}
+
+  - id: CU-04
+    title: Business validation on names and initial credit limit
+    tags: [validation]
+    steps:
+      - {id: short-name, operation: customer.create, actor: banker, body: {firstName: A, lastName: Sample, email: "cu04a-${runId}@example.com", initialCreditLimit: 10000}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: limit-too-low, operation: customer.create, actor: banker, body: {firstName: Ali, lastName: Sample, email: "cu04b-${runId}@example.com", initialCreditLimit: 999.99}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: limit-too-high, operation: customer.create, actor: banker, body: {firstName: Ali, lastName: Sample, email: "cu04c-${runId}@example.com", initialCreditLimit: 1000000.01}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: limit-boundaries, operation: customer.create, actor: banker, body: {firstName: Al, lastName: Sa, email: "cu04d-${runId}@example.com", initialCreditLimit: 1000000}, capture: {customerId: $.customerId}, expectStatus: 201}
+
+  - id: CU-05
+    title: Duplicate email is refused
+    tags: [validation]
+    steps:
+      - {id: create, operation: customer.create, actor: banker, body: {firstName: Ali, lastName: Sample, email: "cu05-${runId}@example.com", initialCreditLimit: 10000}, capture: {customerId: $.customerId}, expectStatus: 201}
+      - {id: duplicate, operation: customer.create, actor: banker, body: {firstName: Other, lastName: Person, email: "cu05-${runId}@example.com", initialCreditLimit: 20000}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: CU-06
+    title: A customer reads their own record but not someone else's
+    tags: [authz]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Omar, lastName: Owner, email: "cu06-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: owner-reads, operation: customer.get, actor: customer_owner, expectStatus: 200}
+      - {id: other-reads, operation: customer.get, actor: other_customer, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: banker-reads, operation: customer.get, actor: banker, expectStatus: 200}
+
+  - id: CU-07
+    title: Reserve credit up to the available amount and no further
+    tags: [credit, money]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Rana, lastName: Reserve, email: "cu07-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: reserve-4000, operation: customer.reserveCredit, actor: banker, body: {amount: 4000, currency: AED}, expectStatus: 200}
+      - {id: over-reserve, operation: customer.reserveCredit, actor: banker, body: {amount: 6000.01, currency: AED}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: reserve-rest, operation: customer.reserveCredit, actor: banker, body: {amount: 6000, currency: AED}, expectStatus: 200}
+
+  - id: CU-08
+    title: Reserving a non-positive amount is refused
+    tags: [credit, validation]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Zed, lastName: Zero, email: "cu08-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: zero, operation: customer.reserveCredit, actor: banker, body: {amount: 0, currency: AED}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: negative, operation: customer.reserveCredit, actor: banker, body: {amount: -1, currency: AED}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: CU-09
+    title: Releasing more than is used floors used credit at zero
+    tags: [credit, money]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Lina, lastName: Release, email: "cu09-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: reserve, operation: customer.reserveCredit, actor: banker, body: {amount: 4000, currency: AED}, expectStatus: 200}
+      - {id: release-more, operation: customer.releaseCredit, actor: banker, body: {amount: 5000, currency: AED}, expectStatus: 200}
+
+  - id: CU-10
+    title: Credit limit cannot drop below used credit
+    tags: [credit, money]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Lara, lastName: Limit, email: "cu10-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: reserve, operation: customer.reserveCredit, actor: banker, body: {amount: 4000, currency: AED}, expectStatus: 200}
+      - {id: below-used, operation: customer.updateCreditLimit, actor: banker, body: {amount: 3999.99, currency: AED}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: equal-to-used, operation: customer.updateCreditLimit, actor: banker, body: {amount: 4000, currency: AED}, expectStatus: 200}
+      - {id: raise, operation: customer.updateCreditLimit, actor: banker, body: {amount: 20000, currency: AED}, expectStatus: 200}
+
+  - id: CU-11
+    title: Role checks on customer operations
+    tags: [authz]
+    steps:
+      - {id: customer-creates, operation: customer.create, actor: customer, body: {firstName: Ali, lastName: Sample, email: "cu11-${runId}@example.com", initialCreditLimit: 10000}, compare: STATUS_ONLY, expectStatus: 403}
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Rami, lastName: Roles, email: "cu11b-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: owner-reserves, operation: customer.reserveCredit, actor: customer_owner, body: {amount: 10, currency: AED}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: anonymous-reads, operation: customer.get, actor: anonymous, compare: STATUS_ONLY, expectStatus: 401}
+
+  - id: CU-12
+    title: Unknown customer id
+    tags: [not-found]
+    steps:
+      - {id: get, operation: customer.get, actor: banker, pathParams: {customerId: CUST-00000000}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: CU-13
+    title: The loan service reserves credit with a service token
+    tags: [service-caller]
+    steps:
+      - id: create
+        operation: customer.create
+        actor: banker
+        body: {firstName: Sami, lastName: Service, email: "cu13-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
+        capture: {customerId: $.customerId}
+        expectStatus: 201
+      - {id: service-reserves, operation: customer.reserveCredit, actor: svc_loan, body: {amount: 1000, currency: AED}, compare: STATUS_ONLY, expectStatus: 403}

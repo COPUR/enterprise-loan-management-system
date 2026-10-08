@@ -26,19 +26,22 @@ public final class ParityRun {
      * {@code intentional-differences.yaml}, {@code ignore.yaml} and {@code scenarios/*.yaml}.
      */
     public record Catalog(RouteTable monolithRoutes, RouteTable serviceRoutes, ActorRegistry actors,
-                          DifferenceClassifier classifier, List<String> ignoredPaths) {
+                          DifferenceClassifier classifier, List<String> ignoredPaths,
+                          List<String> maskedPaths) {
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        record IgnoreModel(List<String> ignore) {
+        record IgnoreModel(List<String> ignore, List<String> mask) {
         }
 
         public static Catalog load(Path dir) {
             List<String> ignored = List.of();
+            List<String> masked = List.of();
             Path ignoreFile = dir.resolve("ignore.yaml");
             if (Files.exists(ignoreFile)) {
                 try {
                     IgnoreModel model = new ObjectMapper(new YAMLFactory()).readValue(ignoreFile.toFile(), IgnoreModel.class);
                     ignored = model.ignore() == null ? List.of() : model.ignore();
+                    masked = model.mask() == null ? List.of() : model.mask();
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
@@ -48,14 +51,15 @@ public final class ParityRun {
                     RouteTable.load(dir.resolve("routes/services.yaml")),
                     ActorRegistry.load(dir.resolve("actors.yaml")),
                     DifferenceClassifier.load(dir.resolve("intentional-differences.yaml")),
-                    ignored);
+                    ignored,
+                    masked);
         }
     }
 
     private final ScenarioRunner runner;
 
     public ParityRun(Catalog catalog, Map<String, String> runVariables) {
-        this.runner = new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), runVariables);
+        this.runner = new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(), runVariables);
     }
 
     public List<ScenarioResult> run(List<Scenario> scenarios, Target monolith, Target services,

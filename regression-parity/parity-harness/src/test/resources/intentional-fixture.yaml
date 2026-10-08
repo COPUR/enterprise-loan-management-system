@@ -1,0 +1,9 @@
+differences:
+  - id: INT-CURRENCY
+    description: currency required
+    match:
+      operations: [loan.*]
+      kinds: [ADDED_IN_SERVICE]
+      paths: [$.currency]
+  - id: INT-DOC
+    description: documentation only

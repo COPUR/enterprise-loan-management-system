@@ -145,4 +145,16 @@ class ScenarioRunnerTest {
 
         assertThat(runner.run(scenario(step), monolith, services).verdict()).isEqualTo(Verdict.MATCH);
     }
+
+    @Test
+    void scenarioAndStepIdsAreAvailableAsVariables() {
+        Step step = new Step("reserve", "loan.get", "banker", Map.of("loanId", "${scenarioId}-${stepId}"), null,
+                Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null);
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 200, "{}");
+        FakeTarget services = new FakeTarget("services").on("loan.get", 200, "{}");
+
+        runner.run(scenario(step), monolith, services);
+
+        assertThat(monolith.calls.getFirst().pathParams()).containsEntry("loanId", "LN-01-reserve");
+    }
 }

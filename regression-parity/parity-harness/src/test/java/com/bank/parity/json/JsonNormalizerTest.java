@@ -74,6 +74,18 @@ class JsonNormalizerTest {
     }
 
     @Test
+    void maskedPathsKeepOnlyWhetherAValueIsPresent() throws Exception {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of(), List.of("$.**.completedAt", "$.assessmentId"), Map.of());
+
+        JsonNode a = normalizer.normalize(json("{\"completedAt\":\"2026-10-08T07:00:00\",\"assessmentId\":\"RISK-1\",\"x\":{\"completedAt\":null}}"));
+        JsonNode b = normalizer.normalize(json("{\"completedAt\":\"2026-10-08T07:00:09\",\"assessmentId\":\"RISK-2\",\"x\":{\"completedAt\":null}}"));
+
+        assertThat(a).isEqualTo(b);
+        assertThat(a.get("completedAt").asText()).isEqualTo("<present>");
+        assertThat(a.get("x").get("completedAt").isNull()).isTrue();
+    }
+
+    @Test
     void nullAndMissingBodiesNormaliseToNullNode() {
         JsonNormalizer normalizer = new JsonNormalizer(List.of(), Map.of());
 

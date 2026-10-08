@@ -1,0 +1,19 @@
+server:
+  port: ${ORACLE_PORT:8080}
+spring:
+  application:
+    name: monolith-oracle
+  profiles:
+    # risk and compliance use their in-memory repositories under this profile
+    active: local
+  jackson:
+    time-zone: UTC
+oracle:
+  oidc:
+    issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8180/realms/fintechbankx}
+    jwk-set-uri: ${OIDC_JWK_SET_URI:${oracle.oidc.issuer-uri}/protocol/openid-connect/certs}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

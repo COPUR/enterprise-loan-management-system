@@ -1,0 +1,49 @@
+// =================================================================
+// MONOLITH ORACLE
+// =================================================================
+// The monolith has no bootable application for its core contexts
+// (the root project and shared-infrastructure compile no sources).
+// This module boots the monolith's own loan, customer, payment, risk
+// and compliance code as one Spring Boot app so the parity harness
+// can call it over HTTP. It adds only what the monolith is missing:
+// the Boot entry point, security (realm roles to ROLE_*, sub as the
+// principal, method security for the controllers' @PreAuthorize) and
+// in-memory adapters for the two repositories that cannot work
+// (Loan and Customer have no JPA mapping). No monolith code changes.
+// =================================================================
+
+apply plugin: 'application'
+
+description = 'Monolith oracle - boots the monolith core contexts for parity runs'
+
+dependencies {
+    implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.6')
+
+    implementation project(':shared-kernel')
+    implementation project(':loan-context:loan-infrastructure')
+    implementation project(':customer-context:customer-infrastructure')
+    implementation project(':payment-context:payment-infrastructure')
+    implementation project(':risk-context:risk-infrastructure')
+    implementation project(':compliance-context:compliance-infrastructure')
+
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    testImplementation project(':regression-parity:parity-harness')
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}
+
+application {
+    mainClass = 'com.bank.parity.oracle.MonolithOracleApplication'
+    applicationDefaultJvmArgs = ['-Duser.timezone=UTC']
+}
+
+test {
+    systemProperty 'user.timezone', 'UTC'
+    // The self-parity test plays the catalog in order against stateful in-memory mocks.
+    systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
+    inputs.dir(rootProject.file('regression-parity/catalog'))
+}

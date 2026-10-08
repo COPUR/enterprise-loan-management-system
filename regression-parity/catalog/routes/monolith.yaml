@@ -1,0 +1,91 @@
+# The monolith oracle (regression-parity/monolith-oracle): plain controllers of the five core contexts.
+target: monolith
+operations:
+  loan.create:
+    service: monolith
+    method: POST
+    path: /api/v1/loans
+  loan.get:
+    service: monolith
+    method: GET
+    path: /api/v1/loans/${loanId}
+  loan.approve:
+    service: monolith
+    method: POST
+    path: /api/v1/loans/${loanId}/approve
+  loan.reject:
+    service: monolith
+    method: POST
+    path: /api/v1/loans/${loanId}/reject
+  loan.disburse:
+    service: monolith
+    method: POST
+    path: /api/v1/loans/${loanId}/disburse
+  loan.pay:
+    service: monolith
+    method: POST
+    path: /api/v1/loans/${loanId}/payments
+  loan.cancel:
+    service: monolith
+    method: POST
+    path: /api/v1/loans/${loanId}/cancel
+  customer.create:
+    service: monolith
+    method: POST
+    path: /api/v1/customers
+  customer.get:
+    service: monolith
+    method: GET
+    path: /api/v1/customers/${customerId}
+  customer.updateCreditLimit:
+    service: monolith
+    method: PUT
+    path: /api/v1/customers/${customerId}/credit-limit
+  customer.reserveCredit:
+    service: monolith
+    method: POST
+    path: /api/v1/customers/${customerId}/credit/reserve
+  customer.releaseCredit:
+    service: monolith
+    method: POST
+    path: /api/v1/customers/${customerId}/credit/release
+  payment.create:
+    service: monolith
+    method: POST
+    path: /api/v1/payments
+  payment.get:
+    service: monolith
+    method: GET
+    path: /api/v1/payments/${paymentId}
+  payment.confirm:
+    service: monolith
+    method: POST
+    path: /api/v1/payments/${paymentId}/confirm
+  payment.fail:
+    service: monolith
+    method: POST
+    path: /api/v1/payments/${paymentId}/fail
+  payment.cancel:
+    service: monolith
+    method: POST
+    path: /api/v1/payments/${paymentId}/cancel
+  payment.refund:
+    service: monolith
+    method: POST
+    path: /api/v1/payments/${paymentId}/refund
+  risk.assess:
+    service: monolith
+    method: POST
+    path: /api/v1/risk/assess
+  risk.get:
+    service: monolith
+    method: GET
+    path: /api/v1/risk/assessments/${transactionId}
+  compliance.screen:
+    service: monolith
+    method: POST
+    path: /api/v1/compliance/screen
+  compliance.get:
+    service: monolith
+    method: GET
+    path: /api/v1/compliance/screenings/${transactionId}

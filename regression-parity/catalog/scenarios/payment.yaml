@@ -1,0 +1,122 @@
+# Payment initiation and settlement. Alignment row LP-05
+# (fintechbankx-lendingpayments-payment-orchestration-initiation-settlement).
+# Oracle facts: the monolith's account mock holds ACC-11111111 (25000), ACC-22222222 (15000),
+# ACC-33333333 (5000) and the inactive ACC-INVALID; fees are flat per payment type; fraud and KYC rules
+# run in-process. The service is run with ACCOUNTS_ADAPTER=in-memory (ACC-11111111 held by CUST-12345678).
+context: payment
+alignmentRow: LP-05
+scenarios:
+  - id: PM-01
+    title: Transfer between accounts and read it back
+    tags: [happy-path]
+    steps:
+      - id: create
+        operation: payment.create
+        actor: customer
+        body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 1500.00, currency: USD, paymentType: TRANSFER, description: rent}
+        capture: {paymentId: $.paymentId}
+        expectStatus: 201
+      - {id: get, operation: payment.get, actor: customer, expectStatus: 200}
+
+  - id: PM-02
+    title: Fees and totals per payment type and currency
+    tags: [money]
+    steps:
+      - {id: wire, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 2500.50, currency: USD, paymentType: WIRE_TRANSFER}, expectStatus: 201}
+      - {id: ach-rounding, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 100.005, currency: USD, paymentType: ACH}, expectStatus: 201}
+      - {id: ach-jpy, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 1000, currency: JPY, paymentType: ACH}, expectStatus: 201}
+
+  - id: PM-03
+    title: Validation of payment requests
+    tags: [validation]
+    steps:
+      - {id: missing-type, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 10, currency: USD}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: unknown-type, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 10, currency: USD, paymentType: FOO}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: zero-amount, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 0, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: below-minimum, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 0.004, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: same-account, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-11111111, amount: 10, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: bad-currency, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 10, currency: XYZ, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: PM-04
+    title: Inactive or unknown accounts are refused
+    tags: [validation]
+    steps:
+      - {id: inactive-from, operation: payment.create, actor: banker, body: {customerId: CUST-12345678, fromAccountId: ACC-INVALID, toAccountId: ACC-22222222, amount: 10, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: unknown-to, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-UNKNOWN, amount: 10, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: PM-05
+    title: Balance check
+    tags: [money]
+    steps:
+      - {id: over-balance, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 30000, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: just-under-balance, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 24999.99, currency: USD, paymentType: TRANSFER}, expectStatus: 201}
+
+  - id: PM-06
+    title: In-process fraud rules (round amounts, large mobile payments)
+    tags: [screening-rules]
+    steps:
+      - {id: round-amount, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 12000.00, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: large-mobile, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 5000.01, currency: USD, paymentType: MOBILE_PAYMENT}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: PM-07
+    title: In-process KYC rule for pending-KYC customers above 3000
+    tags: [screening-rules]
+    steps:
+      - {id: above-threshold, operation: payment.create, actor: banker, body: {customerId: CUST-PENDING_KYC-1, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 3000.01, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: at-threshold, operation: payment.create, actor: banker, body: {customerId: CUST-PENDING_KYC-1, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 3000.00, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 201}
+
+  - id: PM-08
+    title: Confirm then refund, refund only once
+    tags: [state-machine]
+    steps:
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 200, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: confirm, operation: payment.confirm, actor: banker, expectStatus: 200}
+      - {id: refund, operation: payment.refund, actor: banker, expectStatus: 200}
+      - {id: refund-again, operation: payment.refund, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: PM-09
+    title: Fail with a reason, then confirm is refused
+    tags: [state-machine]
+    steps:
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 300, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: fail, operation: payment.fail, actor: banker, body: {reason: Insufficient funds at core}, expectStatus: 200}
+      - {id: confirm-failed, operation: payment.confirm, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: PM-10
+    title: Cancel a pending payment; a completed one cannot be cancelled
+    tags: [state-machine]
+    steps:
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 400, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: cancel, operation: payment.cancel, actor: customer, body: {reason: duplicate}, expectStatus: 200}
+      - {id: create-2, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 401, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: confirm, operation: payment.confirm, actor: banker, expectStatus: 200}
+      - {id: cancel-completed, operation: payment.cancel, actor: customer, body: {reason: too late}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: PM-11
+    title: Refund before completion is refused
+    tags: [state-machine]
+    steps:
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 500, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: refund-pending, operation: payment.refund, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: PM-12
+    title: Role checks on payment operations
+    tags: [authz]
+    steps:
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 600, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: customer-confirms, operation: payment.confirm, actor: customer, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: officer-creates, operation: payment.create, actor: loan_officer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 10, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 403}
+
+  - id: PM-13
+    title: A customer reads or pays from someone else's account
+    tags: [ownership]
+    steps:
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 700, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: other-customer-reads, operation: payment.get, actor: other_customer, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: pays-for-someone-else, operation: payment.create, actor: other_customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 10, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 201}
+
+  - id: PM-14
+    title: Unknown payment id
+    tags: [not-found]
+    steps:
+      - {id: get, operation: payment.get, actor: banker, pathParams: {paymentId: PAY-00000000}, compare: STATUS_ONLY, expectStatus: 500}
