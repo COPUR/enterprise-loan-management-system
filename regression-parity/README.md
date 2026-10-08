@@ -60,6 +60,9 @@ unless every listed path is pinned, so for example RK-12 must answer REVIEW / UN
 loan schedule total of each step must be that loan's amortised amount. An `approved` rule needs `approvedBy`
 and `approvedOn` (a real date, YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting
 on the user) or `approved`; only approved rules count for cut-over: a `--cutover` run fails on any other.
+A rule that accepts an interim difference (waiting on a service fix or a pending decision) carries `expires`
+(YYYY-MM-DD; required on `pending_decision` rules); past that date the loader refuses the registry until the
+rule is renewed or removed. Permanent intended changes have no expiry.
 A green run without `--cutover` shows behaviour is explained, not that the explanation was approved.
 
 ## Where a parity run sits in a cut-over

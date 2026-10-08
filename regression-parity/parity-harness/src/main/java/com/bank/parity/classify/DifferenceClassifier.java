@@ -46,6 +46,14 @@ public final class DifferenceClassifier {
      * for STATUS differences and paths for the others; 401, 403 and 429 are accepted only by rules with tags.
      */
     public static DifferenceClassifier load(Path yaml) {
+        return load(yaml, java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+    }
+
+    /**
+     * As {@link #load(Path)}, judging {@code expires} against {@code today}: a rule past its expiry fails the load
+     * until it is renewed or removed, and a {@code pending_decision} rule must carry one (it waits on a decision).
+     */
+    public static DifferenceClassifier load(Path yaml, java.time.LocalDate today) {
         ObjectMapper mapper = JsonMapper.builder(new YAMLFactory())
                 .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .enable(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
@@ -59,6 +67,7 @@ public final class DifferenceClassifier {
         List<IntentionalDifference> rules = registry.differences() == null ? List.of() : registry.differences();
         List<String> problems = new ArrayList<>();
         rules.forEach(rule -> validate(rule, problems));
+        rules.forEach(rule -> validateExpiry(rule, today, problems));
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException("invalid intentional differences " + yaml + ":\n  " + String.join("\n  ", problems));
         }
@@ -130,6 +139,21 @@ public final class DifferenceClassifier {
             values.values().forEach(list -> checkPatterns(id, "stepValues", list, problems));
         });
         m.serviceValues().values().forEach(list -> checkPatterns(id, "serviceValues", list, problems));
+    }
+
+    private static void validateExpiry(IntentionalDifference rule, java.time.LocalDate today, List<String> problems) {
+        if (rule.expires() == null) {
+            if (rule.match() != null && rule.approval() != null
+                    && rule.approval().state() == IntentionalDifference.Approval.State.PENDING_DECISION) {
+                problems.add(rule.id() + ": a pending_decision rule needs expires as YYYY-MM-DD");
+            }
+            return;
+        }
+        if (!isoDate(rule.expires())) {
+            problems.add(rule.id() + ": expires must be YYYY-MM-DD");
+        } else if (java.time.LocalDate.parse(rule.expires()).isBefore(today)) {
+            problems.add(rule.id() + ": expired on " + rule.expires() + "; renew or remove it");
+        }
     }
 
     private static void checkPatterns(String id, String field, List<String> values, List<String> problems) {

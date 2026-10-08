@@ -8,15 +8,23 @@ import java.util.Set;
 
 /**
  * An accepted (intentional) behaviour change (ADR-029 section 2.4): what it applies to, who owns it, the
- * decision that allows it and whether the Architecture Board approved it. Empty match lists mean "any";
+ * decision that allows it and whether the Architecture Board approved it. {@code expires} (YYYY-MM-DD) dates an
+ * interim acceptance, one waiting on a service fix or a pending decision; permanent changes carry none. Empty
+ * match lists mean "any";
  * {@link DifferenceClassifier#load} refuses rules that are not pinned to scenarios, statuses and paths.
  */
 public record IntentionalDifference(String id, String description, String owner, String decision,
-                                    Approval approval, Match match) {
+                                    Approval approval, String expires, Match match) {
 
     /** A rule without governance fields, for tests and in-code registries that skip {@code load} validation. */
     public IntentionalDifference(String id, String description, Match match) {
-        this(id, description, null, null, null, match);
+        this(id, description, null, null, null, null, match);
+    }
+
+    /** A rule with no expiry: a permanent intended change. */
+    public IntentionalDifference(String id, String description, String owner, String decision,
+                                 Approval approval, Match match) {
+        this(id, description, owner, decision, approval, null, match);
     }
 
     public boolean approved() {

@@ -9,6 +9,9 @@
 #             proposed by the owning squad and approved by the Architecture Board (default 2026-10-08), and only
 #             approved rules let a cut-over run pass (--cutover)
 #   match.scenarios  exact scenario ids
+# expires (YYYY-MM-DD) dates an interim acceptance, one waiting on a service fix or a pending decision; it is
+# required on pending_decision rules, and past the date the load fails until the rule is renewed or removed.
+# Permanent intended changes carry no expiry; their record is approvedBy and approvedOn.
 # match fields: operations (globs), tags (any of), scenarios, steps ("SCENARIO/stepId"), kinds (STATUS, VALUE,
 # TYPE, MISSING_IN_SERVICE, ADDED_IN_SERVICE), paths (JSON path globs; required for non-STATUS kinds),
 # monolithStatus / serviceStatus (exact codes; required for STATUS; 401, 403 and 429 only with tags),
@@ -342,6 +345,7 @@ differences:
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
     approval: {state: pending_decision}
+    expires: "2026-11-08"
     match:
       operations: ["loan.*"]
       scenarios:
@@ -411,6 +415,7 @@ differences:
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
     approval: {state: pending_decision}
+    expires: "2026-11-08"
     match:
       tags: ["schedule-balance"]
       operations: ["loan.pay"]
@@ -904,6 +909,7 @@ differences:
       openfinance/decisions.md (decision 4, still open; default: derived from scopes);
       svc-of-business-financial-data mapping, behaviour changes at 585b736
     approval: {state: pending_decision}
+    expires: "2026-11-08"
     match:
       operations: [of.bfd.balances]
       scenarios: [OF-BFD-02]
@@ -1184,7 +1190,7 @@ differences:
 
   - id: INT-VRP-CONSENT-REQUIRED-403
     description: >-
-      A mandate needs a consent the PSU authorised in consent-authorization-service for this TPP with INITIATEVRP, and a stated PsuId or ExpiryDateTime may not differ from it or extend it (the monolith created an AUTHORISED mandate for any PsuId). Only the TPP's own consents: an unknown or another TPP's consent id must get the ADR-025 item 5 404 (lending's change), so LP-08-D02/unknown-consent and other-tpps-consent stay unaccepted until then.
+      A mandate needs a consent the PSU authorised in consent-authorization-service for this TPP with INITIATEVRP, and a stated PsuId or ExpiryDateTime may not differ from it or extend it (the monolith created an AUTHORISED mandate for any PsuId). Data.ConsentId is an id the body only references, so per the governance ruling on ADR-025 item 5 (adr-runbooks 7401e04) an unknown, another TPP's or an unusable own consent all get the one uniform 403; the 404 applies only to the path id that names the request's target.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '403 when the consent is missing, not usable, of another TPP, without INITIATEVRP, or when PsuId or a later ExpiryDateTime differ'; Intentional behaviour changes, Mandate authorisation (e608975)"
     approval: {state: proposed}
@@ -1192,7 +1198,9 @@ differences:
       scenarios: ["LP-08-D02"]
       tags: [authz]
       steps:
+        - "LP-08-D02/unknown-consent"
         - "LP-08-D02/not-authorised-consent"
+        - "LP-08-D02/other-tpps-consent"
         - "LP-08-D02/consent-without-initiatevrp"
         - "LP-08-D02/other-psu-id"
         - "LP-08-D02/expiry-after-the-consent"

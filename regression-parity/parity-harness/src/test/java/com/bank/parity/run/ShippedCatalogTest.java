@@ -104,11 +104,11 @@ class ShippedCatalogTest {
                         new Difference("status", DifferenceKind.STATUS, "400", "403"), Verdict.REGRESSION),
                 new Probe("LP-10-D04", "other-reads", "rtp.status",
                         new Difference("status", DifferenceKind.STATUS, "400", "404"), Verdict.INTENTIONAL),
-                // ADR-025 item 5: unknown and other-TPP consent ids must be 404, so 403 there stays a regression
+                // a consent id the body only references gets the uniform 403 (ruling on ADR-025 item 5, 7401e04)
                 new Probe("LP-08-D02", "unknown-consent", "vrp.mandate.create",
-                        new Difference("status", DifferenceKind.STATUS, "201", "403"), Verdict.REGRESSION),
+                        new Difference("status", DifferenceKind.STATUS, "201", "403"), Verdict.INTENTIONAL),
                 new Probe("LP-08-D02", "other-tpps-consent", "vrp.mandate.create",
-                        new Difference("status", DifferenceKind.STATUS, "201", "403"), Verdict.REGRESSION),
+                        new Difference("status", DifferenceKind.STATUS, "201", "404"), Verdict.REGRESSION),
                 new Probe("LP-08-D02", "not-authorised-consent", "vrp.mandate.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "403"), Verdict.INTENTIONAL),
                 new Probe("OF-CON-01", "create", "of.consent.create",

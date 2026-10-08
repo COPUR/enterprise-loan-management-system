@@ -148,6 +148,16 @@ class DifferenceClassifierTest {
     }
 
     @Test
+    void anExpiredInterimRuleFailsTheLoadUntilRenewedAndPendingDecisionsMustExpire() {
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/expiry.yaml"),
+                java.time.LocalDate.of(2026, 10, 8)))
+                .hasMessageContaining("INT-EXPIRED: expired on 2026-10-01; renew or remove it")
+                .hasMessageContaining("INT-BAD-EXPIRY: expires must be YYYY-MM-DD")
+                .hasMessageContaining("INT-PENDING-FOREVER: a pending_decision rule needs expires as YYYY-MM-DD")
+                .message().doesNotContain("INT-CURRENT");
+    }
+
+    @Test
     void approvalStateIsLoaded() {
         DifferenceClassifier c = DifferenceClassifier.load(Path.of("src/test/resources/intentional-fixture.yaml"));
 

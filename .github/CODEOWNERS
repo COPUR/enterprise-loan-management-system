@@ -27,3 +27,6 @@
 # Shared foundations require architecture-level review
 /shared-kernel/ @COPUR
 /shared-infrastructure/ @COPUR
+
+# Regression parity: accepted behaviour differences (ADR-029)
+/regression-parity/catalog/intentional-differences.yaml @COPUR

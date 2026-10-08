@@ -1,0 +1,44 @@
+differences:
+  - id: INT-EXPIRED
+    description: an interim acceptance past its date
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    expires: "2026-10-01"
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "201"
+      serviceStatus: "400"
+  - id: INT-BAD-EXPIRY
+    description: not a date
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    expires: "next month"
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "201"
+      serviceStatus: "400"
+  - id: INT-PENDING-FOREVER
+    description: waits on a decision but never expires
+    owner: o
+    decision: d
+    approval: {state: pending_decision}
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "201"
+      serviceStatus: "400"
+  - id: INT-CURRENT
+    description: an interim acceptance still in date
+    owner: o
+    decision: d
+    approval: {state: pending_decision}
+    expires: "2026-10-08"
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "201"
+      serviceStatus: "400"
