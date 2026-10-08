@@ -1,0 +1,19 @@
+target: services
+operations:
+  demo.create:
+    service: svc-demo
+    method: POST
+    path: /things
+    request:
+      set:
+        currency: ${currency}
+      rename:
+        name: displayName
+      remove: [legacyFlag]
+    response:
+      rename:
+        displayName: name
+  demo.get:
+    service: svc-demo
+    method: GET
+    path: /things/${thingId}

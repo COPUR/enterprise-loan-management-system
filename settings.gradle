@@ -101,6 +101,9 @@ include 'masrufi-framework'
 // include 'masrufi:approval-workflow-context:approval-workflow-domain'
 // include 'masrufi:approval-workflow-context:approval-workflow-application'
 
+// Regression parity suite: monolith (oracle) vs extracted fintechbankx services
+include 'regression-parity:parity-harness'
+
 // Plugin compatibility test module
 include 'test-plugin-compatibility'
 // include 'masrufi:approval-workflow-context:approval-workflow-infrastructure'

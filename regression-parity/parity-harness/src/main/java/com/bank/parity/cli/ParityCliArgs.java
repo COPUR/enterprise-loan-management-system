@@ -1,0 +1,81 @@
+package com.bank.parity.cli;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Command line of the parity run. Shaped for the cicd-templates ephemeral-env workflow: base URLs and the
+ * token endpoint come in as parameters, everything else has a default.
+ */
+public record ParityCliArgs(String monolithUrl, Map<String, String> serviceUrls, String tokenEndpoint,
+                            boolean localIssuer, int issuerPort, Path catalog, Path out, String context,
+                            String scenario, String currency, boolean requireAll, String runId) {
+
+    public static final String USAGE = """
+            parity --monolith-url URL [--service-url SERVICE_ID=URL ...] [--service-urls ID=URL,ID=URL]
+                   [--token-endpoint URL | --local-issuer [--issuer-port N]]
+                   [--catalog DIR] [--out DIR] [--context CTX] [--scenario ID]
+                   [--currency ISO] [--require-all] [--run-id ID]
+            """;
+
+    public static ParityCliArgs parse(String[] argv) {
+        String monolith = null;
+        Map<String, String> services = new LinkedHashMap<>();
+        String tokenEndpoint = null;
+        boolean localIssuer = false;
+        int issuerPort = 0;
+        Path catalog = Path.of("regression-parity/catalog");
+        Path out = Path.of("build/regression-parity");
+        String context = null;
+        String scenario = null;
+        String currency = "USD";
+        boolean requireAll = false;
+        String runId = null;
+        for (int i = 0; i < argv.length; i++) {
+            String flag = argv[i];
+            switch (flag) {
+                case "--monolith-url" -> monolith = value(argv, ++i, flag);
+                case "--service-url" -> putService(services, value(argv, ++i, flag));
+                case "--service-urls" -> {
+                    for (String pair : value(argv, ++i, flag).split(",")) {
+                        if (!pair.isBlank()) {
+                            putService(services, pair.trim());
+                        }
+                    }
+                }
+                case "--token-endpoint" -> tokenEndpoint = value(argv, ++i, flag);
+                case "--local-issuer" -> localIssuer = true;
+                case "--issuer-port" -> issuerPort = Integer.parseInt(value(argv, ++i, flag));
+                case "--catalog" -> catalog = Path.of(value(argv, ++i, flag));
+                case "--out" -> out = Path.of(value(argv, ++i, flag));
+                case "--context" -> context = value(argv, ++i, flag);
+                case "--scenario" -> scenario = value(argv, ++i, flag);
+                case "--currency" -> currency = value(argv, ++i, flag);
+                case "--require-all" -> requireAll = true;
+                case "--run-id" -> runId = value(argv, ++i, flag);
+                default -> throw new IllegalArgumentException("unknown flag " + flag + "\n" + USAGE);
+            }
+        }
+        if (monolith == null) {
+            throw new IllegalArgumentException("--monolith-url is required\n" + USAGE);
+        }
+        return new ParityCliArgs(monolith, services, tokenEndpoint, localIssuer, issuerPort, catalog, out, context,
+                scenario, currency, requireAll, runId);
+    }
+
+    private static String value(String[] argv, int i, String flag) {
+        if (i >= argv.length) {
+            throw new IllegalArgumentException(flag + " needs a value");
+        }
+        return argv[i];
+    }
+
+    private static void putService(Map<String, String> services, String pair) {
+        int eq = pair.indexOf('=');
+        if (eq <= 0) {
+            throw new IllegalArgumentException("expected SERVICE_ID=URL, got " + pair);
+        }
+        services.put(pair.substring(0, eq), pair.substring(eq + 1));
+    }
+}

@@ -1,0 +1,26 @@
+context: demo
+scenarios:
+  - id: FX-01
+    title: Create a thing and read it back
+    tags: [happy-path]
+    steps:
+      - id: create
+        operation: demo.create
+        actor: banker
+        body:
+          name: widget
+          amount: 10.50
+        capture:
+          thingId: $.id
+      - operation: demo.get
+        actor: banker
+        pathParams:
+          thingId: ${thingId}
+  - id: FX-02
+    title: Reject an invalid thing
+    steps:
+      - operation: demo.create
+        actor: banker
+        body:
+          name: ""
+        compare: STATUS_ONLY

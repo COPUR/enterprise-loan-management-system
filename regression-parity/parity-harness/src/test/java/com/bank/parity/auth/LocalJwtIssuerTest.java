@@ -1,0 +1,89 @@
+package com.bank.parity.auth;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class LocalJwtIssuerTest {
+
+    private final ObjectMapper mapper = new ObjectMapper();
+    private LocalJwtIssuer issuer;
+
+    @AfterEach
+    void stop() {
+        if (issuer != null) {
+            issuer.close();
+        }
+    }
+
+    private ActorRegistry actors() {
+        return new ActorRegistry(Map.of(
+                "banker", new Actor("banker", List.of("banker"), "banker-1", null, "fintechbankx-web", false),
+                "customer", new Actor("customer", List.of("customer"), null, "customerId", "fintechbankx-web", false),
+                "anonymous", new Actor("anonymous", List.of(), null, null, null, true)));
+    }
+
+    @Test
+    void mintsRs256TokensVerifiableAgainstServedJwks() throws Exception {
+        issuer = LocalJwtIssuer.start(actors());
+
+        String token = issuer.tokenFor("banker", Map.of(), "svc-ln-loan-lifecycle").orElseThrow();
+
+        HttpResponse<String> jwks = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(issuer.jwksUri())).build(), HttpResponse.BodyHandlers.ofString());
+        RSAKey key = (RSAKey) JWKSet.parse(jwks.body()).getKeys().getFirst();
+        SignedJWT jwt = SignedJWT.parse(token);
+        assertThat(jwt.verify(new RSASSAVerifier(key))).isTrue();
+        assertThat(jwt.getJWTClaimsSet().getIssuer()).isEqualTo(issuer.issuerUri());
+        assertThat(jwt.getJWTClaimsSet().getSubject()).isEqualTo("banker-1");
+        assertThat(jwt.getJWTClaimsSet().getAudience()).contains("svc-ln-loan-lifecycle");
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("azp")).isEqualTo("fintechbankx-web");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> realmAccess = (Map<String, Object>) jwt.getJWTClaimsSet().getClaim("realm_access");
+        assertThat(realmAccess.get("roles")).isEqualTo(List.of("banker"));
+    }
+
+    @Test
+    void subjectCanComeFromAScenarioVariable() throws Exception {
+        issuer = LocalJwtIssuer.start(actors());
+
+        String token = issuer.tokenFor("customer", Map.of("customerId", mapper.readTree("\"C-42\"")), "monolith")
+                .orElseThrow();
+
+        assertThat(SignedJWT.parse(token).getJWTClaimsSet().getSubject()).isEqualTo("C-42");
+    }
+
+    @Test
+    void anonymousActorGetsNoToken() {
+        issuer = LocalJwtIssuer.start(actors());
+
+        assertThat(issuer.tokenFor("anonymous", Map.of(), "svc")).isEmpty();
+    }
+
+    @Test
+    void servesOpenIdDiscoveryDocument() throws Exception {
+        issuer = LocalJwtIssuer.start(actors());
+
+        HttpResponse<String> discovery = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(issuer.issuerUri() + "/.well-known/openid-configuration")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        JsonNode doc = mapper.readTree(discovery.body());
+
+        assertThat(doc.get("issuer").asText()).isEqualTo(issuer.issuerUri());
+        assertThat(doc.get("jwks_uri").asText()).isEqualTo(issuer.jwksUri());
+    }
+}

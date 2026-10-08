@@ -1,0 +1,100 @@
+package com.bank.parity.scenario;
+
+import com.bank.parity.compare.CompareMode;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
+
+/** Loads every {@code *.yaml} under a directory; one file per context. */
+public final class ScenarioCatalog {
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record FileModel(String context, String alignmentRow, List<ScenarioModel> scenarios) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ScenarioModel(String id, String title, List<String> tags, String alignmentRow, List<StepModel> steps) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record StepModel(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
+                     Map<String, String> capture, CompareMode compare, List<String> ignore, Integer expectStatus) {
+    }
+
+    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
+
+    private ScenarioCatalog() {
+    }
+
+    public static List<Scenario> load(Path dir) {
+        return load(dir, null, null);
+    }
+
+    public static List<Scenario> load(Path dir, String context, String scenarioId) {
+        List<Path> files;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            files = walk.filter(p -> p.toString().endsWith(".yaml") || p.toString().endsWith(".yml")).sorted().toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list scenarios in " + dir, e);
+        }
+        List<Scenario> all = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Path file : files) {
+            FileModel model = read(file);
+            if (model.scenarios() == null) {
+                continue;
+            }
+            for (ScenarioModel s : model.scenarios()) {
+                if (!seen.add(s.id())) {
+                    throw new IllegalStateException("duplicate scenario id " + s.id() + " in " + file);
+                }
+                Scenario scenario = toScenario(model, s, file);
+                if ((context == null || context.equals(scenario.context()))
+                        && (scenarioId == null || scenarioId.equals(scenario.id()))) {
+                    all.add(scenario);
+                }
+            }
+        }
+        return all;
+    }
+
+    private static FileModel read(Path file) {
+        try {
+            return YAML.readValue(file.toFile(), FileModel.class);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read scenario file " + file, e);
+        }
+    }
+
+    private static Scenario toScenario(FileModel file, ScenarioModel s, Path source) {
+        if (s.steps() == null || s.steps().isEmpty()) {
+            throw new IllegalStateException("scenario " + s.id() + " in " + source + " has no steps");
+        }
+        List<Step> steps = new ArrayList<>();
+        int n = 1;
+        for (StepModel m : s.steps()) {
+            if (m.operation() == null || m.actor() == null) {
+                throw new IllegalStateException("scenario " + s.id() + " step " + n + " needs operation and actor");
+            }
+            steps.add(new Step(m.id() == null ? "step" + n : m.id(), m.operation(), m.actor(), m.pathParams(),
+                    m.body(), m.capture(), m.compare(), m.ignore(), m.expectStatus()));
+            n++;
+        }
+        Set<String> tags = s.tags() == null ? Set.of() : new LinkedHashSet<>(s.tags());
+        String row = s.alignmentRow() != null ? s.alignmentRow() : file.alignmentRow();
+        return new Scenario(s.id(), file.context(), s.title(), tags, steps, row);
+    }
+}

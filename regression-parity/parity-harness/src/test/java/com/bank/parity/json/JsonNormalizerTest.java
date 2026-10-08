@@ -1,0 +1,82 @@
+package com.bank.parity.json;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class JsonNormalizerTest {
+
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    private JsonNode json(String raw) throws Exception {
+        return mapper.readTree(raw);
+    }
+
+    @Test
+    void dropsIgnoredPathsAtAnyDepth() throws Exception {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of("$.**.createdAt", "$._links"), Map.of());
+
+        JsonNode result = normalizer.normalize(json("""
+                {"loanId":"L1","createdAt":"2026-01-01T00:00:00Z","_links":{"self":{"href":"x"}},
+                 "installments":[{"n":1,"createdAt":"t"}]}
+                """));
+
+        assertThat(result).isEqualTo(normalizer.normalize(json("""
+                {"loanId":"L1","installments":[{"n":1}]}
+                """)));
+    }
+
+    @Test
+    void canonicalisesNumbersSoScaleDoesNotMatter() throws Exception {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of(), Map.of());
+
+        JsonNode a = normalizer.normalize(json("{\"amount\":100.00,\"rate\":0.050}"));
+        JsonNode b = normalizer.normalize(json("{\"amount\":100,\"rate\":0.05}"));
+
+        assertThat(a).isEqualTo(b);
+    }
+
+    @Test
+    void numericStringsStayStrings() throws Exception {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of(), Map.of());
+
+        JsonNode result = normalizer.normalize(json("{\"amount\":\"100.00\"}"));
+
+        assertThat(result.get("amount").isTextual()).isTrue();
+    }
+
+    @Test
+    void replacesCapturedValuesWithSymbolicNames() throws Exception {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of(),
+                Map.of("loanId", "LOAN-123", "customerId", "42"));
+
+        JsonNode result = normalizer.normalize(json("""
+                {"loanId":"LOAN-123","customerId":42,"note":"LOAN-123 approved","links":["/api/v1/loans/LOAN-123"]}
+                """));
+
+        assertThat(result).isEqualTo(json("""
+                {"loanId":"${loanId}","customerId":"${customerId}","note":"${loanId} approved","links":["/api/v1/loans/${loanId}"]}
+                """));
+    }
+
+    @Test
+    void longerCapturedValuesAreSubstitutedFirst() throws Exception {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of(), Map.of("a", "12", "b", "123"));
+
+        JsonNode result = normalizer.normalize(json("{\"x\":\"123\"}"));
+
+        assertThat(result.get("x").asText()).isEqualTo("${b}");
+    }
+
+    @Test
+    void nullAndMissingBodiesNormaliseToNullNode() {
+        JsonNormalizer normalizer = new JsonNormalizer(List.of(), Map.of());
+
+        assertThat(normalizer.normalize(null).isNull()).isTrue();
+    }
+}

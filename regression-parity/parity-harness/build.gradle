@@ -1,0 +1,37 @@
+// =================================================================
+// REGRESSION PARITY HARNESS
+// =================================================================
+// Black-box runner that plays the same API scenarios against the
+// monolith (the oracle) and the extracted fintechbankx services,
+// normalises and compares responses, classifies each difference as
+// accepted (intentional) or a regression, and writes a report.
+// No Spring: it only speaks HTTP, so it runs anywhere.
+// =================================================================
+
+apply plugin: 'application'
+
+description = 'Regression parity harness - monolith vs extracted services'
+
+dependencies {
+    implementation libs.jackson.databind
+    implementation "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:${libs.versions.jackson.get()}"
+    implementation libs.nimbus.jose.jwt
+
+    testImplementation libs.junit.jupiter
+    testImplementation libs.assertj.core
+}
+
+application {
+    mainClass = 'com.bank.parity.cli.ParityCli'
+}
+
+// Live run: ./gradlew :regression-parity:parity-harness:parityRun -PparityArgs="--monolith-url ... --service-url ..."
+tasks.register('parityRun', JavaExec) {
+    group = 'verification'
+    description = 'Run the parity catalog against a running monolith and running services'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.bank.parity.cli.ParityCli'
+    workingDir = rootProject.projectDir
+    def raw = (project.findProperty('parityArgs') ?: '').toString().trim()
+    args = raw ? raw.split(/\s+/).toList() : []
+}

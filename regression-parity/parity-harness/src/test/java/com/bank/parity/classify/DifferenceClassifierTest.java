@@ -1,0 +1,97 @@
+package com.bank.parity.classify;
+
+import com.bank.parity.compare.Difference;
+import com.bank.parity.compare.DifferenceKind;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class DifferenceClassifierTest {
+
+    private static final IntentionalDifference CURRENCY = new IntentionalDifference(
+            "INT-CURRENCY", "Currency is a required field in the new services",
+            new IntentionalDifference.Match(List.of("loan.*", "payment.create"), List.of(), List.of(),
+                    Set.of(DifferenceKind.ADDED_IN_SERVICE), List.of("$.currency"), null, null));
+
+    private static final IntentionalDifference OWNERSHIP = new IntentionalDifference(
+            "INT-OWNERSHIP", "Ownership checks added",
+            new IntentionalDifference.Match(List.of(), List.of("ownership"), List.of(),
+                    Set.of(DifferenceKind.STATUS), List.of(), "2xx", "403"));
+
+    private final DifferenceClassifier classifier = new DifferenceClassifier(List.of(CURRENCY, OWNERSHIP));
+
+    @Test
+    void matchingIntentionalRuleClassifiesAsIntentional() {
+        Classified c = classifier.classify(
+                new DifferenceContext("LN-01", Set.of("happy-path"), "loan.create"),
+                new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"USD\""));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.ruleId()).isEqualTo("INT-CURRENCY");
+    }
+
+    @Test
+    void statusRuleMatchesStatusFamilies() {
+        Classified c = classifier.classify(
+                new DifferenceContext("PAY-07", Set.of("ownership"), "payment.get"),
+                new Difference("status", DifferenceKind.STATUS, "200", "403"));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.ruleId()).isEqualTo("INT-OWNERSHIP");
+    }
+
+    @Test
+    void statusRuleDoesNotMatchOtherStatuses() {
+        Classified c = classifier.classify(
+                new DifferenceContext("PAY-07", Set.of("ownership"), "payment.get"),
+                new Difference("status", DifferenceKind.STATUS, "200", "500"));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void unmatchedValueChangeIsARegression() {
+        Classified c = classifier.classify(
+                new DifferenceContext("LN-03", Set.of(), "loan.get"),
+                new Difference("$.status", DifferenceKind.VALUE, "\"APPROVED\"", "\"PENDING\""));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(c.ruleId()).isNull();
+    }
+
+    @Test
+    void unmatchedAddedFieldIsAdditiveNotARegression() {
+        Classified c = classifier.classify(
+                new DifferenceContext("LN-03", Set.of(), "loan.get"),
+                new Difference("$.version", DifferenceKind.ADDED_IN_SERVICE, null, "1"));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.ADDITIVE);
+    }
+
+    @Test
+    void ruleScopedToOperationDoesNotLeakToOthers() {
+        Classified c = classifier.classify(
+                new DifferenceContext("CUS-01", Set.of(), "customer.create"),
+                new Difference("$.currency", DifferenceKind.MISSING_IN_SERVICE, "\"USD\"", null));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void ruleCanBeScopedToScenarioIds() {
+        IntentionalDifference scenarioRule = new IntentionalDifference("INT-X", "x",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-0*"),
+                        Set.of(DifferenceKind.VALUE), List.of("$.**.amount"), null, null));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(scenarioRule));
+
+        assertThat(c.classify(new DifferenceContext("LN-02", Set.of(), "loan.get"),
+                new Difference("$.installments[0].amount", DifferenceKind.VALUE, "1", "2")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(new DifferenceContext("LN-12", Set.of(), "loan.get"),
+                new Difference("$.installments[0].amount", DifferenceKind.VALUE, "1", "2")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+    }
+}

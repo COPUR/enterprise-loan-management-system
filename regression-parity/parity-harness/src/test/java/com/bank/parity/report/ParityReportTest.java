@@ -1,0 +1,82 @@
+package com.bank.parity.report;
+
+import com.bank.parity.classify.Classified;
+import com.bank.parity.classify.Verdict;
+import com.bank.parity.compare.Difference;
+import com.bank.parity.compare.DifferenceKind;
+import com.bank.parity.run.ScenarioResult;
+import com.bank.parity.run.StepResult;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ParityReportTest {
+
+    private static ScenarioResult result(String id, String context, Verdict verdict, Classified... diffs) {
+        StepResult step = new StepResult("s1", "op." + id, 200, 200, List.of(diffs), verdict);
+        return new ScenarioResult(id, context, "title " + id, "ELMS-LN-001", verdict, List.of(step),
+                verdict == Verdict.NOT_RUNNABLE ? "no route for op" : null);
+    }
+
+    private final List<ScenarioResult> results = List.of(
+            result("LN-01", "loan", Verdict.MATCH),
+            result("LN-02", "loan", Verdict.INTENTIONAL, new Classified(
+                    new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"USD\""),
+                    Verdict.INTENTIONAL, "INT-CURRENCY")),
+            result("PAY-01", "payment", Verdict.REGRESSION, new Classified(
+                    new Difference("$.status", DifferenceKind.VALUE, "\"COMPLETED\"", "\"PENDING\""),
+                    Verdict.REGRESSION, null)),
+            result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
+
+    @Test
+    void gateFailsWhenAnyUnacceptedDifferenceExists() {
+        assertThat(ParityReport.of(results, "run-1").passed(false)).isFalse();
+        assertThat(ParityReport.of(results.subList(0, 2), "run-1").passed(false)).isTrue();
+    }
+
+    @Test
+    void additiveDifferencesAlsoFailTheGateBecauseEveryDifferenceMustBeAccepted() {
+        ScenarioResult additive = result("LN-03", "loan", Verdict.ADDITIVE, new Classified(
+                new Difference("$.version", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE, null));
+
+        assertThat(ParityReport.of(List.of(additive), "r").passed(false)).isFalse();
+    }
+
+    @Test
+    void notRunnableFailsOnlyWhenAllScenariosAreRequired() {
+        List<ScenarioResult> notRunnable = List.of(result("CUS-01", "customer", Verdict.NOT_RUNNABLE));
+
+        assertThat(ParityReport.of(notRunnable, "r").passed(false)).isTrue();
+        assertThat(ParityReport.of(notRunnable, "r").passed(true)).isFalse();
+    }
+
+    @Test
+    void writesJsonAndMarkdownWithRegressionsSeparatedFromIntentionalDifferences(@TempDir Path dir) throws Exception {
+        ParityReport report = ParityReport.of(results, "run-1");
+
+        report.write(dir);
+
+        JsonNode json = new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json")));
+        assertThat(json.get("runId").asText()).isEqualTo("run-1");
+        assertThat(json.get("totals").get("REGRESSION").asInt()).isEqualTo(1);
+        assertThat(json.get("scenarios")).hasSize(4);
+
+        String md = Files.readString(dir.resolve("parity-report.md"));
+        int regressions = md.indexOf("## Regressions");
+        int intentional = md.indexOf("## Intentional differences");
+        assertThat(regressions).isPositive();
+        assertThat(intentional).isGreaterThan(regressions);
+        assertThat(md.substring(regressions, intentional)).contains("PAY-01").contains("$.status").doesNotContain("INT-CURRENCY");
+        assertThat(md.substring(intentional)).contains("LN-02").contains("INT-CURRENCY");
+        assertThat(md).contains("## Not runnable").contains("CUS-01");
+        assertThat(md).contains("| loan |").contains("| payment |");
+        assertThat(md).contains("Gate: FAILED");
+    }
+}

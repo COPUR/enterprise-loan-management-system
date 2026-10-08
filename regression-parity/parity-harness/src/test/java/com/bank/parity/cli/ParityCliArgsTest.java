@@ -1,0 +1,60 @@
+package com.bank.parity.cli;
+
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ParityCliArgsTest {
+
+    @Test
+    void parsesTargetsTokenEndpointAndFilters() {
+        ParityCliArgs args = ParityCliArgs.parse(new String[] {
+                "--monolith-url", "http://monolith:8080",
+                "--service-url", "svc-ln-loan-lifecycle=http://loan:8080",
+                "--service-url", "svc-cus-profile-kyc=http://customer:8080",
+                "--token-endpoint", "http://keycloak:8080/realms/fintechbankx/protocol/openid-connect/token",
+                "--catalog", "regression-parity/catalog",
+                "--out", "build/parity",
+                "--context", "loan",
+                "--currency", "AED",
+                "--require-all"});
+
+        assertThat(args.monolithUrl()).isEqualTo("http://monolith:8080");
+        assertThat(args.serviceUrls()).containsEntry("svc-ln-loan-lifecycle", "http://loan:8080")
+                .containsEntry("svc-cus-profile-kyc", "http://customer:8080");
+        assertThat(args.tokenEndpoint()).endsWith("/token");
+        assertThat(args.catalog()).isEqualTo(Path.of("regression-parity/catalog"));
+        assertThat(args.out()).isEqualTo(Path.of("build/parity"));
+        assertThat(args.context()).isEqualTo("loan");
+        assertThat(args.currency()).isEqualTo("AED");
+        assertThat(args.requireAll()).isTrue();
+        assertThat(args.localIssuer()).isFalse();
+    }
+
+    @Test
+    void defaultsCurrencyToUsdAndRequiresMonolithUrl() {
+        ParityCliArgs args = ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--local-issuer"});
+
+        assertThat(args.currency()).isEqualTo("USD");
+        assertThat(args.localIssuer()).isTrue();
+        assertThatThrownBy(() -> ParityCliArgs.parse(new String[] {"--out", "x"}))
+                .hasMessageContaining("--monolith-url");
+    }
+
+    @Test
+    void serviceUrlsCanComeFromOneCommaSeparatedValue() {
+        ParityCliArgs args = ParityCliArgs.parse(new String[] {"--monolith-url", "http://m",
+                "--service-urls", "a=http://a:1,b=http://b:2"});
+
+        assertThat(args.serviceUrls()).containsEntry("a", "http://a:1").containsEntry("b", "http://b:2");
+    }
+
+    @Test
+    void rejectsUnknownFlags() {
+        assertThatThrownBy(() -> ParityCliArgs.parse(new String[] {"--monolith-url", "http://m", "--bogus"}))
+                .hasMessageContaining("--bogus");
+    }
+}

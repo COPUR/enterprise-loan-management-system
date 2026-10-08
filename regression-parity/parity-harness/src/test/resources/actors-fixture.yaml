@@ -1,0 +1,15 @@
+actors:
+  banker:
+    roles: [banker]
+    subject: banker-1
+    clientId: fintechbankx-web
+  customer:
+    roles: [customer]
+    subjectVariable: customerId
+    clientId: fintechbankx-web
+  svc-loan:
+    roles: [service]
+    subject: service-account-svc-ln-loan-lifecycle
+    clientId: svc-ln-loan-lifecycle
+  anonymous:
+    anonymous: true

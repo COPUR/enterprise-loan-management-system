@@ -1,0 +1,7 @@
+context: demo
+scenarios:
+  - id: FX-01
+    title: one
+    steps:
+      - operation: demo.get
+        actor: banker
