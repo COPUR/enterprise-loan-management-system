@@ -32,6 +32,10 @@ public final class DifferenceClassifier {
 
     private static final Pattern EXACT_STATUS = Pattern.compile("[1-5][0-9][0-9]");
     private static final Set<String> AUTHORIZATION_STATUSES = Set.of("401", "403", "429");
+    private static final Set<DifferenceKind> VALUE_KINDS =
+            Set.of(DifferenceKind.VALUE, DifferenceKind.TYPE, DifferenceKind.ADDED_IN_SERVICE);
+    private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    private static final String PATTERN_PREFIX = "re:";
 
     /**
      * Loads and validates the registry. Unknown keys are refused (a typo must not widen a rule), and every rule
@@ -72,6 +76,13 @@ public final class DifferenceClassifier {
         }
         if (rule.approval() == null || rule.approval().state() == null) {
             problems.add(id + ": approval is required");
+        } else if (rule.approved()) {
+            if (blank(rule.approval().approvedBy())) {
+                problems.add(id + ": an approved rule needs approvedBy");
+            }
+            if (rule.approval().approvedOn() == null || !ISO_DATE.matcher(rule.approval().approvedOn()).matches()) {
+                problems.add(id + ": an approved rule needs approvedOn as YYYY-MM-DD");
+            }
         }
         if (m.scenarios().isEmpty() || m.scenarios().stream().anyMatch(s -> s.contains("*"))) {
             problems.add(id + ": scenarios must list scenario ids");
@@ -91,6 +102,32 @@ public final class DifferenceClassifier {
         }
         if (m.kinds().stream().anyMatch(k -> k != DifferenceKind.STATUS) && m.paths().isEmpty()) {
             problems.add(id + ": paths are required");
+        }
+        if (m.kinds().stream().anyMatch(VALUE_KINDS::contains) && !m.paths().isEmpty()
+                && m.serviceValues().isEmpty() && m.stepValues().isEmpty()) {
+            problems.add(id + ": VALUE, TYPE and ADDED_IN_SERVICE rules must pin serviceValues or stepValues");
+        }
+        m.stepValues().forEach((key, values) -> {
+            int slash = key.indexOf('/');
+            if (slash <= 0 || slash == key.length() - 1) {
+                problems.add(id + ": stepValues key " + key + " must be SCENARIO/stepId");
+            } else if (!m.scenarios().contains(key.substring(0, slash))) {
+                problems.add(id + ": stepValues key " + key + " is not in scenarios");
+            }
+            values.values().forEach(list -> checkPatterns(id, "stepValues", list, problems));
+        });
+        m.serviceValues().values().forEach(list -> checkPatterns(id, "serviceValues", list, problems));
+    }
+
+    private static void checkPatterns(String id, String field, List<String> values, List<String> problems) {
+        for (String v : values) {
+            if (v.startsWith(PATTERN_PREFIX)) {
+                try {
+                    Pattern.compile(v.substring(PATTERN_PREFIX.length()));
+                } catch (java.util.regex.PatternSyntaxException e) {
+                    problems.add(id + ": " + field + " pattern " + v + " does not compile");
+                }
+            }
         }
     }
 
@@ -140,9 +177,22 @@ public final class DifferenceClassifier {
         if (!m.paths().isEmpty() && m.paths().stream().noneMatch(p -> PathPattern.of(p).matchesOrIsAncestorOf(diff.path()))) {
             return false;
         }
-        for (Map.Entry<String, List<String>> pinned : m.serviceValues().entrySet()) {
-            if (PathPattern.of(pinned.getKey()).matchesOrIsAncestorOf(diff.path())
-                    && !pinned.getValue().contains(String.valueOf(diff.serviceValue()))) {
+        if (!pinnedValuesAllow(m.serviceValues(), diff)) {
+            return false;
+        }
+        if (!m.stepValues().isEmpty()) {
+            Map<String, List<String>> forStep = ctx.stepId() == null ? null : m.stepValues().get(ctx.scenarioId() + "/" + ctx.stepId());
+            return forStep != null && pinnedValuesAllow(forStep, diff);
+        }
+        return true;
+    }
+
+    private static boolean pinnedValuesAllow(Map<String, List<String>> pinned, Difference diff) {
+        String actual = String.valueOf(diff.serviceValue());
+        for (Map.Entry<String, List<String>> entry : pinned.entrySet()) {
+            if (PathPattern.of(entry.getKey()).matchesOrIsAncestorOf(diff.path())
+                    && entry.getValue().stream().noneMatch(v -> v.startsWith(PATTERN_PREFIX)
+                            ? Pattern.matches(v.substring(PATTERN_PREFIX.length()), actual) : v.equals(actual))) {
                 return false;
             }
         }

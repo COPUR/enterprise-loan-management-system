@@ -35,10 +35,14 @@ public record IntentionalDifference(String id, String description, String owner,
      * Status matchers accept an exact code ("403") or a family ("2xx"); the registry loader only allows exact
      * codes. {@code steps} are "SCENARIO/stepId". {@code serviceValues} maps a path pattern to the compact
      * JSON values the service may answer there; a difference at that path with any other value is not accepted.
+     * A value starting with {@code re:} is a regular expression the whole compact value must match.
+     * {@code stepValues} pins values per step ("SCENARIO/stepId" -> path -> values); when present, the rule
+     * accepts only the listed steps.
      */
     public record Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
                         Set<DifferenceKind> kinds, List<String> paths,
-                        String monolithStatus, String serviceStatus, Map<String, List<String>> serviceValues) {
+                        String monolithStatus, String serviceStatus, Map<String, List<String>> serviceValues,
+                        Map<String, Map<String, List<String>>> stepValues) {
 
         public Match {
             operations = operations == null ? List.of() : List.copyOf(operations);
@@ -48,11 +52,18 @@ public record IntentionalDifference(String id, String description, String owner,
             kinds = kinds == null ? Set.of() : Set.copyOf(kinds);
             paths = paths == null ? List.of() : List.copyOf(paths);
             serviceValues = serviceValues == null ? Map.of() : Map.copyOf(serviceValues);
+            stepValues = stepValues == null ? Map.of() : Map.copyOf(stepValues);
+        }
+
+        public Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
+                     Set<DifferenceKind> kinds, List<String> paths, String monolithStatus, String serviceStatus,
+                     Map<String, List<String>> serviceValues) {
+            this(operations, tags, scenarios, steps, kinds, paths, monolithStatus, serviceStatus, serviceValues, Map.of());
         }
 
         public Match(List<String> operations, List<String> tags, List<String> scenarios,
                      Set<DifferenceKind> kinds, List<String> paths, String monolithStatus, String serviceStatus) {
-            this(operations, tags, scenarios, List.of(), kinds, paths, monolithStatus, serviceStatus, Map.of());
+            this(operations, tags, scenarios, List.of(), kinds, paths, monolithStatus, serviceStatus, Map.of(), Map.of());
         }
     }
 }

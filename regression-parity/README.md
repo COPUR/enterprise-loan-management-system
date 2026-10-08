@@ -39,6 +39,8 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
    that refuses or cannot be reached makes the scenario `ERROR` (the report is still written); an actor the
    realm cannot represent stays `NOT_RUNNABLE`. With `--cutover` (implies `--require-all`), also on every
    accepted difference whose rule is not `approved`, one gate line per rule naming the scenarios that used it.
+   A cut-over run takes whole contexts only (no `--scenario` or `--row`) and needs `--revision` for the
+   monolith and every service it calls; the report writes them as `revisions` and states its `scope`.
    Every report lists the rules it relied on with their owner, decision and approval state.
 
 ## Accepted differences
@@ -48,8 +50,10 @@ Board (project default, 2026-10-08). The loader refuses a rule that has no `owne
 exact `scenarios`, that accepts a STATUS difference without both exact codes, that accepts 401, 403 or 429
 without an authorization tag, or that has a key it does not know (so a typo cannot widen a rule). Error
 mappings are listed step by step (`INT-ERROR-400`, `-404`, `-409`, `-422`), and where the service's answer is
-fixed the rule pins it (`serviceValues`), so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
-loan schedule totals must be the amortised amounts. `approval.state` is `proposed`, `pending_decision` (waiting
+fixed the rule pins it (`serviceValues`, or `stepValues` per step; a value starting `re:` is an anchored
+pattern), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules without pins, so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
+loan schedule total of each step must be that loan's amortised amount. An `approved` rule needs `approvedBy`
+and `approvedOn` (YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting
 on the user) or `approved`; only approved rules count for cut-over: a `--cutover` run fails on any other.
 A green run without `--cutover` shows behaviour is explained, not that the explanation was approved.
 
@@ -155,7 +159,9 @@ FULL) into the respective services. See the header of `catalog/scenarios/openfin
 realm that declares the `customer_id` attribute and the `customer-id` client scope (identity PR #11,
 `claude/platform-deployable-tkl0z7`, until it merges). It adds
 `--require-all` by default; `PARITY_ALLOW_NOT_RUNNABLE=true` turns that off. `PARITY_CUTOVER=true` adds
-`--cutover` for the cut-over job and refuses `PARITY_ALLOW_NOT_RUNNABLE`. `FBX_REVISION_<NAME>=<sha>` becomes
+`--cutover` for the cut-over job and refuses `PARITY_ALLOW_NOT_RUNNABLE`. Both take exactly `true` or `false`;
+any other value exits 2. `PARITY_DRY_RUN=true` prints the arguments instead of running (the script's self-test,
+`CompareMonolithScriptTest`, uses it). `FBX_REVISION_<NAME>=<sha>` becomes
 `--revision <name>=<sha>`, recorded in the report so each result names the commits it tested.
 `parity-report.json` records the verdict the CLI exits with (`passed`, `requireAll`, `cutover`,
 `gateFailures`, `rulesUsed`).

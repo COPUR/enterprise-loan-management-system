@@ -1,0 +1,11 @@
+differences:
+  - id: INT-PROBE-EXTRA
+    description: the service adds $.extra
+    owner: probe squad
+    decision: probe decision
+    approval: {state: proposed}
+    match:
+      scenarios: [PROBE-01]
+      kinds: [ADDED_IN_SERVICE]
+      paths: [$.extra]
+      serviceValues: {"$.extra": ["1"]}

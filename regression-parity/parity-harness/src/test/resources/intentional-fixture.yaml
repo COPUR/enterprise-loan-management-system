@@ -9,5 +9,6 @@ differences:
       operations: [loan.*]
       kinds: [ADDED_IN_SERVICE]
       paths: [$.currency]
+      serviceValues: {"$.currency": ['"USD"']}
   - id: INT-DOC
     description: documentation only

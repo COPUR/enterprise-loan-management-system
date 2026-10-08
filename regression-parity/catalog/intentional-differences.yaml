@@ -334,7 +334,7 @@ differences:
     description: >-
       New loans carry an amortised schedule: outstandingBalance is everything still due (principal plus
       scheduled interest) and payments are allocated interest first. The monolith's outstandingBalance was the
-      principal only. The pinned service values are the schedule totals of the scenario loans, checked
+      principal only. The pinned service values are, per step, the schedule totals of the scenario loans, checked
       independently on 2026-10-08 (monthly rate = annual/12, payment rounded half-up to cents, last installment
       absorbs the rounding; for example 10000 at 6.5% over 24 months is 24 payments totalling 10691.12). Goes
       with INT-LOAN-PRINCIPAL-PAYOFF; both wait on the user's decision (recommendation: match the monolith for
@@ -363,8 +363,45 @@ differences:
         - "LN-18"
       kinds: ["VALUE"]
       paths: ["$.outstandingBalance"]
-      serviceValues:
-        "$.outstandingBalance": ["691.12", "1035.56", "2071.1", "2082.18", "3081.87", "5345.55", "10245.66", "10691.12", "10691.7", "21001.6", "32073.3"]
+      stepValues:
+        "LN-01/create": {"$.outstandingBalance": ["10691.12"]}
+        "LN-01/get": {"$.outstandingBalance": ["10691.12"]}
+        "LN-02/create": {"$.outstandingBalance": ["10691.7"]}
+        "LN-04/boundary-accepted": {"$.outstandingBalance": ["21001.6"]}
+        "LN-05/within-available": {"$.outstandingBalance": ["5345.55"]}
+        "LN-06/create": {"$.outstandingBalance": ["10691.12"]}
+        "LN-06/approve": {"$.outstandingBalance": ["10691.12"]}
+        "LN-06/disburse": {"$.outstandingBalance": ["10691.12"]}
+        "LN-06/get": {"$.outstandingBalance": ["10691.12"]}
+        "LN-07/create": {"$.outstandingBalance": ["1035.56"]}
+        "LN-07/get": {"$.outstandingBalance": ["1035.56"]}
+        "LN-08/create-a": {"$.outstandingBalance": ["2082.18"]}
+        "LN-08/approve": {"$.outstandingBalance": ["2082.18"]}
+        "LN-08/create-b": {"$.outstandingBalance": ["2082.18"]}
+        "LN-08/reject": {"$.outstandingBalance": ["2082.18"]}
+        "LN-09/create": {"$.outstandingBalance": ["3081.87"]}
+        "LN-09/approve": {"$.outstandingBalance": ["3081.87"]}
+        "LN-09/cancel": {"$.outstandingBalance": ["3081.87"]}
+        "LN-10/create": {"$.outstandingBalance": ["10691.12"]}
+        "LN-10/approve": {"$.outstandingBalance": ["10691.12"]}
+        "LN-10/disburse": {"$.outstandingBalance": ["10691.12"]}
+        "LN-10/pay": {"$.outstandingBalance": ["10245.66"]}
+        "LN-11/create": {"$.outstandingBalance": ["10691.12"]}
+        "LN-11/approve": {"$.outstandingBalance": ["10691.12"]}
+        "LN-11/disburse": {"$.outstandingBalance": ["10691.12"]}
+        "LN-11/payoff": {"$.outstandingBalance": ["691.12"]}
+        "LN-12/create": {"$.outstandingBalance": ["10691.12"]}
+        "LN-12/approve": {"$.outstandingBalance": ["10691.12"]}
+        "LN-12/disburse": {"$.outstandingBalance": ["10691.12"]}
+        "LN-12/get": {"$.outstandingBalance": ["10691.12"]}
+        "LN-13/create": {"$.outstandingBalance": ["2071.1"]}
+        "LN-13/approve": {"$.outstandingBalance": ["2071.1"]}
+        "LN-14/create": {"$.outstandingBalance": ["10691.12"]}
+        "LN-14/approve": {"$.outstandingBalance": ["10691.12"]}
+        "LN-14/disburse": {"$.outstandingBalance": ["10691.12"]}
+        "LN-15/create": {"$.outstandingBalance": ["2071.1"]}
+        "LN-16/create": {"$.outstandingBalance": ["2071.1"]}
+        "LN-18/create": {"$.outstandingBalance": ["32073.3"]}
 
   - id: INT-LOAN-PRINCIPAL-PAYOFF
     description: >-
@@ -602,6 +639,8 @@ differences:
       steps: [OF-ATM-01/all, OF-ATM-02/radius-1km, OF-ATM-02/default-radius, OF-ATM-05/empty]
       kinds: [VALUE]
       paths: [$.Links.Self]
+      serviceValues:
+        "$.Links.Self": ['re:"https?://[^/"]+/open-finance/v1/atms(\?[^"]*)?"']
 
   - id: INT-OF-PRODUCTS-AUTHORIZATION-IGNORED
     description: >-

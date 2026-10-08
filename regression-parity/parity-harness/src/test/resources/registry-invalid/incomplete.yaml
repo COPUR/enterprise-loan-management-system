@@ -32,3 +32,54 @@ differences:
     match:
       scenarios: [LN-05]
       kinds: [VALUE]
+  - id: INT-UNPINNED-VALUE
+    description: value rule that accepts any service value
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [VALUE]
+      paths: [$.x]
+  - id: INT-APPROVED-BY-NOBODY
+    description: approved without approver or date
+    owner: o
+    decision: d
+    approval: {state: approved}
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "409"
+  - id: INT-APPROVED-BAD-DATE
+    description: approved with a date that is not ISO
+    owner: o
+    decision: d
+    approval: {state: approved, approvedBy: Architecture Board, approvedOn: 8 Oct}
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "409"
+  - id: INT-BAD-STEP-VALUES
+    description: stepValues key that is not SCENARIO/step, and a step outside the rule's scenarios
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [VALUE]
+      paths: [$.x]
+      stepValues:
+        "LN-05": {"$.x": ["1"]}
+        "LN-06/create": {"$.x": ["1"]}
+  - id: INT-BAD-REGEX
+    description: a value pattern that does not compile
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [VALUE]
+      paths: [$.x]
+      serviceValues: {"$.x": ["re:("]}

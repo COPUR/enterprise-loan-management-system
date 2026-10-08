@@ -76,6 +76,11 @@ public final class ParityCli {
             out.println(filterError);
             return 2;
         }
+        String cutoverError = cutoverError(args);
+        if (cutoverError != null) {
+            out.println(cutoverError);
+            return 2;
+        }
         String runId = args.runId() != null ? args.runId() : "parity-" + Instant.now().toString().replace(':', '-');
 
         LocalJwtIssuer issuer = null;
@@ -106,13 +111,14 @@ public final class ParityCli {
             meta.put("scenarios", String.valueOf(results.size()));
             meta.put("requireAll", String.valueOf(args.requireAll()));
             meta.put("cutover", String.valueOf(args.cutover()));
-            meta.put("revisions", args.revisions().toString());
             Map<String, IntentionalDifference> registry = new LinkedHashMap<>();
             catalog.classifier().rules().forEach(r -> registry.put(r.id(), r));
-            ParityReport report = ParityReport.of(results, runId, meta, registry);
+            ParityReport report = ParityReport.of(results, runId, meta, registry).withRevisions(args.revisions());
             ParityReport.Gate gate = new ParityReport.Gate(args.requireAll(), args.cutover());
             report.write(args.out(), gate);
             boolean passed = report.passed(gate);
+            out.println("gate mode: " + (gate.cutover() ? "cutover" : gate.requireAll() ? "require-all" : "lenient")
+                    + "; scope: " + ParityReport.SCOPE);
             out.println("totals " + report.totals());
             report.gateFailures(gate).stream().limit(20).forEach(r -> out.println("gate: " + r));
             out.println("report " + args.out().toAbsolutePath().resolve("parity-report.md"));
@@ -123,5 +129,32 @@ public final class ParityCli {
                 issuer.close();
             }
         }
+    }
+
+    /**
+     * A cut-over run is evidence for whole services: it refuses scenario and row filters, and needs the commit of
+     * the monolith and of every service it calls ({@code --revision ID=SHA}, ID with or without the svc- prefix).
+     */
+    static String cutoverError(ParityCliArgs args) {
+        if (!args.cutover()) {
+            return null;
+        }
+        if (args.scenario() != null || args.row() != null) {
+            return "--cutover runs whole contexts: drop --scenario and --row";
+        }
+        List<String> missing = new java.util.ArrayList<>();
+        args.monolithUrls().keySet().forEach(id -> {
+            if (!args.revisions().containsKey(id)) {
+                missing.add(id);
+            }
+        });
+        args.serviceUrls().keySet().forEach(id -> {
+            String bare = id.startsWith("svc-") ? id.substring(4) : id;
+            if (!args.revisions().containsKey(id) && !args.revisions().containsKey(bare)) {
+                missing.add(id);
+            }
+        });
+        return missing.isEmpty() ? null
+                : "--cutover needs --revision NAME=SHA for " + String.join(", ", missing);
     }
 }

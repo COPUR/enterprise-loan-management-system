@@ -29,6 +29,13 @@ public final class ParityReport {
     private final List<ScenarioResult> scenarios;
     private final Map<String, String> metadata;
     private final Map<String, IntentionalDifference> registry;
+    private final Map<String, String> revisions;
+
+    /**
+     * What a run compares: HTTP status, the bodies and the headers a step lists in compareHeaders. Domain
+     * events and stored state are not compared (ADR-029 section 2.3), so no run is full parity yet.
+     */
+    public static final String SCOPE = "response-only";
 
     /**
      * What the gate demands. {@code requireAll}: every selected scenario must run. {@code cutover}: also every
@@ -42,25 +49,31 @@ public final class ParityReport {
     }
 
     private ParityReport(String runId, List<ScenarioResult> scenarios, Map<String, String> metadata,
-                         Map<String, IntentionalDifference> registry) {
+                         Map<String, IntentionalDifference> registry, Map<String, String> revisions) {
         this.runId = runId;
         this.scenarios = List.copyOf(scenarios);
         this.metadata = new LinkedHashMap<>(metadata);
         this.registry = Map.copyOf(registry);
+        this.revisions = new TreeMap<>(revisions);
+    }
+
+    /** The commits this run tested, by name (monolith, service ids); written as a JSON object. */
+    public ParityReport withRevisions(Map<String, String> revisions) {
+        return new ParityReport(runId, scenarios, metadata, registry, revisions);
     }
 
     public static ParityReport of(List<ScenarioResult> scenarios, String runId) {
-        return new ParityReport(runId, scenarios, Map.of(), Map.of());
+        return new ParityReport(runId, scenarios, Map.of(), Map.of(), Map.of());
     }
 
     public static ParityReport of(List<ScenarioResult> scenarios, String runId, Map<String, String> metadata) {
-        return new ParityReport(runId, scenarios, metadata, Map.of());
+        return new ParityReport(runId, scenarios, metadata, Map.of(), Map.of());
     }
 
     /** With the registry, so the report can name each used rule's owner, decision and approval state. */
     public static ParityReport of(List<ScenarioResult> scenarios, String runId, Map<String, String> metadata,
                                   Map<String, IntentionalDifference> registry) {
-        return new ParityReport(runId, scenarios, metadata, registry);
+        return new ParityReport(runId, scenarios, metadata, registry, Map.of());
     }
 
     /** One accepted-difference rule this run relied on, and the scenarios that used it. */
@@ -168,6 +181,8 @@ public final class ParityReport {
             Map<String, Object> json = new LinkedHashMap<>();
             json.put("runId", runId);
             json.put("metadata", metadata);
+            json.put("scope", SCOPE);
+            json.put("revisions", revisions);
             json.put("passed", passed(gate));
             json.put("requireAll", gate.requireAll());
             json.put("cutover", gate.cutover());
@@ -195,6 +210,9 @@ public final class ParityReport {
         StringBuilder md = new StringBuilder();
         md.append("# Parity report ").append(runId).append("\n\n");
         metadata.forEach((k, v) -> md.append("- ").append(k).append(": ").append(v).append('\n'));
+        revisions.forEach((k, v) -> md.append("- revision ").append(k).append(": ").append(v).append('\n'));
+        md.append("- scope: ").append(SCOPE)
+                .append(" (HTTP status, bodies and listed headers; domain events and stored state are not compared)\n");
         List<String> failures = gateFailures(gate);
         md.append("\nGate: ").append(failures.isEmpty() ? "PASSED" : "FAILED")
                 .append(" (at least one scenario must run and every difference must be an accepted intentional difference")

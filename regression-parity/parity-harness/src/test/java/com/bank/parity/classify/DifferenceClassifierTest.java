@@ -133,7 +133,14 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-WIDE-STATUS: scenarios must list scenario ids")
                 .hasMessageContaining("INT-WIDE-STATUS: serviceStatus must be an exact code")
                 .hasMessageContaining("INT-AUTH-AS-ERROR: accepting 403 needs an authorization tag")
-                .hasMessageContaining("INT-NO-PATHS: paths are required");
+                .hasMessageContaining("INT-NO-PATHS: paths are required")
+                .hasMessageContaining("INT-UNPINNED-VALUE: VALUE, TYPE and ADDED_IN_SERVICE rules must pin serviceValues or stepValues")
+                .hasMessageContaining("INT-APPROVED-BY-NOBODY: an approved rule needs approvedBy")
+                .hasMessageContaining("INT-APPROVED-BY-NOBODY: an approved rule needs approvedOn as YYYY-MM-DD")
+                .hasMessageContaining("INT-APPROVED-BAD-DATE: an approved rule needs approvedOn as YYYY-MM-DD")
+                .hasMessageContaining("INT-BAD-STEP-VALUES: stepValues key LN-05 must be SCENARIO/stepId")
+                .hasMessageContaining("INT-BAD-STEP-VALUES: stepValues key LN-06/create is not in scenarios")
+                .hasMessageContaining("INT-BAD-REGEX: serviceValues pattern re:( does not compile");
     }
 
     @Test
@@ -173,5 +180,41 @@ class DifferenceClassifierTest {
                 .isEqualTo(Verdict.INTENTIONAL);
         assertThat(c.classify(rk12, new Difference("$.decision", DifferenceKind.VALUE, "\"ALLOW\"", "\"BLOCK\"")).verdict())
                 .isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void stepValuesPinTheServiceAnswerPerStep() {
+        IntentionalDifference rule = new IntentionalDifference("INT-SCHEDULE", "schedule totals", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-01", "LN-18"), List.of(),
+                        Set.of(DifferenceKind.VALUE), List.of("$.outstandingBalance"), null, null, Map.of(),
+                        Map.of("LN-01/create", Map.of("$.outstandingBalance", List.of("10691.12")),
+                                "LN-18/create", Map.of("$.outstandingBalance", List.of("32073.3")))));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        DifferenceContext ln01 = new DifferenceContext("LN-01", Set.of(), "loan.create", "create");
+
+        assertThat(c.classify(ln01, new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "10691.12")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(ln01, new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "32073.3")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(new DifferenceContext("LN-01", Set.of(), "loan.get", "get"),
+                new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "10691.12")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void serviceValuesCanBeAnchoredPatterns() {
+        IntentionalDifference rule = new IntentionalDifference("INT-SELF", "absolute self link", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("OF-ATM-01"), List.of(),
+                        Set.of(DifferenceKind.VALUE), List.of("$.Links.Self"), null, null,
+                        Map.of("$.Links.Self", List.of("re:\"https?://[^/\"]+/open-finance/v1/atms(\\?[^\"]*)?\""))));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        DifferenceContext atm = new DifferenceContext("OF-ATM-01", Set.of(), "of.atm.list", "all");
+
+        assertThat(c.classify(atm, new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
+                "\"http://atm:8080/open-finance/v1/atms?lat=1\"")).verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(atm, new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
+                "\"http://evil.example/x\"")).verdict()).isEqualTo(Verdict.REGRESSION);
     }
 }

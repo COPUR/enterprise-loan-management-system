@@ -21,6 +21,16 @@ dependencies {
     testImplementation libs.assertj.core
 }
 
+// ShippedCatalogTest and CompareMonolithScriptTest read the catalog and the scripts: a change to either must re-run the tests, not reuse a cached result.
+tasks.named('test') {
+    inputs.dir(rootProject.file('regression-parity/catalog'))
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .withPropertyName('parityCatalog')
+    inputs.dir(rootProject.file('regression-parity/scripts'))
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .withPropertyName('parityScripts')
+}
+
 application {
     mainClass = 'com.bank.parity.cli.ParityCli'
 }

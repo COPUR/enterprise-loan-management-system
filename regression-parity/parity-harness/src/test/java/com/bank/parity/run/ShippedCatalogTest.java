@@ -1,6 +1,11 @@
 package com.bank.parity.run;
 
+import com.bank.parity.classify.DifferenceClassifier;
+import com.bank.parity.classify.DifferenceContext;
 import com.bank.parity.classify.IntentionalDifference;
+import com.bank.parity.classify.Verdict;
+import com.bank.parity.compare.Difference;
+import com.bank.parity.compare.DifferenceKind;
 import com.bank.parity.scenario.Scenario;
 import com.bank.parity.scenario.ScenarioCatalog;
 import com.bank.parity.scenario.Step;
@@ -10,7 +15,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,5 +58,48 @@ class ShippedCatalogTest {
         assertThat(scenarios).isNotEmpty();
         assertThat(catalog.classifier().rules()).isNotEmpty();
         assertThat(dangling).isEmpty();
+    }
+
+    /** Differences an earlier, wider registry accepted; each must stay a regression under the shipped rules. */
+    @Test
+    void theShippedRegistryKeepsKnownRegressionsAndAcceptsOnlyPinnedAnswers() {
+        DifferenceClassifier classifier = ParityRun.Catalog.load(CATALOG).classifier();
+        Map<String, Scenario> scenarios = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream()
+                .collect(Collectors.toMap(Scenario::id, Function.identity()));
+        record Probe(String scenario, String step, String operation, Difference diff, Verdict expected) {
+        }
+        List<Probe> probes = List.of(
+                new Probe("PM-07", "at-threshold", "payment.create",
+                        new Difference("status", DifferenceKind.STATUS, "201", "500"), Verdict.REGRESSION),
+                new Probe("LN-08", "approve-again", "loan.approve",
+                        new Difference("status", DifferenceKind.STATUS, "500", "403"), Verdict.REGRESSION),
+                new Probe("RK-12", "assess", "risk.assess",
+                        new Difference("$.decision", DifferenceKind.VALUE, "\"ALLOW\"", "\"BLOCK\""), Verdict.REGRESSION),
+                new Probe("RK-12", "assess", "risk.assess",
+                        new Difference("$.decision", DifferenceKind.VALUE, "\"ALLOW\"", "\"REVIEW\""), Verdict.INTENTIONAL),
+                new Probe("LN-01", "create", "loan.create",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "32073.3"), Verdict.REGRESSION),
+                new Probe("LN-01", "create", "loan.create",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "10691.13"), Verdict.REGRESSION),
+                new Probe("LN-01", "create", "loan.create",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "10691.12"), Verdict.INTENTIONAL),
+                new Probe("OF-ATM-01", "all", "of.atm.list",
+                        new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
+                                "\"http://evil.example/x\""), Verdict.REGRESSION),
+                new Probe("OF-ATM-01", "all", "of.atm.list",
+                        new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
+                                "\"http://atm.payments.svc:8080/open-finance/v1/atms\""), Verdict.INTENTIONAL));
+
+        List<String> wrong = new ArrayList<>();
+        for (Probe p : probes) {
+            Scenario scenario = scenarios.get(p.scenario());
+            assertThat(scenario).as(p.scenario()).isNotNull();
+            Verdict actual = classifier.classify(
+                    new DifferenceContext(p.scenario(), scenario.tags(), p.operation(), p.step()), p.diff()).verdict();
+            if (actual != p.expected()) {
+                wrong.add(p.scenario() + "/" + p.step() + " " + p.diff() + ": " + actual + ", expected " + p.expected());
+            }
+        }
+        assertThat(wrong).isEmpty();
     }
 }

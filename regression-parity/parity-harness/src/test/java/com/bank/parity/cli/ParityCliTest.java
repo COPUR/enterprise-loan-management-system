@@ -98,7 +98,7 @@ class ParityCliTest {
                     "--revision", "monolith=abc1234");
             JsonNode recordedReport = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
             assertThat(recorded).isZero();
-            assertThat(recordedReport.get("metadata").get("revisions").asText()).isEqualTo("{monolith=abc1234}");
+            assertThat(recordedReport.get("revisions").get("monolith").asText()).isEqualTo("abc1234");
             assertThat(recordedReport.get("cutover").asBoolean()).isFalse();
         } finally {
             both.stop(0);
@@ -135,5 +135,64 @@ class ParityCliTest {
         assertThat(run("--scenario", "DEMO-01", "--token-endpoint", "http://127.0.0.1:1/token")).isEqualTo(1);
         JsonNode report = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
         assertThat(report.get("scenarios").get(0).get("verdict").asText()).isEqualTo("ERROR");
+    }
+
+    private static HttpServer serve(String body) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/things/T-1", ex -> {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        server.start();
+        return server;
+    }
+
+    @Test
+    void cutoverFailsOnAProposedRuleThatTheOrdinaryGateAccepts() throws Exception {
+        HttpServer monolith = serve("{\"id\":\"T-1\"}");
+        HttpServer service = serve("{\"id\":\"T-1\",\"extra\":1}");
+        String m = "http://127.0.0.1:" + monolith.getAddress().getPort();
+        String sv = "svc-demo=http://127.0.0.1:" + service.getAddress().getPort();
+        try {
+            int ordinary = run("--monolith-url", m, "--service-url", sv, "--catalog", "src/test/resources/cli-catalog-cutover",
+                    "--context", "probe", "--require-all");
+            assertThat(ordinary).isZero();
+            assertThat(console()).contains("gate mode: require-all");
+
+            int cutover = run("--monolith-url", m, "--service-url", sv, "--catalog", "src/test/resources/cli-catalog-cutover",
+                    "--context", "probe", "--cutover", "--revision", "monolith=abc1234", "--revision", "demo=def5678");
+            JsonNode report = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+
+            assertThat(cutover).isEqualTo(1);
+            assertThat(console()).contains("gate mode: cutover")
+                    .contains("gate: INT-PROBE-EXTRA is proposed, not approved (--cutover): used by PROBE-01");
+            assertThat(report.get("cutover").asBoolean()).isTrue();
+            assertThat(report.get("passed").asBoolean()).isFalse();
+            assertThat(report.get("scope").asText()).isEqualTo("response-only");
+            assertThat(report.get("revisions").get("monolith").asText()).isEqualTo("abc1234");
+            assertThat(report.get("revisions").get("demo").asText()).isEqualTo("def5678");
+        } finally {
+            monolith.stop(0);
+            service.stop(0);
+        }
+    }
+
+    @Test
+    void cutoverRunsWholeContextsOnly() {
+        assertThat(run("--scenario", "DEMO-01", "--cutover", "--revision", "monolith=a", "--revision", "demo=b"))
+                .isEqualTo(2);
+        assertThat(console()).contains("--cutover").contains("--scenario");
+        assertThat(run("--row", "DEMO-01", "--cutover", "--revision", "monolith=a", "--revision", "demo=b"))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void cutoverNeedsTheRevisionOfTheMonolithAndOfEveryService() {
+        assertThat(run("--context", "demo", "--cutover", "--revision", "monolith=a")).isEqualTo(2);
+        assertThat(console()).contains("--revision").contains("svc-demo");
+        assertThat(out.resolve("parity-report.json")).doesNotExist();
     }
 }

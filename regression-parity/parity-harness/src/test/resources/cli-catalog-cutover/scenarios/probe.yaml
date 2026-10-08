@@ -1,0 +1,9 @@
+context: probe
+alignmentRow: PROBE-01
+scenarios:
+  - id: PROBE-01
+    title: The service adds a field a proposed rule accepts
+    steps:
+      - id: get
+        operation: demo.get
+        actor: svc
