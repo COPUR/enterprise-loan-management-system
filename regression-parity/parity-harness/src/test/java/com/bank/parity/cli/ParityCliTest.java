@@ -202,6 +202,13 @@ class ParityCliTest {
     }
 
     @Test
+    void cutoverRevisionsMustBeCommitShas() {
+        assertThat(run("--context", "demo", "--cutover", "--revision", "monolith=a", "--revision", "demo=b")).isEqualTo(2);
+        assertThat(console()).contains("commit SHAs").contains("monolith=a").contains("demo=b");
+        assertThat(out.resolve("parity-report.json")).doesNotExist();
+    }
+
+    @Test
     void anInvalidRegistryIsASetupErrorNotAParityFailure(@TempDir Path catalog) throws Exception {
         Path source = Path.of("src/test/resources/cli-catalog-cutover");
         try (var files = Files.walk(source)) {

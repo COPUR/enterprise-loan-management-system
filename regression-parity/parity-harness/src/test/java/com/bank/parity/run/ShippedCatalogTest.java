@@ -53,6 +53,8 @@ class ShippedCatalogTest {
                 rule.match().steps().stream().filter(id -> !stepIds.contains(id))
                         .forEach(id -> dangling.add(rule.id() + " step " + id));
             }
+            rule.match().stepValues().keySet().stream().filter(id -> !stepIds.contains(id))
+                    .forEach(id -> dangling.add(rule.id() + " stepValues " + id));
         }
 
         assertThat(scenarios).isNotEmpty();
@@ -98,6 +100,10 @@ class ShippedCatalogTest {
                         new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""), Verdict.INTENTIONAL),
                 new Probe("CU-02", "reserve-usd", "customer.reserveCredit",
                         new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""), Verdict.ADDITIVE),
+                new Probe("LP-10-D04", "other-reads", "rtp.status",
+                        new Difference("status", DifferenceKind.STATUS, "400", "403"), Verdict.REGRESSION),
+                new Probe("LP-10-D04", "other-reads", "rtp.status",
+                        new Difference("status", DifferenceKind.STATUS, "400", "404"), Verdict.INTENTIONAL),
                 new Probe("OF-CON-01", "create", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 

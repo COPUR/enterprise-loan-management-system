@@ -36,8 +36,9 @@ public final class DifferenceClassifier {
             Set.of(DifferenceKind.VALUE, DifferenceKind.TYPE, DifferenceKind.ADDED_IN_SERVICE);
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final String PATTERN_PREFIX = "re:";
-    /** Unrelated values of each JSON type; a pattern that accepts all of them pins nothing. */
-    private static final List<String> CATCH_ALL_PROBES = List.of("\"parity-probe ~!\"", "-0.5", "true", "null", "{}", "[]");
+    /** Unrelated values of each JSON type; a pinned pattern must reject every one of them. */
+    private static final List<String> CATCH_ALL_PROBES = List.of("\"parity-probe ~!\"", "\"\"", "\"x\"",
+            "\"0\"", "-0.5", "0", "true", "false", "null", "{}", "[]");
 
     /**
      * Loads and validates the registry. Unknown keys are refused (a typo must not widen a rule), and every rule
@@ -136,9 +137,10 @@ public final class DifferenceClassifier {
             if (v.startsWith(PATTERN_PREFIX)) {
                 try {
                     Pattern pattern = Pattern.compile(v.substring(PATTERN_PREFIX.length()));
-                    if (CATCH_ALL_PROBES.stream().allMatch(probe -> pattern.matcher(probe).matches())) {
-                        problems.add(id + ": " + field + " pattern " + v + " accepts any value; pin the shape");
-                    }
+                    // a pinned shape rejects every unrelated sample; one that matches any of them pins too little
+                    CATCH_ALL_PROBES.stream().filter(probe -> pattern.matcher(probe).matches()).findFirst()
+                            .ifPresent(probe -> problems.add(id + ": " + field + " pattern " + v
+                                    + " accepts unrelated value " + probe + "; pin the shape"));
                 } catch (java.util.regex.PatternSyntaxException e) {
                     problems.add(id + ": " + field + " pattern " + v + " does not compile");
                 }

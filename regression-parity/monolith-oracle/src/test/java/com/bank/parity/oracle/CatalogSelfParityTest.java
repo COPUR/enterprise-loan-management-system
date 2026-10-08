@@ -36,8 +36,10 @@ class CatalogSelfParityTest {
 
                 List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity"))
                         .run(ScenarioCatalog.load(OracleFixture.CATALOG.resolve("scenarios")).stream()
-                                // open finance runs against its own oracle (open-finance-oracle's self-parity test)
-                                .filter(s -> !"openfinance".equals(s.context()))
+                                // contexts routed to monolith-of (open finance, request to pay, mandates...) run
+                                // against their own oracle (open-finance-oracle's self-parity tests)
+                                .filter(s -> s.steps().stream().allMatch(st -> catalog.monolithRoutes()
+                                        .route(st.operation()).map(r -> "monolith".equals(r.service())).orElse(true)))
                                 .toList(), left, right, r -> { });
                 ParityReport.of(results, "self-parity").write(Path.of("build/self-parity"));
 

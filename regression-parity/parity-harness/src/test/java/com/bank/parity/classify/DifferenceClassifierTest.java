@@ -143,7 +143,8 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-BAD-REGEX: serviceValues pattern re:( does not compile")
                 .hasMessageContaining("INT-IMPOSSIBLE-DATE: an approved rule needs approvedOn as YYYY-MM-DD")
                 .hasMessageContaining("INT-ONE-PATH-PINNED: path $.y is not pinned")
-                .hasMessageContaining("INT-CATCH-ALL-REGEX: serviceValues pattern re:.* accepts any value");
+                .hasMessageContaining("INT-CATCH-ALL-REGEX: serviceValues pattern re:.* accepts unrelated value")
+                .hasMessageContaining("INT-ANY-STRING-REGEX: serviceValues pattern re:\"[^\"]*\" accepts unrelated value");
     }
 
     @Test

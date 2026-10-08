@@ -113,3 +113,13 @@ differences:
       kinds: [VALUE]
       paths: [$.x]
       serviceValues: {"$.x": ["re:.*"]}
+  - id: INT-ANY-STRING-REGEX
+    description: a pattern that accepts every string pins nothing either
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [VALUE]
+      paths: [$.x]
+      serviceValues: {"$.x": ['re:"[^"]*"']}

@@ -129,6 +129,7 @@ public final class ParityCli {
                     + (report.notRunnable() > 0 ? " (not usable as a matrix parity label)" : ""));
             report.gateFailures(gate).stream().limit(20).forEach(r -> out.println("gate: " + r));
             out.println("report " + args.out().toAbsolutePath().resolve("parity-report.md"));
+            // INCOMPLETE exits 0 (governance ruling 2026-10-08, local debugging only): CI reads the verdict
             ParityReport.Outcome outcome = report.outcome(gate);
             out.println("PARITY " + outcome);
             return outcome == ParityReport.Outcome.FAILED ? 1 : 0;
@@ -141,7 +142,8 @@ public final class ParityCli {
 
     /**
      * A cut-over run is evidence for whole services: it refuses scenario and row filters, and needs the commit of
-     * the monolith and of every service it calls ({@code --revision ID=SHA}, ID with or without the svc- prefix).
+     * the monolith and of every service it calls ({@code --revision ID=SHA}, ID with or without the svc- prefix), each
+     * a commit SHA of 7 to 40 hex digits.
      */
     static String cutoverError(ParityCliArgs args) {
         if (!args.cutover()) {
@@ -162,7 +164,14 @@ public final class ParityCli {
                 missing.add(id);
             }
         });
-        return missing.isEmpty() ? null
-                : "--cutover needs --revision NAME=SHA for " + String.join(", ", missing);
+        if (!missing.isEmpty()) {
+            return "--cutover needs --revision NAME=SHA for " + String.join(", ", missing);
+        }
+        // cut-over evidence names exact commits: 7 to 40 hex digits, no suffix such as a local "+wip"
+        List<String> notCommits = args.revisions().entrySet().stream()
+                .filter(e -> !e.getValue().matches("[0-9a-f]{7,40}"))
+                .map(e -> e.getKey() + "=" + e.getValue()).toList();
+        return notCommits.isEmpty() ? null
+                : "--cutover needs commit SHAs (7 to 40 hex digits) in --revision: " + String.join(", ", notCommits);
     }
 }

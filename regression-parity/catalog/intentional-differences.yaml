@@ -947,11 +947,13 @@ differences:
       monolithStatus: "201"
       serviceStatus: "403"
 
-  - id: INT-RTP-OTHER-TPP-403
+  - id: INT-RTP-OTHER-TPP-404
     description: >-
-      Another TPP's pay request is forbidden, not a 400 INVALID_REQUEST.
+      Another TPP's pay request answers 404, the same as an unknown id (ADR-025 item 5), not the monolith's
+      400 INVALID_REQUEST. d6049d7 still answers 403, which this rule does not accept, so those steps stay
+      regressions until the squad's ADR-025 change lands.
     owner: "lending and payments squad (request-to-pay)"
-    decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D04 (d6049d7); ADR-030"
+    decision: "ADR-025 item 5 (adr-runbooks a7fe0c2); svc-pay-request-to-pay REGRESSION_MAPPING.md LP-10-D04"
     approval: {state: proposed}
     match:
       scenarios: ["LP-10-D04"]
@@ -962,7 +964,7 @@ differences:
         - "LP-10-D04/other-rejects"
       kinds: ["STATUS"]
       monolithStatus: "400"
-      serviceStatus: "403"
+      serviceStatus: "404"
 
   - id: INT-RTP-DPOP-BEARER-401
     description: >-

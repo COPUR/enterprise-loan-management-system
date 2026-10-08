@@ -27,8 +27,8 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
    (overriding route headers; an empty value drops the header, for missing-header cases) and ordered
    `query` parameters, and list response headers to compare (`compareHeaders: [X-OF-Entitlement]`, reported
    as `$headers.<Name>`).
-2. Bodies are normalized: ignored paths dropped, `unordered` arrays sorted, numbers compared by exact value
-   (`100.00` equals `100`, `100.01` does not).
+2. Bodies are normalized: ignored paths dropped, `unordered` arrays sorted, numbers compared exactly, scale included
+   (`100.00` differs from `100`, so money keeps its currency scale).
 3. Differences are `STATUS`, `VALUE`, `TYPE`, `MISSING_IN_SERVICE` or `ADDED_IN_SERVICE`. Each is looked up
    in the intentional-differences registry.
 4. Verdict per scenario, best to worst: `MATCH`, `INTENTIONAL`, `NOT_RUNNABLE` (no route, or no URL for that
@@ -204,4 +204,6 @@ arguments instead of running and exits 3, so it can never pass a job (the script
 `parity-report.json` records the verdict the CLI exits with (`passed`, `verdict`, `notRunnable`, `mode`, `cutover`,
 `gateFailures`, `rulesUsed`).
 
-Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = PASSED (or INCOMPLETE under `--allow-not-runnable`), 1 = FAILED, 2 = usage or setup error (bad flags, filters that select nothing, or an invalid catalog or registry).
+Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = PASSED, or INCOMPLETE under `--allow-not-runnable` (governance ruling: exit 0 for local debugging, so
+a CI job must read the `PARITY <verdict>` line or the JSON `verdict`, never only the exit code, and must not set
+the flag), 1 = FAILED, 2 = usage or setup error (bad flags, filters that select nothing, or an invalid catalog or registry).
