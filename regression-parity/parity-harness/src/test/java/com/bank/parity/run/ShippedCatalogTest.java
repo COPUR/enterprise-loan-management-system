@@ -144,6 +144,11 @@ class ShippedCatalogTest {
                 new Probe("LP-08-U02", "other-tpp-collects", "vrp.payment.create",
                         new Difference("$.message", DifferenceKind.VALUE, "\"Consent participant mismatch\"",
                                 "\"Mandate belongs to TPP-001\""), Verdict.REGRESSION),
+                // CU-09: a release beyond what is reserved is refused (customer c7aae3b); only on that step
+                new Probe("CU-09", "release-more", "customer.releaseCredit",
+                        new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.INTENTIONAL),
+                new Probe("CU-09", "reserve", "customer.reserveCredit",
+                        new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.REGRESSION),
                 new Probe("OF-CON-01", "create", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 

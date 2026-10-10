@@ -564,6 +564,24 @@ differences:
         - "$.creditScore"
         - "$.monthlyIncome"
 
+  - id: INT-CUS-RELEASE-BEYOND-RESERVED-422
+    description: >-
+      A release may not exceed what is reserved under its reference or the customer's untracked used credit, so a
+      loan cancel cannot release another loan's reservation (loan #14 review). CU-09/release-more releases 5000
+      after a 4000 reserve with no reference: the monolith clamped used credit at 0 and answered 200, the service
+      answers 422 RESERVATION_NOT_FOUND (the step compares the status only on a status difference).
+    owner: "customer, risk and compliance squad (customer)"
+    decision: "svc-cus-profile-kyc release by reference (customer #13 e8938f0, migration V10; head c7aae3b); CRC relay 2026-10-08 21:26Z"
+    approval: {state: proposed}
+    match:
+      operations: ["customer.releaseCredit"]
+      scenarios: ["CU-09"]
+      steps:
+        - "CU-09/release-more"
+      kinds: ["STATUS"]
+      monolithStatus: "200"
+      serviceStatus: "422"
+
   - id: INT-RISK-ATTESTED
     description: >-
       Risk assessments state that the facts were caller-attested (attestationSource CALLER_ATTESTED) and by
