@@ -4,6 +4,7 @@ import com.bank.parity.classify.Verdict;
 import com.bank.parity.report.ParityReport;
 import com.bank.parity.run.ParityRun;
 import com.bank.parity.run.ScenarioResult;
+import com.bank.parity.scenario.Scenario;
 import com.bank.parity.scenario.ScenarioCatalog;
 import com.bank.parity.target.HttpTarget;
 import org.junit.jupiter.api.Test;
@@ -34,12 +35,16 @@ class CatalogSelfParityTest {
                 HttpTarget right = new HttpTarget("monolith-copy", catalog.monolithRoutes(),
                         Map.of("monolith", OracleFixture.baseUrl(b)), fixture.issuer);
 
+                List<Scenario> all = ScenarioCatalog.load(OracleFixture.CATALOG.resolve("scenarios"));
+                // a scenario plays wholly against one oracle: one with steps on both would drop out of both
+                // self-parity runs, so it is refused here instead of being skipped silently
+                assertThat(all).filteredOn(s -> monolithSteps(catalog, s) > 0 && monolithSteps(catalog, s) < s.steps().size())
+                        .extracting(Scenario::id).as("scenarios mixing monolith and monolith-of steps").isEmpty();
                 List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity"))
-                        .run(ScenarioCatalog.load(OracleFixture.CATALOG.resolve("scenarios")).stream()
+                        .run(all.stream()
                                 // contexts routed to monolith-of (open finance, request to pay, mandates...) run
                                 // against their own oracle (open-finance-oracle's self-parity tests)
-                                .filter(s -> s.steps().stream().allMatch(st -> catalog.monolithRoutes()
-                                        .route(st.operation()).map(r -> "monolith".equals(r.service())).orElse(true)))
+                                .filter(s -> monolithSteps(catalog, s) == s.steps().size())
                                 .toList(), left, right, r -> { });
                 ParityReport.of(results, "self-parity").write(Path.of("build/self-parity"));
 
@@ -54,5 +59,11 @@ class CatalogSelfParityTest {
                 b.close();
             }
         }
+    }
+
+    /** Steps routed to the monolith oracle; an unrouted operation counts here so that it fails the run. */
+    private static long monolithSteps(ParityRun.Catalog catalog, Scenario s) {
+        return s.steps().stream().filter(st -> catalog.monolithRoutes().route(st.operation())
+                .map(r -> "monolith".equals(r.service())).orElse(true)).count();
     }
 }
