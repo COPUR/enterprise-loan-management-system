@@ -1,0 +1,7 @@
+context: demo
+scenarios:
+  - id: SA-01
+    title: sameAs names a later step
+    steps:
+      - {id: other, operation: loan.get, actor: tpp, pathParams: {loanId: theirs}, sameAs: unknown}
+      - {id: unknown, operation: loan.get, actor: tpp, pathParams: {loanId: nope}}

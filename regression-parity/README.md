@@ -28,9 +28,13 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
    `query` parameters, and list response headers to compare (`compareHeaders: [X-OF-Entitlement]`, reported
    as `$headers.<Name>`). `pauseMs: 3000` waits that long before the step, once for both sides, for a service
    that moves a resource forward on a schedule (bulk files).
+   `sameAs: <earlier step id>` holds the service to one answer: its status and normalised body must equal that
+   earlier step's, whatever `compare` says (ADR-025 item 5: an unknown id and another TPP's id get one fixed
+   answer per resource type, and a body-referenced consent one fixed 403). A different answer is a NOT_UNIFORM
+   regression that no rule can accept; the oracles' self-parity runs skip it.
 2. Bodies are normalized: ignored paths dropped, `unordered` arrays sorted, numbers compared exactly, scale included
    (`100.00` differs from `100`, so money keeps its currency scale).
-3. Differences are `STATUS`, `VALUE`, `TYPE`, `MISSING_IN_SERVICE` or `ADDED_IN_SERVICE`. Each is looked up
+3. Differences are `STATUS`, `VALUE`, `TYPE`, `MISSING_IN_SERVICE`, `ADDED_IN_SERVICE` or `NOT_UNIFORM`. Each is looked up
    in the intentional-differences registry.
 4. Verdict per scenario, best to worst: `MATCH`, `INTENTIONAL`, `NOT_RUNNABLE` (no route, or no URL for that
    service yet), `ADDITIVE` (unaccepted new field), `REGRESSION`, `ORACLE_MISMATCH` (the monolith did not do
@@ -92,7 +96,7 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 | seven svc-of-* services | OF-01..OF-07 | `openfinance.yaml` | runnable |
 | svc-pay-recurring-mandates | LP-08 | LP-08-S01..S04, D01..D13, U01..U02 (`recurring-mandates.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`), the PSU's consents live there |
 | svc-pay-request-to-pay | LP-10 | LP-10-S01..S04, D01..D10, D13 (`request-to-pay.yaml`) | runnable |
-| svc-pay-bulk-orchestration | LP-09 | LP-09-S01..S04, D01..D12, U01 (`bulk-payments.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`) for the PSU's INITIATEBULKPAYMENTS consents; steps with `pauseMs` wait for its scheduled processor |
+| svc-pay-bulk-orchestration | LP-09 | LP-09-S01..S03, D01..D14, U01 (`bulk-payments.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`) for the PSU's INITIATEBULKPAYMENTS consents; steps with `pauseMs` wait for its scheduled processor |
 
 Not compared yet: domain events (no Kafka tap; the oracle has no Kafka) and read-back of state after every
 money-moving command beyond the GET steps in the scenarios. ADR-029 section 2.3 asks for events, so a green

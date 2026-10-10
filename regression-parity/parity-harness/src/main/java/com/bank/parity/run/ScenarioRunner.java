@@ -40,6 +40,7 @@ public final class ScenarioRunner {
     private final ResponseComparator comparator = new ResponseComparator();
     private static final String HEADER_CAPTURE = "header:";
     private final java.util.function.LongConsumer pause;
+    private final boolean uniformChecks;
 
     /**
      * @param runVariables variables seeded into both targets (run id, currency, seed customer ids...)
@@ -56,13 +57,14 @@ public final class ScenarioRunner {
     /** @param unordered array paths compared as sets (order ignored) */
     public ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
                           List<String> unordered, Map<String, String> runVariables) {
-        this(classifier, globalIgnores, globalMasks, unordered, runVariables, ScenarioRunner::sleep);
+        this(classifier, globalIgnores, globalMasks, unordered, runVariables, ScenarioRunner::sleep, true);
     }
 
     private ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
                            List<String> unordered, Map<String, String> runVariables,
-                           java.util.function.LongConsumer pause) {
+                           java.util.function.LongConsumer pause, boolean uniformChecks) {
         this.pause = pause;
+        this.uniformChecks = uniformChecks;
         this.classifier = classifier;
         this.unordered = List.copyOf(unordered);
         this.globalIgnores = List.copyOf(globalIgnores);
@@ -72,7 +74,15 @@ public final class ScenarioRunner {
 
     /** The same runner, waiting through {@code pause} instead of sleeping (tests). */
     ScenarioRunner withPause(java.util.function.LongConsumer pause) {
-        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause);
+        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, uniformChecks);
+    }
+
+    /**
+     * The same runner without {@code sameAs} checks: only for the oracles' self-parity runs, where the "service"
+     * side is a copy of the monolith, which never promised one answer for unknown and other-TPP ids.
+     */
+    public ScenarioRunner withoutUniformChecks() {
+        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, false);
     }
 
     private static void sleep(long millis) {
@@ -90,6 +100,7 @@ public final class ScenarioRunner {
         Map<String, String> mCaptured = new LinkedHashMap<>();
         Map<String, String> sCaptured = new LinkedHashMap<>();
         List<StepResult> steps = new ArrayList<>();
+        Map<String, String> serviceAnswers = new LinkedHashMap<>();
         Verdict verdict = Verdict.MATCH;
 
         for (Step step : scenario.steps()) {
@@ -143,6 +154,12 @@ public final class ScenarioRunner {
             List<Difference> differences = new ArrayList<>(
                     comparator.compare(m.status(), mBody, s.status(), sBody, step.compare()));
             differences.addAll(headerDifferences(step, m, s));
+            String serviceAnswer = s.status() + " " + (sBody == null ? "" : sBody.toString());
+            serviceAnswers.put(step.id(), serviceAnswer);
+            if (uniformChecks && step.sameAs() != null && !serviceAnswer.equals(serviceAnswers.get(step.sameAs()))) {
+                differences.add(new Difference("sameAs:" + step.sameAs(), DifferenceKind.NOT_UNIFORM,
+                        serviceAnswers.get(step.sameAs()), serviceAnswer));
+            }
             for (Difference d : differences) {
                 Classified c = classifier.classify(new DifferenceContext(scenario.id(), scenario.tags(), step.operation(), step.id()), d);
                 classified.add(c);

@@ -158,6 +158,18 @@ class DifferenceClassifierTest {
     }
 
     @Test
+    void aNonUniformAnswerIsNeverAcceptedByARule() {
+        IntentionalDifference wide = new IntentionalDifference("INT-ANY", "accepts every kind", new IntentionalDifference.Match(
+                List.of(), List.of("authz"), List.of("LN-01"), java.util.EnumSet.allOf(DifferenceKind.class), List.of("**"),
+                null, null));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(wide));
+
+        assertThat(c.classify(new DifferenceContext("LN-01", Set.of("authz"), "loan.get"),
+                new Difference("sameAs:unknown", DifferenceKind.NOT_UNIFORM, "404 {}", "404 {\"a\":1}")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
     void approvalStateIsLoaded() {
         DifferenceClassifier c = DifferenceClassifier.load(Path.of("src/test/resources/intentional-fixture.yaml"));
 

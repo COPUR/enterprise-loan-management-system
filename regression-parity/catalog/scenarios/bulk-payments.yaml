@@ -184,7 +184,7 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: not-authorised-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: not-authorised-consent, sameAs: unknown-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
       - id: consent
         operation: of.consent.create
         actor: of_tpp_client
@@ -193,7 +193,7 @@ scenarios:
         compare: STATUS_ONLY
         expectStatus: 201
       - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
-      - {id: other-tpps-consent, operation: bulk.file.upload, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
+      - {id: other-tpps-consent, sameAs: unknown-consent, operation: bulk.file.upload, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
       - id: consent-without-bulk-scope
         operation: of.consent.create
         actor: of_tpp_client
@@ -202,7 +202,7 @@ scenarios:
         compare: STATUS_ONLY
         expectStatus: 201
       - {id: psu-authorizes-without-bulk-scope, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
-      - {id: consent-without-initiatebulkpayments, operation: bulk.file.upload.read-only-consent, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
+      - {id: consent-without-initiatebulkpayments, sameAs: unknown-consent, operation: bulk.file.upload.read-only-consent, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
       - id: consent-to-revoke
         operation: of.consent.create
         actor: of_tpp_client
@@ -212,7 +212,7 @@ scenarios:
         expectStatus: 201
       - {id: psu-authorizes-before-revoking, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
       - {id: psu-revokes, operation: bulk.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200}
-      - {id: revoked-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: revoked-consent, sameAs: unknown-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
 
   - id: LP-09-D04
     title: "A second file on one consent; the first upload's key still replays (section 2 POST: 409 CONSENT_ALREADY_USED; section 3 item 2)"
@@ -454,8 +454,8 @@ scenarios:
         expectStatus: 202
       - {id: other-tpp-status, operation: bulk.file.status, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
       - {id: other-tpp-report, operation: bulk.file.report, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
-      - {id: unknown-status, operation: bulk.file.status, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, expectStatus: 404}
-      - {id: unknown-report, operation: bulk.file.report, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, expectStatus: 404}
+      - {id: unknown-status, sameAs: other-tpp-status, operation: bulk.file.status, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, expectStatus: 404}
+      - {id: unknown-report, sameAs: other-tpp-report, operation: bulk.file.report, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, expectStatus: 404}
 
   # ---------------------------------------------------------------- service changes the mapping does not list
   - id: LP-09-U01

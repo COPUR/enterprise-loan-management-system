@@ -40,7 +40,7 @@ class CatalogSelfParityTest {
                 // self-parity runs, so it is refused here instead of being skipped silently
                 assertThat(all).filteredOn(s -> monolithSteps(catalog, s) > 0 && monolithSteps(catalog, s) < s.steps().size())
                         .extracting(Scenario::id).as("scenarios mixing monolith and monolith-of steps").isEmpty();
-                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity"))
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity")).selfParity()
                         .run(all.stream()
                                 // contexts routed to monolith-of (open finance, request to pay, mandates...) run
                                 // against their own oracle (open-finance-oracle's self-parity tests)

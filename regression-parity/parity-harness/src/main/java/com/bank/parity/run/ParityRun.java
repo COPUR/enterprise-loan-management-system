@@ -68,8 +68,17 @@ public final class ParityRun {
     private final ScenarioRunner runner;
 
     public ParityRun(Catalog catalog, Map<String, String> runVariables) {
-        this.runner = new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(),
-                catalog.unorderedPaths(), withDefaults(runVariables, java.time.Clock.systemUTC()));
+        this(new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(),
+                catalog.unorderedPaths(), withDefaults(runVariables, java.time.Clock.systemUTC())));
+    }
+
+    private ParityRun(ScenarioRunner runner) {
+        this.runner = runner;
+    }
+
+    /** For an oracle's self-parity run only: {@code sameAs} holds the services to one answer, not the monolith. */
+    public ParityRun selfParity() {
+        return new ParityRun(runner.withoutUniformChecks());
     }
 
     /**

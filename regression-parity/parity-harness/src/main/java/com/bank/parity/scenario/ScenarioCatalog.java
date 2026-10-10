@@ -37,7 +37,7 @@ public final class ScenarioCatalog {
     record StepModel(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
                      Map<String, String> capture, CompareMode compare, List<String> ignore, Integer expectStatus,
                      LinkedHashMap<String, String> headers, LinkedHashMap<String, String> query,
-                     List<String> compareHeaders, Long pauseMs) {
+                     List<String> compareHeaders, Long pauseMs, String sameAs) {
     }
 
     // money must survive parsing exactly: 10000.555 stays a decimal, never a double
@@ -120,14 +120,21 @@ public final class ScenarioCatalog {
             throw new IllegalStateException("scenario " + s.id() + " in " + source + " has no steps");
         }
         List<Step> steps = new ArrayList<>();
+        Set<String> earlier = new HashSet<>();
         int n = 1;
         for (StepModel m : s.steps()) {
             if (m.operation() == null || m.actor() == null) {
                 throw new IllegalStateException("scenario " + s.id() + " step " + n + " needs operation and actor");
             }
-            steps.add(new Step(m.id() == null ? "step" + n : m.id(), m.operation(), m.actor(), m.pathParams(),
+            String id = m.id() == null ? "step" + n : m.id();
+            if (m.sameAs() != null && !earlier.contains(m.sameAs())) {
+                throw new IllegalStateException("scenario " + s.id() + " step " + id + ": sameAs " + m.sameAs()
+                        + " is not an earlier step in " + source);
+            }
+            steps.add(new Step(id, m.operation(), m.actor(), m.pathParams(),
                     m.body(), m.capture(), m.compare(), m.ignore(), m.expectStatus(), m.headers(), m.query(),
-                    m.compareHeaders(), m.pauseMs() == null ? 0L : m.pauseMs()));
+                    m.compareHeaders(), m.pauseMs() == null ? 0L : m.pauseMs(), m.sameAs()));
+            earlier.add(id);
             n++;
         }
         Set<String> tags = s.tags() == null ? Set.of() : new LinkedHashSet<>(s.tags());

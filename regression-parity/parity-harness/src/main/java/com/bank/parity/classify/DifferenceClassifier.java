@@ -102,6 +102,9 @@ public final class DifferenceClassifier {
         if (m.kinds().isEmpty()) {
             problems.add(id + ": kinds are required");
         }
+        if (m.kinds().contains(DifferenceKind.NOT_UNIFORM)) {
+            problems.add(id + ": NOT_UNIFORM cannot be accepted (ADR-025 item 5: one fixed answer)");
+        }
         if (m.kinds().isEmpty() || m.kinds().contains(DifferenceKind.STATUS)) {
             if (m.monolithStatus() == null || !EXACT_STATUS.matcher(m.monolithStatus()).matches()) {
                 problems.add(id + ": monolithStatus must be an exact code");
@@ -198,6 +201,9 @@ public final class DifferenceClassifier {
     }
 
     public Classified classify(DifferenceContext ctx, Difference diff) {
+        if (diff.kind() == DifferenceKind.NOT_UNIFORM) {
+            return new Classified(diff, Verdict.REGRESSION, null);
+        }
         for (IntentionalDifference rule : rules) {
             if (rule.match() != null && applies(rule.match(), ctx, diff)) {
                 return new Classified(diff, Verdict.INTENTIONAL, rule.id());

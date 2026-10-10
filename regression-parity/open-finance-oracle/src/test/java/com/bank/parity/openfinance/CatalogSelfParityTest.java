@@ -39,7 +39,7 @@ class CatalogSelfParityTest {
                 List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),
                         "openfinance", null);
 
-                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "of-self-parity"))
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "of-self-parity")).selfParity()
                         .run(scenarios, left, right, r -> { });
                 ParityReport.of(results, "of-self-parity").write(Path.of("build/self-parity"));
 
@@ -74,7 +74,7 @@ class CatalogSelfParityTest {
                 List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),
                         "requesttopay", null);
 
-                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "rtp-self-parity"))
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "rtp-self-parity")).selfParity()
                         .run(scenarios, left, right, r -> { });
                 ParityReport.of(results, "rtp-self-parity").write(Path.of("build/self-parity-rtp"));
 
@@ -113,7 +113,7 @@ class CatalogSelfParityTest {
                 List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),
                         "recurringmandates", null);
 
-                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "vrp-self-parity"))
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "vrp-self-parity")).selfParity()
                         .run(scenarios, left, right, r -> { });
                 ParityReport.of(results, "vrp-self-parity").write(Path.of("build/self-parity-vrp"));
 
@@ -152,7 +152,7 @@ class CatalogSelfParityTest {
                 List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),
                         "bulkpayments", null);
 
-                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "bulk-self-parity"))
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "bulk-self-parity")).selfParity()
                         .run(scenarios, left, right, r -> { });
                 ParityReport.of(results, "bulk-self-parity").write(Path.of("build/self-parity-bulk"));
 

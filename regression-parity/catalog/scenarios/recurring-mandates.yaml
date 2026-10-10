@@ -178,7 +178,7 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: not-authorised-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: not-authorised-consent, sameAs: unknown-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - id: consent-of-other-tpp
         operation: of.consent.create
         actor: of_tpp_other
@@ -187,7 +187,7 @@ scenarios:
         compare: STATUS_ONLY
         expectStatus: 201
       - {id: psu-authorizes-other-tpp, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
-      - {id: other-tpps-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: other-tpps-consent, sameAs: unknown-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - id: consent-without-vrp
         operation: of.consent.create
         actor: of_tpp_client
@@ -196,7 +196,7 @@ scenarios:
         compare: STATUS_ONLY
         expectStatus: 201
       - {id: psu-authorizes-without-vrp, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
-      - {id: consent-without-initiatevrp, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: consent-without-initiatevrp, sameAs: unknown-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - id: consent
         operation: of.consent.create
         actor: of_tpp_client
@@ -393,9 +393,9 @@ scenarios:
       - {id: other-tpp-reads-mandate, operation: vrp.mandate.get, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
       - {id: other-tpp-revokes-mandate, operation: vrp.mandate.revoke, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, query: {reason: not mine}, expectStatus: 403}
       - {id: other-tpp-reads-payment, operation: vrp.payment.get, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
-      - {id: unknown-mandate-read, operation: vrp.mandate.get, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, expectStatus: 404}
-      - {id: unknown-mandate-revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, query: {reason: unknown}, expectStatus: 404}
-      - {id: unknown-payment-read, operation: vrp.payment.get, actor: of_tpp_client, pathParams: {paymentId: PAY-VRP-unknown}, expectStatus: 404}
+      - {id: unknown-mandate-read, sameAs: other-tpp-reads-mandate, operation: vrp.mandate.get, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, expectStatus: 404}
+      - {id: unknown-mandate-revoke, sameAs: other-tpp-revokes-mandate, operation: vrp.mandate.revoke, actor: of_tpp_client, pathParams: {mandateId: CONS-VRP-unknown}, query: {reason: unknown}, expectStatus: 404}
+      - {id: unknown-payment-read, sameAs: other-tpp-reads-payment, operation: vrp.payment.get, actor: of_tpp_client, pathParams: {paymentId: PAY-VRP-unknown}, expectStatus: 404}
 
   - id: LP-08-D11
     title: "A path outside the VRP API (Endpoints, any other path: 401 anonymous, 403 authenticated)"
@@ -484,4 +484,4 @@ scenarios:
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
       - {id: unknown-mandate-collect, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "CONS-VRP-unknown", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 404}
-      - {id: other-tpp-collects, operation: vrp.payment.create, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 403}
+      - {id: other-tpp-collects, sameAs: unknown-mandate-collect, operation: vrp.payment.create, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 403}

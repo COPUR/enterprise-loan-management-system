@@ -564,6 +564,19 @@ differences:
         - "$.creditScore"
         - "$.monthlyIncome"
 
+  - id: INT-RISK-REVIEW-ABOVE-50000
+    description: >-
+      rsk-policy-v3 scores a USD amount above 50000 at 50, which is REVIEW, and payments refuses every non-ALLOW
+      decision. The monolith blocked only on a score above 80, on amounts above 100000, or on its suspicious
+      patterns, so it accepted 50000 < amount <= 100000 by day for a non-wire, non-round payment. The service is
+      deliberately stricter: amounts above 50000 USD go to manual review rather than auto-approval (risk ADR 0001
+      decision 7). Uncovered: no LP-05 scenario reaches the 50000 to 100000 band yet (the payer holds 25000), so
+      this entry has no match and accepts nothing; a scenario in that band gets a pinned match, with the risk
+      policy owner as approver (governance APPROVAL_LIST, announced 2026-10-10).
+    owner: "customer, risk and compliance squad (risk)"
+    decision: "svc-rsk-decisioning ADR 0001 decision 7 (risk 0782b9d); governance APPROVAL_LIST 'Announced, not yet in the registry'"
+    approval: {state: proposed}
+
   - id: INT-CUS-RELEASE-BEYOND-RESERVED-422
     description: >-
       A release may not exceed what is reserved under its reference or the customer's untracked used credit, so a

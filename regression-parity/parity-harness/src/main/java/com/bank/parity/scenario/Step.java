@@ -21,11 +21,13 @@ import java.util.Map;
  * @param compareHeaders response headers compared between the sides, reported as {@code $headers.<Name>}
  * @param pauseMs        wait this long before the step is played (once, before either side), for services that
  *                       move a resource forward on a schedule; 0 for none
+ * @param sameAs         an earlier step of the scenario whose service answer (status and normalised body) this step
+ *                       must repeat exactly, whatever {@code compare} says; null for none
  */
 public record Step(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
                    Map<String, String> captures, CompareMode compare, List<String> ignore, Integer expectStatus,
                    Map<String, String> headers, Map<String, String> query, List<String> compareHeaders,
-                   long pauseMs) {
+                   long pauseMs, String sameAs) {
 
     public Step {
         if (pauseMs < 0) {
@@ -38,6 +40,13 @@ public record Step(String id, String operation, String actor, Map<String, String
         headers = headers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
         query = query == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(query));
         compareHeaders = compareHeaders == null ? List.of() : List.copyOf(compareHeaders);
+    }
+
+    public Step(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
+                Map<String, String> captures, CompareMode compare, List<String> ignore, Integer expectStatus,
+                Map<String, String> headers, Map<String, String> query, List<String> compareHeaders, long pauseMs) {
+        this(id, operation, actor, pathParams, body, captures, compare, ignore, expectStatus, headers, query,
+                compareHeaders, pauseMs, null);
     }
 
     public Step(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,

@@ -120,8 +120,8 @@ scenarios:
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
       - {id: other-reads, operation: rtp.status, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, compare: STATUS_ONLY, expectStatus: 400}
-      - {id: other-accepts, operation: rtp.accept, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {paymentId: PAY-RTP-D04}, compare: STATUS_ONLY, expectStatus: 400}
-      - {id: other-rejects, operation: rtp.reject, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: other-accepts, sameAs: other-reads, operation: rtp.accept, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {paymentId: PAY-RTP-D04}, compare: STATUS_ONLY, expectStatus: 400}
+      - {id: other-rejects, sameAs: other-reads, operation: rtp.reject, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: owner-reads, operation: rtp.status, actor: rtp_tpp, expectStatus: 200}
 
   - id: LP-10-D05

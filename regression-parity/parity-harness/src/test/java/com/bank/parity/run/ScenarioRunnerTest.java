@@ -177,6 +177,54 @@ class ScenarioRunnerTest {
         assertThat(first.pauseMs()).isZero();
     }
 
+    private static Step uniformStep(String id, String loanId, String sameAs) {
+        return new Step(id, "loan.get", "tpp", Map.of("loanId", loanId), null, Map.of(), CompareMode.STATUS_ONLY,
+                List.of(), null, null, null, null, 0L, sameAs);
+    }
+
+    @Test
+    void aStepThatMustAnswerLikeAnEarlierOneIsARegressionWhenTheServiceBodiesDiffer() {
+        // ADR-025 item 5: an unknown id and another TPP's id get one fixed answer; the monolith may differ freely
+        Step unknown = uniformStep("unknown", "nope", null);
+        Step other = uniformStep("other-tpp", "theirs", "unknown");
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", c -> "nope".equals(c.pathParams().get("loanId"))
+                ? Exchange.of(404, null) : Exchange.of(404, FakeTarget.json("{\"message\":\"Consent participant mismatch\"}")));
+        FakeTarget services = new FakeTarget("services").on("loan.get", c -> "nope".equals(c.pathParams().get("loanId"))
+                ? Exchange.of(404, FakeTarget.json("{\"message\":\"Consent not found\"}"))
+                : Exchange.of(404, FakeTarget.json("{\"message\":\"Consent belongs to TPP-001\"}")));
+
+        ScenarioResult result = runner.run(scenario(unknown, other), monolith, services);
+
+        assertThat(result.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(result.steps().get(1).differences()).singleElement().satisfies(c -> {
+            assertThat(c.difference().kind()).isEqualTo(DifferenceKind.NOT_UNIFORM);
+            assertThat(c.difference().path()).isEqualTo("sameAs:unknown");
+        });
+    }
+
+    @Test
+    void selfParityRunsSkipTheUniformAnswerCheck() {
+        Step unknown = uniformStep("unknown", "nope", null);
+        Step other = uniformStep("other-tpp", "theirs", "unknown");
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", c -> "nope".equals(c.pathParams().get("loanId"))
+                ? Exchange.of(404, null) : Exchange.of(404, FakeTarget.json("{\"message\":\"mismatch\"}")));
+        FakeTarget copy = new FakeTarget("copy").on("loan.get", c -> "nope".equals(c.pathParams().get("loanId"))
+                ? Exchange.of(404, null) : Exchange.of(404, FakeTarget.json("{\"message\":\"mismatch\"}")));
+
+        assertThat(runner.withoutUniformChecks().run(scenario(unknown, other), monolith, copy).verdict())
+                .isEqualTo(Verdict.MATCH);
+    }
+
+    @Test
+    void aStepThatAnswersExactlyLikeTheNamedStepMatches() {
+        Step unknown = uniformStep("unknown", "nope", null);
+        Step other = uniformStep("other-tpp", "theirs", "unknown");
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 404, null);
+        FakeTarget services = new FakeTarget("services").on("loan.get", 404, "{\"message\":\"Consent not found\"}");
+
+        assertThat(runner.run(scenario(unknown, other), monolith, services).verdict()).isEqualTo(Verdict.MATCH);
+    }
+
     private static Step ofStep(String id, Map<String, String> headers, Map<String, String> query,
                                Map<String, String> captures, List<String> compareHeaders) {
         return new Step(id, "of.list", "tpp", Map.of(), null, captures, CompareMode.STATUS_AND_BODY, List.of(), null,

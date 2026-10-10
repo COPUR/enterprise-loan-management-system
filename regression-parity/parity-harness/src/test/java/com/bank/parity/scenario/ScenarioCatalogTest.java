@@ -43,6 +43,13 @@ class ScenarioCatalogTest {
     }
 
     @Test
+    void sameAsMustNameAnEarlierStepOfTheScenario() {
+        assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-same-as")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SA-01 step other: sameAs unknown is not an earlier step");
+    }
+
+    @Test
     void duplicateIdsAreRejected() {
         assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-duplicates")))
                 .isInstanceOf(IllegalStateException.class)
