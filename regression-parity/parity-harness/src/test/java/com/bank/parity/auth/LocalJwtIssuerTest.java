@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LocalJwtIssuerTest {
 
@@ -145,6 +146,24 @@ class LocalJwtIssuerTest {
 
         assertThat(Files.exists(keyFile)).isTrue();
         assertThat(second).isEqualTo(first);
+    }
+
+    @Test
+    void anActorsClaimsAreAddedToItsTokens() throws Exception {
+        ActorRegistry registry = new ActorRegistry(Map.of("tpp", new Actor("tpp", List.of("tpp"), "service-account-tpp-001",
+                null, "TPP-001", false, true, List.of("payments"), null, Map.of("fbx_client_type", "open-finance-tpp"))));
+        issuer = LocalJwtIssuer.start(registry);
+
+        String token = issuer.accessTokenFor("tpp", Map.of(), "svc-pay-request-to-pay").orElseThrow().value();
+
+        assertThat(SignedJWT.parse(token).getJWTClaimsSet().getStringClaim("fbx_client_type")).isEqualTo("open-finance-tpp");
+    }
+
+    @Test
+    void anActorCannotOverrideTheClaimsTheIssuerOwns() {
+        assertThatThrownBy(() -> new Actor("tpp", List.of("tpp"), "s", null, "TPP-001", false, true, List.of(), null,
+                Map.of("azp", "TPP-002")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("azp");
     }
 
     @Test

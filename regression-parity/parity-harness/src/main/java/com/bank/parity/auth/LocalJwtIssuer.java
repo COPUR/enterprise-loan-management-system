@@ -182,13 +182,19 @@ public final class LocalJwtIssuer implements TokenProvider, AutoCloseable {
         }
         ECKey dpopKey = actor.dpop() ? dpopKeys.keyFor(actor.name()) : null;
         return Optional.of(new AccessToken(sign(subject, List.of(audience, "account"), actor.clientId(), actor.roles(),
-                actor.scopes(), dpopKey), dpopKey));
+                actor.scopes(), dpopKey, actor.claims()), dpopKey));
     }
 
     private String sign(String subject, List<String> audience, String clientId, List<String> roles,
                         List<String> scopes, ECKey dpopKey) {
+        return sign(subject, audience, clientId, roles, scopes, dpopKey, Map.of());
+    }
+
+    private String sign(String subject, List<String> audience, String clientId, List<String> roles,
+                        List<String> scopes, ECKey dpopKey, Map<String, String> extraClaims) {
         Instant now = Instant.now();
         JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
+        extraClaims.forEach(builder::claim);
         if (roles.contains("customer")) {
             // the platform contract names the end user by customer_id (Keycloak's sub is a UUID)
             builder.claim("customer_id", subject);

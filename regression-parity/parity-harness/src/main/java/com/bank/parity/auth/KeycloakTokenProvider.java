@@ -258,6 +258,13 @@ public final class KeycloakTokenProvider implements TokenProvider {
             throw new UnsupportedActorException("actor " + actor.name() + " acts for no customer but the realm token"
                     + " carries customer_id " + customerId);
         }
+        for (Map.Entry<String, String> expected : actor.claims().entrySet()) {
+            Object actual = claims.getClaim(expected.getKey());
+            if (!expected.getValue().equals(actual)) {
+                throw new UnsupportedActorException("actor " + actor.name() + " needs " + expected.getKey() + " "
+                        + expected.getValue() + " but the realm token carries " + expected.getKey() + " " + actual);
+            }
+        }
         return token;
     }
 

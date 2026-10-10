@@ -57,6 +57,8 @@ class KeycloakTokenProviderTest {
     private final Map<String, String> realmUsers = new ConcurrentHashMap<>();
     /** the azp the realm puts on tokens of a client, when it differs from client_id (a misnamed client) */
     private final Map<String, String> azpOverride = new ConcurrentHashMap<>();
+    /** extra claims the fake realm adds per client (stands in for a default client scope such as fbx_client_type) */
+    private final Map<String, Map<String, String>> realmClaims = new java.util.HashMap<>();
     /** non-null: proofs must carry this nonce, else use_dpop_nonce; rotating: every answer asks for a new one */
     private final AtomicReference<String> requiredNonce = new AtomicReference<>();
     private volatile boolean rotateNonce;
@@ -109,6 +111,7 @@ class KeycloakTokenProviderTest {
         if (customerId != null) {
             claims.claim("customer_id", customerId);
         }
+        realmClaims.getOrDefault(clientId, Map.of()).forEach(claims::claim);
         String type = proof != null && realmBindsDpop ? "DPoP" : "Bearer";
         respond(ex, 200, "{\"access_token\":\"" + new PlainJWT(claims.build()).serialize() + "\",\"token_type\":\"" + type + "\"}");
     }
@@ -460,6 +463,36 @@ class KeycloakTokenProviderTest {
         assertThatThrownBy(() -> tokens.accessTokenFor("of_tpp_client", Map.of(), "svc"))
                 .isInstanceOf(KeycloakTokenProvider.UnsupportedActorException.class)
                 .hasMessageContaining("customer_id");
+    }
+
+    private ActorRegistry typedTppActors() {
+        return new ActorRegistry(Map.of("of_tpp_client", new Actor("of_tpp_client", List.of("tpp"), "service-account-tpp-001",
+                null, "TPP-001", false, true, List.of("read_accounts"),
+                new KeycloakBinding("PARITY_TPP_CLIENT_ID", "PARITY_TPP_PRIVATE_JWK", null, List.of(), false),
+                Map.of("fbx_client_type", "open-finance-tpp"))));
+    }
+
+    @Test
+    void anActorsClaimsMustBeInTheRealmToken() throws Exception {
+        realmClaims.put("TPP-001", Map.of("fbx_client_type", "open-finance-tpp"));
+        Map<String, String> env = Map.of("PARITY_TPP_CLIENT_ID", "TPP-001", "PARITY_TPP_PRIVATE_JWK", tppKey().toJSONString());
+
+        assertThat(new KeycloakTokenProvider(tokenEndpoint, typedTppActors(), env::get)
+                .accessTokenFor("of_tpp_client", Map.of(), "svc")).isPresent();
+    }
+
+    @Test
+    void aRealmTokenWithoutTheActorsClaimIsNotRunnable() throws Exception {
+        // RtP refuses a TPP token without fbx_client_type=open-finance-tpp: a realm that does not emit it would turn
+        // every TPP step into a 403 that says nothing about the service
+        realmClaims.put("TPP-001", Map.of("fbx_client_type", "first-party-public"));
+        Map<String, String> env = Map.of("PARITY_TPP_CLIENT_ID", "TPP-001", "PARITY_TPP_PRIVATE_JWK", tppKey().toJSONString());
+        KeycloakTokenProvider tokens = new KeycloakTokenProvider(tokenEndpoint, typedTppActors(), env::get);
+
+        assertThatThrownBy(() -> tokens.accessTokenFor("of_tpp_client", Map.of(), "svc"))
+                .isInstanceOf(KeycloakTokenProvider.UnsupportedActorException.class)
+                .hasMessageContaining("fbx_client_type").hasMessageContaining("open-finance-tpp")
+                .hasMessageContaining("first-party-public");
     }
 
     // --- scenario-created customers: link the realm user's customer_id first ---------------------------------
