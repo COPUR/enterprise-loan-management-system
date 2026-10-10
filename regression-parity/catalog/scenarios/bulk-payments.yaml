@@ -4,7 +4,7 @@
 # /mnt/project-files/regression/mappings/svc-pay-bulk-orchestration.md at 5faa219 (status Proposed; section 2 is the
 # endpoint table, section 3 the numbered intentional changes) and the repo's docs/migration/REGRESSION_MAPPING.md at
 # the same head (its "Status codes" table). S01..S03 are the behaviour both sides must share; D01..D14 each show one
-# mapping statement; U01 shows a change the mapping does not list, so without a rule it stays a regression.
+# mapping statement; U01 is the missing X-FAPI-Interaction-ID header, which lending added to the mapping afterwards.
 # D13 comes first in the file: its consent expires at ${consentExpirySoon} (30 s after the run starts) and its retry
 # waits 35 s, so it must start before that time.
 #

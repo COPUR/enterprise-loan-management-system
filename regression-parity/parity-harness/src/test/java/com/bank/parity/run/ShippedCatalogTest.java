@@ -173,7 +173,16 @@ class ShippedCatalogTest {
                         new Difference("$.Data.Status", DifferenceKind.VALUE, "\"Completed\"", "\"Processing\""),
                         Verdict.REGRESSION),
                 new Probe("LP-09-U01", "no-interaction-id", "bulk.file.status",
-                        new Difference("status", DifferenceKind.STATUS, "500", "400"), Verdict.REGRESSION),
+                        new Difference("status", DifferenceKind.STATUS, "500", "400"), Verdict.INTENTIONAL),
+                new Probe("LP-09-U01", "no-interaction-id", "bulk.file.status",
+                        new Difference("status", DifferenceKind.STATUS, "500", "422"), Verdict.REGRESSION),
+                new Probe("LP-09-D14", "other-tpp-status", "bulk.file.status",
+                        new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.INTENTIONAL),
+                new Probe("LP-09-D09", "retry-stopped-upload", "bulk.file.upload",
+                        new Difference("status", DifferenceKind.STATUS, "202", "403"), Verdict.INTENTIONAL),
+                // the expired-consent replay waits on lending storing the consent expiry (V14): no rule
+                new Probe("LP-09-D13", "retry-after-expiry", "bulk.file.upload",
+                        new Difference("status", DifferenceKind.STATUS, "403", "202"), Verdict.REGRESSION),
                 new Probe("OF-CON-01", "create", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 

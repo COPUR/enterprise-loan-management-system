@@ -1849,3 +1849,80 @@ differences:
       kinds: ["STATUS"]
       monolithStatus: "404"
       serviceStatus: "403"
+
+  - id: INT-BULK-UNIFORM-404-UNKNOWN
+    description: >-
+      Another TPP's bulk file, named by a path id, answers the same 404 as an unknown id (ADR-025 item 5), not the
+      monolith's 403 "Consent participant mismatch": GET file-payments/{fileId} and GET
+      file-payments/{fileId}/report give 404 "Bulk file not found". The steps compare the status; unknown ids were
+      already 404 in the monolith (their body change is INT-BULK-UNIFORM-404-UNKNOWN-BODY).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-bulk-orchestration mapping section 2 GET status and report, section 3 item 14 'Another TPP's file id answers the same 404 as an unknown id' (377d401, in 5faa219)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D14"]
+      tags: [authz, not-found]
+      steps:
+        - "LP-09-D14/other-tpp-status"
+        - "LP-09-D14/other-tpp-report"
+      kinds: ["STATUS"]
+      monolithStatus: "403"
+      serviceStatus: "404"
+
+  - id: INT-BULK-UNIFORM-404-UNKNOWN-BODY
+    description: >-
+      An unknown bulk file stays 404, but the service answers the uniform NOT_FOUND body "Bulk file not found"
+      where the monolith sent none (ADR-025 item 5: one 404 with one fixed message per resource type). Pinned per
+      step to the service's body.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-bulk-orchestration mapping section 2 GET status and report (377d401, in 5faa219)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D14"]
+      tags: [authz, not-found]
+      steps:
+        - "LP-09-D14/unknown-status"
+        - "LP-09-D14/unknown-report"
+      kinds: ["TYPE"]
+      paths: ["$"]
+      monolithStatus: "404"
+      serviceStatus: "404"
+      stepValues:
+        "LP-09-D14/unknown-status":
+          "$": ["{\"code\":\"NOT_FOUND\",\"message\":\"Bulk file not found\"}"]
+        "LP-09-D14/unknown-report":
+          "$": ["{\"code\":\"NOT_FOUND\",\"message\":\"Bulk file not found\"}"]
+
+  - id: INT-BULK-STOPPED-RETRY-403
+    description: >-
+      A retry of an upload whose file is already Stopped is refused from local state with the one 403 "Consent
+      not usable for this request" before the idempotent replay (the monolith replayed it, 202). The step
+      compares the status.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST 'except a retry of a file already Stopped, which is 403 Consent not usable for this request from local state'; section 3 item 7 (5faa219)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D09"]
+      tags: [authz]
+      steps:
+        - "LP-09-D09/retry-stopped-upload"
+      kinds: ["STATUS"]
+      monolithStatus: "202"
+      serviceStatus: "403"
+
+  - id: INT-BULK-FAPI-INTERACTION-ID-400
+    description: >-
+      A request without X-FAPI-Interaction-ID is 400 INVALID_REQUEST "Missing header: X-FAPI-Interaction-ID";
+      the monolith's 500 was an unhandled exception. Pinned to LP-09-U01 and status 400 (governance
+      APPROVAL_LIST: approve).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping, LP-09-U01 added by lending (2026-10-10); governance APPROVAL_LIST"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-U01"]
+      tags: [validation]
+      steps:
+        - "LP-09-U01/no-interaction-id"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "400"
