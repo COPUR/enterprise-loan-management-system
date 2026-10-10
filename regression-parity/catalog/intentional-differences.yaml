@@ -256,14 +256,15 @@ differences:
   - id: INT-REPLAY-CONFLICT
     description: >-
       Re-submitting a risk assessment or compliance screening for an existing transactionId with different facts
-      is rejected with 409. The monolith silently returned the stored result.
+      is rejected with 409 (for risk, a different paymentType is a different fact since risk 7776da9). The
+      monolith silently returned the stored result.
     owner: "customer, risk and compliance squad"
     decision: "Customer, risk and compliance pillar default \"reject\" (2026-10-08), open user decision"
     approval: {state: proposed}
     match:
       operations: ["risk.assess", "compliance.screen"]
       scenarios: ["CP-07", "RK-06"]
-      steps: ["CP-07/clean-facts", "RK-06/different-facts"]
+      steps: ["CP-07/clean-facts", "RK-06/different-facts", "RK-06/different-payment-type"]
       kinds: ["STATUS"]
       monolithStatus: "201"
       serviceStatus: "409"
@@ -271,16 +272,17 @@ differences:
   - id: INT-RISK-STRICT-VALIDATION
     description: >-
       Risk validates its input (upper-case ISO currency, amount scale and size, transactionId length) and
-      requires highRiskCountry and velocityScore. The monolith accepted any non-blank currency and defaulted the
-      two facts to false and 0.
+      requires highRiskCountry, velocityScore and (since risk 7776da9) paymentType, one of the monolith
+      PaymentType names. The monolith accepted any non-blank currency, defaulted the two facts to false and 0,
+      and ignored paymentType.
     owner: "customer, risk and compliance squad"
-    decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e) (waived breaking change)"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e; paymentType required since 7776da9) (waived breaking change)"
     approval: {state: proposed}
     match:
       tags: ["strict-validation"]
       operations: ["risk.assess"]
-      scenarios: ["RK-08", "RK-09"]
-      steps: ["RK-08/defaults", "RK-09/lowercase"]
+      scenarios: ["RK-08", "RK-09", "RK-14"]
+      steps: ["RK-08/defaults", "RK-09/lowercase", "RK-14/missing-payment-type", "RK-14/unknown-payment-type"]
       kinds: ["STATUS"]
       monolithStatus: "201"
       serviceStatus: "400"
@@ -571,7 +573,7 @@ differences:
     approval: {state: proposed}
     match:
       operations: ["risk.*"]
-      scenarios: ["RK-01", "RK-02", "RK-03", "RK-04", "RK-05", "RK-06", "RK-12"]
+      scenarios: ["RK-01", "RK-02", "RK-03", "RK-04", "RK-05", "RK-06", "RK-12", "RK-13"]
       kinds: ["ADDED_IN_SERVICE"]
       paths: ["$.attestationSource", "$.attestedBy"]
       serviceValues:
@@ -600,18 +602,46 @@ differences:
 
   - id: INT-RISK-RULESET-VERSION
     description: >-
-      Risk assessments name the rule set that decided them (ruleSetVersion, rsk-policy-v2 since risk 2f94027),
-      so a decision can be traced to its policy. Additive.
+      Risk assessments name the rule set that decided them (ruleSetVersion since risk 2f94027; rsk-policy-v3
+      since risk 7776da9), so a decision can be traced to its policy. Additive. Only v3 is accepted.
     owner: "customer, risk and compliance squad"
-    decision: "svc-rsk-decisioning mapping (risk PR #13, 2f94027)"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, 2f94027; rsk-policy-v3 since 7776da9)"
     approval: {state: proposed}
     match:
       operations: ["risk.*"]
-      scenarios: ["RK-01", "RK-02", "RK-03", "RK-04", "RK-05", "RK-06", "RK-12"]
+      scenarios: ["RK-01", "RK-02", "RK-03", "RK-04", "RK-05", "RK-06", "RK-12", "RK-13"]
       kinds: ["ADDED_IN_SERVICE"]
       paths: ["$.ruleSetVersion"]
       serviceValues:
-        "$.ruleSetVersion": ["\"rsk-policy-v2\""]
+        "$.ruleSetVersion": ["\"rsk-policy-v3\""]
+
+  - id: INT-RISK-SUSPICIOUS-PATTERN
+    description: >-
+      rsk-policy-v3 (risk 7776da9) moves the monolith's payment fraud patterns (payment-context
+      FraudDetectionServiceAdapter.isSuspiciousPattern) into risk: a USD amount that is a multiple of 1000 above
+      10000 adds SUSPICIOUS_ROUND_AMOUNT, a USD MOBILE_PAYMENT above 5000 adds SUSPICIOUS_MOBILE_AMOUNT, and
+      either decides BLOCK whatever the score (the score is unchanged). The monolith's risk endpoint has no
+      pattern rules, so it answers the score decision with no pattern reason. Pinned step by step: RK-03 and RK-04
+      send round USD amounts (15000, 60000); RK-13 covers the boundaries, where 10000.00 and 5000.00 must still
+      match the monolith.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-rsk-decisioning mapping (risk PR #13, 7776da9, rsk-policy-v3; ADR 0001): monolith payment fraud refusals restored in risk"
+    approval: {state: proposed}
+    match:
+      operations: ["risk.assess"]
+      scenarios: ["RK-03", "RK-04", "RK-13"]
+      kinds: ["VALUE", "ADDED_IN_SERVICE"]
+      paths: ["$.decision", "$.reasons[*]"]
+      stepValues:
+        "RK-03/v39": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-03/v40": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-03/v69": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-03/v70": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-04/review-by-amount": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-04/block-90": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-04/capped-at-100": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-13/round-12000": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_ROUND_AMOUNT\""]}
+        "RK-13/mobile-5000.01": {"$.decision": ["\"BLOCK\""], "$.reasons[*]": ["\"SUSPICIOUS_MOBILE_AMOUNT\""]}
 
   # ---- open finance (svc-of-*), appended for the OF-01..OF-07 scenarios in scenarios/openfinance.yaml.
   # Scenario and step ids are the ones each rule matched in the 2026-10-08 run against the seven svc-of-* PR
