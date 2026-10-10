@@ -39,6 +39,7 @@ public final class ScenarioRunner {
     private final Map<String, String> runVariables;
     private final ResponseComparator comparator = new ResponseComparator();
     private static final String HEADER_CAPTURE = "header:";
+    private final java.util.function.LongConsumer pause;
 
     /**
      * @param runVariables variables seeded into both targets (run id, currency, seed customer ids...)
@@ -55,11 +56,32 @@ public final class ScenarioRunner {
     /** @param unordered array paths compared as sets (order ignored) */
     public ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
                           List<String> unordered, Map<String, String> runVariables) {
+        this(classifier, globalIgnores, globalMasks, unordered, runVariables, ScenarioRunner::sleep);
+    }
+
+    private ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
+                           List<String> unordered, Map<String, String> runVariables,
+                           java.util.function.LongConsumer pause) {
+        this.pause = pause;
         this.classifier = classifier;
         this.unordered = List.copyOf(unordered);
         this.globalIgnores = List.copyOf(globalIgnores);
         this.globalMasks = List.copyOf(globalMasks);
         this.runVariables = Map.copyOf(runVariables);
+    }
+
+    /** The same runner, waiting through {@code pause} instead of sleeping (tests). */
+    ScenarioRunner withPause(java.util.function.LongConsumer pause) {
+        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause);
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted during a step pause", e);
+        }
     }
 
     public ScenarioResult run(Scenario scenario, Target monolith, Target services) {
@@ -71,6 +93,9 @@ public final class ScenarioRunner {
         Verdict verdict = Verdict.MATCH;
 
         for (Step step : scenario.steps()) {
+            if (step.pauseMs() > 0) {
+                pause.accept(step.pauseMs());
+            }
             mVars.put("stepId", JsonNodeFactory.instance.textNode(step.id()));
             sVars.put("stepId", JsonNodeFactory.instance.textNode(step.id()));
             Exchange m;

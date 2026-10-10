@@ -26,7 +26,17 @@ public record Route(String service, String method, String path, Map<String, Stri
                     RequestTransform request, ResponseTransform response, String authScheme) {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record RequestTransform(Map<String, JsonNode> set, Map<String, String> rename, List<String> remove) {
+    /**
+     * @param replace dotted field path (e.g. {@code Data.ConsentId}) to a templated value that replaces the field's
+     *                value when the step sends that field; never adds a field. For a side whose own fixtures differ,
+     *                such as the monolith's seeded bulk consent.
+     */
+    public record RequestTransform(Map<String, JsonNode> set, Map<String, String> rename, List<String> remove,
+                                   Map<String, JsonNode> replace) {
+
+        public RequestTransform(Map<String, JsonNode> set, Map<String, String> rename, List<String> remove) {
+            this(set, rename, remove, null);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -55,7 +65,7 @@ public record Route(String service, String method, String path, Map<String, Stri
         return authScheme.equals("dpop");
     }
 
-    /** Neutral body to this target's body. Top-level fields only, which covers every mapping so far. */
+    /** Neutral body to this target's body. Top-level fields, except {@code replace}, which takes a dotted path. */
     public JsonNode transformRequest(JsonNode body, Map<String, JsonNode> vars) {
         if (request == null || body == null || !body.isObject()) {
             return body;
@@ -72,6 +82,9 @@ public record Route(String service, String method, String path, Map<String, Stri
                 }
             });
         }
+        if (request.replace() != null) {
+            request.replace().forEach((path, value) -> replace(out, path, Templates.render(value, vars)));
+        }
         if (request.set() != null) {
             request.set().forEach((field, value) -> {
                 if (!out.has(field)) {
@@ -80,6 +93,21 @@ public record Route(String service, String method, String path, Map<String, Stri
             });
         }
         return out;
+    }
+
+    private static void replace(ObjectNode root, String path, JsonNode value) {
+        String[] fields = path.split("\\.");
+        JsonNode parent = root;
+        for (int i = 0; i < fields.length - 1; i++) {
+            parent = parent.get(fields[i]);
+            if (parent == null || !parent.isObject()) {
+                return;
+            }
+        }
+        String last = fields[fields.length - 1];
+        if (parent.has(last)) {
+            ((ObjectNode) parent).set(last, value);
+        }
     }
 
     /** This target's response body back to neutral field names. */

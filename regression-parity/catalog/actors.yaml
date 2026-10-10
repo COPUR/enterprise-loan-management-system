@@ -168,7 +168,8 @@ actors:
   # and takes the TPP from azp. vrp_psu is PSU-001 in a first-party channel (azp fintechbankx-mobile, customer_id
   # PSU-001): it authorises and withdraws the PSU's consent in svc-of-consent-authorization's /api/v1/consents
   # (Bearer) and on the monolith's consent path (DPoP, which the monolith demands there). Keycloak mode: the parity
-  # channel client with the extra scope parity-psu-PSU-001, as rtp_channel.
+  # channel client with the extra scope parity-psu-PSU-001, as rtp_channel. Bulk payments (LP-09) uses the same
+  # PSU for its INITIATEBULKPAYMENTS consents (bulk.psu.*).
   vrp_psu:
     roles: [customer]
     subject: PSU-001

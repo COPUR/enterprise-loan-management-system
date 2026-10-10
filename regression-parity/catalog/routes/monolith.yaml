@@ -380,3 +380,105 @@ operations:
     authScheme: dpop
     headers:
       X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  # ---- bulk payments (LP-09): the same TPP paths on both sides (monolith BulkPaymentsController). The monolith
+  # authorises files with its bulk capability's seeded consents only, so on this side the upload routes replace
+  # Data.ConsentId with the seed that plays the step's role (CONS-BULK-001, or CONS-BULK-RO for a consent without
+  # the bulk scope); .consent-as-sent keeps the id. The PSU's consent is set up through the consent capability
+  # (of.consent.create, bulk.psu.*), which the monolith's bulk capability never reads.
+  bulk.file.upload:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+    request:
+      replace:
+        Data.ConsentId: CONS-BULK-001
+  bulk.file.upload.bearer:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: bearer   # deliberately the wrong scheme
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+    request:
+      replace:
+        Data.ConsentId: CONS-BULK-001
+  bulk.file.upload.read-only-consent:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+    request:
+      replace:
+        Data.ConsentId: CONS-BULK-RO
+  # LP-09-D13's retry: the monolith's expired seed stands for the consent that expired on the service side
+  bulk.file.upload.expired-consent:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+    request:
+      replace:
+        Data.ConsentId: CONS-BULK-EXPIRED
+  bulk.file.upload.consent-as-sent:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  bulk.file.status:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/file-payments/${fileId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  bulk.file.report:
+    service: monolith-of
+    method: GET
+    path: /open-finance/v1/file-payments/${fileId}/report
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  # a path outside /open-finance/v1/file-payments, served by neither side's controller
+  bulk.other-path:
+    service: monolith-of
+    method: GET
+    path: /api/v1/file-payments/${fileId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  bulk.psu.authorize:
+    service: monolith-of
+    method: POST
+    path: /open-finance/v1/consents/${bulkConsentId}/authorize
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  bulk.psu.revoke:
+    service: monolith-of
+    method: PATCH
+    path: /open-finance/v1/consents/${bulkConsentId}/revoke
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}

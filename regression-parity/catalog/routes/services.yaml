@@ -390,3 +390,92 @@ operations:
     authScheme: bearer
     headers:
       X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  # ---- bulk payments (LP-09): the same TPP paths on both sides (monolith BulkPaymentsController). The PSU's
+  # consent lives in svc-of-consent-authorization: the TPP creates it (of.consent.create) and the PSU authorises or
+  # withdraws it in the first-party channel (Bearer, azp fintechbankx-mobile, customer_id). The service reads it
+  # through the service view GET /api/v1/consents/{id}.
+  bulk.file.upload:
+    service: svc-pay-bulk-orchestration
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  bulk.file.upload.bearer:
+    service: svc-pay-bulk-orchestration
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: bearer   # deliberately the wrong scheme
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  bulk.file.upload.read-only-consent:
+    service: svc-pay-bulk-orchestration
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  # LP-09-D13's retry under the consent that has expired (the monolith side names its expired seed)
+  bulk.file.upload.expired-consent:
+    service: svc-pay-bulk-orchestration
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  bulk.file.upload.consent-as-sent:
+    service: svc-pay-bulk-orchestration
+    method: POST
+    path: /open-finance/v1/file-payments
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  bulk.file.status:
+    service: svc-pay-bulk-orchestration
+    method: GET
+    path: /open-finance/v1/file-payments/${fileId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  bulk.file.report:
+    service: svc-pay-bulk-orchestration
+    method: GET
+    path: /open-finance/v1/file-payments/${fileId}/report
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  # a path outside /open-finance/v1/file-payments, served by neither side's controller
+  bulk.other-path:
+    service: svc-pay-bulk-orchestration
+    method: GET
+    path: /api/v1/file-payments/${fileId}
+    authScheme: dpop
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+      x-fapi-financial-id: TPP-001
+  bulk.psu.authorize:
+    service: svc-of-consent-authorization
+    method: POST
+    path: /api/v1/consents/${bulkConsentId}/authorize
+    authScheme: bearer
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+  bulk.psu.revoke:
+    service: svc-of-consent-authorization
+    method: PATCH
+    path: /api/v1/consents/${bulkConsentId}/revoke
+    authScheme: bearer
+    headers:
+      X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}

@@ -158,6 +158,25 @@ class ScenarioRunnerTest {
         assertThat(monolith.calls.getFirst().pathParams()).containsEntry("loanId", "LN-01-reserve");
     }
 
+    @Test
+    void aStepsPauseIsTakenOnceBeforeItIsPlayedOnEitherSide() {
+        Step first = new Step("first", "loan.get", "banker", Map.of("loanId", "a"), null,
+                Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null);
+        Step later = new Step("later", "loan.get", "banker", Map.of("loanId", "b"), null, Map.of(),
+                CompareMode.STATUS_AND_BODY, List.of(), null, null, null, null, 2500L);
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 200, "{}");
+        FakeTarget services = new FakeTarget("services").on("loan.get", 200, "{}");
+        List<String> log = new java.util.ArrayList<>();
+        ScenarioRunner pausing = runner.withPause(ms -> log.add(ms + "ms after " + monolith.calls.size() + "/"
+                + services.calls.size() + " calls"));
+
+        ScenarioResult result = pausing.run(scenario(first, later), monolith, services);
+
+        assertThat(result.verdict()).isEqualTo(Verdict.MATCH);
+        assertThat(log).containsExactly("2500ms after 1/1 calls");
+        assertThat(first.pauseMs()).isZero();
+    }
+
     private static Step ofStep(String id, Map<String, String> headers, Map<String, String> query,
                                Map<String, String> captures, List<String> compareHeaders) {
         return new Step(id, "of.list", "tpp", Map.of(), null, captures, CompareMode.STATUS_AND_BODY, List.of(), null,

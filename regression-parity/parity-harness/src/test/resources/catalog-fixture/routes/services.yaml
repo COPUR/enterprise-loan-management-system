@@ -17,3 +17,10 @@ operations:
     service: svc-demo
     method: GET
     path: /things/${thingId}
+  demo.upload:
+    service: svc-demo
+    method: POST
+    path: /files
+    request:
+      replace:
+        Data.ConsentId: ${seedConsentId}

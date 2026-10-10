@@ -133,6 +133,45 @@ class CatalogSelfParityTest {
         }
     }
 
+    /**
+     * Bulk payments (LP-09, context {@code bulkpayments}): the same proof for the monolith's BulkPaymentsController,
+     * whose uploads use its own seeded consents (the monolith routes replace Data.ConsentId). Every statement of the
+     * mapping the API can show has a scenario (S01..S03, D01..D14), plus the unlisted change U01. Steps with pauseMs
+     * wait for the service's processor and for D13's consent to expire, so this test takes about a minute.
+     */
+    @Test
+    void theBulkPaymentsMonolithMatchesItselfOnEveryScenario() {
+        try (OpenFinanceOracleFixture fixture = new OpenFinanceOracleFixture()) {
+            ConfigurableApplicationContext copy = fixture.startOracle();
+            try {
+                ParityRun.Catalog catalog = ParityRun.Catalog.load(OpenFinanceOracleFixture.CATALOG);
+                HttpTarget left = new HttpTarget("monolith", catalog.monolithRoutes(),
+                        Map.of("monolith-of", fixture.baseUrl), fixture.issuer);
+                HttpTarget right = new HttpTarget("monolith-copy", catalog.monolithRoutes(),
+                        Map.of("monolith-of", OpenFinanceOracleFixture.baseUrl(copy)), fixture.issuer);
+                List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),
+                        "bulkpayments", null);
+
+                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "bulk-self-parity"))
+                        .run(scenarios, left, right, r -> { });
+                ParityReport.of(results, "bulk-self-parity").write(Path.of("build/self-parity-bulk"));
+
+                assertThat(results).extracting(ScenarioResult::scenarioId).containsExactlyInAnyOrder(
+                        "LP-09-S01", "LP-09-S02", "LP-09-S03", "LP-09-D01", "LP-09-D02", "LP-09-D03", "LP-09-D04",
+                        "LP-09-D05", "LP-09-D06", "LP-09-D07", "LP-09-D08", "LP-09-D09", "LP-09-D10", "LP-09-D11",
+                        "LP-09-D12", "LP-09-D13", "LP-09-D14", "LP-09-U01");
+                assertThat(results).extracting(ScenarioResult::alignmentRow).containsOnly("LP-09");
+                assertThat(results)
+                        .filteredOn(r -> r.verdict() != Verdict.MATCH)
+                        .as("see build/self-parity-bulk/parity-report.md")
+                        .extracting(r -> r.scenarioId() + " " + r.verdict() + " " + r.note())
+                        .isEmpty();
+            } finally {
+                copy.close();
+            }
+        }
+    }
+
     @Test
     void everyRowCoversHappyPathValidationAuthzAndNotFound() {
         List<Scenario> scenarios = ScenarioCatalog.load(OpenFinanceOracleFixture.CATALOG.resolve("scenarios"),

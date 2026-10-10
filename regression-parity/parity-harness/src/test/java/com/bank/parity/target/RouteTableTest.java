@@ -62,4 +62,28 @@ class RouteTableTest {
         assertThat(route.transformRequest(body, Map.of())).isEqualTo(body);
         assertThat(route.transformResponse(body)).isEqualTo(body);
     }
+
+    @Test
+    void requestReplaceOverwritesANestedFieldThatIsPresent() throws Exception {
+        Route route = table.route("demo.upload").orElseThrow();
+        var body = mapper.readTree("{\"Data\":{\"ConsentId\":\"CONS-1\",\"FileName\":\"f.csv\"}}");
+
+        var out = route.transformRequest(body, Map.of("seedConsentId", mapper.readTree("\"CONS-SEED\"")));
+
+        assertThat(out).isEqualTo(mapper.readTree("{\"Data\":{\"ConsentId\":\"CONS-SEED\",\"FileName\":\"f.csv\"}}"));
+        assertThat(body.get("Data").get("ConsentId").asText()).as("input untouched").isEqualTo("CONS-1");
+    }
+
+    @Test
+    void requestReplaceNeverAddsAFieldTheStepDidNotSend() throws Exception {
+        Route route = table.route("demo.upload").orElseThrow();
+        var vars = Map.of("seedConsentId", mapper.readTree("\"CONS-SEED\""));
+
+        assertThat(route.transformRequest(mapper.readTree("{\"Data\":{\"FileName\":\"f.csv\"}}"), vars))
+                .isEqualTo(mapper.readTree("{\"Data\":{\"FileName\":\"f.csv\"}}"));
+        assertThat(route.transformRequest(mapper.readTree("{\"Other\":1}"), vars))
+                .isEqualTo(mapper.readTree("{\"Other\":1}"));
+        assertThat(route.transformRequest(mapper.readTree("\"not an object\""), vars))
+                .isEqualTo(mapper.readTree("\"not an object\""));
+    }
 }

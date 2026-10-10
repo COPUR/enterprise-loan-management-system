@@ -1,0 +1,466 @@
+# Bulk payments, alignment row LP-09: the monolith's open-finance-context bulkpayments capability
+# (BulkPaymentsController, served by regression-parity/open-finance-oracle, base URL key monolith-of) against
+# svc-pay-bulk-orchestration at 5faa219 (PR #13 branch). Source: lending's mapping
+# /mnt/project-files/regression/mappings/svc-pay-bulk-orchestration.md at 5faa219 (status Proposed; section 2 is the
+# endpoint table, section 3 the numbered intentional changes) and the repo's docs/migration/REGRESSION_MAPPING.md at
+# the same head (its "Status codes" table). S01..S03 are the behaviour both sides must share; D01..D14 each show one
+# mapping statement; U01 shows a change the mapping does not list, so without a rule it stays a regression.
+# D13 comes first in the file: its consent expires at ${consentExpirySoon} (30 s after the run starts) and its retry
+# waits 35 s, so it must start before that time.
+#
+# Monolith facts (all observed with the oracle; BulkPaymentsOracleTest):
+# - The TPP is x-fapi-financial-id (UNKNOWN_TPP when absent); Authorization must start with Bearer or DPoP and a
+#   DPoP header must be present (never parsed). The oracle adds a signed-token check (401 without a valid token).
+# - Files are authorised by the bulk capability's own seeded consents, never by the consent capability's:
+#   CONS-BULK-001 (TPP-001, scope bulk-payment), CONS-BULK-EXPIRED, CONS-BULK-RO (scope read-accounts). One consent
+#   carries any number of files. Refusals are 403 with the reason: "Consent not found", "Consent participant
+#   mismatch", "Consent expired", "Required scope missing: bulk-payment".
+# - Checks run consent, payload, hash, then the idempotency replay (409 CONFLICT for another body under a key).
+# - Processing advances on each status poll: the first poll answers Processing, the second the final status
+#   (Completed, PartiallyAccepted or Rejected), and the ETag hashes pollCount, so it changes with each poll until the
+#   file is final. The report carries the final status from the upload on, items at two decimals (HALF_UP).
+# - Another TPP's file: 403 "Consent participant mismatch"; an unknown file: 404 with no body.
+# - A retry under CONS-BULK-EXPIRED is 403 "Consent expired" before any replay: the consent check comes first. Its
+#   seeded consents never expire during a run, so D13's monolith retry names CONS-BULK-EXPIRED (route
+#   bulk.file.upload.expired-consent) where the service retries under the consent that has since expired.
+# - Missing headers and unreadable bodies are caught by its Exception handler: 500 INTERNAL_ERROR.
+#
+# Every upload carries the service's adjusted shape (section 2: new required Data.Currency, ignored by the monolith).
+# Before each file the TPP creates a consent with INITIATEBULKPAYMENTS for PSU-001 (svc-of-consent-authorization on
+# the service side, the monolith's consent capability on the other; status-only, OF-01 compares those bodies) and the
+# PSU authorises it. The routes bulk.file.upload* replace Data.ConsentId on the monolith side with the seed that
+# plays the same role (CONS-BULK-001, CONS-BULK-RO for the out-of-scope probe, CONS-BULK-EXPIRED for D13's retry),
+# because the monolith reads no
+# other consent; bulk.file.upload.consent-as-sent sends the id unchanged on both sides.
+# Steps with pauseMs wait for the service's scheduled processor (interval 1 s). Service environment:
+# BULK_PROCESSING_BATCH_SIZE=1 so the 25-item file of D09 spans two scheduler runs and the PSU's revocation lands
+# while it is processing; CONSENT_SERVICE_BASE_URL = consent-auth.
+# Not observable here: 503 CONSENT_SERVICE_UNAVAILABLE, concurrent uploads under one key or consent, permanent keys
+# (the monolith's 24 h TTL), a new upload under an expired consent (D13 only retries an accepted one), Payload
+# Too Large (10 MB), 405/415, events and the outbox, DPoP jti replay, wrong ath and htu (the harness signs a fresh,
+# correct proof), a tpp_id claim, report caching.
+context: bulkpayments
+scenarios:
+
+  # ---------------------------------------------------------------- first: its consent expires 30 s after the run starts
+  - id: LP-09-D13
+    title: "A retry of an accepted upload after its consent expired (mapping section 2 POST: 202 HIT, the monolith checked the consent first: 403)"
+    alignmentRow: LP-09
+    tags: [validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk expiring, expiresAt: "${consentExpirySoon}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - id: retry-after-expiry
+        operation: bulk.file.upload.expired-consent
+        actor: of_tpp_client
+        pauseMs: 35000
+        headers: {x-idempotency-key: "${runId}-${scenarioId}-upload"}
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        compare: STATUS_ONLY
+        expectStatus: 403
+
+  # ---------------------------------------------------------------- behaviour both sides share
+  - id: LP-09-S01
+    title: "Upload a file (202, X-OF-Idempotency MISS); the same key with another file is 409 CONFLICT"
+    alignmentRow: LP-09
+    tags: [happy-path, validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: same-key-other-file, operation: bulk.file.upload, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-upload"}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good2.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50\nINS-3,AE070331234567890123456,1.00", FileHash: "uJj0Ng2XGuHGetOn6JdjRpac6XCAorHP78EpKvIaEfQ", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 409}
+
+  - id: LP-09-S02
+    title: "Structural errors reject the upload (Empty Payload, Integrity Failure, Schema Validation Failed)"
+    alignmentRow: LP-09
+    tags: [validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: empty-payload, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "", FileHash: "not-checked", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
+      - {id: integrity-failure, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "9B8_piX_Eg3cp-9Fa_ZjcezqI8Ep9OTDI2cQHttRbPg", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
+      - {id: wrong-header, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "badheader.csv", FileContent: "id,iban,amount\nINS-1,AE070331234567890123456,100.00", FileHash: "CTc_0u9H9sf921ZSIjaVT5Xmsnc8YMFVSH4gEs9o4V8", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
+      - {id: amount-not-a-number, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "badamount.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,abc", FileHash: "gfcDD8dEOgAR62FVV3Cnm7qNdQ5NP1OWWXHztlmSlLs", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
+      - {id: negative-amount, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "negative.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,-5.00", FileHash: "kIL0hjKrGRD3DA0unxKoZtfzc60sxrUwAg9wM5MzN8w", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
+
+  - id: LP-09-S03
+    title: "A file with an invalid IBAN is accepted with the item counted as rejected"
+    alignmentRow: LP-09
+    tags: [happy-path]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "partial.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,NOT-AN-IBAN,40.00", FileHash: "ZMS1KVKXo9K2ilra9Bx-lLcdXxVwyFg814R09xnvqFk", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+
+  # ---------------------------------------------------------------- mapping statements, one scenario each
+  - id: LP-09-D01
+    title: "No token, a Bearer token, no DPoP proof (section 2 POST: 401; section 3 item 5 DPoP)"
+    alignmentRow: LP-09
+    tags: [authz]
+    steps:
+      - {id: no-token, operation: bulk.file.upload.consent-as-sent, actor: anonymous, headers: {DPoP: proof-not-a-jwt}, body: {Data: {ConsentId: "CONS-BULK-001", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 401}
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: bearer, operation: bulk.file.upload.bearer, actor: of_tpp_client, headers: {DPoP: proof-not-a-jwt}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: no-proof, operation: bulk.file.status, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, headers: {DPoP: ""}, compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: LP-09-D02
+    title: "x-fapi-financial-id names another TPP than the token (section 2 POST: 403 when it differs from azp)"
+    alignmentRow: LP-09
+    tags: [authz]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: header-other-tpp, operation: bulk.file.upload, actor: of_tpp_client, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
+
+  - id: LP-09-D03
+    title: "Every consent the TPP may not use gets one 403 body (section 2 POST: 'Consent not usable for this request')"
+    alignmentRow: LP-09
+    tags: [authz]
+    steps:
+      - {id: unknown-consent, operation: bulk.file.upload.consent-as-sent, actor: of_tpp_client, body: {Data: {ConsentId: "CONS-BULK-UNKNOWN", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
+      - id: consent-pending
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk pending, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: not-authorised-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: other-tpps-consent, operation: bulk.file.upload, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
+      - id: consent-without-bulk-scope
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk no scope, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes-without-bulk-scope, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: consent-without-initiatebulkpayments, operation: bulk.file.upload.read-only-consent, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
+      - id: consent-to-revoke
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk revoked, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes-before-revoking, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: psu-revokes, operation: bulk.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: revoked-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+
+  - id: LP-09-D04
+    title: "A second file on one consent; the first upload's key still replays (section 2 POST: 409 CONSENT_ALREADY_USED; section 3 item 2)"
+    alignmentRow: LP-09
+    tags: [validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: second-file, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good2.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50\nINS-3,AE070331234567890123456,1.00", FileHash: "uJj0Ng2XGuHGetOn6JdjRpac6XCAorHP78EpKvIaEfQ", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - id: replay-first-upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        pauseMs: 3000
+        headers: {x-idempotency-key: "${runId}-${scenarioId}-upload"}
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+
+  - id: LP-09-D05
+    title: "Currency is required, ISO 4217 with minor units; amounts never finer than them nor beyond 15 integer digits (section 2 POST: 400)"
+    alignmentRow: LP-09
+    tags: [validation, money]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: no-currency, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: unknown-currency, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "XYZ", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: currency-without-minor-units, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "XAU", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: lower-case-currency, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "aed", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: more-decimals-than-minor-unit, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "aed3.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,2500.255", FileHash: "syzqgHE5Kw1Bi-bIvcZxW9Z6fOm40ZRrdf3ppPOkb6w", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: jpy-fraction, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "jpyfraction.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,10.5", FileHash: "FONDWtuTrJcEiAdOIuRIrwzbIWbZSLm32HWdeNhu1GY", Currency: "JPY", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+      - {id: sixteen-integer-digits, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "huge.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,1234567890123456.00", FileHash: "zVqN4i8tUsAHIWhEVhzxsWn8Z4J51wK6jq9wRl6gX5A", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
+
+  - id: LP-09-D06
+    title: "Status lifecycle: Validated, not Completed; the GET is read-only and the ETag follows processedCount (section 2 GET; section 3 items 1 and 6)"
+    alignmentRow: LP-09
+    tags: [happy-path, etag]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 3000, capture: {etag: "header:ETag"}, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: second-poll, operation: bulk.file.status, actor: of_tpp_client, headers: {If-None-Match: "${etag}"}, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: third-poll, operation: bulk.file.status, actor: of_tpp_client, capture: {etag: "header:ETag"}, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: not-modified, operation: bulk.file.status, actor: of_tpp_client, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
+      - {id: report, operation: bulk.file.report, actor: of_tpp_client, ignore: [$.Data.GeneratedAt], expectStatus: 200}
+
+  - id: LP-09-D07
+    title: "A partly rejected file ends Validated, not PartiallyAccepted (section 2 GET Status values)"
+    alignmentRow: LP-09
+    tags: [happy-path]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "partial.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,NOT-AN-IBAN,40.00", FileHash: "ZMS1KVKXo9K2ilra9Bx-lLcdXxVwyFg814R09xnvqFk", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: second-poll, operation: bulk.file.status, actor: of_tpp_client, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: report, operation: bulk.file.report, actor: of_tpp_client, ignore: [$.Data.GeneratedAt], expectStatus: 200}
+
+  - id: LP-09-D08
+    title: "FullRejection: every item rejected; the report's status follows processing (section 2 GET Status values; report)"
+    alignmentRow: LP-09
+    tags: [happy-path, validation]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "partial.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,NOT-AN-IBAN,40.00", FileHash: "ZMS1KVKXo9K2ilra9Bx-lLcdXxVwyFg814R09xnvqFk", Currency: "AED", IntegrityMode: "FullRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: second-poll, operation: bulk.file.status, actor: of_tpp_client, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: report, operation: bulk.file.report, actor: of_tpp_client, ignore: [$.Data.GeneratedAt], expectStatus: 200}
+
+  - id: LP-09-D09
+    title: "The PSU revokes the consent while the file is processing: Stopped (section 3 item 4)"
+    alignmentRow: LP-09
+    tags: [authz]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "stop.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,1.00\nINS-2,AE460260001015555555555,2.00\nINS-3,AE070331234567890123456,3.00\nINS-4,AE460260001015555555555,4.00\nINS-5,AE070331234567890123456,5.00\nINS-6,AE460260001015555555555,6.00\nINS-7,AE070331234567890123456,7.00\nINS-8,AE460260001015555555555,8.00\nINS-9,AE070331234567890123456,9.00\nINS-10,AE460260001015555555555,10.00\nINS-11,AE070331234567890123456,11.00\nINS-12,AE460260001015555555555,12.00\nINS-13,AE070331234567890123456,13.00\nINS-14,AE460260001015555555555,14.00\nINS-15,AE070331234567890123456,15.00\nINS-16,AE460260001015555555555,16.00\nINS-17,AE070331234567890123456,17.00\nINS-18,AE460260001015555555555,18.00\nINS-19,AE070331234567890123456,19.00\nINS-20,AE460260001015555555555,20.00\nINS-21,AE070331234567890123456,21.00\nINS-22,AE460260001015555555555,22.00\nINS-23,AE070331234567890123456,23.00\nINS-24,AE460260001015555555555,24.00\nINS-25,AE070331234567890123456,25.00", FileHash: "B_6YHQN0QfUD1K9j45b7bJ5tncKDrbwRsZkw0Fpyo-k", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: psu-revokes, operation: bulk.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200}
+      - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 4000, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
+      - {id: report, operation: bulk.file.report, actor: of_tpp_client, ignore: [$.Data.GeneratedAt], expectStatus: 200}
+      - id: retry-stopped-upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        headers: {x-idempotency-key: "${runId}-${scenarioId}-upload"}
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "stop.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,1.00\nINS-2,AE460260001015555555555,2.00\nINS-3,AE070331234567890123456,3.00\nINS-4,AE460260001015555555555,4.00\nINS-5,AE070331234567890123456,5.00\nINS-6,AE460260001015555555555,6.00\nINS-7,AE070331234567890123456,7.00\nINS-8,AE460260001015555555555,8.00\nINS-9,AE070331234567890123456,9.00\nINS-10,AE460260001015555555555,10.00\nINS-11,AE070331234567890123456,11.00\nINS-12,AE460260001015555555555,12.00\nINS-13,AE070331234567890123456,13.00\nINS-14,AE460260001015555555555,14.00\nINS-15,AE070331234567890123456,15.00\nINS-16,AE460260001015555555555,16.00\nINS-17,AE070331234567890123456,17.00\nINS-18,AE460260001015555555555,18.00\nINS-19,AE070331234567890123456,19.00\nINS-20,AE460260001015555555555,20.00\nINS-21,AE070331234567890123456,21.00\nINS-22,AE460260001015555555555,22.00\nINS-23,AE070331234567890123456,23.00\nINS-24,AE460260001015555555555,24.00\nINS-25,AE070331234567890123456,25.00", FileHash: "B_6YHQN0QfUD1K9j45b7bJ5tncKDrbwRsZkw0Fpyo-k", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        compare: STATUS_ONLY
+        expectStatus: 202
+
+  - id: LP-09-D10
+    title: "Report amounts at the currency's minor units, with Currency (section 2 report)"
+    alignmentRow: LP-09
+    tags: [money]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload-jpy
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "jpy.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,1500", FileHash: "4dCTkYcJZntB1oO-XnGvxoTxb9bjddCfbn_dXTSTDHc", Currency: "JPY", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: report-jpy, operation: bulk.file.report, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.GeneratedAt], expectStatus: 200}
+      - id: consent-kwd
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes-kwd, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload-kwd
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "kwd.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,1.234", FileHash: "0033Tar6dIlZSCqS0Miz-3iuR_5mNNJ_72jSA2tXiHU", Currency: "KWD", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: report-kwd, operation: bulk.file.report, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.GeneratedAt], expectStatus: 200}
+
+  - id: LP-09-D11
+    title: "An unreadable body (section 2 POST: 400 for malformed JSON, was 500)"
+    alignmentRow: LP-09
+    tags: [validation]
+    steps:
+      - {id: body-not-an-object, operation: bulk.file.upload, actor: of_tpp_client, body: "not a file", compare: STATUS_ONLY, expectStatus: 500}
+
+  - id: LP-09-D12
+    title: "A path outside /open-finance/v1/file-payments (section 2: other paths denied, 401/403 instead of 404)"
+    alignmentRow: LP-09
+    tags: [authz, not-found]
+    steps:
+      - {id: anonymous, operation: bulk.other-path, actor: anonymous, pathParams: {fileId: FILE-BULK-unknown}, compare: STATUS_ONLY, expectStatus: 401}
+      - {id: authenticated, operation: bulk.other-path, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, compare: STATUS_ONLY, expectStatus: 404}
+
+  - id: LP-09-D14
+    title: "Another TPP's file id is the same 404 as an unknown one (mapping section 2 GET status and report; ADR-025 item 5)"
+    alignmentRow: LP-09
+    tags: [authz, not-found]
+    steps:
+      - id: consent
+        operation: of.consent.create
+        actor: of_tpp_client
+        body: {customerId: PSU-001, participantId: TPP-001, scopes: [INITIATEBULKPAYMENTS], accountIds: [ACC-AED-ACTIVE], purpose: parity bulk file, expiresAt: "${consentExpiry}"}
+        capture: {bulkConsentId: $.consentId}
+        compare: STATUS_ONLY
+        expectStatus: 201
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+      - id: upload
+        operation: bulk.file.upload
+        actor: of_tpp_client
+        body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
+        capture: {fileId: $.Data.FilePaymentId}
+        ignore: [$.Data.CreationDateTime]
+        compareHeaders: [X-OF-Idempotency]
+        expectStatus: 202
+      - {id: other-tpp-status, operation: bulk.file.status, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
+      - {id: other-tpp-report, operation: bulk.file.report, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
+      - {id: unknown-status, operation: bulk.file.status, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, expectStatus: 404}
+      - {id: unknown-report, operation: bulk.file.report, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, expectStatus: 404}
+
+  # ---------------------------------------------------------------- service changes the mapping does not list
+  - id: LP-09-U01
+    title: "A missing X-FAPI-Interaction-ID header (not in the mapping: it lists 400 only for malformed JSON)"
+    alignmentRow: LP-09
+    tags: [validation]
+    steps:
+      - {id: no-interaction-id, operation: bulk.file.status, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, headers: {X-FAPI-Interaction-ID: ""}, compare: STATUS_ONLY, expectStatus: 500}

@@ -11,9 +11,9 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
 |---|---|
 | `parity-harness/` | The runner: plain Java, no Spring, built test-first. CLI `com.bank.parity.cli.ParityCli`. |
 | `monolith-oracle/` | Boots the monolith's loan, customer, payment, risk and compliance code (Spring Boot 3.3). |
-| `open-finance-oracle/` | Boots the monolith's open finance capabilities (atm data, product catalog, banking metadata, account information, corporate treasury, payee verification, consent, request to pay, recurring payments) on their in-memory adapters (Spring Boot 4.0.7 / Spring Framework 7, like `open-finance-infrastructure`). |
+| `open-finance-oracle/` | Boots the monolith's open finance capabilities (atm data, product catalog, banking metadata, account information, corporate treasury, payee verification, consent, request to pay, recurring payments, bulk payments) on their in-memory adapters (Spring Boot 4.0.7 / Spring Framework 7, like `open-finance-infrastructure`). |
 | `catalog/scenarios/*.yaml` | Scenarios, one file per context. Each one is keyed to a row of `docs/alignment/monolith-to-repo-alignment.csv` in the enterprise-architecture repo. |
-| `catalog/routes/monolith.yaml`, `catalog/routes/services.yaml` | How each neutral operation (`loan.create`, ...) is called on each side: service id, method, path, field renames, defaults such as `currency`. |
+| `catalog/routes/monolith.yaml`, `catalog/routes/services.yaml` | How each neutral operation (`loan.create`, ...) is called on each side: service id, method, path, field renames, defaults such as `currency`, and `replace` (a dotted field path such as `Data.ConsentId` whose value one side swaps for its own fixture when the step sends it, e.g. the monolith's seeded bulk consent). |
 | `catalog/actors.yaml` | Callers (banker, customer, service clients, open finance TPPs...) with realm roles, `sub`, `azp`, and for TPPs `dpop: true` and `scopes`. |
 | `catalog/intentional-differences.yaml` | Accepted behaviour changes (ADR-029 section 2.4), each with an owner, the decision that allows it, its approval state and the exact scenarios, steps, statuses, paths and service values it covers. |
 | `catalog/ignore.yaml` | Volatile fields that are never compared (timestamps, links), fields compared for presence only (`mask`) and arrays compared as sets (`unordered`, e.g. consent `scopes`). |
@@ -26,7 +26,8 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
    `capture: {etag: "header:ETag"}` reads a response header instead. Steps may add request `headers`
    (overriding route headers; an empty value drops the header, for missing-header cases) and ordered
    `query` parameters, and list response headers to compare (`compareHeaders: [X-OF-Entitlement]`, reported
-   as `$headers.<Name>`).
+   as `$headers.<Name>`). `pauseMs: 3000` waits that long before the step, once for both sides, for a service
+   that moves a resource forward on a schedule (bulk files).
 2. Bodies are normalized: ignored paths dropped, `unordered` arrays sorted, numbers compared exactly, scale included
    (`100.00` differs from `100`, so money keeps its currency scale).
 3. Differences are `STATUS`, `VALUE`, `TYPE`, `MISSING_IN_SERVICE` or `ADDED_IN_SERVICE`. Each is looked up
@@ -91,7 +92,7 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 | seven svc-of-* services | OF-01..OF-07 | `openfinance.yaml` | runnable |
 | svc-pay-recurring-mandates | LP-08 | LP-08-S01..S04, D01..D13, U01..U02 (`recurring-mandates.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`), the PSU's consents live there |
 | svc-pay-request-to-pay | LP-10 | LP-10-S01..S04, D01..D10, D13 (`request-to-pay.yaml`) | runnable |
-| svc-pay-bulk-orchestration | - | none | not gateable: no scenarios yet (the gate fails on an empty selection) |
+| svc-pay-bulk-orchestration | LP-09 | LP-09-S01..S04, D01..D12, U01 (`bulk-payments.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`) for the PSU's INITIATEBULKPAYMENTS consents; steps with `pauseMs` wait for its scheduled processor |
 
 Not compared yet: domain events (no Kafka tap; the oracle has no Kafka) and read-back of state after every
 money-moving command beyond the GET steps in the scenarios. ADR-029 section 2.3 asks for events, so a green

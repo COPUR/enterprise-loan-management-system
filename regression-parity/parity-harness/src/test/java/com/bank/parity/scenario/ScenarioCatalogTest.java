@@ -31,6 +31,8 @@ class ScenarioCatalogTest {
         assertThat(get.headers()).containsEntry("X-Consent-ID", "C-1");
         assertThat(get.query()).containsExactly(java.util.Map.entry("type", "pca"), java.util.Map.entry("segment", "RETAIL"));
         assertThat(get.compareHeaders()).containsExactly("X-OF-Cache");
+        assertThat(get.pauseMs()).isEqualTo(1500L);
+        assertThat(create.pauseMs()).isZero();
     }
 
     @Test

@@ -1505,3 +1505,334 @@ differences:
         - "LP-08-D13/read"
       kinds: ["MISSING_IN_SERVICE"]
       paths: ["$headers.X-OF-Cache"]
+
+  # ---- bulk payments (LP-09), svc-pay-bulk-orchestration 97e3f24. "Mapping" is lending's
+  # /mnt/project-files/regression/mappings/svc-pay-bulk-orchestration.md (section 2 endpoint table, section 3 items),
+  # which restates docs/migration/REGRESSION_MAPPING.md at 97e3f24. No rule for LP-09-D03 unknown-consent and
+  # other-tpps-consent (ADR-025 item 5 asks for the uniform 404; the service answers 403) or LP-09-U01 (not listed).
+  - id: INT-BULK-DPOP-BEARER-401
+    description: >-
+      A Bearer token on the bulk API is refused; DPoP is required (the monolith accepted either scheme).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '401 for ... a Bearer token'; section 3 item 5 DPoP (97e3f24); platform DPoP contract"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D01"]
+      tags: [authz]
+      steps:
+        - "LP-09-D01/bearer"
+      kinds: ["STATUS"]
+      monolithStatus: "202"
+      serviceStatus: "401"
+
+  - id: INT-BULK-DPOP-NO-PROOF-401
+    description: >-
+      A request without a DPoP proof is 401; the monolith failed on the missing DPoP header with 500 (the mapping's
+      monolith column says "400 or accepted"; the oracle answers 500).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '401 for ... a missing/invalid/replayed DPoP proof', GET '401 as above'; section 3 item 5 (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D01"]
+      tags: [authz]
+      steps:
+        - "LP-09-D01/no-proof"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "401"
+
+  - id: INT-BULK-TPP-FROM-TOKEN-403
+    description: >-
+      The TPP is the token's azp; an x-fapi-financial-id naming another TPP is refused for that reason. Both sides
+      answer 403 (the monolith because the header's TPP does not own its consent); only the message differs.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '403 when x-fapi-financial-id differs from the token's azp'; section 3 'The TPP is the token's azp only' (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D02"]
+      tags: [authz]
+      steps:
+        - "LP-09-D02/header-other-tpp"
+      kinds: ["VALUE"]
+      paths: ["$.message"]
+      stepValues:
+        "LP-09-D02/header-other-tpp":
+          "$.message": ["\"x-fapi-financial-id does not match the access token\""]
+
+  - id: INT-BULK-CONSENT-NOT-USABLE-403-BODY
+    description: >-
+      A consent without INITIATEBULKPAYMENTS gets the one 403 body "Consent not usable for this request" (the
+      monolith said "Required scope missing: bulk-payment", "Consent not found" for an unknown consent and
+      "Consent participant mismatch" for another TPP's). Data.ConsentId is an id the body only references, so
+      per the governance ruling on ADR-025 item 5 (adr-runbooks 7401e04) unknown and other-TPP consents get the
+      same uniform 403 as the TPP's own unusable one.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '403 with one body, Consent not usable for this request, for every consent the caller may not use (... lacking INITIATEBULKPAYMENTS)'; section 3 item 3 Scope (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D03"]
+      tags: [authz]
+      steps:
+        - "LP-09-D03/unknown-consent"
+        - "LP-09-D03/other-tpps-consent"
+        - "LP-09-D03/consent-without-initiatebulkpayments"
+      kinds: ["VALUE"]
+      paths: ["$.message"]
+      stepValues:
+        "LP-09-D03/unknown-consent":
+          "$.message": ["\"Consent not usable for this request\""]
+        "LP-09-D03/other-tpps-consent":
+          "$.message": ["\"Consent not usable for this request\""]
+        "LP-09-D03/consent-without-initiatebulkpayments":
+          "$.message": ["\"Consent not usable for this request\""]
+
+  - id: INT-BULK-CONSENT-NOT-AUTHORISED-403
+    description: >-
+      The consent must be one the PSU authorised and has not revoked in consent-authorization-service (usable);
+      the monolith's seeded consent had no PSU authorisation, so its upload was accepted.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '403 ... for every consent the caller may not use (... not authorised ...)'; section 3 item 7 'usable is authoritative: false gives 403' (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D03"]
+      tags: [authz]
+      steps:
+        - "LP-09-D03/not-authorised-consent"
+        - "LP-09-D03/revoked-consent"
+      kinds: ["STATUS"]
+      monolithStatus: "202"
+      serviceStatus: "403"
+
+  - id: INT-BULK-CONSENT-ALREADY-USED-409
+    description: >-
+      A consent authorises one file: a second file on it is 409 CONSENT_ALREADY_USED (the monolith accepted any
+      number of files per consent).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '409 CONSENT_ALREADY_USED for a second file on a consent'; section 3 item 2 (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D04"]
+      tags: [validation]
+      steps:
+        - "LP-09-D04/second-file"
+      kinds: ["STATUS"]
+      monolithStatus: "202"
+      serviceStatus: "409"
+
+  - id: INT-BULK-CURRENCY-400
+    description: >-
+      Data.Currency is required and must be an ISO 4217 code with minor units, and no amount may be finer than
+      them or have more than 15 integer digits (400). The monolith had no currency and accepted all seven uploads.
+      Read as covered: a lower-case code ("aed") counts as an unsupported currency.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '400 for a missing/unsupported Currency, an amount finer than the currency's minor units or beyond 15 integer digits'; section 3 Currency (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D05"]
+      tags: [validation]
+      steps:
+        - "LP-09-D05/no-currency"
+        - "LP-09-D05/unknown-currency"
+        - "LP-09-D05/currency-without-minor-units"
+        - "LP-09-D05/lower-case-currency"
+        - "LP-09-D05/more-decimals-than-minor-unit"
+        - "LP-09-D05/jpy-fraction"
+        - "LP-09-D05/sixteen-integer-digits"
+      kinds: ["STATUS"]
+      monolithStatus: "202"
+      serviceStatus: "400"
+
+  - id: INT-BULK-PROCESSED-BY-SCHEDULER
+    description: >-
+      A scheduler processes files; the status GET is read-only. After the scheduler has run, the first read (or a
+      replay) shows the file's processed status where the monolith, which advanced a file on each poll, still said
+      Processing. Pinned per step to the status that file reaches.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 3 item 6 'The status GET is read-only. A scheduler processes items in batches' (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D04", "LP-09-D06", "LP-09-D07", "LP-09-D08"]
+      steps:
+        - "LP-09-D04/replay-first-upload"
+        - "LP-09-D06/first-poll"
+        - "LP-09-D07/first-poll"
+        - "LP-09-D08/first-poll"
+      kinds: ["VALUE"]
+      paths: ["$.Data.Status"]
+      stepValues:
+        "LP-09-D04/replay-first-upload":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D06/first-poll":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D07/first-poll":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D08/first-poll":
+          "$.Data.Status": ["\"Rejected\""]
+
+  - id: INT-BULK-VALIDATED-NOT-COMPLETED
+    description: >-
+      No completion is claimed: a file with at least one accepted item ends Validated, where the monolith said
+      Completed or PartiallyAccepted (status and report).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 GET 'Status values Processing, Validated, Rejected, Stopped (monolith: Processing, Completed, PartiallyAccepted, Rejected)'; section 3 item 1 (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D06", "LP-09-D07", "LP-09-D10"]
+      steps:
+        - "LP-09-D06/third-poll"
+        - "LP-09-D06/report"
+        - "LP-09-D07/second-poll"
+        - "LP-09-D07/report"
+        - "LP-09-D10/report-jpy"
+        - "LP-09-D10/report-kwd"
+      kinds: ["VALUE"]
+      paths: ["$.Data.Status"]
+      stepValues:
+        "LP-09-D06/third-poll":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D06/report":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D07/second-poll":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D07/report":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D10/report-jpy":
+          "$.Data.Status": ["\"Validated\""]
+        "LP-09-D10/report-kwd":
+          "$.Data.Status": ["\"Validated\""]
+
+  - id: INT-BULK-ETAG-PROCESSED-COUNT
+    description: >-
+      The ETag is derived from processedCount, not pollCount, so an unchanged file answers 304 to the ETag of the
+      previous read; the monolith's poll changed the file and its ETag (200).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 3 item 6 'the ETag uses processedCount instead of pollCount' (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D06"]
+      tags: [etag]
+      steps:
+        - "LP-09-D06/second-poll"
+      kinds: ["STATUS"]
+      monolithStatus: "200"
+      serviceStatus: "304"
+
+  - id: INT-BULK-STOPPED-STATUS
+    description: >-
+      The consent is re-read before each processing batch; once the PSU revoked it the file is Stopped (the
+      monolith never re-checked and said Processing on the first poll).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 3 item 4 'If it is no longer usable the file becomes Stopped'; section 2 GET Status values (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D09"]
+      steps:
+        - "LP-09-D09/first-poll"
+      kinds: ["VALUE"]
+      paths: ["$.Data.Status"]
+      stepValues:
+        "LP-09-D09/first-poll":
+          "$.Data.Status": ["\"Stopped\""]
+
+  - id: INT-BULK-STOPPED-REPORT
+    description: >-
+      A Stopped file's report shows every item Rejected with "Consent not usable" and AcceptedCount 0 (the monolith
+      reported Completed with every item Accepted and no error message).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 report 'a Stopped file reports every item Rejected, ErrorMessage Consent not usable, AcceptedCount 0'; section 3 item 4 (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D09"]
+      steps:
+        - "LP-09-D09/report"
+      kinds: ["VALUE", "TYPE"]
+      paths: ["$.Data.Status", "$.Data.AcceptedCount", "$.Data.RejectedCount", "$.Data.Items[*].Status", "$.Data.Items[*].ErrorMessage"]
+      stepValues:
+        "LP-09-D09/report":
+          "$.Data.Status": ["\"Stopped\""]
+          "$.Data.AcceptedCount": ["0"]
+          "$.Data.RejectedCount": ["25"]
+          "$.Data.Items[*].Status": ["\"Rejected\""]
+          "$.Data.Items[*].ErrorMessage": ["\"Consent not usable\""]
+
+  - id: INT-BULK-REPORT-ITEM-CURRENCY
+    description: >-
+      Report items gain Currency, the file's currency from the upload request.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 report 'items gain Currency' (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D06", "LP-09-D07", "LP-09-D08", "LP-09-D09", "LP-09-D10"]
+      steps:
+        - "LP-09-D06/report"
+        - "LP-09-D07/report"
+        - "LP-09-D08/report"
+        - "LP-09-D09/report"
+        - "LP-09-D10/report-jpy"
+        - "LP-09-D10/report-kwd"
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.Data.Items[*].Currency"]
+      stepValues:
+        "LP-09-D06/report":
+          "$.Data.Items[*].Currency": ["\"AED\""]
+        "LP-09-D07/report":
+          "$.Data.Items[*].Currency": ["\"AED\""]
+        "LP-09-D08/report":
+          "$.Data.Items[*].Currency": ["\"AED\""]
+        "LP-09-D09/report":
+          "$.Data.Items[*].Currency": ["\"AED\""]
+        "LP-09-D10/report-jpy":
+          "$.Data.Items[*].Currency": ["\"JPY\""]
+        "LP-09-D10/report-kwd":
+          "$.Data.Items[*].Currency": ["\"KWD\""]
+
+  - id: INT-BULK-REPORT-AMOUNT-MINOR-UNITS
+    description: >-
+      Report item amounts are written at the currency's minor units (JPY 1500, KWD 1.234); the monolith wrote two
+      decimals, HALF_UP (1500.00, 1.23).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 report 'Amount at the currency's minor units (monolith: two decimals, HALF_UP)' (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D10"]
+      tags: [money]
+      steps:
+        - "LP-09-D10/report-jpy"
+        - "LP-09-D10/report-kwd"
+      kinds: ["VALUE"]
+      paths: ["$.Data.Items[*].Amount"]
+      stepValues:
+        "LP-09-D10/report-jpy":
+          "$.Data.Items[*].Amount": ["\"1500\""]
+        "LP-09-D10/report-kwd":
+          "$.Data.Items[*].Amount": ["\"1.234\""]
+
+  - id: INT-BULK-MALFORMED-JSON-400
+    description: >-
+      An unreadable body is 400 INVALID_REQUEST; the monolith's catch-all answered 500 INTERNAL_ERROR.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 POST '400 for malformed JSON (was 500)' (97e3f24)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D11"]
+      tags: [validation]
+      steps:
+        - "LP-09-D11/body-not-an-object"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "400"
+
+  - id: INT-BULK-DENY-BY-DEFAULT-403
+    description: >-
+      A path outside /open-finance/v1/file-payments is denied (403 when authenticated) instead of the monolith's 404.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration mapping section 2 'any other paths: denied, 401/403 instead of 404' (97e3f24); deny-by-default security"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D12"]
+      tags: [authz]
+      steps:
+        - "LP-09-D12/authenticated"
+      kinds: ["STATUS"]
+      monolithStatus: "404"
+      serviceStatus: "403"

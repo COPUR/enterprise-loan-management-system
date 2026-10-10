@@ -19,6 +19,7 @@ scenarios:
         headers: {X-Consent-ID: C-1}
         query: {type: pca, segment: RETAIL}
         compareHeaders: [X-OF-Cache]
+        pauseMs: 1500
   - id: FX-02
     title: Reject an invalid thing
     steps:

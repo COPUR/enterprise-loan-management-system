@@ -37,7 +37,7 @@ public final class ScenarioCatalog {
     record StepModel(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
                      Map<String, String> capture, CompareMode compare, List<String> ignore, Integer expectStatus,
                      LinkedHashMap<String, String> headers, LinkedHashMap<String, String> query,
-                     List<String> compareHeaders) {
+                     List<String> compareHeaders, Long pauseMs) {
     }
 
     // money must survive parsing exactly: 10000.555 stays a decimal, never a double
@@ -127,7 +127,7 @@ public final class ScenarioCatalog {
             }
             steps.add(new Step(m.id() == null ? "step" + n : m.id(), m.operation(), m.actor(), m.pathParams(),
                     m.body(), m.capture(), m.compare(), m.ignore(), m.expectStatus(), m.headers(), m.query(),
-                    m.compareHeaders()));
+                    m.compareHeaders(), m.pauseMs() == null ? 0L : m.pauseMs()));
             n++;
         }
         Set<String> tags = s.tags() == null ? Set.of() : new LinkedHashSet<>(s.tags());

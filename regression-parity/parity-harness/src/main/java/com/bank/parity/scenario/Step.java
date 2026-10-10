@@ -19,12 +19,18 @@ import java.util.Map;
  * @param headers        request headers for this step (templated; override route headers of the same name)
  * @param query          query parameters, in order (templated)
  * @param compareHeaders response headers compared between the sides, reported as {@code $headers.<Name>}
+ * @param pauseMs        wait this long before the step is played (once, before either side), for services that
+ *                       move a resource forward on a schedule; 0 for none
  */
 public record Step(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
                    Map<String, String> captures, CompareMode compare, List<String> ignore, Integer expectStatus,
-                   Map<String, String> headers, Map<String, String> query, List<String> compareHeaders) {
+                   Map<String, String> headers, Map<String, String> query, List<String> compareHeaders,
+                   long pauseMs) {
 
     public Step {
+        if (pauseMs < 0) {
+            throw new IllegalArgumentException("step " + id + ": pauseMs must not be negative");
+        }
         pathParams = pathParams == null ? Map.of() : Map.copyOf(pathParams);
         captures = captures == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(captures));
         compare = compare == null ? CompareMode.STATUS_AND_BODY : compare;
@@ -32,6 +38,13 @@ public record Step(String id, String operation, String actor, Map<String, String
         headers = headers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
         query = query == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(query));
         compareHeaders = compareHeaders == null ? List.of() : List.copyOf(compareHeaders);
+    }
+
+    public Step(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
+                Map<String, String> captures, CompareMode compare, List<String> ignore, Integer expectStatus,
+                Map<String, String> headers, Map<String, String> query, List<String> compareHeaders) {
+        this(id, operation, actor, pathParams, body, captures, compare, ignore, expectStatus, headers, query,
+                compareHeaders, 0L);
     }
 
     public Step(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
