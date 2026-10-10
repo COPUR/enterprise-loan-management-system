@@ -44,7 +44,7 @@ differences:
     approval: {state: proposed}
     match:
       operations: ["customer.*"]
-      scenarios: ["CU-02", "CU-07", "CU-09", "CU-10"]
+      scenarios: ["CU-02", "CU-07", "CU-09", "CU-10", "CU-14"]
       kinds: ["ADDED_IN_SERVICE"]
       paths: ["$.currency"]
       stepValues:
@@ -55,6 +55,11 @@ differences:
         "CU-09/release-more": {"$.currency": ["\"AED\""]}
         "CU-09/release-held": {"$.currency": ["\"AED\""]}
         "CU-10/reserve": {"$.currency": ["\"AED\""]}
+        "CU-14/reserve": {"$.currency": ["\"AED\""]}
+        "CU-14/release": {"$.currency": ["\"AED\""]}
+        "CU-14/reserve-other": {"$.currency": ["\"AED\""]}
+        "CU-14/replay-release": {"$.currency": ["\"AED\""]}
+        "CU-14/replay-reserve": {"$.currency": ["\"AED\""]}
 
   - id: INT-ERROR-400
     description: >-
@@ -556,7 +561,7 @@ differences:
     approval: {state: proposed}
     match:
       operations: ["customer.reserveCredit", "customer.releaseCredit"]
-      scenarios: ["CU-02", "CU-07", "CU-09", "CU-10"]
+      scenarios: ["CU-02", "CU-07", "CU-09", "CU-10", "CU-14"]
       kinds: ["MISSING_IN_SERVICE"]
       paths:
         - "$.firstName"
@@ -631,6 +636,34 @@ differences:
         "CU-09/release-more": {"$.code": ['"RESERVATION_NOT_FOUND"']}
         "CU-09/release-beyond-held": {"$.code": ['"RELEASE_EXCEEDS_RESERVATION"']}
         "CU-09/release-emptied": {"$.code": ['"RESERVATION_NOT_FOUND"']}
+
+  - id: INT-CUS-CREDIT-REPLAY-POSITION
+    description: >-
+      A credit movement is applied once per x-idempotency-key; a replay (same key, same type, amount and reference)
+      answers with the position the original call left behind and moves nothing (customer V12, 75f6ffa: the
+      journal keeps credit limit, used and available credit after each movement). The monolith has no key and no
+      reference and applies the movement again. CU-14 (limit 10000 AED) reserves 4000 and releases 1000 under
+      CU-14-reserve, reserves 2000 more, then replays the release and the reserve with their own keys: the service
+      answers 3000.00 / 7000.00 and 4000.00 / 6000.00 as the first time (the monolith 4000.00 / 6000.00 and
+      8000.00 / 2000.00), and the read-back stays at 5000.00 used (the monolith 8000.00). Pinned per step at the
+      currency's scale, so the pre-V12 answer (the current position, 5000.00 used) stays a regression; sameAs
+      holds each replay to its original answer.
+    owner: "customer, risk and compliance squad (customer)"
+    decision: "svc-cus-profile-kyc idempotent credit movements (credit_movement unique customer and idempotency key, V1); replay answers with the recorded position (customer #13 review 5478760715, 75f6ffa, migration V12)"
+    approval: {state: proposed}
+    match:
+      operations: ["customer.reserveCredit", "customer.releaseCredit", "customer.get"]
+      scenarios: ["CU-14"]
+      steps:
+        - "CU-14/replay-release"
+        - "CU-14/replay-reserve"
+        - "CU-14/get"
+      kinds: ["VALUE"]
+      paths: ["$.usedCredit", "$.availableCredit"]
+      stepValues:
+        "CU-14/replay-release": {"$.usedCredit": ["3000.00"], "$.availableCredit": ["7000.00"]}
+        "CU-14/replay-reserve": {"$.usedCredit": ["4000.00"], "$.availableCredit": ["6000.00"]}
+        "CU-14/get": {"$.usedCredit": ["5000.00"], "$.availableCredit": ["5000.00"]}
 
   - id: INT-RISK-ATTESTED
     description: >-

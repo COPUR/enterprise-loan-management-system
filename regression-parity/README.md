@@ -90,7 +90,7 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 |---|---|---|---|
 | svc-ln-loan-lifecycle | LP-01 | LN-01..LN-20 | runnable; LP-02 (migrated loans) not covered |
 | svc-pay-initiation-settlement | LP-05 | PM-01..PM-15 | runnable |
-| svc-cus-profile-kyc | CR-01 | CU-01..CU-13 | runnable; CR-02 (migrated customers) not covered |
+| svc-cus-profile-kyc | CR-01 | CU-01..CU-14 | runnable; CR-02 (migrated customers) not covered |
 | svc-rsk-decisioning | CR-04 | RK-01..RK-14 | runnable |
 | svc-cmp-evidence | CR-08 | CP-01..CP-10 | runnable |
 | seven svc-of-* services | OF-01..OF-07 | `openfinance.yaml` | runnable |

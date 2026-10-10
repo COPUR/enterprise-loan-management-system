@@ -171,6 +171,36 @@ class ShippedCatalogTest {
                 new Probe("CU-09", "release-emptied", "customer.releaseCredit",
                         new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.REGRESSION,
                         "{\"code\":\"RELEASE_EXCEEDS_RESERVATION\"}"),
+                // CU-14 (customer V12, 75f6ffa): a replay (same x-idempotency-key, same instruction) answers with the
+                // position the original call left behind and moves nothing; the monolith applies it again. Only
+                // the V12 figures, step by step, at the currency's scale
+                new Probe("CU-14", "replay-release", "customer.releaseCredit",
+                        new Difference("$.usedCredit", DifferenceKind.VALUE, "4000.00", "3000.00"), Verdict.INTENTIONAL),
+                new Probe("CU-14", "replay-release", "customer.releaseCredit",
+                        new Difference("$.availableCredit", DifferenceKind.VALUE, "6000.00", "7000.00"), Verdict.INTENTIONAL),
+                new Probe("CU-14", "replay-reserve", "customer.reserveCredit",
+                        new Difference("$.usedCredit", DifferenceKind.VALUE, "8000.00", "4000.00"), Verdict.INTENTIONAL),
+                new Probe("CU-14", "replay-reserve", "customer.reserveCredit",
+                        new Difference("$.availableCredit", DifferenceKind.VALUE, "2000.00", "6000.00"), Verdict.INTENTIONAL),
+                new Probe("CU-14", "replay-reserve", "customer.reserveCredit",
+                        new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""), Verdict.INTENTIONAL),
+                new Probe("CU-14", "get", "customer.get",
+                        new Difference("$.usedCredit", DifferenceKind.VALUE, "8000.00", "5000.00"), Verdict.INTENTIONAL),
+                new Probe("CU-14", "get", "customer.get",
+                        new Difference("$.availableCredit", DifferenceKind.VALUE, "2000.00", "5000.00"), Verdict.INTENTIONAL),
+                // before V12 a replay answered with the current position (5000 used after reserve-other)
+                new Probe("CU-14", "replay-release", "customer.releaseCredit",
+                        new Difference("$.usedCredit", DifferenceKind.VALUE, "4000.00", "5000.00"), Verdict.REGRESSION),
+                new Probe("CU-14", "replay-reserve", "customer.reserveCredit",
+                        new Difference("$.usedCredit", DifferenceKind.VALUE, "8000.00", "5000.00"), Verdict.REGRESSION),
+                // the journal columns are NUMERIC(19,4); a replay must still answer at the currency's scale
+                new Probe("CU-14", "replay-reserve", "customer.reserveCredit",
+                        new Difference("$.usedCredit", DifferenceKind.VALUE, "8000.00", "4000.0000"), Verdict.REGRESSION),
+                // the first movements are compared plainly, and a replay that differs from its original is never accepted
+                new Probe("CU-14", "reserve", "customer.reserveCredit",
+                        new Difference("$.usedCredit", DifferenceKind.VALUE, "4000.00", "5000.00"), Verdict.REGRESSION),
+                new Probe("CU-14", "replay-reserve", "customer.reserveCredit",
+                        new Difference("sameAs:reserve", DifferenceKind.NOT_UNIFORM, "200 {}", "200 {}"), Verdict.REGRESSION),
                 // LP-09-D09: a Stopped file's status counts nothing accepted (bulk f0be409), and only that
                 new Probe("LP-09-D09", "first-poll", "bulk.file.status",
                         new Difference("$.Data.AcceptedCount", DifferenceKind.VALUE, "25", "0"), Verdict.INTENTIONAL),
@@ -276,6 +306,33 @@ class ShippedCatalogTest {
             }
         }
         assertThat(wrong).isEmpty();
+    }
+
+    /**
+     * CU-14 replays only if each replay step sends its original's idempotency key and reference (the services route
+     * derives both from the step id when the step sets none), and the service must repeat the original's answer
+     * (sameAs), so a service that applies the movement again, as the monolith does, cannot pass as MATCH.
+     */
+    @Test
+    void cu14ReplaysSendTheOriginalKeyAndReferenceAndMustRepeatItsAnswer() {
+        Scenario cu14 = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream()
+                .filter(s -> s.id().equals("CU-14")).findFirst().orElse(null);
+        assertThat(cu14).as("CU-14").isNotNull();
+        Map<String, Step> steps = cu14.steps().stream().collect(Collectors.toMap(Step::id, Function.identity()));
+        Map<String, String> replayOf = Map.of("replay-release", "release", "replay-reserve", "reserve", "get", "get-before");
+        replayOf.forEach((replay, original) -> {
+            assertThat(steps).containsKeys(replay, original);
+            assertThat(steps.get(replay).sameAs()).as(replay + " sameAs").isEqualTo(original);
+            assertThat(steps.get(replay).operation()).as(replay + " operation").isEqualTo(steps.get(original).operation());
+        });
+        for (String replay : List.of("replay-release", "replay-reserve")) {
+            Step r = steps.get(replay);
+            Step o = steps.get(replayOf.get(replay));
+            assertThat(r.headers()).as(replay + " idempotency key")
+                    .containsEntry("x-idempotency-key", "${runId}-${scenarioId}-" + o.id());
+            assertThat(r.body()).as(replay + " same instruction").isEqualTo(o.body());
+            assertThat(r.body().path("reference").asText()).as(replay + " reference").isEqualTo("CU-14-reserve");
+        }
     }
 
     /**
