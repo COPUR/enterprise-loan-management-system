@@ -41,6 +41,7 @@ public final class ScenarioRunner {
     private static final String HEADER_CAPTURE = "header:";
     private final java.util.function.LongConsumer pause;
     private final boolean uniformChecks;
+    private final java.util.function.Supplier<java.time.Instant> now;
 
     /**
      * @param runVariables variables seeded into both targets (run id, currency, seed customer ids...)
@@ -57,13 +58,16 @@ public final class ScenarioRunner {
     /** @param unordered array paths compared as sets (order ignored) */
     public ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
                           List<String> unordered, Map<String, String> runVariables) {
-        this(classifier, globalIgnores, globalMasks, unordered, runVariables, ScenarioRunner::sleep, true);
+        this(classifier, globalIgnores, globalMasks, unordered, runVariables, ScenarioRunner::sleep, true,
+                java.time.Instant::now);
     }
 
     private ScenarioRunner(DifferenceClassifier classifier, List<String> globalIgnores, List<String> globalMasks,
                            List<String> unordered, Map<String, String> runVariables,
-                           java.util.function.LongConsumer pause, boolean uniformChecks) {
+                           java.util.function.LongConsumer pause, boolean uniformChecks,
+                           java.util.function.Supplier<java.time.Instant> now) {
         this.pause = pause;
+        this.now = now;
         this.uniformChecks = uniformChecks;
         this.classifier = classifier;
         this.unordered = List.copyOf(unordered);
@@ -74,7 +78,12 @@ public final class ScenarioRunner {
 
     /** The same runner, waiting through {@code pause} instead of sleeping (tests). */
     ScenarioRunner withPause(java.util.function.LongConsumer pause) {
-        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, uniformChecks);
+        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, uniformChecks, now);
+    }
+
+    /** The same runner, reading each scenario's start from {@code now} (tests). */
+    ScenarioRunner withClock(java.util.function.Supplier<java.time.Instant> now) {
+        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, uniformChecks, now);
     }
 
     /**
@@ -82,7 +91,7 @@ public final class ScenarioRunner {
      * side is a copy of the monolith, which never promised one answer for unknown and other-TPP ids.
      */
     public ScenarioRunner withoutUniformChecks() {
-        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, false);
+        return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, false, now);
     }
 
     private static void sleep(long millis) {
@@ -95,8 +104,9 @@ public final class ScenarioRunner {
     }
 
     public ScenarioResult run(Scenario scenario, Target monolith, Target services) {
-        Map<String, JsonNode> mVars = seed(scenario);
-        Map<String, JsonNode> sVars = seed(scenario);
+        java.time.Instant start = now.get();
+        Map<String, JsonNode> mVars = seed(scenario, start);
+        Map<String, JsonNode> sVars = seed(scenario, start);
         Map<String, String> mCaptured = new LinkedHashMap<>();
         Map<String, String> sCaptured = new LinkedHashMap<>();
         List<StepResult> steps = new ArrayList<>();
@@ -180,10 +190,12 @@ public final class ScenarioRunner {
         return done(scenario, verdict, steps, null);
     }
 
-    private Map<String, JsonNode> seed(Scenario scenario) {
+    private Map<String, JsonNode> seed(Scenario scenario, java.time.Instant start) {
         Map<String, JsonNode> vars = new HashMap<>();
         runVariables.forEach((k, v) -> vars.put(k, JsonNodeFactory.instance.textNode(v)));
         vars.put("scenarioId", JsonNodeFactory.instance.textNode(scenario.id()));
+        // a consent that expires during this scenario (LP-09-D13), timed from its own start, not the run's
+        vars.putIfAbsent("consentExpirySoon", JsonNodeFactory.instance.textNode(start.plusSeconds(30).toString()));
         return vars;
     }
 

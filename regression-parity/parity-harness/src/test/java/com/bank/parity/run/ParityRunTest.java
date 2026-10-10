@@ -27,9 +27,8 @@ class ParityRunTest {
     }
 
     @Test
-    void consentExpirySoonIsThirtySecondsAfterTheRunStartsForAConsentThatExpiresDuringTheRun() {
-        Map<String, String> vars = ParityRun.withDefaults(Map.of(), CLOCK);
-
-        assertThat(vars).containsEntry("consentExpirySoon", CLOCK.instant().plusSeconds(30).toString());
+    void consentExpirySoonIsNotARunVariableBecauseEachScenarioTakesItFromItsOwnStart() {
+        // LP-09-D13 must not depend on how long the scenarios before it took (ScenarioRunner seeds it)
+        assertThat(ParityRun.withDefaults(Map.of(), CLOCK)).doesNotContainKey("consentExpirySoon");
     }
 }

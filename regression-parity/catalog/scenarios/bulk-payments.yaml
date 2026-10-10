@@ -5,8 +5,8 @@
 # endpoint table, section 3 the numbered intentional changes) and the repo's docs/migration/REGRESSION_MAPPING.md at
 # the same head (its "Status codes" table). S01..S03 are the behaviour both sides must share; D01..D14 each show one
 # mapping statement; U01 is the missing X-FAPI-Interaction-ID header, which lending added to the mapping afterwards.
-# D13 comes first in the file: its consent expires at ${consentExpirySoon} (30 s after the run starts) and its retry
-# waits 35 s, so it must start before that time.
+# D13's consent expires at ${consentExpirySoon}, 30 s after D13 itself starts (the runner sets it per scenario), and
+# its retry waits 35 s, so the retry always comes after the expiry whatever ran before it.
 #
 # Monolith facts (all observed with the oracle; BulkPaymentsOracleTest):
 # - The TPP is x-fapi-financial-id (UNKNOWN_TPP when absent); Authorization must start with Bearer or DPoP and a
@@ -42,7 +42,7 @@
 context: bulkpayments
 scenarios:
 
-  # ---------------------------------------------------------------- first: its consent expires 30 s after the run starts
+  # ---------------------------------------------------------------- its consent expires 30 s after the scenario starts
   - id: LP-09-D13
     title: "A retry of an accepted upload after its consent expired (mapping section 2 POST: 202 HIT, the monolith checked the consent first: 403)"
     alignmentRow: LP-09

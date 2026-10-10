@@ -90,8 +90,6 @@ public final class ParityRun {
         Map<String, String> vars = new java.util.LinkedHashMap<>(runVariables);
         vars.putIfAbsent("consentExpiry", java.time.LocalDate.now(clock).plusDays(30)
                 .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString());
-        // a consent that expires while the run is going on (LP-09-D13, the first bulkpayments scenario)
-        vars.putIfAbsent("consentExpirySoon", clock.instant().plusSeconds(30).toString());
         return vars;
     }
 

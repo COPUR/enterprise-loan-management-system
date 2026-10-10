@@ -177,6 +177,40 @@ class ScenarioRunnerTest {
         assertThat(first.pauseMs()).isZero();
     }
 
+    @Test
+    void consentExpirySoonIsThirtySecondsAfterEachScenarioStartsWhateverRanBefore() {
+        // LP-09-D13: a consent that expires during its own scenario, independent of run order and earlier scenarios
+        Step step = new Step("consent", "loan.get", "banker", Map.of("loanId", "${consentExpirySoon}"), null,
+                Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null);
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 200, "{}");
+        FakeTarget services = new FakeTarget("services").on("loan.get", 200, "{}");
+        java.util.Iterator<java.time.Instant> starts = List.of(java.time.Instant.parse("2026-10-10T10:00:00Z"),
+                java.time.Instant.parse("2026-10-10T10:07:00Z")).iterator();
+        ScenarioRunner clocked = runner.withClock(starts::next);
+
+        clocked.run(scenario(step), monolith, services);
+        clocked.run(scenario(step), monolith, services);
+
+        assertThat(monolith.calls).extracting(c -> c.pathParams().get("loanId"))
+                .containsExactly("2026-10-10T10:00:30Z", "2026-10-10T10:07:30Z");
+        assertThat(services.calls).extracting(c -> c.pathParams().get("loanId"))
+                .containsExactly("2026-10-10T10:00:30Z", "2026-10-10T10:07:30Z");
+    }
+
+    @Test
+    void anExplicitConsentExpirySoonRunVariableWins() {
+        Step step = new Step("consent", "loan.get", "banker", Map.of("loanId", "${consentExpirySoon}"), null,
+                Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null);
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 200, "{}");
+        FakeTarget services = new FakeTarget("services").on("loan.get", 200, "{}");
+        ScenarioRunner fixed = new ScenarioRunner(new DifferenceClassifier(List.of()), List.of(),
+                Map.of("consentExpirySoon", "2027-01-01T00:00:00Z"));
+
+        fixed.run(scenario(step), monolith, services);
+
+        assertThat(monolith.calls.getFirst().pathParams()).containsEntry("loanId", "2027-01-01T00:00:00Z");
+    }
+
     private static Step uniformStep(String id, String loanId, String sameAs) {
         return new Step(id, "loan.get", "tpp", Map.of("loanId", loanId), null, Map.of(), CompareMode.STATUS_ONLY,
                 List.of(), null, null, null, null, 0L, sameAs);
