@@ -60,7 +60,7 @@ exact `scenarios`, that accepts a STATUS difference without both exact codes, th
 without an authorization tag, or that has a key it does not know (so a typo cannot widen a rule). Error
 mappings are listed step by step (`INT-ERROR-400`, `-404`, `-409`, `-422`), and where the service's answer is
 fixed the rule pins it (`serviceValues`, or `stepValues` per step; instead of an exact value a rule may
-name a shape, `shape:currency`, `shape:iso-date`, `shape:iso-instant` or `shape:uuid`; free `re:` patterns are refused; on a STATUS-only rule the pins are fields of the service's body, `$` or `$.field`, so `200 -> 422` can be accepted only with the ruled error code), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules
+name a shape, `shape:currency`, `shape:iso-date`, `shape:iso-instant` or `shape:uuid`; free `re:` patterns are refused; on a rule that accepts a status change the pins also hold on the service's body, `$` or `$.field`, so `200 -> 422` can be accepted only with the ruled error code), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules
 unless every listed path is pinned, so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
 loan schedule total of each step must be that loan's amortised amount. An `approved` rule needs `approvedBy`
 and `approvedOn` (a real date, YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting

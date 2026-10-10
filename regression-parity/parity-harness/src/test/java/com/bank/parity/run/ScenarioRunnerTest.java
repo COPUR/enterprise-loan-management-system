@@ -257,6 +257,35 @@ class ScenarioRunnerTest {
     }
 
     @Test
+    void aRuledStatusChangeDoesNotHideTwoAnswersThatDifferByOneField() {
+        // the UNIFORM-404 rules accept 403 -> 404 with code and message pinned; an extra field on one branch
+        // would still tell the caller which accounts exist, so sameAs reports it and no rule can accept it
+        IntentionalDifference rule = new IntentionalDifference("INT-UNIFORM-404", "uniform", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-01"), List.of(),
+                        Set.of(DifferenceKind.STATUS), List.of(), "403", "404",
+                        Map.of("$.code", List.of("\"NOT_FOUND\""), "$.message", List.of("\"Account not found\""))));
+        ScenarioRunner pinned = new ScenarioRunner(new DifferenceClassifier(List.of(rule)), List.of(), Map.of());
+        Step outside = uniformStep("account-not-in-consent", "theirs", null);
+        Step unknown = uniformStep("unknown-account", "nope", "account-not-in-consent");
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 403, "{\"message\":\"Forbidden\"}");
+        FakeTarget services = new FakeTarget("services").on("loan.get", c -> "nope".equals(c.pathParams().get("loanId"))
+                ? Exchange.of(404, FakeTarget.json("{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\",\"known\":false}"))
+                : Exchange.of(404, FakeTarget.json("{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\"}")));
+
+        ScenarioResult result = pinned.run(scenario(outside, unknown), monolith, services);
+
+        assertThat(result.steps().get(0).verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(result.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(result.steps().get(1).differences())
+                .anySatisfy(c -> {
+                    assertThat(c.difference().kind()).isEqualTo(DifferenceKind.NOT_UNIFORM);
+                    assertThat(c.difference().path()).isEqualTo("sameAs:account-not-in-consent");
+                    assertThat(c.verdict()).isEqualTo(Verdict.REGRESSION);
+                });
+    }
+
+    @Test
     void selfParityRunsSkipTheUniformAnswerCheck() {
         Step unknown = uniformStep("unknown", "nope", null);
         Step other = uniformStep("other-tpp", "theirs", "unknown");

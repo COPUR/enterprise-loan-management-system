@@ -144,6 +144,7 @@ scenarios:
     tags: [authz, consent]
     steps:
       - {id: account-not-in-consent, operation: of.ais.account, actor: of_tpp_psu, pathParams: {accountId: ACC-003}, headers: {X-Consent-ID: CONS-AIS-001}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: unknown-account, sameAs: account-not-in-consent, operation: of.ais.account, actor: of_tpp_psu, pathParams: {accountId: ACC-999}, headers: {X-Consent-ID: CONS-AIS-001}, compare: STATUS_ONLY, expectStatus: 403}
       - {id: scope-missing, operation: of.ais.transactions, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-AIS-BAL-ONLY}, compare: STATUS_ONLY, expectStatus: 403}
       - {id: expired, operation: of.ais.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-AIS-EXPIRED}, compare: STATUS_ONLY, expectStatus: 403}
       - {id: unknown-consent, operation: of.ais.accounts, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-NOPE}, compare: STATUS_ONLY, expectStatus: 403}
@@ -218,13 +219,15 @@ scenarios:
       - {id: scope-missing, operation: of.meta.parties, actor: of_tpp_psu, pathParams: {accountId: ACC-001}, headers: {X-Consent-ID: CONS-META-TX-ONLY}, compare: STATUS_ONLY, expectStatus: 403}
       - {id: expired, operation: of.meta.standingOrders, actor: of_tpp_psu, headers: {X-Consent-ID: CONS-META-EXPIRED}, compare: STATUS_ONLY, expectStatus: 403}
       - {id: account-not-in-consent, operation: of.meta.account, actor: of_tpp_psu, pathParams: {accountId: ACC-003}, headers: {X-Consent-ID: CONS-META-001}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: unknown-account, sameAs: account-not-in-consent, operation: of.meta.account, actor: of_tpp_psu, pathParams: {accountId: ACC-999}, headers: {X-Consent-ID: CONS-META-001}, compare: STATUS_ONLY, expectStatus: 403}
 
   - id: OF-META-05
     title: Unknown account
     alignmentRow: OF-05
     tags: [not-found]
     steps:
-      # the seeds give every consented account parties and metadata, so the 404 branches cannot be reached
+      # the monolith checks the consent first, so an unknown account is outside it and answers 403; the service
+      # answers the one 404 "Account not found" (INT-META-UNIFORM-404), as for OF-META-04's outside-consent account
       - {id: unknown-account, operation: of.meta.parties, actor: of_tpp_psu, pathParams: {accountId: ACC-999}, headers: {X-Consent-ID: CONS-META-001}, compare: STATUS_ONLY, expectStatus: 403}
 
   - id: OF-META-06
@@ -287,6 +290,7 @@ scenarios:
     tags: [authz, consent]
     steps:
       - {id: account-not-in-consent, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-M-002}, headers: {X-Consent-ID: CONS-TRSY-001}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: unknown-account, sameAs: account-not-in-consent, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-M-999}, headers: {X-Consent-ID: CONS-TRSY-001}, compare: STATUS_ONLY, expectStatus: 403}
       - {id: scope-missing, operation: of.bfd.balances, actor: of_tpp_corporate, pathParams: {accountId: ACC-M-001}, headers: {X-Consent-ID: CONS-TRSY-ACCOUNTS}, compare: STATUS_ONLY, expectStatus: 403}
       - {id: expired, operation: of.bfd.accounts, actor: of_tpp_corporate, headers: {X-Consent-ID: CONS-TRSY-EXPIRED}, compare: STATUS_ONLY, expectStatus: 403}
 

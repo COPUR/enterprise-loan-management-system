@@ -291,6 +291,19 @@ class ShippedCatalogTest {
                         "{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\"}"),
                 new Probe("OF-BFD-05", "account-not-in-consent", "of.bfd.balances",
                         new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.REGRESSION),
+                // the unknown-account steps beside each outside-consent step: same pinned 404, held to it by sameAs
+                new Probe("OF-AIS-04", "unknown-account", "of.ais.account",
+                        new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.INTENTIONAL,
+                        "{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\"}"),
+                new Probe("OF-META-04", "unknown-account", "of.meta.account",
+                        new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.INTENTIONAL,
+                        "{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\"}"),
+                new Probe("OF-BFD-05", "unknown-account", "of.bfd.balances",
+                        new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.INTENTIONAL,
+                        "{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\"}"),
+                new Probe("OF-BFD-05", "unknown-account", "of.bfd.balances",
+                        new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.REGRESSION,
+                        "{\"code\":\"NOT_FOUND\",\"message\":\"Account ACC-M-999 not found\"}"),
                 new Probe("OF-CON-01", "create", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 

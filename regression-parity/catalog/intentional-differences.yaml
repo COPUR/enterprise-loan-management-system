@@ -16,8 +16,8 @@
 # TYPE, MISSING_IN_SERVICE, ADDED_IN_SERVICE), paths (JSON path globs; required for non-STATUS kinds),
 # monolithStatus / serviceStatus (exact codes; required for STATUS; 401, 403 and 429 only with tags),
 # serviceValues (path glob -> the compact JSON values the service may answer there; shape:currency, shape:iso-date,
-# shape:iso-instant or shape:uuid instead of an exact value; free re: patterns are refused; on a STATUS-only rule
-# they pin fields of the service's body, $ or $.field, e.g. {"$.code": ['"RESERVATION_NOT_FOUND"']}).
+# shape:iso-instant or shape:uuid instead of an exact value; free re: patterns are refused; on a rule that accepts
+# a status change they also pin fields of the service's body, $ or $.field, e.g. {"$.code": ['"RESERVATION_NOT_FOUND"']}).
 differences:
   - id: INT-CURRENCY
     description: >-
@@ -2032,6 +2032,7 @@ differences:
       scenarios: ["OF-AIS-04", "OF-AIS-05"]
       steps:
         - "OF-AIS-04/account-not-in-consent"
+        - "OF-AIS-04/unknown-account"
         - "OF-AIS-05/unknown-account"
       kinds: ["STATUS"]
       monolithStatus: "403"
@@ -2049,6 +2050,7 @@ differences:
       scenarios: ["OF-META-04", "OF-META-05"]
       steps:
         - "OF-META-04/account-not-in-consent"
+        - "OF-META-04/unknown-account"
         - "OF-META-05/unknown-account"
       kinds: ["STATUS"]
       monolithStatus: "403"
@@ -2066,6 +2068,7 @@ differences:
       scenarios: ["OF-BFD-05"]
       steps:
         - "OF-BFD-05/account-not-in-consent"
+        - "OF-BFD-05/unknown-account"
       kinds: ["STATUS"]
       monolithStatus: "403"
       serviceStatus: "404"
