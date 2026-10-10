@@ -22,6 +22,8 @@ dependencies {
     implementation project(':shared-kernel')
     implementation project(':loan-context:loan-infrastructure')
     implementation project(':customer-context:customer-infrastructure')
+    implementation project(':payment-context:payment-domain')
+    implementation project(':payment-context:payment-application')
     implementation project(':payment-context:payment-infrastructure')
     implementation project(':risk-context:risk-infrastructure')
     implementation project(':compliance-context:compliance-infrastructure')

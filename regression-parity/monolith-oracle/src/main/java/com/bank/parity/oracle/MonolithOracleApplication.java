@@ -19,6 +19,8 @@ import org.springframework.context.annotation.FilterType;
  *       bean names stop the context; the monolith's rule adapter in {@code ..external..} stays.</li>
  *   <li>The loan and customer JPA adapters are excluded (no entity mapping); see the in-memory adapters here.</li>
  *   <li>Risk and compliance run on their own in-memory repositories (profile {@code local}).</li>
+ *   <li>The payment account mock is wrapped by {@link OracleAccountValidationService}, which adds lending's
+ *       ACC-44444444 seed and answers every other account with the monolith's own mock.</li>
  * </ul>
  */
 @SpringBootApplication(exclude = {
@@ -42,7 +44,8 @@ import org.springframework.context.annotation.FilterType;
                 "com\\.bank\\..*\\.web\\.enhanced\\..*",
                 "com\\.bank\\.payment\\.infrastructure\\.fraud\\..*",
                 "com\\.bank\\.loan\\.infrastructure\\.repository\\..*",
-                "com\\.bank\\.customer\\.infrastructure\\.persistence\\..*"}))
+                "com\\.bank\\.customer\\.infrastructure\\.persistence\\..*",
+                "com\\.bank\\.payment\\.infrastructure\\.external\\.AccountValidationServiceAdapter"}))
 public class MonolithOracleApplication {
 
     public static void main(String[] args) {

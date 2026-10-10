@@ -171,7 +171,7 @@ public final class ScenarioRunner {
                         serviceAnswers.get(step.sameAs()), serviceAnswer));
             }
             for (Difference d : differences) {
-                Classified c = classifier.classify(new DifferenceContext(scenario.id(), scenario.tags(), step.operation(), step.id()), d);
+                Classified c = classifier.classify(new DifferenceContext(scenario.id(), scenario.tags(), step.operation(), step.id(), sBody), d);
                 classified.add(c);
                 stepVerdict = stepVerdict.worst(c.verdict());
             }

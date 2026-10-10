@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
 /** Looks a difference up in the registry of accepted changes. */
 public final class DifferenceClassifier {
 
+    private static final Pattern STATUS_PIN_PATH = Pattern.compile("\\$(\\.[A-Za-z_][A-Za-z0-9_]*)*");
+
     private record Registry(List<IntentionalDifference> differences) {
     }
 
@@ -149,6 +151,13 @@ public final class DifferenceClassifier {
             values.values().forEach(list -> checkPatterns(id, "stepValues", list, problems));
         });
         m.serviceValues().values().forEach(list -> checkPatterns(id, "serviceValues", list, problems));
+        if (statusOnly(m)) {
+            java.util.stream.Stream.concat(m.serviceValues().keySet().stream(),
+                            m.stepValues().values().stream().flatMap(v -> v.keySet().stream()))
+                    .filter(path -> !STATUS_PIN_PATH.matcher(path).matches())
+                    .distinct()
+                    .forEach(path -> problems.add(id + ": a STATUS rule pins the service body only at $ or $.field paths, not " + path));
+        }
     }
 
     private static void validateExpiry(IntentionalDifference rule, java.time.LocalDate today, List<String> problems) {
@@ -245,7 +254,8 @@ public final class DifferenceClassifier {
             return false;
         }
         if (diff.kind() == DifferenceKind.STATUS) {
-            return status(m.monolithStatus(), diff.monolithValue()) && status(m.serviceStatus(), diff.serviceValue());
+            return status(m.monolithStatus(), diff.monolithValue()) && status(m.serviceStatus(), diff.serviceValue())
+                    && serviceBodyAllowed(m, ctx);
         }
         if (!m.paths().isEmpty() && m.paths().stream().noneMatch(p -> PathPattern.of(p).matchesOrIsAncestorOf(diff.path()))) {
             return false;
@@ -258,6 +268,48 @@ public final class DifferenceClassifier {
             return forStep != null && pinnedValuesAllow(forStep, diff);
         }
         return true;
+    }
+
+    /**
+     * A STATUS-only rule that pins values also checks the service's body: each pinned field must be there and
+     * hold an allowed value, so a rule accepting 200 -> 422 does not accept every 422.
+     */
+    private static boolean serviceBodyAllowed(IntentionalDifference.Match m, DifferenceContext ctx) {
+        if (!statusOnly(m) || (m.serviceValues().isEmpty() && m.stepValues().isEmpty())) {
+            return true;
+        }
+        if (!bodyHolds(m.serviceValues(), ctx.serviceBody())) {
+            return false;
+        }
+        if (m.stepValues().isEmpty()) {
+            return true;
+        }
+        Map<String, List<String>> forStep = ctx.stepId() == null ? null : m.stepValues().get(ctx.scenarioId() + "/" + ctx.stepId());
+        return forStep != null && bodyHolds(forStep, ctx.serviceBody());
+    }
+
+    private static boolean bodyHolds(Map<String, List<String>> pinned, com.fasterxml.jackson.databind.JsonNode body) {
+        for (Map.Entry<String, List<String>> entry : pinned.entrySet()) {
+            com.fasterxml.jackson.databind.JsonNode node = body;
+            String path = entry.getKey();
+            if (path.length() > 1) {
+                for (String field : path.substring(2).split("\\.")) {
+                    node = node == null ? null : node.get(field);
+                }
+            }
+            if (node == null || node.isMissingNode()) {
+                return false;
+            }
+            String actual = node.toString();
+            if (entry.getValue().stream().noneMatch(v -> allows(v, actual))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean statusOnly(IntentionalDifference.Match m) {
+        return m.kinds().equals(java.util.Set.of(DifferenceKind.STATUS));
     }
 
     private static boolean pinnedValuesAllow(Map<String, List<String>> pinned, Difference diff) {

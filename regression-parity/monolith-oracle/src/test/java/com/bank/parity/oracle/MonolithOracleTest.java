@@ -86,4 +86,19 @@ class MonolithOracleTest {
         assertThat(screen.statusCode()).isEqualTo(201);
         assertThat(MAPPER.readTree(screen.body()).get("decision").asText()).isEqualTo("PASS");
     }
+
+    @Test
+    void holdsTheLargeAccountPaymentsSeedsAndKeepsTheMonolithsOwnAccounts() throws Exception {
+        // ACC-44444444 (150000) is lending's seed in svc-pay-initiation-settlement; the monolith's mock has no such
+        // account, so the oracle adds it next to the monolith's own four, which stay as they were
+        HttpResponse<String> large = call("POST", "/api/v1/payments", "customer",
+                "{\"customerId\":\"CUST-12345678\",\"fromAccountId\":\"ACC-44444444\",\"toAccountId\":\"ACC-22222222\","
+                        + "\"amount\":45000.37,\"currency\":\"USD\",\"paymentType\":\"TRANSFER\"}");
+        HttpResponse<String> overBalance = call("POST", "/api/v1/payments", "customer",
+                "{\"customerId\":\"CUST-12345678\",\"fromAccountId\":\"ACC-11111111\",\"toAccountId\":\"ACC-22222222\","
+                        + "\"amount\":30000.37,\"currency\":\"USD\",\"paymentType\":\"TRANSFER\"}");
+
+        assertThat(large.statusCode()).as(large.body()).isEqualTo(201);
+        assertThat(overBalance.statusCode()).isEqualTo(500);
+    }
 }

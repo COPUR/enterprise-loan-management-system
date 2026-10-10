@@ -16,7 +16,8 @@
 # TYPE, MISSING_IN_SERVICE, ADDED_IN_SERVICE), paths (JSON path globs; required for non-STATUS kinds),
 # monolithStatus / serviceStatus (exact codes; required for STATUS; 401, 403 and 429 only with tags),
 # serviceValues (path glob -> the compact JSON values the service may answer there; shape:currency, shape:iso-date,
-# shape:iso-instant or shape:uuid instead of an exact value; free re: patterns are refused).
+# shape:iso-instant or shape:uuid instead of an exact value; free re: patterns are refused; on a STATUS-only rule
+# they pin fields of the service's body, $ or $.field, e.g. {"$.code": ['"RESERVATION_NOT_FOUND"']}).
 differences:
   - id: INT-CURRENCY
     description: >-
@@ -146,7 +147,7 @@ differences:
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
     approval: {state: proposed}
     match:
-      scenarios: ["CU-02", "CU-07", "CU-10", "LN-05", "PM-04", "PM-05", "PM-06"]
+      scenarios: ["CU-02", "CU-07", "CU-10", "LN-05", "PM-04", "PM-05", "PM-06", "PM-16"]
       steps:
         - "CU-02/reserve-aed"
         - "CU-07/over-reserve"
@@ -157,6 +158,8 @@ differences:
         - "PM-05/over-balance"
         - "PM-06/large-mobile"
         - "PM-06/round-amount"
+        - "PM-16/review-band"
+        - "PM-16/above-100000"
       kinds: ["STATUS"]
       monolithStatus: "500"
       serviceStatus: "422"
@@ -571,21 +574,24 @@ differences:
       decision. The monolith blocked only on a score above 80, on amounts above 100000, or on its suspicious
       patterns, so it accepted 50000 < amount <= 100000 by day for a non-wire, non-round payment. The service is
       deliberately stricter: amounts above 50000 USD go to manual review rather than auto-approval (risk ADR 0001
-      decision 7). Uncovered: no LP-05 scenario reaches the 50000 to 100000 band yet (the payer holds 25000), so
-      this entry has no match and accepts nothing; a scenario in that band gets a pinned match, with the risk
-      policy owner as approver (governance APPROVAL_LIST, announced 2026-10-10).
+      decision 7). Black-box this is no difference: PM-16/review-band (60000.37 from lending's ACC-44444444 seed)
+      shows the monolith refusing every amount above 50000 anyway, in its compliance adapter's enhanced due
+      diligence (ComplianceServiceAdapter.performEnhancedDueDiligence), so both sides refuse and the step is under
+      INT-ERROR-422 (500 -> 422). This entry stays as the record of the risk decision and matches nothing.
     owner: "customer, risk and compliance squad (risk)"
-    decision: "svc-rsk-decisioning ADR 0001 decision 7 (risk 0782b9d); governance APPROVAL_LIST 'Announced, not yet in the registry'"
+    decision: "svc-rsk-decisioning ADR 0001 decision 7 (risk 0782b9d); governance APPROVAL_LIST 'Announced, not yet in the registry'; ACC-44444444 seeded by lending (payments fbb40e0)"
     approval: {state: proposed}
 
   - id: INT-CUS-RELEASE-BEYOND-RESERVED-422
     description: >-
       A release may not exceed what is reserved under its reference or the customer's untracked used credit, so a
       loan cancel cannot release another loan's reservation (loan #14 review). CU-09/release-more releases 5000
-      after a 4000 reserve with no reference: the monolith clamped used credit at 0 and answered 200, the service
-      answers 422 RESERVATION_NOT_FOUND (the step compares the status only on a status difference).
+      after a 4000 reserve; the services route sends each step's own reference (CU-09-reserve, then
+      CU-09-release-more), so the release names a reference no reservation carries. The monolith has no
+      references, clamped used credit at 0 and answered 200; the service answers 422 RESERVATION_NOT_FOUND
+      (customer a6ebe01: a reference matching no reservation is always refused), pinned on the body's code.
     owner: "customer, risk and compliance squad (customer)"
-    decision: "svc-cus-profile-kyc release by reference (customer #13 e8938f0, migration V10; head c7aae3b); CRC relay 2026-10-08 21:26Z"
+    decision: "svc-cus-profile-kyc release by reference (customer #13 e8938f0, migration V10; unknown reference a6ebe01, head 4a8f468); CRC relay 2026-10-08 21:26Z"
     approval: {state: proposed}
     match:
       operations: ["customer.releaseCredit"]
@@ -595,6 +601,7 @@ differences:
       kinds: ["STATUS"]
       monolithStatus: "200"
       serviceStatus: "422"
+      serviceValues: {"$.code": ['"RESERVATION_NOT_FOUND"']}
 
   - id: INT-RISK-ATTESTED
     description: >-

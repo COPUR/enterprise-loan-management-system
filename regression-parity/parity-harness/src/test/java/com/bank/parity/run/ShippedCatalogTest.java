@@ -68,7 +68,11 @@ class ShippedCatalogTest {
         DifferenceClassifier classifier = ParityRun.Catalog.load(CATALOG).classifier();
         Map<String, Scenario> scenarios = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream()
                 .collect(Collectors.toMap(Scenario::id, Function.identity()));
-        record Probe(String scenario, String step, String operation, Difference diff, Verdict expected) {
+        record Probe(String scenario, String step, String operation, Difference diff, Verdict expected,
+                     String serviceBody) {
+            Probe(String scenario, String step, String operation, Difference diff, Verdict expected) {
+                this(scenario, step, operation, diff, expected, null);
+            }
         }
         List<Probe> probes = List.of(
                 new Probe("PM-07", "at-threshold", "payment.create",
@@ -144,9 +148,25 @@ class ShippedCatalogTest {
                 new Probe("LP-08-U02", "other-tpp-collects", "vrp.payment.create",
                         new Difference("$.message", DifferenceKind.VALUE, "\"Consent participant mismatch\"",
                                 "\"Mandate belongs to TPP-001\""), Verdict.REGRESSION),
-                // CU-09: a release beyond what is reserved is refused (customer c7aae3b); only on that step
+                // CU-09: a release naming no reservation is refused (customer a6ebe01); only on that step, only
+                // with the ruled code
                 new Probe("CU-09", "release-more", "customer.releaseCredit",
-                        new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.INTENTIONAL),
+                        new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.INTENTIONAL,
+                        "{\"code\":\"RESERVATION_NOT_FOUND\",\"message\":\"m\"}"),
+                new Probe("CU-09", "release-more", "customer.releaseCredit",
+                        new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.REGRESSION,
+                        "{\"code\":\"RELEASE_EXCEEDS_RESERVATION\"}"),
+                new Probe("CU-09", "release-more", "customer.releaseCredit",
+                        new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.REGRESSION),
+                // PM-16: the monolith refuses above 50000 too (compliance due diligence), so only a refusal is accepted
+                new Probe("PM-16", "review-band", "payment.create",
+                        new Difference("status", DifferenceKind.STATUS, "500", "422"), Verdict.INTENTIONAL),
+                new Probe("PM-16", "review-band", "payment.create",
+                        new Difference("status", DifferenceKind.STATUS, "500", "201"), Verdict.REGRESSION),
+                new Probe("PM-16", "above-100000", "payment.create",
+                        new Difference("status", DifferenceKind.STATUS, "500", "422"), Verdict.INTENTIONAL),
+                new Probe("PM-16", "above-100000", "payment.create",
+                        new Difference("status", DifferenceKind.STATUS, "500", "201"), Verdict.REGRESSION),
                 new Probe("CU-09", "reserve", "customer.reserveCredit",
                         new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.REGRESSION),
                 // LP-09: the same for bulk uploads; the one fixed 403 body, and no other message
@@ -191,7 +211,8 @@ class ShippedCatalogTest {
             Scenario scenario = scenarios.get(p.scenario());
             assertThat(scenario).as(p.scenario()).isNotNull();
             Verdict actual = classifier.classify(
-                    new DifferenceContext(p.scenario(), scenario.tags(), p.operation(), p.step()), p.diff()).verdict();
+                    new DifferenceContext(p.scenario(), scenario.tags(), p.operation(), p.step(), json(p.serviceBody())),
+                    p.diff()).verdict();
             if (actual != p.expected()) {
                 wrong.add(p.scenario() + "/" + p.step() + " " + p.diff() + ": " + actual + ", expected " + p.expected());
             }
@@ -219,6 +240,14 @@ class ShippedCatalogTest {
                 assertThat(actor.keycloak()).as(actor.name() + " keycloak binding").isNotNull();
                 assertThat(actor.keycloak().privateKeyJwt()).as(actor.name() + " uses private_key_jwt").isTrue();
             }
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode json(String body) {
+        try {
+            return body == null ? null : new com.fasterxml.jackson.databind.ObjectMapper().readTree(body);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(e);
         }
     }
 }

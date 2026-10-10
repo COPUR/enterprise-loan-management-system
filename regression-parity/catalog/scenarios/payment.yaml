@@ -1,7 +1,8 @@
 # Payment initiation and settlement. Alignment row LP-05
 # (fintechbankx-lendingpayments-payment-orchestration-initiation-settlement).
 # Oracle facts: the monolith's account mock holds ACC-11111111 (25000), ACC-22222222 (15000),
-# ACC-33333333 (5000) and the inactive ACC-INVALID; fees are flat per payment type; fraud and KYC rules
+# ACC-33333333 (5000) and the inactive ACC-INVALID (the oracle adds ACC-44444444, 150000, for PM-16); fees are
+# flat per payment type; fraud and KYC rules
 # run in-process. The service is run with ACCOUNTS_ADAPTER=in-memory (ACC-11111111 held by CUST-12345678).
 context: payment
 alignmentRow: LP-05
@@ -126,3 +127,14 @@ scenarios:
     tags: [not-found]
     steps:
       - {id: get, operation: payment.get, actor: banker, pathParams: {paymentId: PAY-00000000}, compare: STATUS_ONLY, expectStatus: 500}
+
+  # ACC-44444444 (150000, held by CUST-12345678) is lending's seed in the service's in-memory adapter; the monolith
+  # oracle adds the same account (OracleAccountValidationService). The monolith's fraud score lets 50000 < amount
+  # <= 100000 through by day, but its compliance adapter refuses every amount above 50000 (enhanced due diligence,
+  # ComplianceServiceAdapter.performEnhancedDueDiligence), so both steps are refusals on both sides.
+  - id: PM-16
+    title: Amounts in the risk review band (50000 to 100000) and above 100000
+    tags: [screening-rules, money]
+    steps:
+      - {id: review-band, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-44444444, toAccountId: ACC-22222222, amount: 60000.37, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: above-100000, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-44444444, toAccountId: ACC-22222222, amount: 120000.37, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}

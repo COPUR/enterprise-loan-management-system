@@ -211,6 +211,26 @@ class ScenarioRunnerTest {
         assertThat(monolith.calls.getFirst().pathParams()).containsEntry("loanId", "2027-01-01T00:00:00Z");
     }
 
+    @Test
+    void aStatusRuleSeesTheServiceBodySoItCanPinTheRefusal() {
+        IntentionalDifference rule = new IntentionalDifference("INT-REFUSED", "refused", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-01"), List.of(),
+                        Set.of(DifferenceKind.STATUS), List.of(), "200", "422",
+                        Map.of("$.code", List.of("\"REFUSED\""))));
+        ScenarioRunner pinned = new ScenarioRunner(new DifferenceClassifier(List.of(rule)), List.of(), Map.of());
+        Step step = new Step("release", "loan.get", "banker", Map.of("loanId", "a"), null,
+                Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null);
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 200, "{}");
+
+        assertThat(pinned.run(scenario(step), monolith,
+                new FakeTarget("services").on("loan.get", 422, "{\"code\":\"REFUSED\"}")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(pinned.run(scenario(step), monolith,
+                new FakeTarget("services").on("loan.get", 422, "{\"code\":\"OTHER\"}")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+    }
+
     private static Step uniformStep(String id, String loanId, String sameAs) {
         return new Step(id, "loan.get", "tpp", Map.of("loanId", loanId), null, Map.of(), CompareMode.STATUS_ONLY,
                 List.of(), null, null, null, null, 0L, sameAs);

@@ -133,3 +133,14 @@ differences:
       kinds: [VALUE]
       paths: [$.x]
       serviceValues: {"$.x": ["shape:anything"]}
+  - id: INT-STATUS-PIN-WILDCARD
+    description: a STATUS rule's body pin must name one field
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS]
+      monolithStatus: "500"
+      serviceStatus: "422"
+      serviceValues: {"$.items[*].code": ['"X"']}

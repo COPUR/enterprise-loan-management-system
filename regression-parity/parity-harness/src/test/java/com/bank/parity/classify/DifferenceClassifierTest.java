@@ -145,6 +145,7 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-ONE-PATH-PINNED: path $.y is not pinned")
                 .hasMessageContaining("INT-CATCH-ALL-REGEX: serviceValues value re:.* is a free pattern; use a named shape")
                 .hasMessageContaining("INT-ANY-STRING-REGEX: serviceValues value re:\"[^\"]*\" is a free pattern; use a named shape")
+                .hasMessageContaining("INT-STATUS-PIN-WILDCARD: a STATUS rule pins the service body only at $ or $.field paths, not $.items[*].code")
                 .hasMessageContaining("INT-UNKNOWN-SHAPE: serviceValues value shape:anything is not a known shape (shape:currency, shape:iso-date, shape:iso-instant, shape:uuid)");
     }
 
@@ -249,5 +250,53 @@ class DifferenceClassifierTest {
                 .isEqualTo(Verdict.INTENTIONAL);
         assertThat(c.classify(atm, new Difference("$.ccy", DifferenceKind.VALUE, "\"AED\"", "\"aed\"")).verdict())
                 .isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void aStatusRuleWithPinnedValuesAlsoChecksTheServiceBody() {
+        // CU-09: 200 -> 422 is accepted only when the service names the refusal it was ruled to give
+        IntentionalDifference rule = new IntentionalDifference("INT-RELEASE", "release refused", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("CU-09"), List.of(),
+                        Set.of(DifferenceKind.STATUS), List.of(), "200", "422",
+                        Map.of("$.code", List.of("\"RESERVATION_NOT_FOUND\""))));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        Difference status = new Difference("status", DifferenceKind.STATUS, "200", "422");
+
+        assertThat(c.classify(cu09(body("{\"code\":\"RESERVATION_NOT_FOUND\",\"message\":\"m\"}")), status).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(cu09(body("{\"code\":\"RELEASE_EXCEEDS_RESERVATION\"}")), status).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(cu09(body("{\"message\":\"m\"}")), status).verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(cu09(null), status).verdict()).isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void aStatusRulesStepValuesPinTheServiceBodyPerStep() {
+        IntentionalDifference rule = new IntentionalDifference("INT-RELEASE", "release refused", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("CU-09"), List.of(),
+                        Set.of(DifferenceKind.STATUS), List.of(), "200", "422", Map.of(),
+                        Map.of("CU-09/release-more", Map.of("$.code", List.of("\"RESERVATION_NOT_FOUND\"")))));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        Difference status = new Difference("status", DifferenceKind.STATUS, "200", "422");
+
+        assertThat(c.classify(cu09(body("{\"code\":\"RESERVATION_NOT_FOUND\"}")), status).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(cu09(body("{\"code\":\"OTHER\"}")), status).verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(new DifferenceContext("CU-09", Set.of(), "customer.releaseCredit", "other-step", null),
+                status).verdict()).isEqualTo(Verdict.REGRESSION);
+    }
+
+    private static DifferenceContext cu09(com.fasterxml.jackson.databind.JsonNode serviceBody) {
+        return new DifferenceContext("CU-09", Set.of(), "customer.releaseCredit", "release-more", serviceBody);
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode body(String json) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(e);
+        }
     }
 }
