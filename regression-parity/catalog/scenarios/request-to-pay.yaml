@@ -119,7 +119,9 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "10.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
-      - {id: other-reads, operation: rtp.status, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, compare: STATUS_ONLY, expectStatus: 400}
+      # the unknown-id read is compared in LP-10-S02; here it only anchors the one 404 the other-TPP steps must repeat
+      - {id: unknown-id, operation: rtp.status, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, pathParams: {consentId: CONS-RTP-unknown}, compare: NONE}
+      - {id: other-reads, sameAs: unknown-id, operation: rtp.status, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: other-accepts, sameAs: other-reads, operation: rtp.accept, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {paymentId: PAY-RTP-D04}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: other-rejects, sameAs: other-reads, operation: rtp.reject, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: owner-reads, operation: rtp.status, actor: rtp_tpp, expectStatus: 200}

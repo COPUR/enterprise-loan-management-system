@@ -140,11 +140,12 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-APPROVED-BAD-DATE: an approved rule needs approvedOn as YYYY-MM-DD")
                 .hasMessageContaining("INT-BAD-STEP-VALUES: stepValues key LN-05 must be SCENARIO/stepId")
                 .hasMessageContaining("INT-BAD-STEP-VALUES: stepValues key LN-06/create is not in scenarios")
-                .hasMessageContaining("INT-BAD-REGEX: serviceValues pattern re:( does not compile")
+                .hasMessageContaining("INT-BAD-REGEX: serviceValues value re:( is a free pattern; use a named shape")
                 .hasMessageContaining("INT-IMPOSSIBLE-DATE: an approved rule needs approvedOn as YYYY-MM-DD")
                 .hasMessageContaining("INT-ONE-PATH-PINNED: path $.y is not pinned")
-                .hasMessageContaining("INT-CATCH-ALL-REGEX: serviceValues pattern re:.* accepts unrelated value")
-                .hasMessageContaining("INT-ANY-STRING-REGEX: serviceValues pattern re:\"[^\"]*\" accepts unrelated value");
+                .hasMessageContaining("INT-CATCH-ALL-REGEX: serviceValues value re:.* is a free pattern; use a named shape")
+                .hasMessageContaining("INT-ANY-STRING-REGEX: serviceValues value re:\"[^\"]*\" is a free pattern; use a named shape")
+                .hasMessageContaining("INT-UNKNOWN-SHAPE: serviceValues value shape:anything is not a known shape (shape:currency, shape:iso-date, shape:iso-instant, shape:uuid)");
     }
 
     @Test
@@ -229,18 +230,24 @@ class DifferenceClassifierTest {
     }
 
     @Test
-    void serviceValuesCanBeAnchoredPatterns() {
-        IntentionalDifference rule = new IntentionalDifference("INT-SELF", "absolute self link", "o", "d",
+    void serviceValuesCanBeNamedShapes() {
+        IntentionalDifference rule = new IntentionalDifference("INT-ID", "service-generated id", "o", "d",
                 new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
                 new IntentionalDifference.Match(List.of(), List.of(), List.of("OF-ATM-01"), List.of(),
-                        Set.of(DifferenceKind.VALUE), List.of("$.Links.Self"), null, null,
-                        Map.of("$.Links.Self", List.of("re:\"https?://[^/\"]+/open-finance/v1/atms(\\?[^\"]*)?\""))));
+                        Set.of(DifferenceKind.VALUE), List.of("$.id", "$.on", "$.ccy"), null, null,
+                        Map.of("$.id", List.of("shape:uuid"), "$.on", List.of("shape:iso-date"), "$.ccy", List.of("shape:currency"))));
         DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
         DifferenceContext atm = new DifferenceContext("OF-ATM-01", Set.of(), "of.atm.list", "all");
 
-        assertThat(c.classify(atm, new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
-                "\"http://atm:8080/open-finance/v1/atms?lat=1\"")).verdict()).isEqualTo(Verdict.INTENTIONAL);
-        assertThat(c.classify(atm, new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
-                "\"http://evil.example/x\"")).verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(atm, new Difference("$.id", DifferenceKind.VALUE, "\"A-1\"",
+                "\"3f2b6c1e-8a4d-4c2b-9f00-1a2b3c4d5e6f\"")).verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(atm, new Difference("$.id", DifferenceKind.VALUE, "\"A-1\"", "\"x\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(atm, new Difference("$.on", DifferenceKind.VALUE, "\"x\"", "\"2026-10-10\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(atm, new Difference("$.ccy", DifferenceKind.VALUE, "\"aed\"", "\"AED\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(atm, new Difference("$.ccy", DifferenceKind.VALUE, "\"AED\"", "\"aed\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
     }
 }

@@ -123,3 +123,13 @@ differences:
       kinds: [VALUE]
       paths: [$.x]
       serviceValues: {"$.x": ['re:"[^"]*"']}
+  - id: INT-UNKNOWN-SHAPE
+    description: a shape the loader does not know
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [VALUE]
+      paths: [$.x]
+      serviceValues: {"$.x": ["shape:anything"]}

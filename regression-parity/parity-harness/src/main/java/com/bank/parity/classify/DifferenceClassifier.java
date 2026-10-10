@@ -35,10 +35,17 @@ public final class DifferenceClassifier {
     private static final Set<DifferenceKind> VALUE_KINDS =
             Set.of(DifferenceKind.VALUE, DifferenceKind.TYPE, DifferenceKind.ADDED_IN_SERVICE);
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
-    private static final String PATTERN_PREFIX = "re:";
-    /** Unrelated values of each JSON type; a pinned pattern must reject every one of them. */
-    private static final List<String> CATCH_ALL_PROBES = List.of("\"parity-probe ~!\"", "\"\"", "\"x\"",
-            "\"0\"", "-0.5", "0", "true", "false", "null", "{}", "[]");
+    private static final String FREE_PATTERN_PREFIX = "re:";
+    private static final String SHAPE_PREFIX = "shape:";
+    /**
+     * The only value shapes a rule may pin instead of an exact value, matched against the compact JSON value. A free
+     * regular expression is refused: no list of probes proves a crafted pattern pins anything.
+     */
+    private static final Map<String, Pattern> SHAPES = new java.util.TreeMap<>(Map.of(
+            "currency", Pattern.compile("\"[A-Z]{3}\""),
+            "iso-date", Pattern.compile("\"\\d{4}-\\d{2}-\\d{2}\""),
+            "iso-instant", Pattern.compile("\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z\""),
+            "uuid", Pattern.compile("\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\"")));
 
     /**
      * Loads and validates the registry. Unknown keys are refused (a typo must not widen a rule), and every rule
@@ -161,18 +168,25 @@ public final class DifferenceClassifier {
 
     private static void checkPatterns(String id, String field, List<String> values, List<String> problems) {
         for (String v : values) {
-            if (v.startsWith(PATTERN_PREFIX)) {
-                try {
-                    Pattern pattern = Pattern.compile(v.substring(PATTERN_PREFIX.length()));
-                    // a pinned shape rejects every unrelated sample; one that matches any of them pins too little
-                    CATCH_ALL_PROBES.stream().filter(probe -> pattern.matcher(probe).matches()).findFirst()
-                            .ifPresent(probe -> problems.add(id + ": " + field + " pattern " + v
-                                    + " accepts unrelated value " + probe + "; pin the shape"));
-                } catch (java.util.regex.PatternSyntaxException e) {
-                    problems.add(id + ": " + field + " pattern " + v + " does not compile");
-                }
+            if (v.startsWith(FREE_PATTERN_PREFIX)) {
+                problems.add(id + ": " + field + " value " + v + " is a free pattern; use a named shape ("
+                        + shapeNames() + ") or an exact value");
+            } else if (v.startsWith(SHAPE_PREFIX) && !SHAPES.containsKey(v.substring(SHAPE_PREFIX.length()))) {
+                problems.add(id + ": " + field + " value " + v + " is not a known shape (" + shapeNames() + ")");
             }
         }
+    }
+
+    private static String shapeNames() {
+        return String.join(", ", SHAPES.keySet().stream().map(n -> SHAPE_PREFIX + n).toList());
+    }
+
+    private static boolean allows(String pinned, String actual) {
+        if (pinned.startsWith(SHAPE_PREFIX)) {
+            Pattern shape = SHAPES.get(pinned.substring(SHAPE_PREFIX.length()));
+            return shape != null && shape.matcher(actual).matches();
+        }
+        return pinned.equals(actual);
     }
 
     private static boolean isoDate(String value) {
@@ -250,8 +264,7 @@ public final class DifferenceClassifier {
         String actual = String.valueOf(diff.serviceValue());
         for (Map.Entry<String, List<String>> entry : pinned.entrySet()) {
             if (PathPattern.of(entry.getKey()).matchesOrIsAncestorOf(diff.path())
-                    && entry.getValue().stream().noneMatch(v -> v.startsWith(PATTERN_PREFIX)
-                            ? Pattern.matches(v.substring(PATTERN_PREFIX.length()), actual) : v.equals(actual))) {
+                    && entry.getValue().stream().noneMatch(v -> allows(v, actual))) {
                 return false;
             }
         }

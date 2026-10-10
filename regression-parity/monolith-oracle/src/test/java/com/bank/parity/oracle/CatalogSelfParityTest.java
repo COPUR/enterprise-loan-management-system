@@ -23,6 +23,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class CatalogSelfParityTest {
 
+    /** The contexts open-finance-oracle's CatalogSelfParityTest plays. */
+    private static final java.util.Set<String> OPEN_FINANCE_ORACLE_CONTEXTS =
+            java.util.Set.of("openfinance", "requesttopay", "recurringmandates", "bulkpayments");
+
     @Test
     void theMonolithMatchesItselfOnEveryScenario() {
         try (OracleFixture fixture = new OracleFixture()) {
@@ -40,6 +44,10 @@ class CatalogSelfParityTest {
                 // self-parity runs, so it is refused here instead of being skipped silently
                 assertThat(all).filteredOn(s -> monolithSteps(catalog, s) > 0 && monolithSteps(catalog, s) < s.steps().size())
                         .extracting(Scenario::id).as("scenarios mixing monolith and monolith-of steps").isEmpty();
+                // a scenario wholly on monolith-of is played only by open-finance-oracle's self-parity tests, which
+                // select these contexts; anywhere else it would be played by neither oracle
+                assertThat(all).filteredOn(s -> monolithSteps(catalog, s) == 0 && !OPEN_FINANCE_ORACLE_CONTEXTS.contains(s.context()))
+                        .extracting(Scenario::id).as("monolith-of scenarios outside the open finance oracle's contexts").isEmpty();
                 List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity")).selfParity()
                         .run(all.stream()
                                 // contexts routed to monolith-of (open finance, request to pay, mandates...) run

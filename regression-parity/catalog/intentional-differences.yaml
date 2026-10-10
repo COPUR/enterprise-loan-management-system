@@ -15,7 +15,8 @@
 # match fields: operations (globs), tags (any of), scenarios, steps ("SCENARIO/stepId"), kinds (STATUS, VALUE,
 # TYPE, MISSING_IN_SERVICE, ADDED_IN_SERVICE), paths (JSON path globs; required for non-STATUS kinds),
 # monolithStatus / serviceStatus (exact codes; required for STATUS; 401, 403 and 429 only with tags),
-# serviceValues (path glob -> the compact JSON values the service may answer there).
+# serviceValues (path glob -> the compact JSON values the service may answer there; shape:currency, shape:iso-date,
+# shape:iso-instant or shape:uuid instead of an exact value; free re: patterns are refused).
 differences:
   - id: INT-CURRENCY
     description: >-

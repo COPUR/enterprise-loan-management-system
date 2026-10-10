@@ -59,8 +59,8 @@ Board (project default, 2026-10-08). The loader refuses a rule that has no `owne
 exact `scenarios`, that accepts a STATUS difference without both exact codes, that accepts 401, 403 or 429
 without an authorization tag, or that has a key it does not know (so a typo cannot widen a rule). Error
 mappings are listed step by step (`INT-ERROR-400`, `-404`, `-409`, `-422`), and where the service's answer is
-fixed the rule pins it (`serviceValues`, or `stepValues` per step; a value starting `re:` is an anchored
-pattern that must not accept any value), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules
+fixed the rule pins it (`serviceValues`, or `stepValues` per step; instead of an exact value a rule may
+name a shape, `shape:currency`, `shape:iso-date`, `shape:iso-instant` or `shape:uuid`; free `re:` patterns are refused), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules
 unless every listed path is pinned, so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
 loan schedule total of each step must be that loan's amortised amount. An `approved` rule needs `approvedBy`
 and `approvedOn` (a real date, YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting
