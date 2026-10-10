@@ -144,3 +144,15 @@ differences:
       monolithStatus: "500"
       serviceStatus: "422"
       serviceValues: {"$.items[*].code": ['"X"']}
+  - id: INT-MIXED-PIN-WILDCARD
+    description: a STATUS and VALUE rule's pins are checked on a status change too, so they must name one field
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-05]
+      kinds: [STATUS, VALUE]
+      paths: ["$.items[*].code"]
+      monolithStatus: "500"
+      serviceStatus: "422"
+      serviceValues: {"$.items[*].code": ['"X"']}

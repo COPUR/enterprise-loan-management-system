@@ -146,6 +146,7 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-CATCH-ALL-REGEX: serviceValues value re:.* is a free pattern; use a named shape")
                 .hasMessageContaining("INT-ANY-STRING-REGEX: serviceValues value re:\"[^\"]*\" is a free pattern; use a named shape")
                 .hasMessageContaining("INT-STATUS-PIN-WILDCARD: a STATUS rule pins the service body only at $ or $.field paths, not $.items[*].code")
+                .hasMessageContaining("INT-MIXED-PIN-WILDCARD: a STATUS rule pins the service body only at $ or $.field paths, not $.items[*].code")
                 .hasMessageContaining("INT-UNKNOWN-SHAPE: serviceValues value shape:anything is not a known shape (shape:currency, shape:iso-date, shape:iso-instant, shape:uuid)");
     }
 
@@ -286,6 +287,24 @@ class DifferenceClassifierTest {
         assertThat(c.classify(cu09(body("{\"code\":\"OTHER\"}")), status).verdict()).isEqualTo(Verdict.REGRESSION);
         assertThat(c.classify(new DifferenceContext("CU-09", Set.of(), "customer.releaseCredit", "other-step", null),
                 status).verdict()).isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void aRuleThatAlsoAcceptsValuesChecksItsBodyPinsOnAStatusDifferenceToo() {
+        // LN-11/pay-after-payoff: 500 -> 200 is accepted only with the pinned loan status
+        IntentionalDifference rule = new IntentionalDifference("INT-PAYOFF", "payoff", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-11"), List.of(),
+                        Set.of(DifferenceKind.STATUS, DifferenceKind.VALUE), List.of("$.status"), "500", "200",
+                        Map.of("$.status", List.of("\"DISBURSED\""))));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        Difference status = new Difference("status", DifferenceKind.STATUS, "500", "200");
+        java.util.function.Function<String, DifferenceContext> ln11 = json -> new DifferenceContext("LN-11", Set.of(),
+                "loan.pay", "pay-after-payoff", json == null ? null : body(json));
+
+        assertThat(c.classify(ln11.apply("{\"status\":\"DISBURSED\"}"), status).verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(ln11.apply("{\"status\":\"CLOSED\"}"), status).verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(ln11.apply(null), status).verdict()).isEqualTo(Verdict.REGRESSION);
     }
 
     private static DifferenceContext cu09(com.fasterxml.jackson.databind.JsonNode serviceBody) {

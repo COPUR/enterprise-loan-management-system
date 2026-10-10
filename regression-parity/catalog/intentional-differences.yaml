@@ -148,7 +148,7 @@ differences:
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
     approval: {state: proposed}
     match:
-      scenarios: ["CU-02", "CU-07", "CU-10", "LN-05", "PM-04", "PM-05", "PM-06", "PM-16"]
+      scenarios: ["CU-02", "CU-07", "CU-10", "LN-05", "PM-04", "PM-05", "PM-06"]
       steps:
         - "CU-02/reserve-aed"
         - "CU-07/over-reserve"
@@ -159,8 +159,6 @@ differences:
         - "PM-05/over-balance"
         - "PM-06/large-mobile"
         - "PM-06/round-amount"
-        - "PM-16/review-band"
-        - "PM-16/above-100000"
       kinds: ["STATUS"]
       monolithStatus: "500"
       serviceStatus: "422"
@@ -569,6 +567,25 @@ differences:
         - "$.creditScore"
         - "$.monthlyIncome"
 
+  - id: INT-PAYMENT-ABOVE-50000-REFUSED
+    description: >-
+      Above 50000 both sides refuse the payment: the monolith with an unhandled 500 (its compliance adapter's
+      enhanced due diligence refuses every amount above 50000), the service with 422 PAYMENT_REJECTED (risk REVIEW
+      or BLOCK, both refused by payments). Pinned on the service's code, so another 422 (say INSUFFICIENT_FUNDS)
+      stays a regression.
+    owner: "lending and payments squad (payments) with customer, risk and compliance squad (risk)"
+    decision: "svc-pay-initiation-settlement ApiExceptionHandler fraud and compliance refusals 422 PAYMENT_REJECTED (payments 818885e); risk ADR 0001 decision 7"
+    approval: {state: proposed}
+    match:
+      scenarios: ["PM-16"]
+      steps:
+        - "PM-16/review-band"
+        - "PM-16/above-100000"
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "422"
+      serviceValues: {"$.code": ['"PAYMENT_REJECTED"']}
+
   - id: INT-RISK-REVIEW-ABOVE-50000
     description: >-
       rsk-policy-v3 scores a USD amount above 50000 at 50, which is REVIEW, and payments refuses every non-ALLOW
@@ -579,7 +596,8 @@ differences:
       (60000.37 from lending's ACC-44444444 seed)
       shows the monolith refusing every amount above 50000 anyway, in its compliance adapter's enhanced due
       diligence (ComplianceServiceAdapter.performEnhancedDueDiligence), so both sides refuse and the step is under
-      INT-ERROR-422 (500 -> 422). This entry stays as the record of the risk decision and matches nothing.
+      INT-PAYMENT-ABOVE-50000-REFUSED (500 -> 422 PAYMENT_REJECTED). This entry stays as the record of the risk
+      decision and matches nothing.
     owner: "customer, risk and compliance squad (risk)"
     decision: "svc-rsk-decisioning ADR 0001 decision 7 (risk 0782b9d); governance APPROVAL_LIST 'Announced, not yet in the registry'; ACC-44444444 seeded by lending (payments fbb40e0)"
     approval: {state: proposed}

@@ -151,7 +151,7 @@ public final class DifferenceClassifier {
             values.values().forEach(list -> checkPatterns(id, "stepValues", list, problems));
         });
         m.serviceValues().values().forEach(list -> checkPatterns(id, "serviceValues", list, problems));
-        if (statusOnly(m)) {
+        if (acceptsStatus(m)) {
             java.util.stream.Stream.concat(m.serviceValues().keySet().stream(),
                             m.stepValues().values().stream().flatMap(v -> v.keySet().stream()))
                     .filter(path -> !STATUS_PIN_PATH.matcher(path).matches())
@@ -271,11 +271,12 @@ public final class DifferenceClassifier {
     }
 
     /**
-     * A STATUS-only rule that pins values also checks the service's body: each pinned field must be there and
-     * hold an allowed value, so a rule accepting 200 -> 422 does not accept every 422.
+     * A rule that accepts a status change and pins values also checks the service's body on that status change:
+     * each pinned field must be there and hold an allowed value, so a rule accepting 200 -> 422 does not accept
+     * every 422, and one accepting 500 -> 200 does not accept every 200.
      */
     private static boolean serviceBodyAllowed(IntentionalDifference.Match m, DifferenceContext ctx) {
-        if (!statusOnly(m) || (m.serviceValues().isEmpty() && m.stepValues().isEmpty())) {
+        if (!acceptsStatus(m) || (m.serviceValues().isEmpty() && m.stepValues().isEmpty())) {
             return true;
         }
         if (!bodyHolds(m.serviceValues(), ctx.serviceBody())) {
@@ -308,8 +309,8 @@ public final class DifferenceClassifier {
         return true;
     }
 
-    private static boolean statusOnly(IntentionalDifference.Match m) {
-        return m.kinds().equals(java.util.Set.of(DifferenceKind.STATUS));
+    private static boolean acceptsStatus(IntentionalDifference.Match m) {
+        return m.kinds().contains(DifferenceKind.STATUS);
     }
 
     private static boolean pinnedValuesAllow(Map<String, List<String>> pinned, Difference diff) {
