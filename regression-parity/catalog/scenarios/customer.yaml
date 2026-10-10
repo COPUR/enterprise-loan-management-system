@@ -106,6 +106,11 @@ scenarios:
         expectStatus: 201
       - {id: reserve, operation: customer.reserveCredit, actor: banker, body: {amount: 4000, currency: AED}, expectStatus: 200}
       - {id: release-more, operation: customer.releaseCredit, actor: banker, body: {amount: 5000, currency: AED}, expectStatus: 200}
+      # The rest names the reserve step's own reference (the services route sets CU-09-<step> only when the body has
+      # none): more than it holds, then all of it, then one more from the emptied reservation.
+      - {id: release-beyond-held, operation: customer.releaseCredit, actor: banker, body: {amount: 5000, currency: AED, reference: CU-09-reserve}, expectStatus: 200}
+      - {id: release-held, operation: customer.releaseCredit, actor: banker, body: {amount: 4000, currency: AED, reference: CU-09-reserve}, expectStatus: 200}
+      - {id: release-emptied, operation: customer.releaseCredit, actor: banker, body: {amount: 1, currency: AED, reference: CU-09-reserve}, expectStatus: 200}
 
   - id: CU-10
     title: Credit limit cannot drop below used credit

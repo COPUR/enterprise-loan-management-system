@@ -53,6 +53,7 @@ differences:
         "CU-07/reserve-rest": {"$.currency": ["\"AED\""]}
         "CU-09/reserve": {"$.currency": ["\"AED\""]}
         "CU-09/release-more": {"$.currency": ["\"AED\""]}
+        "CU-09/release-held": {"$.currency": ["\"AED\""]}
         "CU-10/reserve": {"$.currency": ["\"AED\""]}
 
   - id: INT-ERROR-400
@@ -574,7 +575,8 @@ differences:
       decision. The monolith blocked only on a score above 80, on amounts above 100000, or on its suspicious
       patterns, so it accepted 50000 < amount <= 100000 by day for a non-wire, non-round payment. The service is
       deliberately stricter: amounts above 50000 USD go to manual review rather than auto-approval (risk ADR 0001
-      decision 7). Black-box this is no difference: PM-16/review-band (60000.37 from lending's ACC-44444444 seed)
+      decision 7). This entry matches nothing, because black-box there is no difference. PM-16/review-band
+      (60000.37 from lending's ACC-44444444 seed)
       shows the monolith refusing every amount above 50000 anyway, in its compliance adapter's enhanced due
       diligence (ComplianceServiceAdapter.performEnhancedDueDiligence), so both sides refuse and the step is under
       INT-ERROR-422 (500 -> 422). This entry stays as the record of the risk decision and matches nothing.
@@ -589,7 +591,11 @@ differences:
       after a 4000 reserve; the services route sends each step's own reference (CU-09-reserve, then
       CU-09-release-more), so the release names a reference no reservation carries. The monolith has no
       references, clamped used credit at 0 and answered 200; the service answers 422 RESERVATION_NOT_FOUND
-      (customer a6ebe01: a reference matching no reservation is always refused), pinned on the body's code.
+      (customer a6ebe01: a reference matching no reservation is always refused), pinned on the body's code. The
+      later steps name the reserve's own reference: release-beyond-held asks 5000 of the 4000 it holds (422
+      RELEASE_EXCEEDS_RESERVATION, nothing released), release-held takes the 4000 (200 on both sides), and
+      release-emptied asks 1 more from the reservation now holding 0 (422 RESERVATION_NOT_FOUND, the CRC round-5
+      change; the monolith clamped at 0 and answered 200 each time).
     owner: "customer, risk and compliance squad (customer)"
     decision: "svc-cus-profile-kyc release by reference (customer #13 e8938f0, migration V10; unknown reference a6ebe01, head 4a8f468); CRC relay 2026-10-08 21:26Z"
     approval: {state: proposed}
@@ -598,10 +604,15 @@ differences:
       scenarios: ["CU-09"]
       steps:
         - "CU-09/release-more"
+        - "CU-09/release-beyond-held"
+        - "CU-09/release-emptied"
       kinds: ["STATUS"]
       monolithStatus: "200"
       serviceStatus: "422"
-      serviceValues: {"$.code": ['"RESERVATION_NOT_FOUND"']}
+      stepValues:
+        "CU-09/release-more": {"$.code": ['"RESERVATION_NOT_FOUND"']}
+        "CU-09/release-beyond-held": {"$.code": ['"RELEASE_EXCEEDS_RESERVATION"']}
+        "CU-09/release-emptied": {"$.code": ['"RESERVATION_NOT_FOUND"']}
 
   - id: INT-RISK-ATTESTED
     description: >-
