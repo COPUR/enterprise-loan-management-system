@@ -1905,7 +1905,7 @@ differences:
     description: >-
       A retry of an upload whose file is already Stopped is refused from local state with the one 403 "Consent
       not usable for this request" before the idempotent replay (the monolith replayed it, 202). The step
-      compares the status.
+      compares the status; the rule pins the service body's message, so any other 403 stays a regression.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST 'except a retry of a file already Stopped, which is 403 Consent not usable for this request from local state'; section 3 item 7 (5faa219)"
     approval: {state: proposed}
@@ -1917,6 +1917,7 @@ differences:
       kinds: ["STATUS"]
       monolithStatus: "202"
       serviceStatus: "403"
+      serviceValues: {"$.message": ['"Consent not usable for this request"']}
 
   - id: INT-BULK-FAPI-INTERACTION-ID-400
     description: >-

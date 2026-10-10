@@ -158,6 +158,15 @@ class ShippedCatalogTest {
                         "{\"code\":\"RELEASE_EXCEEDS_RESERVATION\"}"),
                 new Probe("CU-09", "release-more", "customer.releaseCredit",
                         new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.REGRESSION),
+                // LP-09-D09: a retry of a Stopped file gets the one fixed 403 body, and no other
+                new Probe("LP-09-D09", "retry-stopped-upload", "bulk.file.upload",
+                        new Difference("status", DifferenceKind.STATUS, "202", "403"), Verdict.INTENTIONAL,
+                        "{\"code\":\"FORBIDDEN\",\"message\":\"Consent not usable for this request\"}"),
+                new Probe("LP-09-D09", "retry-stopped-upload", "bulk.file.upload",
+                        new Difference("status", DifferenceKind.STATUS, "202", "403"), Verdict.REGRESSION,
+                        "{\"message\":\"File FP-1 is Stopped\"}"),
+                new Probe("LP-09-D09", "retry-stopped-upload", "bulk.file.upload",
+                        new Difference("status", DifferenceKind.STATUS, "202", "403"), Verdict.REGRESSION),
                 // PM-16: the monolith refuses above 50000 too (compliance due diligence), so only a refusal is accepted
                 new Probe("PM-16", "review-band", "payment.create",
                         new Difference("status", DifferenceKind.STATUS, "500", "422"), Verdict.INTENTIONAL),
@@ -198,8 +207,6 @@ class ShippedCatalogTest {
                         new Difference("status", DifferenceKind.STATUS, "500", "422"), Verdict.REGRESSION),
                 new Probe("LP-09-D14", "other-tpp-status", "bulk.file.status",
                         new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.INTENTIONAL),
-                new Probe("LP-09-D09", "retry-stopped-upload", "bulk.file.upload",
-                        new Difference("status", DifferenceKind.STATUS, "202", "403"), Verdict.INTENTIONAL),
                 // the expired-consent replay waits on lending storing the consent expiry (V14): no rule
                 new Probe("LP-09-D13", "retry-after-expiry", "bulk.file.upload",
                         new Difference("status", DifferenceKind.STATUS, "403", "202"), Verdict.REGRESSION),
