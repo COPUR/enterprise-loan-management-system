@@ -1950,3 +1950,72 @@ differences:
       kinds: ["STATUS"]
       monolithStatus: "500"
       serviceStatus: "400"
+
+  - id: INT-BULK-REPLAY-EXPIRED-CONSENT-UNIFORM-403
+    description: >-
+      A retry of an accepted upload after its consent expired is refused with the one uniform 403 body
+      "Consent not usable for this request" (ADR-025: one answer for every consent the caller may not use);
+      the monolith said "Consent expired". The status is 403 on both sides; the message is pinned.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration REGRESSION_MAPPING.md:50 (bulk 21bae65); ADR-025 item 5, governance ruling 7401e04"
+    approval: {state: proposed}
+    match:
+      scenarios: ["LP-09-D13"]
+      steps:
+        - "LP-09-D13/retry-after-expiry"
+      kinds: ["VALUE"]
+      paths: ["$.message"]
+      stepValues:
+        "LP-09-D13/retry-after-expiry":
+          "$.message": ["\"Consent not usable for this request\""]
+
+  - id: INT-AIS-UNIFORM-404
+    description: >-
+      An account id in the path that is unknown, another PSU's or outside the consent gets one 404 NOT_FOUND
+      "Account not found", so the answer does not reveal which accounts exist (ADR-025 item 5, path ids); the
+      monolith answered 403. Permission and scope gaps, header and query ids stay 403. Pinned on the body.
+    owner: "open finance squad (retail data)"
+    decision: "ADR-025 item 5 (governance ruling 7401e04, round-5 relay 2026-10-10); svc-of-personal-financial AccountInformationService ACCOUNT_NOT_FOUND (retail 449409e)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["OF-AIS-04", "OF-AIS-05"]
+      steps:
+        - "OF-AIS-04/account-not-in-consent"
+        - "OF-AIS-05/unknown-account"
+      kinds: ["STATUS"]
+      monolithStatus: "403"
+      serviceStatus: "404"
+      serviceValues: {"$.code": ['"NOT_FOUND"'], "$.message": ['"Account not found"']}
+
+  - id: INT-META-UNIFORM-404
+    description: >-
+      The same for banking metadata: an unknown, other-PSU or outside-consent path account id gets one 404
+      NOT_FOUND "Account not found" where the monolith answered 403. Pinned on the body.
+    owner: "open finance squad (banking metadata)"
+    decision: "ADR-025 item 5 (governance ruling 7401e04, round-5 relay 2026-10-10); svc-of-banking-metadata MetadataService ACCOUNT_NOT_FOUND (metadata 62eaaa5)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["OF-META-04", "OF-META-05"]
+      steps:
+        - "OF-META-04/account-not-in-consent"
+        - "OF-META-05/unknown-account"
+      kinds: ["STATUS"]
+      monolithStatus: "403"
+      serviceStatus: "404"
+      serviceValues: {"$.code": ['"NOT_FOUND"'], "$.message": ['"Account not found"']}
+
+  - id: INT-BFD-UNIFORM-404
+    description: >-
+      The same for corporate treasury data: an account id outside the consent gets one 404 NOT_FOUND "Account
+      not found" where the monolith answered 403. Pinned on the body.
+    owner: "open finance squad (corporate data)"
+    decision: "ADR-025 item 5 (governance ruling 7401e04, round-5 relay 2026-10-10); svc-of-business-financial CorporateTreasuryService ACCOUNT_NOT_FOUND (corporate 5f2e763)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["OF-BFD-05"]
+      steps:
+        - "OF-BFD-05/account-not-in-consent"
+      kinds: ["STATUS"]
+      monolithStatus: "403"
+      serviceStatus: "404"
+      serviceValues: {"$.code": ['"NOT_FOUND"'], "$.message": ['"Account not found"']}

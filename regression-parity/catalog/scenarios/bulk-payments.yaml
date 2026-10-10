@@ -70,7 +70,6 @@ scenarios:
         pauseMs: 35000
         headers: {x-idempotency-key: "${runId}-${scenarioId}-upload"}
         body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
-        compare: STATUS_ONLY
         expectStatus: 403
 
   # ---------------------------------------------------------------- behaviour both sides share
