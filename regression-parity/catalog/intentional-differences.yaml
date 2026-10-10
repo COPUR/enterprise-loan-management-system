@@ -1741,19 +1741,23 @@ differences:
   - id: INT-BULK-STOPPED-STATUS
     description: >-
       The consent is re-read before each processing batch; once the PSU revoked it the file is Stopped (the
-      monolith never re-checked and said Processing on the first poll).
+      monolith never re-checked and said Processing on the first poll). Since bulk f0be409 the status also
+      reports what a Stopped file stands by, AcceptedCount 0 and RejectedCount 25, like its report (the monolith
+      counted all 25 accepted).
     owner: "lending and payments squad (bulk orchestration)"
-    decision: "svc-pay-bulk-orchestration mapping section 3 item 4 'If it is no longer usable the file becomes Stopped'; section 2 GET Status values (97e3f24)"
+    decision: "svc-pay-bulk-orchestration mapping section 3 item 4 'If it is no longer usable the file becomes Stopped'; section 2 GET Status values (97e3f24); status counts of a Stopped file f0be409 (in 9f1cf7f)"
     approval: {state: proposed}
     match:
       scenarios: ["LP-09-D09"]
       steps:
         - "LP-09-D09/first-poll"
       kinds: ["VALUE"]
-      paths: ["$.Data.Status"]
+      paths: ["$.Data.Status", "$.Data.AcceptedCount", "$.Data.RejectedCount"]
       stepValues:
         "LP-09-D09/first-poll":
           "$.Data.Status": ["\"Stopped\""]
+          "$.Data.AcceptedCount": ["0"]
+          "$.Data.RejectedCount": ["25"]
 
   - id: INT-BULK-STOPPED-REPORT
     description: >-

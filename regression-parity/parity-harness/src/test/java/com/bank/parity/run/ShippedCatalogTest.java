@@ -158,6 +158,13 @@ class ShippedCatalogTest {
                         "{\"code\":\"RELEASE_EXCEEDS_RESERVATION\"}"),
                 new Probe("CU-09", "release-more", "customer.releaseCredit",
                         new Difference("status", DifferenceKind.STATUS, "200", "422"), Verdict.REGRESSION),
+                // LP-09-D09: a Stopped file's status counts nothing accepted (bulk f0be409), and only that
+                new Probe("LP-09-D09", "first-poll", "bulk.file.status",
+                        new Difference("$.Data.AcceptedCount", DifferenceKind.VALUE, "25", "0"), Verdict.INTENTIONAL),
+                new Probe("LP-09-D09", "first-poll", "bulk.file.status",
+                        new Difference("$.Data.RejectedCount", DifferenceKind.VALUE, "0", "25"), Verdict.INTENTIONAL),
+                new Probe("LP-09-D09", "first-poll", "bulk.file.status",
+                        new Difference("$.Data.AcceptedCount", DifferenceKind.VALUE, "25", "3"), Verdict.REGRESSION),
                 // LP-09-D09: a retry of a Stopped file gets the one fixed 403 body, and no other
                 new Probe("LP-09-D09", "retry-stopped-upload", "bulk.file.upload",
                         new Difference("status", DifferenceKind.STATUS, "202", "403"), Verdict.INTENTIONAL,
