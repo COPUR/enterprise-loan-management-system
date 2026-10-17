@@ -1,0 +1,15 @@
+# Test fixture: a context whose monolith side emits nothing at all (the open-finance oracle has no event
+# class for these capabilities), beside one whose oracle records
+compareIn: [loan, openfinance]
+monolithEmitsNone: [openfinance]
+events:
+  loanDisbursed:
+    monolith: {type: LoanDisbursedEvent, basis: registered}
+    service:  {type: Lending.Loan.Disbursed.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+  consentCreated:
+    monolith: none
+    service:  {type: OpenFinance.Consent.Created.v1}
+    key:      {service: $.aggregateId}
+    fields:
+      status: {service: $.data.status}

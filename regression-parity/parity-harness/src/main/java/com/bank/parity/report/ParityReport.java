@@ -196,7 +196,10 @@ public final class ParityReport {
         if (facets.stream().anyMatch(Coverage.Facet::compared)) {
             // "monolith emits none" names a row where no scenario saw a basis; beside a real basis it says nothing
             List<String> named = bases.stream().filter(b -> !b.equals(MONOLITH_EMITS_NONE)).toList();
-            return Coverage.Facet.compared(String.join(", ", named.isEmpty() ? bases : named));
+            // a basis another scenario qualified ("... (journal.post: services side only)") is said in the qualified form only
+            List<String> qualified = named.stream()
+                    .filter(b -> named.stream().noneMatch(o -> !o.equals(b) && o.startsWith(b + " ("))).toList();
+            return Coverage.Facet.compared(String.join(", ", qualified.isEmpty() ? bases : qualified));
         }
         List<String> why = facets.stream().map(Coverage.Facet::reason).filter(java.util.Objects::nonNull).distinct().toList();
         return Coverage.Facet.notApplicable(String.join("; ", why));

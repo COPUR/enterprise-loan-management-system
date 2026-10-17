@@ -1,0 +1,8 @@
+monolith:
+  readTables: [things]
+outboxes:
+  svc-demo:  {outbox: sc_demo.outbox_event,  seq: created_seq, fanOut: [svc-other]}
+  svc-other: {outbox: sc_other.outbox_event, seq: created_seq}
+  # a service with no outbox at all (read-side data, open data): declared so a run calling it compares its
+  # (empty) events instead of reporting "no outbox configured"
+  svc-quiet: none

@@ -1,0 +1,4 @@
+# Test fixture: a read-back that leaves out paths the answer carries but the store does not
+readBack:
+  thing.create: {read: thing.get, actor: banker, ignore: [$.Meta.Replay, $.echo.amount]}
+  thing.close:  {read: thing.get, actor: banker}

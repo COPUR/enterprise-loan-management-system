@@ -9,6 +9,7 @@ import com.bank.parity.compare.DifferenceKind;
 import com.bank.parity.scenario.Scenario;
 import com.bank.parity.scenario.ScenarioCatalog;
 import com.bank.parity.scenario.Step;
+import com.bank.parity.state.ReadBackTable;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -49,11 +50,14 @@ class ShippedCatalogTest {
                 rule.match().scenarios().stream().filter(id -> !scenarioIds.contains(id))
                         .forEach(id -> dangling.add(rule.id() + " scenario " + id));
             }
+            // SCENARIO/~end is the settled scenario-end window every played scenario reports (ScenarioRunner.END_STEP)
+            java.util.function.Predicate<String> unknown = id -> !stepIds.contains(id)
+                    && !(id.endsWith("/" + ScenarioRunner.END_STEP) && scenarioIds.contains(id.substring(0, id.indexOf('/'))));
             if (rule.match().steps() != null) {
-                rule.match().steps().stream().filter(id -> !stepIds.contains(id))
+                rule.match().steps().stream().filter(unknown)
                         .forEach(id -> dangling.add(rule.id() + " step " + id));
             }
-            rule.match().stepValues().keySet().stream().filter(id -> !stepIds.contains(id))
+            rule.match().stepValues().keySet().stream().filter(unknown)
                     .forEach(id -> dangling.add(rule.id() + " stepValues " + id));
         }
 
@@ -72,16 +76,53 @@ class ShippedCatalogTest {
         ParityRun.Catalog catalog = ParityRun.Catalog.load(CATALOG);
 
         assertThat(catalog.events()).as("events.yaml").isNotNull();
-        assertThat(catalog.events().compareIn()).containsExactlyInAnyOrder("loan", "customer", "payment", "risk", "compliance");
+        assertThat(catalog.events().compareIn()).containsExactlyInAnyOrder("loan", "customer", "payment", "risk", "compliance", "accounts",
+                "openfinance", "recurringmandates", "bulkpayments", "requesttopay");
+        // the open-finance oracle's capabilities have no event class: their service events are compared against nothing;
+        // accounts is not among them (the oracle records the AmanahFi Account's registered events, basis registered)
+        assertThat(catalog.events().monolithEmitsNoneIn()).containsExactlyInAnyOrder("openfinance", "recurringmandates", "bulkpayments", "requesttopay");
+        catalog.events().events().values().stream().filter(spec -> spec.name().startsWith("consent") || spec.name().startsWith("mandate")
+                || spec.name().startsWith("bulkFile") || spec.name().startsWith("payRequest") || spec.name().startsWith("payee"))
+                .forEach(spec -> assertThat(spec.monolith()).as(spec.name() + " has no monolith side").isNull());
+        assertThat(catalog.events().events()).containsKeys("consentCreated", "consentAuthorized", "consentRevoked", "consentExpired",
+                "payeeVerificationCompleted", "mandateCreated", "mandateRevoked", "mandatePaymentAccepted", "bulkFileAccepted",
+                "bulkFileRejected", "payRequestCreated", "payRequestAccepted", "payRequestRejected");
         assertThat(catalog.events().events()).containsKeys("loanCreated", "loanDisbursed", "loanPaymentMade", "creditReserved",
-                "creditReleased", "paymentCreated", "paymentCompleted", "riskAssessed", "complianceScreened");
+                "creditReleased", "paymentCreated", "paymentCompleted", "riskAssessed", "complianceScreened",
+                "accountOpened", "accountFrozen", "accountUnfrozen", "accountClosed", "accountDebited", "accountCredited");
         assertThat(catalog.events().events().get("riskAssessed").monolith()).as("the monolith emits no risk event").isNull();
         assertThat(catalog.events().events().get("complianceScreened").monolith()).isNull();
+        // AC-01: the AmanahFi Account aggregate registers plain event objects nobody in the monolith publishes (basis
+        // registered, recorded by the oracle's accounts adapter); it has no close transition, so Closed is service-only
+        for (String name : List.of("accountOpened", "accountFrozen", "accountUnfrozen", "accountDebited", "accountCredited")) {
+            assertThat(catalog.events().events().get(name).monolith().basis()).as(name).isEqualTo("registered");
+        }
+        assertThat(catalog.events().events().get("accountClosed").monolith()).as("the monolith has no close").isNull();
+        assertThat(catalog.events().events().get("accountCredited").service().type()).isEqualTo("CoreBanking.Account.Credited.v1");
+        assertThat(catalog.events().events().get("accountCredited").fields().get("amount").as()).isEqualTo("decimal");
 
         assertThat(catalog.stores()).as("stores.yaml").isNotNull();
         assertThat(catalog.stores().outboxes()).containsOnlyKeys("svc-ln-loan-lifecycle", "svc-cus-profile-kyc",
-                "svc-pay-initiation-settlement", "svc-rsk-decisioning", "svc-cmp-evidence");
+                "svc-pay-initiation-settlement", "svc-rsk-decisioning", "svc-cmp-evidence", "svc-acc-accounts-ledger", "svc-of-consent-authorization",
+                "svc-of-payee-verification", "svc-pay-recurring-mandates", "svc-pay-bulk-orchestration", "svc-pay-request-to-pay");
+        assertThat(catalog.stores().outbox("svc-pay-recurring-mandates").orElseThrow().table()).isEqualTo("sc_pay_recurring_mandates.mandate_outbox_event");
+        // the mandates and bulk services read the PSU's consent on the consent service, whose read can expire it
+        assertThat(catalog.stores().outbox("svc-pay-recurring-mandates").orElseThrow().fanOut()).containsExactly("svc-of-consent-authorization");
+        assertThat(catalog.stores().outbox("svc-pay-bulk-orchestration").orElseThrow().fanOut()).containsExactly("svc-of-consent-authorization");
+        // services with no outbox at all: declared, so their rows compare an empty window instead of lacking a source
+        assertThat(catalog.stores().withoutOutbox()).containsExactlyInAnyOrder("svc-of-atm-directory", "svc-of-open-products-catalog",
+                "svc-of-personal-financial-data", "svc-of-business-financial-data", "svc-of-banking-metadata");
+        // every service a scenario of a compared context calls is either an outbox or declared none, so a run of
+        // that context never reads an unknown side silently
+        ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream().filter(sc -> catalog.events().compares(sc.context()))
+                .flatMap(sc -> sc.steps().stream()).map(st -> catalog.serviceRoutes().route(st.operation()))
+                .filter(java.util.Optional::isPresent).map(r -> r.get().service()).distinct().forEach(id ->
+                        assertThat(catalog.stores().outbox(id).isPresent() || catalog.stores().declaresNone(id)).as(id + " in stores.yaml").isTrue());
         assertThat(catalog.stores().outbox("svc-ln-loan-lifecycle").orElseThrow().table()).isEqualTo("sc_ln_loan_lifecycle.outbox_event");
+        // the ledger's outbox (V2__create_outbox.sql): created_seq is the watermark; it calls no other service
+        assertThat(catalog.stores().outbox("svc-acc-accounts-ledger").orElseThrow().table()).isEqualTo("sc_acc_accounts_ledger.outbox_event");
+        assertThat(catalog.stores().outbox("svc-acc-accounts-ledger").orElseThrow().seq()).isEqualTo("created_seq");
+        assertThat(catalog.stores().outbox("svc-acc-accounts-ledger").orElseThrow().fanOut()).isEmpty();
         assertThat(catalog.stores().monolithReadTables()).contains("loans", "loan_installments", "customers");
         // review M2: the loan service reserves credit on the customer service; the payment service asks risk and
         // compliance (CustomerProfileHttpAdapter, RiskDecisioningHttpAdapter, ComplianceEvidenceHttpAdapter)
@@ -94,28 +135,58 @@ class ShippedCatalogTest {
         assertThat(catalog.readBack().all()).containsKeys("loan.create", "loan.approve", "loan.reject", "loan.disburse", "loan.pay",
                 "loan.cancel", "customer.create", "customer.updateCreditLimit", "customer.reserveCredit", "customer.releaseCredit",
                 "payment.create", "payment.confirm", "payment.fail", "payment.cancel", "payment.refund", "risk.assess",
-                "compliance.screen");
+                "compliance.screen", "account.open", "account.freeze", "account.unfreeze", "account.close", "journal.post",
+                "of.consent.create", "of.consent.authorize", "of.consent.revoke", "vrp.psu.authorize",
+                "vrp.psu.revoke", "bulk.psu.authorize", "bulk.psu.revoke", "vrp.mandate.create", "vrp.payment.create", "rtp.create");
         catalog.readBack().all().forEach((operation, rb) -> {
-            assertThat(catalog.monolithRoutes().route(rb.read())).as(operation + " read on the monolith").isPresent();
-            assertThat(catalog.serviceRoutes().route(rb.read())).as(operation + " read on the services").isPresent();
-            assertThat(catalog.actors().all()).as(operation + " read-back actor").containsKey(rb.actor());
+            if (rb.reads("monolith")) {
+                assertThat(catalog.monolithRoutes().route(rb.read())).as(operation + " read on the monolith").isPresent();
+            }
+            if (rb.reads("services")) {
+                assertThat(catalog.serviceRoutes().route(rb.read())).as(operation + " read on the services").isPresent();
+            }
+            rb.fixedActor().ifPresent(actor -> assertThat(catalog.actors().all()).as(operation + " read-back actor").containsKey(actor));
             assertThat(catalog.readBack().writes(operation)).as(operation + " is a write").isTrue();
         });
-        // review M1: every write the catalog routes either has a read-back or is listed here as "not compared" (the
-        // journal has no GET; the open-finance commands are played by a TPP actor whose identity a fixed read-back
-        // actor cannot express, so their stored state stays NOT_COMPARED until the catalog gains per-step actors)
+        // the TPP writes are read back as whoever wrote (${step.actor}); the PSU's first-party authorise and withdraw
+        // are read through the TPP path as the consent's TPP, and the one step whose consent belongs to TPP-002 says so
+        assertThat(catalog.readBack().forOperation("of.consent.create").orElseThrow().fixedActor()).isEmpty();
+        assertThat(catalog.readBack().forOperation("vrp.psu.authorize").orElseThrow().fixedActor()).contains("of_tpp_client");
+        // what the answer carries but the store does not: the journal's replay flag and the collection's response
+        // metadata on both sides; the echoed amount on the monolith only (the services' stored amount is compared)
+        assertThat(catalog.readBack().all().entrySet().stream().filter(e -> !e.getValue().ignoreOn("monolith").isEmpty() || !e.getValue().ignoreOn("services").isEmpty())
+                .map(e -> e.getKey() + "=" + e.getValue().ignoreOn("monolith") + "/" + e.getValue().ignoreOn("services")).toList())
+                .containsExactly("journal.post=[$.replay]/[$.replay]",
+                        "vrp.payment.create=[$.Meta.IdempotencyReplay, $.Data.InstructedAmount.Amount]/[$.Meta.IdempotencyReplay]");
+        List<Scenario> shipped = ScenarioCatalog.load(CATALOG.resolve("scenarios"));
+        List<String> readBackActors = shipped.stream().flatMap(sc -> sc.steps().stream().filter(st -> st.readBackActor() != null)
+                .map(st -> sc.id() + "/" + st.id() + "=" + st.readBackActor())).toList();
+        assertThat(readBackActors).containsExactly("LP-08-D02/psu-authorizes-other-tpp=of_tpp_other");
+        shipped.stream().flatMap(s -> s.steps().stream()).filter(st -> st.readBackActor() != null)
+                .forEach(st -> assertThat(catalog.actors().all()).containsKey(st.readBackActor()));
+        // review M1: every write the catalog routes either has a read-back or is listed here as "not compared", each
+        // for a reason state.yaml states: of.cop.confirm has no GET; the bulk uploads cannot be read back because the
+        // monolith's status GET advances the file on every poll; vrp.mandate.revoke answers 204 with no body; rtp.accept
+        // and rtp.reject because the monolith's cached status read contradicts its own decision
         List<String> writesWithoutReadBack = catalog.serviceRoutes().all().keySet().stream()
                 .filter(catalog.readBack()::writes).filter(op -> catalog.readBack().forOperation(op).isEmpty()).sorted().toList();
-        // account.open has none either: the clearing counterparty the scenarios open (accountType INTERNAL) is not a
-        // monolith account, so the oracle's account.get answers 500 for it (AmanahFiAccountStore.require), and the
-        // read-back table cannot read back one open and not the other
         assertThat(writesWithoutReadBack).containsExactly(
-                "account.open", "bulk.file.upload", "bulk.file.upload.bearer", "bulk.file.upload.consent-as-sent", "bulk.file.upload.expired-consent",
-                "bulk.file.upload.read-only-consent", "bulk.psu.authorize", "bulk.psu.revoke", "journal.post",
-                "of.consent.authorize", "of.consent.create", "of.consent.create.bearer", "of.consent.revoke", "of.cop.confirm",
-                "rtp.accept", "rtp.create", "rtp.reject", "vrp.mandate.create", "vrp.mandate.create.bearer", "vrp.mandate.revoke",
-                "vrp.payment.create", "vrp.psu.authorize", "vrp.psu.revoke");
-        assertThat(catalog.readBack().all()).containsKeys("account.freeze", "account.unfreeze", "account.close").doesNotContainKey("account.open");
+                "bulk.file.upload", "bulk.file.upload.bearer", "bulk.file.upload.consent-as-sent", "bulk.file.upload.expired-consent",
+                "bulk.file.upload.read-only-consent", "of.cop.confirm", "rtp.accept", "rtp.reject", "vrp.mandate.revoke");
+        // AC-01: account writes are read back on both sides (the oracle reads the clearing counterparty it registered
+        // back too); the journal entry's GET exists on the ledger only (the monolith has no journal), so journal.post is
+        // read back on the services side only, replay (a fact about the call, not the entry) left out
+        ReadBackTable.ReadBack journal = catalog.readBack().forOperation("journal.post").orElseThrow();
+        assertThat(journal.read()).isEqualTo("journal.get");
+        assertThat(journal.sides()).containsExactly("services");
+        assertThat(journal.key()).containsEntry("journalEntryId", "$.journalEntryId");
+        assertThat(journal.ignore()).containsExactly("$.replay");
+        assertThat(catalog.monolithRoutes().route("journal.get")).as("the monolith has no journal to read").isEmpty();
+        for (String op : List.of("account.open", "account.freeze", "account.unfreeze", "account.close")) {
+            ReadBackTable.ReadBack rb = catalog.readBack().forOperation(op).orElseThrow();
+            assertThat(rb.read()).as(op).isEqualTo("account.get");
+            assertThat(rb.bothSides()).as(op).isTrue();
+        }
 
         List<Scenario> migrated = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream().filter(Scenario::isMigrated).toList();
         assertThat(migrated).extracting(Scenario::id).containsExactlyInAnyOrder("LN-M01", "CU-M01");
@@ -141,7 +212,9 @@ class ShippedCatalogTest {
                 .containsEntry("$.disbursementDate", "INT-LP02-DATES").containsEntry("$.maturityDate", "INT-LP02-DATES")
                 .containsEntry("$.currency", "INT-LP02-CURRENCY");
         assertThat(catalog.classifier().rule("INT-LP02-DATES").owner()).isEqualTo("lending squad");
-        assertThat(catalog.classifier().rule("INT-LP02-DATES").approval().state()).isEqualTo(IntentionalDifference.Approval.State.PROPOSED);
+        // owner's round-11 answer 2026-10-17 19:14Z: the dates rule is approved; the currency rule waits on the legacy currency
+        assertThat(catalog.classifier().rule("INT-LP02-DATES").approval().state()).isEqualTo(IntentionalDifference.Approval.State.APPROVED);
+        assertThat(catalog.classifier().rule("INT-LP02-CURRENCY").approval().state()).isEqualTo(IntentionalDifference.Approval.State.PROPOSED);
         assertThat(CATALOG.resolve("migrated/seed/monolith-data.sql")).isRegularFile();
         // the credit position is a service-only read: the legacy rows answer it through the projection
         assertThat(catalog.serviceRoutes().route("customer.credit")).isPresent();
@@ -163,6 +236,151 @@ class ShippedCatalogTest {
                 .isEqualTo(Verdict.ADDITIVE);
     }
 
+    /**
+     * Review round 12, B1: a count-pinned ADDED_IN_SERVICE event rule accepts one event where the monolith may emit
+     * none, so the step it covers must also expect that event from the services side ({@code expectServiceEvents}
+     * with the pinned count), or a service that writes nothing would pass; a rule cannot exist without the
+     * expectation, and an expectation names only events the mapping knows. A rule whose event lands in whichever
+     * window its tick falls (the bulk processor's Rejected) ties to the scenario's own expectation instead.
+     */
+    @Test
+    void everyCountPinnedServiceEventRuleStepExpectsThatEventFromTheServicesSide() {
+        ParityRun.Catalog catalog = ParityRun.Catalog.load(CATALOG);
+        Map<String, Scenario> scenarios = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream()
+                .collect(Collectors.toMap(Scenario::id, Function.identity()));
+        java.util.regex.Pattern count = java.util.regex.Pattern.compile("\\$events\\.([A-Za-z]+)");
+        List<String> problems = new ArrayList<>();
+        int tied = 0;
+        for (IntentionalDifference rule : catalog.classifier().rules()) {
+            IntentionalDifference.Match m = rule.match();
+            if (m == null || !m.kinds().contains(DifferenceKind.ADDED_IN_SERVICE)) {
+                continue;
+            }
+            List<String> names = m.paths().stream().map(count::matcher).filter(java.util.regex.Matcher::matches).map(x -> x.group(1)).toList();
+            if (names.isEmpty()) {
+                continue;
+            }
+            java.util.Set<String> keys = new java.util.LinkedHashSet<>(m.steps());
+            keys.addAll(m.stepValues().keySet());
+            if (keys.isEmpty()) {
+                problems.add(rule.id() + ": a count-pinned event rule must name its steps (steps or stepValues)");
+                continue;
+            }
+            for (String key : keys) {
+                String scenarioId = key.substring(0, key.indexOf('/'));
+                String stepId = key.substring(key.indexOf('/') + 1);
+                Scenario scenario = scenarios.get(scenarioId);
+                if (scenario == null) {
+                    problems.add(rule.id() + ": " + key + " names no shipped scenario");
+                    continue;
+                }
+                Step step = scenario.steps().stream().filter(st -> st.id().equals(stepId)).findFirst().orElse(null);
+                for (String name : names) {
+                    String path = "$events." + name;
+                    List<String> pins = m.stepValues().getOrDefault(key, Map.of()).getOrDefault(path, m.serviceValues().get(path));
+                    if (pins == null) {
+                        continue; // this step's entry pins another of the rule's events
+                    }
+                    if (pins.size() != 1) {
+                        problems.add(rule.id() + ": " + key + " pins " + path + " to more than one count " + pins);
+                        continue;
+                    }
+                    Integer expected = Integer.valueOf(pins.getFirst());
+                    if (scenario.expectServiceEvents().containsKey(name)) {
+                        if (stepId.equals(ScenarioRunner.END_STEP) || step != null) {
+                            tied++;
+                            continue; // the scenario expects the event over all its windows; the rule says in which
+                        }
+                    }
+                    if (step == null) {
+                        problems.add(rule.id() + ": " + key + " names no step of " + scenarioId);
+                    } else if (!expected.equals(step.expectServiceEvents().get(name))) {
+                        problems.add(rule.id() + ": " + key + " accepts " + expected + " " + name + " but the step expects "
+                                + step.expectServiceEvents().get(name));
+                    } else {
+                        tied++;
+                    }
+                }
+            }
+        }
+        assertThat(problems).isEmpty();
+        assertThat(tied).isGreaterThan(200);
+        // every expectation names an event the mapping knows, in a context the mapping compares
+        for (Scenario sc : scenarios.values()) {
+            java.util.Set<String> expected = new java.util.LinkedHashSet<>(sc.expectServiceEvents().keySet());
+            sc.steps().forEach(st -> expected.addAll(st.expectServiceEvents().keySet()));
+            if (!expected.isEmpty()) {
+                assertThat(catalog.events().compares(sc.context())).as(sc.id() + " context compared").isTrue();
+                assertThat(catalog.events().events().keySet()).as(sc.id() + " expects").containsAll(expected);
+            }
+        }
+        // the two timing-dependent events: one Rejected per file over the scenario, one Expired on D13's read
+        assertThat(scenarios.get("LP-09-D08").expectServiceEvents()).containsExactly(Map.entry("bulkFileRejected", 1));
+        assertThat(scenarios.get("LP-09-D09").expectServiceEvents()).containsExactly(Map.entry("bulkFileRejected", 1));
+        assertThat(catalog.classifier().rule("INT-EV-BULK-FILE-REJECTED").match().steps()).contains("LP-09-D08/~end", "LP-09-D09/~end");
+        assertThat(scenarios.get("LP-09-D13").steps().stream().filter(st -> st.id().equals("read-expired")).findFirst().orElseThrow()
+                .expectServiceEvents()).containsExactly(Map.entry("consentExpired", 1));
+    }
+
+    /**
+     * Round-12 re-check, RM1: a rule accepts a service-only event's key and field leaves only where it pins them, so
+     * every rule accepting an ADDED_IN_SERVICE event count pins {@code $events.<name>[*].key} (in serviceValues or
+     * in each stepValues entry that pins the count) to the scenario's captured id, a fixed id or a shape; an approved
+     * rule records the narrowing in its description, with its approval unchanged.
+     */
+    @Test
+    void everyServiceOnlyEventRulePinsTheEventsKey() {
+        ParityRun.Catalog catalog = ParityRun.Catalog.load(CATALOG);
+        java.util.regex.Pattern count = java.util.regex.Pattern.compile("\\$events\\.([A-Za-z]+)");
+        List<String> problems = new ArrayList<>();
+        int pinned = 0;
+        for (IntentionalDifference rule : catalog.classifier().rules()) {
+            IntentionalDifference.Match m = rule.match();
+            if (m == null || !m.kinds().contains(DifferenceKind.ADDED_IN_SERVICE)) {
+                continue;
+            }
+            List<String> names = m.paths().stream().map(count::matcher).filter(java.util.regex.Matcher::matches).map(x -> x.group(1)).toList();
+            if (names.isEmpty()) {
+                continue;
+            }
+            for (String name : names) {
+                String path = "$events." + name;
+                String key = path + "[*].key";
+                if (!m.paths().contains(key)) {
+                    problems.add(rule.id() + ": paths do not list " + key);
+                }
+                if (m.stepValues().isEmpty()) {
+                    if (m.serviceValues().containsKey(path) && !m.serviceValues().containsKey(key)) {
+                        problems.add(rule.id() + ": serviceValues pin " + path + " but not " + key);
+                    }
+                } else {
+                    // under stepValues a step accepts the count its entry (or serviceValues) pins: that step must pin the key too
+                    for (Map.Entry<String, Map<String, List<String>>> step : m.stepValues().entrySet()) {
+                        boolean countHere = step.getValue().containsKey(path) || m.serviceValues().containsKey(path);
+                        if (countHere && !step.getValue().containsKey(key) && !m.serviceValues().containsKey(key)) {
+                            problems.add(rule.id() + ": " + step.getKey() + " accepts " + path + " but pins no " + key);
+                        }
+                    }
+                }
+                List<String> pins = new ArrayList<>(m.serviceValues().getOrDefault(key, List.of()));
+                m.stepValues().values().forEach(v -> pins.addAll(v.getOrDefault(key, List.of())));
+                if (pins.isEmpty()) {
+                    problems.add(rule.id() + ": " + key + " is not pinned");
+                } else {
+                    pinned++;
+                }
+            }
+            if (rule.approved()) {
+                assertThat(rule.description()).as(rule.id())
+                        .containsIgnoringCase("narrowed on 2026-10-17 after review: key and fields pinned; no widening");
+                assertThat(rule.approval().approvedBy()).as(rule.id()).isEqualTo("COPUR");
+                assertThat(rule.approval().approvedOn()).as(rule.id()).isEqualTo("2026-10-17");
+            }
+        }
+        assertThat(problems).isEmpty();
+        assertThat(pinned).isGreaterThanOrEqualTo(20);
+    }
+
     /** Differences an earlier, wider registry accepted; each must stay a regression under the shipped rules. */
     @Test
     void theShippedRegistryKeepsKnownRegressionsAndAcceptsOnlyPinnedAnswers() {
@@ -175,7 +393,27 @@ class ShippedCatalogTest {
                 this(scenario, step, operation, diff, expected, null);
             }
         }
+        // consent 942336d (open-finance decision 4): fullBalancesGranted, false, on exactly the OF-01 answers the
+        // 2026-10-17 run showed it on (INT-OF-CONSENT-FULL-BALANCES-GRANT-FLAG, proposed); true is another grant path
+        Difference flagFalse = new Difference("$.fullBalancesGranted", DifferenceKind.ADDED_IN_SERVICE, null, "false");
+        Difference flagTrue = new Difference("$.fullBalancesGranted", DifferenceKind.ADDED_IN_SERVICE, null, "true");
         List<Probe> probes = List.of(
+                new Probe("OF-CON-01", "create", "of.consent.create", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-01", "get-pending", "of.consent.get", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-01", "get-authorized", "of.consent.get", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-02", "create", "of.consent.create", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-02", "revoke", "of.consent.revoke", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-03", "create", "of.consent.create", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-03", "list", "of.consent.list",
+                        new Difference("$[0].fullBalancesGranted", DifferenceKind.ADDED_IN_SERVICE, null, "false"), Verdict.INTENTIONAL),
+                new Probe("OF-CON-05", "create", "of.consent.create", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-08", "create", "of.consent.create", flagFalse, Verdict.INTENTIONAL),
+                new Probe("OF-CON-01", "create", "of.consent.create", flagTrue, Verdict.ADDITIVE),
+                new Probe("OF-CON-01", "authorize", "of.consent.authorize", flagFalse, Verdict.ADDITIVE),
+                new Probe("OF-CON-08", "other-tpp-reads", "of.consent.get", flagFalse, Verdict.ADDITIVE),
+                new Probe("OF-CON-03", "list", "of.consent.list",
+                        new Difference("$[1].fullBalancesGranted", DifferenceKind.ADDED_IN_SERVICE, null, "false"), Verdict.ADDITIVE),
+                new Probe("OF-CON-04", "create", "of.consent.create", flagFalse, Verdict.ADDITIVE),
                 new Probe("PM-07", "at-threshold", "payment.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "500"), Verdict.REGRESSION),
                 new Probe("LN-08", "approve-again", "loan.approve",
@@ -210,8 +448,15 @@ class ShippedCatalogTest {
                         new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "32073.3"), Verdict.REGRESSION),
                 new Probe("LN-01", "create", "loan.create",
                         new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "10691.13"), Verdict.REGRESSION),
+                // owner's decision 2026-10-17 19:14Z: the schedule-balance rules are rejected, so the service's
+                // amortised balance is a regression against the monolith's principal-only balance, and so are LN-11's
+                // DISBURSED status after a principal payoff and the payment it then accepts (monolith 500)
                 new Probe("LN-01", "create", "loan.create",
-                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "10691.12"), Verdict.INTENTIONAL),
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10000", "10691.12"), Verdict.REGRESSION),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$.status", DifferenceKind.VALUE, "\"FULLY_PAID\"", "\"DISBURSED\""), Verdict.REGRESSION),
+                new Probe("LN-11", "pay-after-payoff", "loan.pay",
+                        new Difference("status", DifferenceKind.STATUS, "500", "200"), Verdict.REGRESSION),
                 new Probe("OF-ATM-01", "all", "of.atm.list",
                         new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
                                 "\"http://evil.example/x\""), Verdict.REGRESSION),
@@ -416,25 +661,25 @@ class ShippedCatalogTest {
                 new Probe("OF-BFD-05", "unknown-account", "of.bfd.balances",
                         new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.REGRESSION,
                         "{\"code\":\"NOT_FOUND\",\"message\":\"Account ACC-M-999 not found\"}"),
-                // live core run 2026-10-17 (LP-01): the schedule balance shows in loanPaymentMade too, pinned to the
-                // same figures as the response (INT-LOAN-SCHEDULE-BALANCE), and LN-11's payoff leaves scheduled interest
-                // due, so the service emits no loanFullyPaid there (INT-LOAN-PRINCIPAL-PAYOFF); nowhere else
+                // live core run 2026-10-17 (LP-01) saw the schedule balance in loanPaymentMade too and no loanFullyPaid
+                // on LN-11's payoff; the owner rejected the schedule-balance rules on 2026-10-17 19:14Z, so the event
+                // figures are regressions like the response (the service must keep the principal-only balance)
                 new Probe("LN-10", "pay", "loan.pay",
-                        new Difference("$events.loanPaymentMade[0].previousBalance", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.INTENTIONAL),
+                        new Difference("$events.loanPaymentMade[0].previousBalance", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.REGRESSION),
                 new Probe("LN-10", "pay", "loan.pay",
-                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"9554.54\"", "\"10245.66\""), Verdict.INTENTIONAL),
+                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"9554.54\"", "\"10245.66\""), Verdict.REGRESSION),
                 new Probe("LN-10", "pay", "loan.pay",
                         new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"9554.54\"", "\"10245.67\""), Verdict.REGRESSION),
                 new Probe("LN-11", "payoff", "loan.pay",
-                        new Difference("$events.loanPaymentMade[0].previousBalance", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.INTENTIONAL),
+                        new Difference("$events.loanPaymentMade[0].previousBalance", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.REGRESSION),
                 new Probe("LN-11", "payoff", "loan.pay",
-                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"0.00\"", "\"691.12\""), Verdict.INTENTIONAL),
+                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"0.00\"", "\"691.12\""), Verdict.REGRESSION),
                 new Probe("LN-11", "payoff", "loan.pay",
                         new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"0.00\"", "\"691.13\""), Verdict.REGRESSION),
                 new Probe("LN-11", "payoff", "loan.pay",
                         new Difference("$events.loanPaymentMade[0].paymentAmount", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.REGRESSION),
                 new Probe("LN-11", "payoff", "loan.pay",
-                        new Difference("$events.loanFullyPaid", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                        new Difference("$events.loanFullyPaid", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
                 new Probe("LN-10", "pay", "loan.pay",
                         new Difference("$events.loanFullyPaid", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
                 new Probe("LN-11", "payoff", "loan.pay",
@@ -502,8 +747,10 @@ class ShippedCatalogTest {
                         new Difference("$events.creditReserved", DifferenceKind.ADDED_IN_SERVICE, null, "2"), Verdict.ADDITIVE),
                 new Probe("CU-13", "service-reserves", "customer.reserveCredit",
                         new Difference("$events.creditReleased", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                // no rule accepts the payment after a principal payoff any more (owner's decision 2026-10-17 19:14Z): the
+                // step fails on its status (500 -> 200, probed above); the event it adds is unaccepted, so ADDITIVE
                 new Probe("LN-11", "pay-after-payoff", "loan.pay",
-                        new Difference("$events.loanPaymentMade", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                        new Difference("$events.loanPaymentMade", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
                 new Probe("LN-11", "pay-after-payoff", "loan.pay",
                         new Difference("$events.loanPaymentMade", DifferenceKind.ADDED_IN_SERVICE, null, "2"), Verdict.ADDITIVE),
                 new Probe("LN-11", "payoff", "loan.pay",
@@ -523,6 +770,44 @@ class ShippedCatalogTest {
             }
         }
         assertThat(wrong).isEmpty();
+    }
+
+    /**
+     * The repository owner's round-11 answer ("tüm önerileri kabul", 2026-10-17 19:14Z): thirteen rules are approved
+     * by COPUR on 2026-10-17, the five loan schedule-balance rules are rejected and gone (the loan service keeps the
+     * monolith's principal-only balance), and the rules the answer did not reach keep their state.
+     */
+    @Test
+    void theShippedRegistryCarriesTheOwnersRoundElevenDecision() {
+        DifferenceClassifier classifier = ParityRun.Catalog.load(CATALOG).classifier();
+        List<String> approvedInRoundEleven = List.of(
+                "INT-EV-LOAN-DISBURSE-GUARD-CREATED", "INT-LP02-STATUS", "INT-LP02-RATE-BASIS", "INT-LP02-ANNUAL-RATE",
+                "INT-LP02-DATES", "INT-EV-LOAN-CUSTOMER-RESERVATION", "INT-EV-SERVICE-CREDIT-CALLS",
+                "INT-EV-CUS-CREDIT-REPLAY-SILENT", "INT-EV-CUS-CREDIT-REPLAY-SILENT-RESERVE", "INT-EV-RISK-ASSESSED",
+                "INT-EV-CMP-SCREENED", "INT-CR02-STEP3A", "INT-OF-CONSENT-UNKNOWN-UNIFORM-404-BODY");
+        assertThat(approvedInRoundEleven).hasSize(13);
+        for (String id : approvedInRoundEleven) {
+            IntentionalDifference rule = classifier.rule(id);
+            assertThat(rule).as(id).isNotNull();
+            assertThat(rule.approval().state()).as(id).isEqualTo(IntentionalDifference.Approval.State.APPROVED);
+            assertThat(rule.approval().approvedBy()).as(id).isEqualTo("COPUR");
+            assertThat(rule.approval().approvedOn()).as(id).isEqualTo("2026-10-17");
+            assertThat(rule.expires()).as(id + " carries no expiry once approved").isNull();
+        }
+        List<String> rejected = List.of("INT-LOAN-SCHEDULE-BALANCE", "INT-LOAN-PRINCIPAL-PAYOFF",
+                "INT-EV-LOAN-SCHEDULE-BALANCE", "INT-EV-LOAN-PRINCIPAL-PAYOFF", "INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT");
+        for (String id : rejected) {
+            assertThat(classifier.rule(id)).as(id + " was rejected and removed").isNull();
+        }
+        // untouched by the answer: the explicit-grant decision stays pending, the currency rules stay proposed
+        IntentionalDifference entitlement = classifier.rule("INT-OF-BFD-ENTITLEMENT-FROM-SCOPES");
+        assertThat(entitlement.approval().state()).isEqualTo(IntentionalDifference.Approval.State.PENDING_DECISION);
+        assertThat(entitlement.expires()).isEqualTo("2026-11-08");
+        for (String id : List.of("INT-LP02-CURRENCY", "INT-CURRENCY", "INT-CR02-KYC-MIGRATED")) {
+            assertThat(classifier.rule(id).approval().state()).as(id).isEqualTo(IntentionalDifference.Approval.State.PROPOSED);
+        }
+        assertThat(classifier.rules().stream().filter(r -> r.approval().state() == IntentionalDifference.Approval.State.PENDING_DECISION))
+                .extracting(IntentionalDifference::id).containsExactly("INT-OF-BFD-ENTITLEMENT-FROM-SCOPES");
     }
 
     /**

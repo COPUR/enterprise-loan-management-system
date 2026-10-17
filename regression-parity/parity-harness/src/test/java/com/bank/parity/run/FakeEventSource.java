@@ -12,7 +12,8 @@ import java.util.Optional;
 
 /**
  * Scripted recorder: tests append events as the fake targets play steps. {@code arriveLate(n)} hides the last n
- * events from the first read after each watermark and reveals one more per read, so the settle loop is exercised.
+ * events from the first read after the watermark (taken once, before the first step: later windows start where the
+ * previous settled read ended) and reveals one more per read, so the settle loop is exercised.
  */
 final class FakeEventSource implements EventSource {
 
@@ -46,14 +47,23 @@ final class FakeEventSource implements EventSource {
         return this;
     }
 
+    /** Like the real sources, a recorder that is off has no watermark to give: asking is a programming error. */
+    private void mustBeAvailable() {
+        if (unavailable != null) {
+            throw new IllegalStateException("fake " + name + ": " + unavailable);
+        }
+    }
+
     @Override
     public Watermark watermark() {
+        mustBeAvailable();
         hidden = late;
         return new Watermark(Map.of(name, (long) events.size()));
     }
 
     @Override
     public List<RecordedEvent> since(Watermark mark) {
+        mustBeAvailable();
         reads++;
         int from = mark.positions().get(name).intValue();
         int to = Math.max(from, events.size() - hidden);

@@ -1,0 +1,10 @@
+differences:
+  - id: INT-EXPECTED
+    description: a rule that would accept a service event count the scenario said must differ
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [RK-01]
+      kinds: [SERVICE_EVENT_EXPECTED]
+      paths: ["$events.riskAssessed"]

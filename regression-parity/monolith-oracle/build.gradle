@@ -35,6 +35,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
     testImplementation project(':regression-parity:parity-harness')
+    testImplementation testFixtures(project(':regression-parity:parity-harness')) // SelfParity
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
 
     // AmanahFi accounts (row AC-01, com.bank.parity.oracle.accounts): the monolith's Account aggregate and Money are

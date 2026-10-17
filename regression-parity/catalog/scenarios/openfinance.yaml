@@ -1,7 +1,7 @@
 # Open finance: the seven open-finance-context capabilities (monolith side: regression-parity/open-finance-oracle,
 # base URL key monolith-of) against svc-of-*. One scenario group per alignment row (OF-01..OF-07, see
 # ea/docs/alignment/monolith-to-repo-alignment.csv); each row covers happy path, validation, authz/consent and
-# not-found. Inventory: /tmp/claude-0/inventory/open-finance-scenarios.md.
+# not-found.
 #
 # Oracle facts used below (in-memory seeds of the monolith, all observed with the oracle):
 # - ATMs ATM-001..003, products PRD-PCA-001/002, PRD-SME-001/002, PRD-RET-001.
@@ -328,17 +328,17 @@ scenarios:
     alignmentRow: OF-04
     tags: [happy-path]
     steps:
-      - {id: match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Trading LLC}}, expectStatus: 200}
-      - {id: close-match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Tradng LLC}}, expectStatus: 200}
-      - {id: no-match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Someone Else Entirely}}, expectStatus: 200}
-      - {id: closed, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: DE89370400440532013000, Name: Closed Legacy Account}}, expectStatus: 200}
+      - {id: match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Trading LLC}}, expectStatus: 200, expectServiceEvents: {payeeVerificationCompleted: 1}}
+      - {id: close-match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Tradng LLC}}, expectStatus: 200, expectServiceEvents: {payeeVerificationCompleted: 1}}
+      - {id: no-match, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Someone Else Entirely}}, expectStatus: 200, expectServiceEvents: {payeeVerificationCompleted: 1}}
+      - {id: closed, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: DE89370400440532013000, Name: Closed Legacy Account}}, expectStatus: 200, expectServiceEvents: {payeeVerificationCompleted: 1}}
 
   - id: OF-COP-02
     title: Unknown but valid IBAN
     alignmentRow: OF-04
     tags: [not-found, cop-unknown-account]
     steps:
-      - {id: unknown, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB33BUKB20201555555555, Name: Nobody}}, expectStatus: 200}
+      - {id: unknown, operation: of.cop.confirm, actor: of_tpp_client, body: {Data: {SchemeName: IBAN, Identification: GB33BUKB20201555555555, Name: Nobody}}, expectStatus: 200, expectServiceEvents: {payeeVerificationCompleted: 1}}
 
   - id: OF-COP-03
     title: Invalid requests
@@ -360,7 +360,7 @@ scenarios:
     alignmentRow: OF-04
     tags: [validation, cop-idempotency]
     steps:
-      - {id: first, operation: of.cop.confirm, actor: of_tpp_client, headers: {X-FAPI-Interaction-ID: "${runId}-OF-COP-05-shared"}, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Trading LLC}}, expectStatus: 200}
+      - {id: first, operation: of.cop.confirm, actor: of_tpp_client, headers: {X-FAPI-Interaction-ID: "${runId}-OF-COP-05-shared"}, body: {Data: {SchemeName: IBAN, Identification: GB82WEST12345698765432, Name: Al Tareq Trading LLC}}, expectStatus: 200, expectServiceEvents: {payeeVerificationCompleted: 1}}
       - {id: same-id-other-account, operation: of.cop.confirm, actor: of_tpp_client, headers: {X-FAPI-Interaction-ID: "${runId}-OF-COP-05-shared"}, body: {Data: {SchemeName: IBAN, Identification: DE89370400440532013000, Name: Closed Legacy Account}}, compare: STATUS_ONLY, expectStatus: 200}
 
   # ---------------------------------------------------------------- OF-01 consent and authorization
@@ -375,6 +375,7 @@ scenarios:
         body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts, ReadBalances, ReadTransactions], purpose: parity account access, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
+        expectServiceEvents: {consentCreated: 1}
       - {id: get-pending, operation: of.consent.get, actor: of_tpp_psu, expectStatus: 200}
       - {id: authorize, operation: of.consent.authorize, actor: of_tpp_psu, expectStatus: 200}
       - {id: get-authorized, operation: of.consent.get, actor: of_tpp_psu, expectStatus: 200}
@@ -390,7 +391,8 @@ scenarios:
         body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity revoke, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
-      - {id: revoke, operation: of.consent.revoke, actor: of_tpp_psu, body: {reason: customer request}, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: revoke, operation: of.consent.revoke, actor: of_tpp_psu, body: {reason: customer request}, expectStatus: 200, expectServiceEvents: {consentRevoked: 1}}
       - {id: authorize-revoked, operation: of.consent.authorize, actor: of_tpp_psu, compare: STATUS_ONLY, expectStatus: 409}
 
   - id: OF-CON-03
@@ -406,6 +408,7 @@ scenarios:
         body: {customerId: PSU-PARITY-LIST, participantId: TPP-001, scopes: [ReadBalances, ReadAccounts], purpose: parity listing, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
+        expectServiceEvents: {consentCreated: 1}
       - {id: list, operation: of.consent.list, actor: of_tpp_list_psu, query: {customerId: PSU-PARITY-LIST}, expectStatus: 200}
 
   - id: OF-CON-04
@@ -429,6 +432,7 @@ scenarios:
         body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity blank reason, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
+        expectServiceEvents: {consentCreated: 1}
       - {id: blank-reason, operation: of.consent.revoke, actor: of_tpp_psu, body: {reason: ""}, compare: STATUS_ONLY, expectStatus: 500}
 
   - id: OF-CON-06
@@ -458,6 +462,7 @@ scenarios:
         body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity ownership, expiresAt: "${consentExpiry}"}
         capture: {consentId: $.consentId}
         expectStatus: 201
+        expectServiceEvents: {consentCreated: 1}
       - {id: other-tpp-reads, operation: of.consent.get, actor: of_tpp_other, compare: STATUS_ONLY, expectStatus: 200}
 
   - id: OF-CON-09

@@ -51,6 +51,7 @@ dependencies {
     // Plain JUnit + the harness's LocalJwtIssuer, as in monolith-oracle (no spring-test: the root build pins
     // JUnit 5.10 for every module but open-finance-infrastructure, and Spring Framework 7's test stack wants 6)
     testImplementation project(':regression-parity:parity-harness')
+    testImplementation testFixtures(project(':regression-parity:parity-harness')) // SelfParity
     testImplementation libs.junit.jupiter
     testImplementation libs.assertj.core
 }

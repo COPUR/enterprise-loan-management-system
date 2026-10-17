@@ -115,8 +115,12 @@ public final class ParityRun {
         return catalog.readBack() == null ? runner : runner.withReadBack(catalog.readBack());
     }
 
-    /** For an oracle's self-parity run only: {@code sameAs} holds the services to one answer, not the monolith. */
-    public ParityRun selfParity() {
+    /**
+     * For an oracle's self-parity run only: {@code sameAs} holds the services to one answer, not the monolith, and
+     * the services-side expectations and read-back ignores are off. Package-private: the oracle test modules reach
+     * it through the test fixture {@code SelfParity}; the CLI cannot produce such a report (round-12 re-check, r5).
+     */
+    ParityRun selfParity() {
         return new ParityRun(runner.withoutUniformChecks(), migratedRunner.withoutUniformChecks(), expander);
     }
 

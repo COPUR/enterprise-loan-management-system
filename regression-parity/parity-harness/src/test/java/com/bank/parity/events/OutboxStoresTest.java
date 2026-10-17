@@ -32,6 +32,26 @@ class OutboxStoresTest {
         assertThat(stores.fannedOutBy("svc-other", java.util.Set.of("svc-demo", "svc-third"))).containsExactly("svc-demo");
     }
 
+    /**
+     * A service that has no outbox at all (the open-data and read-side open-finance services) is declared
+     * {@code none}: a run calling it compares its empty window instead of saying "no outbox configured", and a
+     * fan-out to it is a mistake since it can leave no row.
+     */
+    @Test
+    void aServiceMayDeclareThatItHasNoOutbox() {
+        OutboxStores stores = OutboxStores.load(Path.of("src/test/resources/stores-fixture/none.yaml"));
+
+        assertThat(stores.outbox("svc-quiet")).isEmpty();
+        assertThat(stores.declaresNone("svc-quiet")).isTrue();
+        assertThat(stores.declaresNone("svc-demo")).isFalse();
+        assertThat(stores.declaresNone("svc-unknown")).isFalse();
+        assertThat(stores.withoutOutbox()).containsExactly("svc-quiet");
+        assertThat(stores.outboxes()).containsOnlyKeys("svc-demo", "svc-other");
+        assertThat(stores.reachableFrom(java.util.Set.of("svc-quiet", "svc-demo"))).containsExactly("svc-demo", "svc-other");
+        assertThatThrownBy(() -> OutboxStores.load(Path.of("src/test/resources/stores-invalid/fanout-to-none.yaml")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("svc-quiet");
+    }
+
     @Test
     void aFanOutToAServiceWithoutAnOutboxIsRefused() {
         assertThatThrownBy(() -> OutboxStores.load(Path.of("src/test/resources/stores-invalid/fanout-unknown.yaml")))

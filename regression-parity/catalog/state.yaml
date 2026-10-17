@@ -6,8 +6,12 @@
 # the scenario's captured variables (${loanId}, ${customerId}, ${paymentId}).
 # Which operations move state is decided by the HTTP method in routes/*.yaml (POST, PUT, PATCH, DELETE) unless a
 # route marks `effect`. A write without an entry here makes the row's stored state "not compared (no read-back for
-# <operation>)", never "not applicable": today journal.post (no GET for a journal entry) and the open-finance
-# commands (played by a TPP actor whose identity a fixed read-back actor cannot express); ShippedCatalogTest lists them.
+# <operation>)", never "not applicable"; ShippedCatalogTest lists them with the reason each has.
+# `actor: ${step.actor}` plays the read as whoever played the write (open finance: TPP tokens differ by step and a
+# service refuses another TPP's read); a step whose reader must differ from its writer names it (`readBackActor`).
+# The read repeats the write step's own headers (x-fapi-financial-id naming another TPP, X-Consent-ID), so what a
+# side lets the reader see is what it let the writer touch. `ignore` names paths the answer carries but the store
+# does not (response metadata, an amount echoed as sent); they are left out on both sides, the rest is compared.
 readBack:
   loan.create:                {read: loan.get,       actor: banker, key: {loanId: $.loanId}}
   loan.approve:               {read: loan.get,       actor: banker}
@@ -26,11 +30,47 @@ readBack:
   payment.refund:             {read: payment.get,    actor: banker}
   risk.assess:                {read: risk.get,       actor: svc_payment, key: {transactionId: $.transactionId}}
   compliance.screen:          {read: compliance.get, actor: svc_payment, key: {transactionId: $.transactionId}}
-  # accounts ledger (AC-01): the account as the banker reads it; account.close answers 501 on the monolith, so its
-  # read-back is only played where both sides accept the close. account.open has no read-back: the clearing
-  # counterparty the scenarios open (accountType INTERNAL) is not a monolith account and the oracle's account.get
-  # answers 500 for it, and a read-back cannot be conditional on the response; AC-01's stored state therefore stays
-  # "not compared (no read-back for account.open, journal.post)" until the table can say which opens are readable
+  # accounts ledger (AC-01): the account as the banker reads it after every account write. account.close answers 501
+  # on the monolith, so its read-back is played on the ledger only (the side that accepted). The clearing
+  # counterparty the scenarios open (accountType INTERNAL) is no monolith account; the oracle reads it back as the
+  # view its opening answered (round 12), so account.open is read back on both sides too.
+  account.open:               {read: account.get,    actor: banker, key: {accountId: $.accountId}}
   account.freeze:             {read: account.get,    actor: banker}
   account.unfreeze:           {read: account.get,    actor: banker}
   account.close:              {read: account.get,    actor: banker}
+  # the booked entry by the id the 201 answered: services side only, because the monolith has no journal (its
+  # deposit and withdraw leave Transactions inside the Account, not an entry anyone can GET, and the oracle does not
+  # invent one). replay is a fact about the call (true on a replayed POST, false on every GET), not the stored
+  # entry, so it is left out of this read-back only; the step's own comparison still pins it (INT-ACC-JOURNAL-REPLAY-200)
+  journal.post:               {read: journal.get,    actor: banker, key: {journalEntryId: $.journalEntryId}, sides: [services], ignore: ["$.replay"]}
+  # open finance consents (OF-01, and the PSU consents LP-08 and LP-09 create first): the consent as its TPP reads
+  # it. The PSU's authorise and withdraw (vrp.psu.*, bulk.psu.*) are first-party calls with no single GET on that
+  # path, so they are read back through the TPP path as the consent's TPP (TPP-001; LP-08-D02 names TPP-002 on the
+  # one step whose consent belongs to it)
+  of.consent.create:          {read: of.consent.get, actor: "${step.actor}", key: {consentId: $.consentId}}
+  of.consent.create.bearer:   {read: of.consent.get, actor: "${step.actor}", key: {consentId: $.consentId}}
+  of.consent.authorize:       {read: of.consent.get, actor: "${step.actor}"}
+  of.consent.revoke:          {read: of.consent.get, actor: "${step.actor}"}
+  vrp.psu.authorize:          {read: of.consent.get, actor: of_tpp_client, key: {consentId: $.consentId}}
+  vrp.psu.revoke:             {read: of.consent.get, actor: of_tpp_client, key: {consentId: $.consentId}}
+  bulk.psu.authorize:         {read: of.consent.get, actor: of_tpp_client, key: {consentId: $.consentId}}
+  bulk.psu.revoke:            {read: of.consent.get, actor: of_tpp_client, key: {consentId: $.consentId}}
+  # recurring mandates (LP-08): the mandate and the collection as the TPP reads them. vrp.mandate.revoke answers
+  # 204 with no body, so a read-back would share no path with it: no entry (its effect is read by the scenarios'
+  # own read-revoked and stale-etag steps)
+  vrp.mandate.create:         {read: vrp.mandate.get, actor: "${step.actor}", key: {mandateId: $.Data.ConsentId}}
+  vrp.mandate.create.bearer:  {read: vrp.mandate.get, actor: "${step.actor}", key: {mandateId: $.Data.ConsentId}}
+  # vrp.payment.create answers what its store does not keep: Meta.IdempotencyReplay is response metadata (true on
+  # a replay, never on a read) on both sides, and the monolith echoes the instructed amount as sent while its GET
+  # shows it at the currency scale ("25" stored as "25.00" in LP-08-S04; "10.001" stored as "10.00" in LP-08-D09,
+  # where the services answer 400, INT-VRP-COLLECTION-DECIMALS-400). The amount is left out on the monolith only:
+  # the services' stored amount is compared with the one they answered (review round 12, M4). The collection's
+  # ConsentId, PaymentId, Status and Currency are compared on both. That the monolith stores an amount other than
+  # the one it accepted is a monolith finding (COVERAGE.md, open items), not something a read-back may accept
+  vrp.payment.create:         {read: vrp.payment.get, actor: "${step.actor}", key: {paymentId: $.Data.PaymentId}, ignore: {both: [$.Meta.IdempotencyReplay], monolith: [$.Data.InstructedAmount.Amount]}}
+  # request to pay (LP-10): the pay request as the TPP reads it after creation. rtp.accept and rtp.reject have no
+  # entry: the monolith's status read is cached for 60 s and a decision does not refresh it (INT-RTP-STATUS-READ-
+  # AFTER-DECISION), so its own read-back after a decision contradicts its own answer, which no rule may accept
+  rtp.create:                 {read: rtp.status, actor: "${step.actor}", key: {consentId: $.Data.ConsentId}}
+  # no entry: of.cop.confirm (a verification has no GET), bulk.file.upload* (the monolith's status GET advances the
+  # file's processing on every poll, so a read-back would move the state the scenario's own polls then compare)

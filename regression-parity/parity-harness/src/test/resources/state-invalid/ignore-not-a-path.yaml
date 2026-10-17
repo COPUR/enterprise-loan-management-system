@@ -1,0 +1,2 @@
+readBack:
+  thing.create: {read: thing.get, actor: banker, ignore: [Meta.Replay]}

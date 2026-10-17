@@ -225,13 +225,27 @@ public final class ParityCli {
     /**
      * The services side of the event comparison: every outbox a step of this run can reach (each called service's
      * own and, transitively, the ones it fans out to), read through its {@code --service-db}; one without is listed
-     * as missing, which makes the facet not compared for the whole run.
+     * as missing, which makes the facet not compared for the whole run. A called service declared {@code none} in
+     * stores.yaml contributes an empty window by declaration; one stores.yaml does not mention at all is listed as
+     * missing too (review round 12, m2): the facet says so instead of reading nothing silently.
      */
     static CompositeEventSource serviceEvents(ParityCliArgs args, OutboxStores stores,
                                               java.util.function.Function<String, String> env) {
         Map<String, EventSource> parts = new LinkedHashMap<>();
         List<String> missing = new java.util.ArrayList<>();
+        List<String> withoutOutbox = new java.util.ArrayList<>();
         List<String> required = stores == null ? List.of() : stores.reachableFrom(args.serviceUrls().keySet());
+        if (stores != null) {
+            // a called service stores.yaml declares none for records nothing by design; one it neither declares none
+            // nor gives an outbox has an unknown recording, so the facet is not compared until the file says
+            for (String id : args.serviceUrls().keySet().stream().sorted().toList()) {
+                if (stores.declaresNone(id)) {
+                    withoutOutbox.add(id);
+                } else if (stores.outbox(id).isEmpty()) {
+                    missing.add(id + " is not in stores.yaml (no outbox, not declared none)");
+                }
+            }
+        }
         for (String id : required) {
             OutboxStores.Outbox outbox = stores.outbox(id).orElseThrow();
             String url = args.serviceDbs().get(id);
@@ -252,7 +266,7 @@ public final class ParityCli {
             }
             parts.put(id, source);
         }
-        return new CompositeEventSource(parts, missing);
+        return new CompositeEventSource(parts, missing, withoutOutbox);
     }
 
     /** The actor whose token the oracle recorder probe carries: the banker, or else the first fixed-subject actor. */

@@ -1,0 +1,3 @@
+outboxes:
+  svc-demo:  {outbox: sc_demo.outbox_event, seq: created_seq, fanOut: [svc-quiet]}
+  svc-quiet: none

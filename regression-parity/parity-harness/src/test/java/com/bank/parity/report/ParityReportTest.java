@@ -235,6 +235,19 @@ class ParityReportTest {
         assertThat(onlySilent.coverage().get("CR-04").get("events").basis()).isEqualTo("monolith emits none");
     }
 
+    /** A scenario that read one operation back on one side only qualifies the row's basis; the plain basis is not repeated beside it. */
+    @Test
+    void aRowsStateBasisKeepsTheQualifiedFormWhenOneScenarioReadAnOperationBackOnOneSideOnly() {
+        String qualified = Coverage.STATE_BASIS + " (journal.post: services side only)";
+        Coverage plain = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.compared(Coverage.STATE_BASIS));
+        Coverage oneSided = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.compared(qualified));
+
+        ParityReport report = ParityReport.of(List.of(covered("AC-01-S01", "AC-01", plain), covered("AC-01-S02", "AC-01", oneSided)), "r");
+
+        assertThat(report.coverage().get("AC-01").get("state").status()).isEqualTo(Coverage.Status.COMPARED);
+        assertThat(report.coverage().get("AC-01").get("state").basis()).isEqualTo(qualified);
+    }
+
     /** Two scenarios of a row missing read-backs for overlapping operations name each operation once. */
     @Test
     void aRowsMissingReadBacksAreNamedOnceAcrossItsScenarios() {

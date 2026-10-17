@@ -41,9 +41,14 @@ import java.util.Set;
  * Plays a scenario step by step against the oracle (monolith) and the candidate (services). Each target
  * keeps its own variables, so generated ids flow independently and are compared symbolically.
  *
- * <p>With {@link #withEvents} the runner also takes each side's event watermark before a step, reads the window
- * after it (polling until two reads agree or the settle time passes), maps both windows through events.yaml and
- * classifies the differences on the step (ADR-029 section 2.3). With {@link #withReadBack} a step whose two
+ * <p>With {@link #withEvents} the runner also takes each side's event watermark before the first step (before its
+ * {@code pauseMs}, so what a scheduled processor writes while the harness waits is in that step's window), reads
+ * the window after each step (polling until two reads agree or the settle time passes) and starts the next step's
+ * window exactly where that settled read ended (not at a fresh watermark: an event committed between the read and
+ * the next window is in the next window, never in none), maps both windows through events.yaml and classifies the
+ * differences on the step (ADR-029 section 2.3). After the last step the settled scenario-end window is compared the same way under the step id
+ * {@code ~end}, where the scenario's own {@code expectServiceEvents} (a count over every window) is checked; a
+ * step's {@code expectServiceEvents} is checked against its window. With {@link #withReadBack} a step whose two
  * statuses are 2xx and whose operation has a read-back entry is followed by a {@code <stepId>~state} step: each
  * side's read is compared with that side's own command response on the paths both bodies share; a mismatch is
  * {@link DifferenceKind#STATE_NOT_PERSISTED}, a REGRESSION on the services side and ORACLE_MISMATCH on the
@@ -59,6 +64,11 @@ public final class ScenarioRunner {
     private final ResponseComparator comparator = new ResponseComparator();
     private final EventComparator eventComparator = new EventComparator();
     private static final String HEADER_CAPTURE = "header:";
+    /** The events basis of a scenario whose monolith recorded nothing (ParityReport folds it beside a real basis). */
+    static final String MONOLITH_EMITS_NONE = "monolith emits none";
+    /** The pseudo step the settled scenario-end event window is reported under (review round 12, M3). */
+    public static final String END_STEP = "~end";
+    static final String END_OPERATION = "(scenario end window)";
     private static final long POLL_MS = 100L;
     private final java.util.function.LongConsumer pause;
     private final boolean uniformChecks;
@@ -118,10 +128,14 @@ public final class ScenarioRunner {
     }
 
     /**
-     * The same runner without {@code sameAs} checks: only for the oracles' self-parity runs, where the "service"
-     * side is a copy of the monolith, which never promised one answer for unknown and other-TPP ids.
+     * The same runner without the checks that belong to a real services side: only for the oracles' self-parity
+     * runs, where the "service" side is a copy of the monolith. Off are the {@code sameAs} checks (the monolith
+     * never promised one answer for unknown and other-TPP ids), the {@code expectServiceEvents} expectations (the
+     * copy writes the monolith's events, and events.yaml's self-parity mapping has no service-only name), and the
+     * services-side read-back ignores: the monolith's own apply to both copies. Package-private: reachable from
+     * the test fixture {@code SelfParity} only, never from the CLI (round-12 re-check, r5).
      */
-    public ScenarioRunner withoutUniformChecks() {
+    ScenarioRunner withoutUniformChecks() {
         return new ScenarioRunner(classifier, globalIgnores, globalMasks, unordered, runVariables, pause, false, now,
                 events, readBack);
     }
@@ -181,9 +195,21 @@ public final class ScenarioRunner {
         private final Set<String> writesWithoutReadBack = new LinkedHashSet<>();
         private boolean anyReadBackPlayed;
         private final List<String> stateProblems = new ArrayList<>();
+        /** Operations read back on one side only, as "operation: side side only", each once (round 12) */
+        private final Set<String> oneSided = new LinkedHashSet<>();
         // the last normalised read-back per side and read (operation plus rendered path), for replay steps
         private final Map<String, JsonNode> mLastReadBack = new HashMap<>();
         private final Map<String, JsonNode> sLastReadBack = new HashMap<>();
+
+        // the monolith's recording for this scenario's context: the oracle recorder, or nothing at all for a context
+        // events.yaml declares monolithEmitsNone (the open-finance oracle has no event class to record)
+        private final EventSource monolithEvents;
+        // where the next window starts on each side: taken before the first step's pause, then where each settled
+        // read ended, so the windows chain without a gap a pause, a read-back or the read itself could fall into
+        private Watermark mMark;
+        private Watermark sMark;
+        /** What the services side wrote over every window so far, per neutral name (the scenario's expectation). */
+        private final Map<String, Integer> serviceTotals = new LinkedHashMap<>();
 
         Execution(Scenario scenario, Target monolith, Target services) {
             this.scenario = scenario;
@@ -193,12 +219,24 @@ public final class ScenarioRunner {
             this.mVars = seed(scenario, start);
             this.sVars = seed(scenario, start);
             this.eventsReason = eventsReason(scenario);
+            this.monolithEvents = events == null ? null
+                    : events.mapping().monolithEmitsNone(scenario.context()) ? EventSource.empty(MONOLITH_EMITS_NONE) : events.monolith();
         }
 
         ScenarioResult run() {
             if (scenario.steps().isEmpty()) {
                 // nothing played is nothing compared: never a MATCH (review B1)
                 return finish(Verdict.NOT_RUNNABLE, "no step to play: the scenario compared nothing");
+            }
+            if (eventsReason == null) {
+                String unknown = uniformChecks ? unknownExpectedEvents() : null;
+                if (unknown != null) {
+                    return finish(Verdict.ERROR, unknown);
+                }
+                String markError = takeMarks(scenario.steps().getFirst().id());
+                if (markError != null) {
+                    return finish(Verdict.ERROR, markError);
+                }
             }
             for (Step step : scenario.steps()) {
                 if (step.pauseMs() > 0) {
@@ -207,16 +245,6 @@ public final class ScenarioRunner {
                 mVars.put("stepId", JsonNodeFactory.instance.textNode(step.id()));
                 sVars.put("stepId", JsonNodeFactory.instance.textNode(step.id()));
                 noteWrite(step);
-                Watermark mMark = null;
-                Watermark sMark = null;
-                if (eventsReason == null) {
-                    try {
-                        mMark = events.monolith().watermark();
-                        sMark = events.services().watermark();
-                    } catch (RuntimeException e) {
-                        return finish(Verdict.ERROR, step.id() + ": events watermark: " + e.getMessage());
-                    }
-                }
                 Exchange m;
                 Exchange s;
                 try {
@@ -272,8 +300,13 @@ public final class ScenarioRunner {
                     EventMapping.Mapped mWindow;
                     EventMapping.Mapped sWindow;
                     try {
-                        mWindow = events.mapping().map(Origin.MONOLITH, settle(events.monolith(), mMark));
-                        sWindow = events.mapping().map(Origin.SERVICE, settle(events.services(), sMark));
+                        EventSource.Window mRead = settle(monolithEvents, mMark);
+                        EventSource.Window sRead = settle(events.services(), sMark);
+                        mWindow = events.mapping().map(Origin.MONOLITH, mRead.events());
+                        sWindow = events.mapping().map(Origin.SERVICE, sRead.events());
+                        // the next window starts where these settled reads ended (round-12 re-check, r2)
+                        mMark = mRead.end();
+                        sMark = sRead.end();
                     } catch (RuntimeException e) {
                         return finish(Verdict.ERROR, step.id() + ": events window: " + e.getMessage());
                     }
@@ -290,6 +323,13 @@ public final class ScenarioRunner {
                                     + (mWindow.unmappedTypes().isEmpty() ? "" : " and unmapped " + mWindow.unmappedTypes()));
                         }
                     }
+                    // what the services side must have written in this window, whatever the monolith did (review
+                    // round 12, B1): the only check where the monolith emits none, and no rule can accept a miss
+                    Map<String, Integer> written = countByName(sWindow);
+                    if (uniformChecks) {
+                        differences.addAll(expectationDifferences(step.expectServiceEvents(), written));
+                    }
+                    written.forEach((name, n) -> serviceTotals.merge(name, n, Integer::sum));
                     // an event may cite the id its side answered at a masked path (no capture needed): the HTTP
                     // comparator never flags such an id, so neither does the event key or an id-valued field
                     differences.addAll(eventComparator.compare(mWindow, sWindow,
@@ -328,7 +368,100 @@ public final class ScenarioRunner {
                     return finish(Verdict.ERROR, stateError);
                 }
             }
+            if (eventsReason == null) {
+                String endError = endWindow();
+                if (endError != null) {
+                    return finish(Verdict.ERROR, endError);
+                }
+            }
             return finish(verdict, null);
+        }
+
+        /** @return the first expected service event name events.yaml does not map, as an error note; null when all do */
+        private String unknownExpectedEvents() {
+            Set<String> known = events.mapping().events().keySet();
+            for (Step step : scenario.steps()) {
+                for (String name : step.expectServiceEvents().keySet()) {
+                    if (!known.contains(name)) {
+                        return step.id() + ": expectServiceEvents names " + name + ", which events.yaml does not map";
+                    }
+                }
+            }
+            for (String name : scenario.expectServiceEvents().keySet()) {
+                if (!known.contains(name)) {
+                    return "scenario expectServiceEvents names " + name + ", which events.yaml does not map";
+                }
+            }
+            return null;
+        }
+
+        /** Takes both sides' watermarks for the window that starts now. @return an ERROR note, or null */
+        private String takeMarks(String stepId) {
+            try {
+                mMark = monolithEvents.watermark();
+                sMark = events.services().watermark();
+                return null;
+            } catch (RuntimeException e) {
+                return stepId + ": events watermark: " + e.getMessage();
+            }
+        }
+
+        private static Map<String, Integer> countByName(EventMapping.Mapped window) {
+            Map<String, Integer> out = new LinkedHashMap<>();
+            window.events().forEach(e -> out.merge(e.name(), 1, Integer::sum));
+            return out;
+        }
+
+        private static List<Difference> expectationDifferences(Map<String, Integer> expected, Map<String, Integer> written) {
+            List<Difference> out = new ArrayList<>();
+            expected.forEach((name, count) -> {
+                int actual = written.getOrDefault(name, 0);
+                if (actual != count) {
+                    out.add(new Difference("$events." + name, DifferenceKind.SERVICE_EVENT_EXPECTED,
+                            String.valueOf(count), String.valueOf(actual)));
+                }
+            });
+            return out;
+        }
+
+        /**
+         * The settled window after the last step, compared like a step's under {@link #END_STEP} (a rule may name
+         * {@code SCENARIO/~end} in its steps or stepValues), where the scenario's own expectation is checked against
+         * the totals over every window. Reported only when it has something to say.
+         *
+         * @return an ERROR note when a source could not be read; null otherwise
+         */
+        private String endWindow() {
+            EventMapping.Mapped mWindow;
+            EventMapping.Mapped sWindow;
+            try {
+                mWindow = events.mapping().map(Origin.MONOLITH, settle(monolithEvents, mMark).events());
+                sWindow = events.mapping().map(Origin.SERVICE, settle(events.services(), sMark).events());
+            } catch (RuntimeException e) {
+                return END_STEP + ": events window: " + e.getMessage();
+            }
+            mWindow.events().forEach(e -> observedBases.add(e.basis()));
+            Map<String, Integer> written = countByName(sWindow);
+            written.forEach((name, n) -> serviceTotals.merge(name, n, Integer::sum));
+            List<Difference> differences = new ArrayList<>(uniformChecks
+                    ? expectationDifferences(scenario.expectServiceEvents(), serviceTotals) : List.of());
+            differences.addAll(eventComparator.compare(mWindow, sWindow,
+                    new JsonNormalizer(List.of(), List.of(), List.of(), eventVars(mCaptured, null))::normalize,
+                    new JsonNormalizer(List.of(), List.of(), List.of(), eventVars(sCaptured, null))::normalize));
+            if (differences.isEmpty()) {
+                return null;
+            }
+            DifferenceContext ctx = new DifferenceContext(scenario.id(), scenario.tags(), null, END_STEP, null);
+            List<Classified> classified = new ArrayList<>();
+            Verdict stepVerdict = Verdict.MATCH;
+            for (Difference d : differences) {
+                Classified c = classifier.classify(ctx, d);
+                classified.add(c);
+                stepVerdict = stepVerdict.worst(c.verdict());
+            }
+            steps.add(new StepResult(END_STEP, END_OPERATION, 0, 0, classified, stepVerdict));
+            verdict = verdict.worst(stepVerdict);
+            return null;
         }
 
         /**
@@ -397,9 +530,19 @@ public final class ScenarioRunner {
                 return null;
             }
             // a write only one side accepted (a status rule explains the other's refusal) is read back on the side
-            // that accepted and compared with its own answer (re-check N2); the refusing side is left alone
-            SideRead mRead = mAccepted ? readSide(monolith, "monolith", step, entry.get(), m, mVars, mCaptured, ignores) : null;
-            SideRead sRead = sAccepted ? readSide(services, "services", step, entry.get(), s, sVars, sCaptured, ignores) : null;
+            // that accepted and compared with its own answer (re-check N2); the refusing side is left alone. A side
+            // the entry does not name (sides: [services] for a read the monolith has no counterpart for) is never
+            // read, and the facet's basis names the operation (round 12, AC-01 journal.get)
+            ReadBackTable.ReadBack rb = entry.get();
+            // readSide adds the entry's own ignores to the scenario's on each side it plays
+            SideRead mRead = mAccepted && rb.reads(ReadBackTable.MONOLITH)
+                    ? readSide(monolith, "monolith", step, rb, m, mVars, mCaptured, ignores) : null;
+            SideRead sRead = sAccepted && rb.reads(ReadBackTable.SERVICES)
+                    ? readSide(services, "services", step, rb, s, sVars, sCaptured, ignores) : null;
+            if (mRead == null && sRead == null) {
+                // the only side the entry reads refused the write: nothing was read anywhere
+                return null;
+            }
             if (mRead != null && mRead.transportError() != null) {
                 return step.id() + "~state: monolith " + mRead.transportError();
             }
@@ -416,6 +559,9 @@ public final class ScenarioRunner {
                 return null;
             }
             anyReadBackPlayed = true;
+            if (!rb.bothSides()) {
+                oneSided.add(step.operation() + ": " + String.join(", ", rb.sides()) + " side only");
+            }
             List<Difference> mDiffs = mRead == null ? List.of() : replayAware(step, mRead, mLastReadBack);
             List<Difference> sDiffs = sRead == null ? List.of() : replayAware(step, sRead, sLastReadBack);
             List<Classified> classified = new ArrayList<>();
@@ -465,8 +611,14 @@ public final class ScenarioRunner {
                 readVars.put(key.getKey(), value.get());
                 params.put(key.getKey(), "${" + key.getKey() + "}");
             }
-            Step read = new Step(step.id() + "~state", rb.read(), rb.actor(), params, null, Map.of(),
-                    CompareMode.STATUS_AND_BODY, step.ignore(), null);
+            // the read repeats the write's own headers: the caller identity and consent context the write carried
+            // (x-fapi-financial-id naming another TPP, X-Consent-ID) decide what that side lets the reader see
+            String actor = step.readBackActor() != null ? step.readBackActor() : rb.actorFor(step.actor());
+            // the entry's own ignores: what the answer carries but the store does not, on both sides or on this one
+            List<String> stateIgnores = new ArrayList<>(ignores);
+            stateIgnores.addAll(rb.ignoreOn(uniformChecks ? side : ReadBackTable.MONOLITH));
+            Step read = new Step(step.id() + "~state", rb.read(), actor, params, null, Map.of(),
+                    CompareMode.STATUS_AND_BODY, step.ignore(), null, step.headers(), null, null);
             Map<String, String> rendered = new LinkedHashMap<>();
             params.forEach((k, v) -> rendered.put(k, Templates.renderText(v, readVars)));
             String key = rb.read() + " " + rendered;
@@ -488,10 +640,10 @@ public final class ScenarioRunner {
                         String.valueOf(command.status()), String.valueOf(ex.status())));
                 return new SideRead(ex.status(), diffs, null, null, key, null);
             }
-            JsonNormalizer normalizer = new JsonNormalizer(ignores, globalMasks, unordered, captured);
+            JsonNormalizer normalizer = new JsonNormalizer(stateIgnores, globalMasks, unordered, captured);
             JsonNode answered = normalizer.normalize(command.body());
             JsonNode stored = normalizer.normalize(ex.body());
-            if (comparableLeaves(command.body(), ex.body(), ignores, captured) == 0) {
+            if (comparableLeaves(command.body(), ex.body(), stateIgnores, captured) == 0) {
                 // nothing in common beyond the ids the read was looked up by is nothing compared (review m4, re-check N4)
                 return SideRead.problem(step.id() + ": the " + side + " read-back " + rb.read() + " shares no path (masked and"
                         + " captured ids aside) with the " + step.operation() + " response, so nothing was compared");
@@ -551,7 +703,15 @@ public final class ScenarioRunner {
                 // the steps after the stop were never played, so their windows were never read (review m10)
                 return Coverage.Facet.notCompared("scenario stopped early at " + note);
             }
-            return Coverage.Facet.compared(observedBases.isEmpty() ? "monolith emits none" : String.join(", ", observedBases));
+            if (!observedBases.isEmpty()) {
+                return Coverage.Facet.compared(String.join(", ", observedBases));
+            }
+            // neither side can have recorded anything (the context's monolith emits none and every called service
+            // declares no outbox): compared, against nothing on both sides, and the basis says so
+            Optional<String> silentServices = events.mapping().monolithEmitsNone(scenario.context())
+                    ? events.services().silentByDeclaration() : Optional.empty();
+            return Coverage.Facet.compared(silentServices.map(why -> "none: " + MONOLITH_EMITS_NONE + ", " + why)
+                    .orElse(MONOLITH_EMITS_NONE));
         }
 
         /**
@@ -581,7 +741,9 @@ public final class ScenarioRunner {
             if (!anyReadBackPlayed) {
                 return Coverage.Facet.notApplicable("every money-moving command was refused (unchanged state after a refusal is not read back)");
             }
-            return Coverage.Facet.compared(Coverage.STATE_BASIS);
+            // an operation read on one side only is still compared on that side, and the basis says which
+            return Coverage.Facet.compared(Coverage.STATE_BASIS
+                    + (oneSided.isEmpty() ? "" : " (" + String.join("; ", oneSided) + ")"));
         }
     }
 
@@ -610,21 +772,26 @@ public final class ScenarioRunner {
             return "context " + scenario.context() + " is not in events.yaml compareIn";
         }
         List<String> reasons = new ArrayList<>();
-        events.monolith().unavailable().ifPresent(reasons::add);
+        if (!events.mapping().monolithEmitsNone(scenario.context())) {
+            events.monolith().unavailable().ifPresent(reasons::add);
+        }
         events.services().unavailable().ifPresent(reasons::add);
         return reasons.isEmpty() ? null : String.join("; ", reasons);
     }
 
-    /** Reads the window after {@code mark} until two consecutive reads agree, or the settle time passes. */
-    private List<RecordedEvent> settle(EventSource source, Watermark mark) {
-        List<RecordedEvent> last = source.since(mark);
+    /**
+     * Reads the window after {@code mark} until two consecutive reads agree, or the settle time passes; the window
+     * returned says where its last read ended, which is where the next window starts.
+     */
+    private EventSource.Window settle(EventSource source, Watermark mark) {
+        EventSource.Window last = source.read(mark);
         long waited = 0;
         while (waited < events.settleMs()) {
             long wait = Math.min(POLL_MS, events.settleMs() - waited);
             pause.accept(wait);
             waited += wait;
-            List<RecordedEvent> next = source.since(mark);
-            if (next.equals(last)) {
+            EventSource.Window next = source.read(mark);
+            if (next.events().equals(last.events())) {
                 return next;
             }
             last = next;
@@ -636,8 +803,10 @@ public final class ScenarioRunner {
         Map<String, JsonNode> vars = new HashMap<>();
         runVariables.forEach((k, v) -> vars.put(k, JsonNodeFactory.instance.textNode(v)));
         vars.put("scenarioId", JsonNodeFactory.instance.textNode(scenario.id()));
-        // a consent that expires during this scenario (LP-09-D13), timed from its own start, not the run's
-        vars.putIfAbsent("consentExpirySoon", JsonNodeFactory.instance.textNode(start.plusSeconds(30).toString()));
+        // a consent that expires during this scenario (LP-09-D13), timed from its own start, not the run's; a whole
+        // second, since a service stores it at microseconds and answers what it was sent (live run 2026-10-17)
+        vars.putIfAbsent("consentExpirySoon", JsonNodeFactory.instance.textNode(
+                start.plusSeconds(30).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()));
         return vars;
     }
 

@@ -135,6 +135,7 @@ scenarios:
         operation: loan.disburse
         actor: banker
         expectStatus: 200
+        expectServiceEvents: {creditReserved: 1}
       - id: get
         operation: loan.get
         actor: banker
@@ -233,7 +234,7 @@ scenarios:
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
-      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200, expectServiceEvents: {creditReserved: 1}}
       - id: pay
         operation: loan.pay
         actor: customer
@@ -242,7 +243,7 @@ scenarios:
 
   - id: LN-11
     title: Full payoff closes the loan and refuses further payments
-    tags: [money, repayment, credit, schedule-balance]
+    tags: [money, repayment, credit]
     steps:
       - id: create
         operation: loan.create
@@ -251,12 +252,13 @@ scenarios:
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
-      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200, expectServiceEvents: {creditReserved: 1}}
       - id: payoff
         operation: loan.pay
         actor: customer
         body: {amount: 10000.00, currency: USD}
         expectStatus: 200
+        expectServiceEvents: {creditReleased: 1}
       - id: pay-after-payoff
         operation: loan.pay
         actor: customer
@@ -275,7 +277,7 @@ scenarios:
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
-      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200, expectServiceEvents: {creditReserved: 1}}
       # 0.01 over the service's schedule total for this loan (10691.12), so over both sides' balance
       - {id: overpay, operation: loan.pay, actor: customer, body: {amount: 10691.13, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
       - {id: zero, operation: loan.pay, actor: customer, body: {amount: 0, currency: USD}, compare: STATUS_ONLY, expectStatus: 500}
@@ -306,7 +308,7 @@ scenarios:
         capture: {loanId: $.loanId}
         expectStatus: 201
       - {id: approve, operation: loan.approve, actor: loan_officer, expectStatus: 200}
-      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200}
+      - {id: disburse, operation: loan.disburse, actor: banker, expectStatus: 200, expectServiceEvents: {creditReserved: 1}}
       - {id: wrong-currency, operation: loan.pay, actor: customer, body: {amount: 100, currency: AED}, compare: STATUS_ONLY, expectStatus: 500}
       - {id: missing-currency, operation: loan.pay, actor: customer, body: {amount: 100}, compare: STATUS_ONLY, expectStatus: 500}
       - {id: bad-code, operation: loan.pay, actor: customer, body: {amount: 100, currency: XYZ}, compare: STATUS_ONLY, expectStatus: 500}
@@ -360,6 +362,7 @@ scenarios:
         body: {currency: USD, customerId: CUST-87654321, principalAmount: 20000, annualInterestRate: 6.5, termInMonths: 24}
         compare: STATUS_ONLY
         expectStatus: 500
+        expectServiceEvents: {loanCreated: 1}
 
   - id: LN-19
     title: Create without a currency

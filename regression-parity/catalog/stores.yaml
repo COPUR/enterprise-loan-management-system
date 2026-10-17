@@ -15,3 +15,25 @@ outboxes:
   svc-pay-initiation-settlement: {outbox: sc_pay_initiation_settlement.outbox_event, seq: created_seq, fanOut: [svc-rsk-decisioning, svc-cmp-evidence]}
   svc-rsk-decisioning:           {outbox: sc_rsk_decisioning.outbox_event,           seq: created_seq}
   svc-cmp-evidence:              {outbox: sc_cmp_evidence.outbox_event,              seq: created_seq}
+  # accounts ledger (AC-01, V2__create_outbox.sql): one row per account change, relay off in parity (OUTBOX_RELAY_ENABLED=false),
+  # so the table is the record; the ledger calls no other service
+  svc-acc-accounts-ledger:       {outbox: sc_acc_accounts_ledger.outbox_event,       seq: created_seq}
+  # open finance and payment-capability services (rows OF-01, OF-04, LP-08, LP-09, LP-10). Same columns
+  # (created_seq identity, aggregate_type, aggregate_id, event_type, payload jsonb) in each service's Flyway
+  # V2__create_outbox.sql (payee: V3); the schema is the service's default schema (application.yml). The mandates
+  # and bulk services read the PSU's consent through svc-of-consent-authorization's service view (GET
+  # /api/v1/consents/{id}); that read expires an overdue consent and records the EXPIRED event there, so both fan
+  # out to the consent outbox.
+  svc-of-consent-authorization:  {outbox: sc_of_consent_authorization.outbox_event,  seq: created_seq}
+  svc-of-payee-verification:     {outbox: sc_of_payee_verification.outbox_event,     seq: created_seq}
+  svc-pay-recurring-mandates:    {outbox: sc_pay_recurring_mandates.mandate_outbox_event, seq: created_seq, fanOut: [svc-of-consent-authorization]}
+  svc-pay-bulk-orchestration:    {outbox: sc_pay_bulk_orchestration.outbox_event,    seq: created_seq, fanOut: [svc-of-consent-authorization]}
+  svc-pay-request-to-pay:        {outbox: sc_pay_request_to_pay.outbox_event,        seq: created_seq}
+  # services with no outbox at all (none: no outbox table, entity or relay in the repo at the head COVERAGE.md names;
+  # the ATM and products services have Flyway tables without one, the three data services have Mongo only). A run
+  # calling only these compares an empty services window: "compared (none ...)", never "no outbox configured".
+  svc-of-atm-directory:          none
+  svc-of-open-products-catalog:  none
+  svc-of-personal-financial-data: none
+  svc-of-business-financial-data: none
+  svc-of-banking-metadata:       none

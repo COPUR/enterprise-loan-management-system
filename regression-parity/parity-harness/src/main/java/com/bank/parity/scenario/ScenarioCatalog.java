@@ -31,7 +31,7 @@ public final class ScenarioCatalog {
     }
 
     record ScenarioModel(String id, String title, List<String> tags, String alignmentRow, List<StepModel> steps,
-                         MigratedModel migrated) {
+                         MigratedModel migrated, LinkedHashMap<String, Integer> expectServiceEvents) {
     }
 
     record MigratedModel(String source, String key, SampleModel sample, List<ReadModel> reads,
@@ -48,7 +48,8 @@ public final class ScenarioCatalog {
     record StepModel(String id, String operation, String actor, Map<String, String> pathParams, JsonNode body,
                      Map<String, String> capture, CompareMode compare, List<String> ignore, Integer expectStatus,
                      LinkedHashMap<String, String> headers, LinkedHashMap<String, String> query,
-                     List<String> compareHeaders, Long pauseMs, String sameAs, List<String> expectEvents) {
+                     List<String> compareHeaders, Long pauseMs, String sameAs, List<String> expectEvents,
+                     String readBackActor, LinkedHashMap<String, Integer> expectServiceEvents) {
     }
 
     // money must survive parsing exactly: 10000.555 stays a decimal, never a double
@@ -135,6 +136,10 @@ public final class ScenarioCatalog {
                 throw new IllegalStateException("scenario " + s.id() + " in " + source
                         + " has both migrated and steps; a migrated scenario's steps are expanded per key");
             }
+            if (s.expectServiceEvents() != null && !s.expectServiceEvents().isEmpty()) {
+                throw new IllegalStateException("scenario " + s.id() + " in " + source
+                        + " is a migrated read: it writes nothing, so it cannot expect service events");
+            }
             MigratedSpec spec = toMigrated(s.id(), s.migrated(), source);
             return new Scenario(s.id(), file.context(), s.title(), tags, List.of(), row, spec, spec.derived());
         }
@@ -153,13 +158,22 @@ public final class ScenarioCatalog {
                 throw new IllegalStateException("scenario " + s.id() + " step " + id + ": sameAs " + m.sameAs()
                         + " is not an earlier step in " + source);
             }
-            steps.add(new Step(id, m.operation(), m.actor(), m.pathParams(),
-                    m.body(), m.capture(), m.compare(), m.ignore(), m.expectStatus(), m.headers(), m.query(),
-                    m.compareHeaders(), m.pauseMs() == null ? 0L : m.pauseMs(), m.sameAs(), m.expectEvents()));
+            try {
+                steps.add(new Step(id, m.operation(), m.actor(), m.pathParams(),
+                        m.body(), m.capture(), m.compare(), m.ignore(), m.expectStatus(), m.headers(), m.query(),
+                        m.compareHeaders(), m.pauseMs() == null ? 0L : m.pauseMs(), m.sameAs(), m.expectEvents(),
+                        m.readBackActor(), m.expectServiceEvents()));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalStateException("scenario " + s.id() + " in " + source + ": " + e.getMessage(), e);
+            }
             earlier.add(id);
             n++;
         }
-        return new Scenario(s.id(), file.context(), s.title(), tags, steps, row);
+        try {
+            return new Scenario(s.id(), file.context(), s.title(), tags, steps, row, null, null, s.expectServiceEvents());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("scenario " + s.id() + " in " + source + ": " + e.getMessage(), e);
+        }
     }
 
     private static MigratedSpec toMigrated(String id, MigratedModel m, Path source) {

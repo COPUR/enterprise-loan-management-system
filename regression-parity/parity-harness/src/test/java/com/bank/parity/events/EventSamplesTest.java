@@ -27,8 +27,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * "currency": "<code>"}}, LocalDate as an ISO string, enums by name); {@code outbox/<eventType>.json} is the outbox
  * envelope the service's envelope factory writes. Provenance: hand-built from the round-11 event classes
  * ({@code com.bank.loan.domain}, {@code com.bank.customer.domain}, {@code com.bank.payment.domain}) and the five
- * envelope factories (Loan, Customer, Payment, Risk, Compliance); not yet recorded from a live run. Replacing a
- * sample with a recorded one must keep this test green.
+ * envelope factories (Loan, Customer, Payment, Risk, Compliance), and in round 12 from the open-finance and
+ * payment-capability factories (ConsentEventEnvelopeFactory, PayeeVerificationEventEnvelopeFactory,
+ * MandateEventEnvelopeFactory, BulkFileEventEnvelopeFactory, PayRequestEventEnvelopeFactory at the heads
+ * COVERAGE.md names); not yet recorded from a live run. Replacing a sample with a recorded one must keep this
+ * test green.
  */
 class EventSamplesTest {
 

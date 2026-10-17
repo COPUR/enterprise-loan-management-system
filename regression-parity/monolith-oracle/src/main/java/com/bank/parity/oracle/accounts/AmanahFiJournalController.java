@@ -56,6 +56,9 @@ public class AmanahFiJournalController {
                     case "DEBIT" -> account.withdraw(amount, description);
                     default -> throw new IllegalArgumentException("side must be DEBIT or CREDIT, not " + line.side());
                 }
+                // the line was applied (deposit and withdraw validate before they register): record its event now, so
+                // a later line that fails still leaves this one recorded, as the monolith leaves it booked
+                store.record(account);
             }
             booked.add(new Line(line.accountId(), line.side(), amount.getAmount()));
         }

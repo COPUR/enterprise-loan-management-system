@@ -11,6 +11,17 @@
 #             Record of the first bulk approval: the repository owner (COPUR) answered "Evet" to decision K3
 #             ("approve the 90 'approve' rules of APPROVAL_LIST.md") on 2026-10-17 12:08Z in the project chat;
 #             those 90 rules carry approvedBy "COPUR", approvedOn 2026-10-17. Rules added later start proposed.
+#             Record of the second decision: the repository owner answered "tüm önerileri kabul" ("accept all
+#             recommendations", APPROVAL_LIST round 11) on 2026-10-17 19:14Z in the project chat, approving 13 more
+#             rules (approvedBy "COPUR", approvedOn 2026-10-17: INT-EV-LOAN-DISBURSE-GUARD-CREATED, INT-LP02-STATUS,
+#             INT-LP02-RATE-BASIS, INT-LP02-ANNUAL-RATE, INT-LP02-DATES, INT-EV-LOAN-CUSTOMER-RESERVATION,
+#             INT-EV-SERVICE-CREDIT-CALLS, INT-EV-CUS-CREDIT-REPLAY-SILENT, INT-EV-CUS-CREDIT-REPLAY-SILENT-RESERVE,
+#             INT-EV-RISK-ASSESSED, INT-EV-CMP-SCREENED, INT-CR02-STEP3A, INT-OF-CONSENT-UNKNOWN-UNIFORM-404-BODY)
+#             and rejecting the five loan schedule-balance rules (INT-LOAN-SCHEDULE-BALANCE, INT-LOAN-PRINCIPAL-PAYOFF,
+#             INT-EV-LOAN-SCHEDULE-BALANCE, INT-EV-LOAN-PRINCIPAL-PAYOFF, INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT), which
+#             are removed: the loan service must keep the monolith's principal-only outstanding balance, and until it
+#             does, the schedule balance, the DISBURSED status after a principal payoff and the accepted payment after
+#             it are regressions on LP-01.
 #   match.scenarios  exact scenario ids
 # expires (YYYY-MM-DD) dates an interim acceptance, one waiting on a service fix or a pending decision; it is
 # required on pending_decision rules, and past the date the load fails until the rule is renewed or removed.
@@ -253,18 +264,23 @@ differences:
       applied by the service, which publishes exactly one Customer.Customer.CreditReserved.v1 for it; the monolith
       publishes none (live core run 2026-10-17, CR-01: $events.creditReserved ADDED_IN_SERVICE 1 on
       CU-13/service-reserves). Pinned to one reservation on that step; a second one, or a release, is not accepted.
+      Narrowed on 2026-10-17 after review: key and fields pinned; no widening (the reservation is on the customer CU-13 created, for the
+      1000 AED the step sends, as the customer service's Money renders it at the currency's scale).
     owner: "customer, risk and compliance squad"
     decision: "svc-cus-profile-kyc mapping (customer PR #13, c3596f2), credit API; ADR-029 section 2.3"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["service-caller"]
       operations: ["customer.reserveCredit"]
       scenarios: ["CU-13"]
       steps: ["CU-13/service-reserves"]
       kinds: ["ADDED_IN_SERVICE"]
-      paths: ["$events.creditReserved"]
+      paths: ["$events.creditReserved", "$events.creditReserved[*].key", "$events.creditReserved[*].reservedAmount", "$events.creditReserved[*].currency"]
       serviceValues:
         "$events.creditReserved": ["1"]
+        "$events.creditReserved[*].key": ["\"${customerId}\""]
+        "$events.creditReserved[*].reservedAmount": ["\"1000.00\""]
+        "$events.creditReserved[*].currency": ["\"AED\""]
 
   - id: INT-AUTHZ-RISK-COMPLIANCE
     description: >-
@@ -365,161 +381,6 @@ differences:
       monolithStatus: "201"
       serviceStatus: "422"
 
-  - id: INT-LOAN-SCHEDULE-BALANCE
-    description: >-
-      New loans carry an amortised schedule: outstandingBalance is everything still due (principal plus
-      scheduled interest) and payments are allocated interest first. The monolith's outstandingBalance was the
-      principal only. The pinned service values are, per step, the schedule totals of the scenario loans, checked
-      independently on 2026-10-08 (monthly rate = annual/12, payment rounded half-up to cents, last installment
-      absorbs the rounding; for example 10000 at 6.5% over 24 months is 24 payments totalling 10691.12). Goes
-      with INT-LOAN-PRINCIPAL-PAYOFF; both wait on the user's decision (recommendation: match the monolith for
-      cut-over).
-    owner: "lending squad"
-    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
-    approval: {state: pending_decision}
-    expires: "2026-11-08"
-    match:
-      operations: ["loan.*"]
-      scenarios:
-        - "LN-01"
-        - "LN-02"
-        - "LN-04"
-        - "LN-05"
-        - "LN-06"
-        - "LN-07"
-        - "LN-08"
-        - "LN-09"
-        - "LN-10"
-        - "LN-11"
-        - "LN-12"
-        - "LN-13"
-        - "LN-14"
-        - "LN-15"
-        - "LN-16"
-        - "LN-18"
-      kinds: ["VALUE"]
-      paths: ["$.outstandingBalance"]
-      stepValues:
-        "LN-01/create": {"$.outstandingBalance": ["10691.12"]}
-        "LN-01/get": {"$.outstandingBalance": ["10691.12"]}
-        "LN-02/create": {"$.outstandingBalance": ["10691.70"]}
-        "LN-04/boundary-accepted": {"$.outstandingBalance": ["21001.60"]}
-        "LN-05/within-available": {"$.outstandingBalance": ["5345.55"]}
-        "LN-06/create": {"$.outstandingBalance": ["10691.12"]}
-        "LN-06/approve": {"$.outstandingBalance": ["10691.12"]}
-        "LN-06/disburse": {"$.outstandingBalance": ["10691.12"]}
-        "LN-06/get": {"$.outstandingBalance": ["10691.12"]}
-        "LN-07/create": {"$.outstandingBalance": ["1035.56"]}
-        "LN-07/get": {"$.outstandingBalance": ["1035.56"]}
-        "LN-08/create-a": {"$.outstandingBalance": ["2082.18"]}
-        "LN-08/approve": {"$.outstandingBalance": ["2082.18"]}
-        "LN-08/create-b": {"$.outstandingBalance": ["2082.18"]}
-        "LN-08/reject": {"$.outstandingBalance": ["2082.18"]}
-        "LN-09/create": {"$.outstandingBalance": ["3081.87"]}
-        "LN-09/approve": {"$.outstandingBalance": ["3081.87"]}
-        "LN-09/cancel": {"$.outstandingBalance": ["3081.87"]}
-        "LN-10/create": {"$.outstandingBalance": ["10691.12"]}
-        "LN-10/approve": {"$.outstandingBalance": ["10691.12"]}
-        "LN-10/disburse": {"$.outstandingBalance": ["10691.12"]}
-        "LN-10/pay": {"$.outstandingBalance": ["10245.66"]}
-        "LN-11/create": {"$.outstandingBalance": ["10691.12"]}
-        "LN-11/approve": {"$.outstandingBalance": ["10691.12"]}
-        "LN-11/disburse": {"$.outstandingBalance": ["10691.12"]}
-        "LN-11/payoff": {"$.outstandingBalance": ["691.12"]}
-        "LN-12/create": {"$.outstandingBalance": ["10691.12"]}
-        "LN-12/approve": {"$.outstandingBalance": ["10691.12"]}
-        "LN-12/disburse": {"$.outstandingBalance": ["10691.12"]}
-        "LN-12/get": {"$.outstandingBalance": ["10691.12"]}
-        "LN-13/create": {"$.outstandingBalance": ["2071.10"]}
-        "LN-13/approve": {"$.outstandingBalance": ["2071.10"]}
-        "LN-14/create": {"$.outstandingBalance": ["10691.12"]}
-        "LN-14/approve": {"$.outstandingBalance": ["10691.12"]}
-        "LN-14/disburse": {"$.outstandingBalance": ["10691.12"]}
-        "LN-15/create": {"$.outstandingBalance": ["2071.10"]}
-        "LN-16/create": {"$.outstandingBalance": ["2071.10"]}
-        "LN-18/create": {"$.outstandingBalance": ["32073.30"]}
-
-  - id: INT-LOAN-PRINCIPAL-PAYOFF
-    description: >-
-      Consequence of INT-LOAN-SCHEDULE-BALANCE for LN-11: paying the principal leaves scheduled interest due, so
-      the loan stays DISBURSED and a further payment is accepted instead of refused. Pending the user's decision
-      (recommendation: match the monolith for cut-over).
-    owner: "lending squad"
-    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
-    approval: {state: pending_decision}
-    expires: "2026-11-08"
-    match:
-      tags: ["schedule-balance"]
-      operations: ["loan.pay"]
-      scenarios: ["LN-11"]
-      steps: ["LN-11/payoff", "LN-11/pay-after-payoff"]
-      kinds: ["VALUE", "STATUS"]
-      paths: ["$.status"]
-      monolithStatus: "500"
-      serviceStatus: "200"
-      serviceValues:
-        "$.status": ["\"DISBURSED\""]
-
-  - id: INT-EV-LOAN-SCHEDULE-BALANCE
-    description: >-
-      The same schedule balance as INT-LOAN-SCHEDULE-BALANCE, seen in the loanPaymentMade event
-      (Lending.Loan.PaymentMade.v1 previousBalance and newBalance): the service's balances before and after a
-      payment are the schedule totals, the monolith's the principal. Live core run 2026-10-17 (LP-01): LN-10 pays
-      445.46 against 10000 at 6.5% over 24 months, so 10691.12 -> 10245.66 (monolith 10000.00 -> 9554.54); LN-11
-      pays the 10000 principal, so 10691.12 -> 691.12 (monolith 10000.00 -> 0.00). Pinned to these figures per
-      step; paymentAmount and currency are still compared. Same decision and expiry as INT-LOAN-SCHEDULE-BALANCE.
-    owner: "lending squad"
-    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
-    approval: {state: pending_decision}
-    expires: "2026-11-08"
-    match:
-      operations: ["loan.pay"]
-      scenarios: ["LN-10", "LN-11"]
-      steps: ["LN-10/pay", "LN-11/payoff"]
-      kinds: ["VALUE"]
-      paths: ["$events.loanPaymentMade[0].previousBalance", "$events.loanPaymentMade[0].newBalance"]
-      stepValues:
-        "LN-10/pay": {"$events.loanPaymentMade[0].previousBalance": ["\"10691.12\""], "$events.loanPaymentMade[0].newBalance": ["\"10245.66\""]}
-        "LN-11/payoff": {"$events.loanPaymentMade[0].previousBalance": ["\"10691.12\""], "$events.loanPaymentMade[0].newBalance": ["\"691.12\""]}
-
-  - id: INT-EV-LOAN-PRINCIPAL-PAYOFF
-    description: >-
-      Consequence of INT-LOAN-PRINCIPAL-PAYOFF in the events: LN-11's payoff leaves 691.12 of scheduled interest
-      due, so the loan is not fully paid and the service emits no Lending.Loan.FullyPaid.v1 where the monolith
-      emits LoanFullyPaidEvent (live core run 2026-10-17, LP-01: $events.loanFullyPaid MISSING_IN_SERVICE on
-      LN-11/payoff). Only that step; a missing loanPaymentMade stays a regression. Same decision and expiry.
-    owner: "lending squad"
-    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
-    approval: {state: pending_decision}
-    expires: "2026-11-08"
-    match:
-      tags: ["schedule-balance"]
-      operations: ["loan.pay"]
-      scenarios: ["LN-11"]
-      steps: ["LN-11/payoff"]
-      kinds: ["MISSING_IN_SERVICE"]
-      paths: ["$events.loanFullyPaid"]
-
-  - id: INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT
-    description: >-
-      The other event consequence of INT-LOAN-PRINCIPAL-PAYOFF: the payment after the payoff that the monolith
-      refuses (500, loan fully paid) is accepted by the service, which emits exactly one Lending.Loan.PaymentMade.v1
-      for it (live core run 2026-10-17, LP-01: $events.loanPaymentMade ADDED_IN_SERVICE 1 on
-      LN-11/pay-after-payoff). Pinned to one on that step. Same decision and expiry as INT-LOAN-PRINCIPAL-PAYOFF.
-    owner: "lending squad"
-    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
-    approval: {state: pending_decision}
-    expires: "2026-11-08"
-    match:
-      tags: ["schedule-balance"]
-      operations: ["loan.pay"]
-      scenarios: ["LN-11"]
-      steps: ["LN-11/pay-after-payoff"]
-      kinds: ["ADDED_IN_SERVICE"]
-      paths: ["$events.loanPaymentMade"]
-      serviceValues:
-        "$events.loanPaymentMade": ["1"]
-
   - id: INT-LOAN-RATE-BASIS
     description: >-
       Loans state how annualInterestRate is meant (rateBasis NOMINAL_ANNUAL for loans the service creates,
@@ -591,19 +452,25 @@ differences:
       monolith, refusing, registers none (live core run 2026-10-17, LP-01: $events.loanCreated ADDED_IN_SERVICE 1
       on LN-18/next-loan). A status rule never explains what the accepting service emitted (re-check N1); this
       rule pins it to exactly one created event on exactly that step. The loan is not disbursed there, so no
-      reservation event belongs to the step.
+      reservation event belongs to the step. Narrowed on 2026-10-17 after review: key and fields pinned; no widening (the
+      created loan is the one the service answered at the masked $.loanId, for CUST-87654321 and the 20000 USD the
+      step sends, at the currency's scale).
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 2; ADR-029 section 2.3"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["credit-leak"]
       operations: ["loan.create"]
       scenarios: ["LN-18"]
       steps: ["LN-18/next-loan"]
       kinds: ["ADDED_IN_SERVICE"]
-      paths: ["$events.loanCreated"]
+      paths: ["$events.loanCreated", "$events.loanCreated[*].key", "$events.loanCreated[*].customerId", "$events.loanCreated[*].principalAmount", "$events.loanCreated[*].currency"]
       serviceValues:
         "$events.loanCreated": ["1"]
+        "$events.loanCreated[*].key": ["\"${answered:$.loanId}\""]
+        "$events.loanCreated[*].customerId": ["\"CUST-87654321\""]
+        "$events.loanCreated[*].principalAmount": ["\"20000.00\""]
+        "$events.loanCreated[*].currency": ["\"USD\""]
 
   - id: INT-AUDIENCE
     description: >-
@@ -787,7 +654,7 @@ differences:
       the first movements must emit on both sides.
     owner: "customer, risk and compliance squad (customer)"
     decision: "svc-cus-profile-kyc idempotent credit movements (customer #13 review 5478760715, 75f6ffa, migration V12); ADR-029 section 2.3"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["customer.releaseCredit"]
       scenarios: ["CU-14"]
@@ -801,7 +668,7 @@ differences:
       CU-14/replay-reserve, where the monolith publishes CustomerCreditReservedEvent again.
     owner: "customer, risk and compliance squad (customer)"
     decision: "svc-cus-profile-kyc idempotent credit movements (customer #13 review 5478760715, 75f6ffa, migration V12); ADR-029 section 2.3"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["customer.reserveCredit"]
       scenarios: ["CU-14"]
@@ -1165,7 +1032,7 @@ differences:
       round-11 cut-over run. Pinned to that one body.
     owner: Open finance squad
     decision: "ADR-025 item 5 (adr-runbooks a7fe0c2); found in the round-11 openfinance context run 2026-10-17"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.consent.get, of.consent.authorize, of.consent.revoke]
       tags: [not-found]
@@ -1217,6 +1084,37 @@ differences:
         "$headers.X-OF-Entitlement": ["FULL"]
 
   # ---------------------------------------------------------------- request to pay (LP-10), proposed by the owning squad
+
+  - id: INT-OF-CONSENT-FULL-BALANCES-GRANT-FLAG
+    description: >-
+      svc-of-consent-authorization at 942336d (open-finance decision 4, the explicit full-balance grant, user card
+      2026-10-17 18:40Z) answers every consent with fullBalancesGranted, false on a consent created by the
+      parity scenarios (none of them grants it); the monolith's consent has no such field. Accepted as false only,
+      on exactly the create, read, revoke and list answers of the OF-01 scenarios the run of 2026-10-17 showed it
+      on (five ADDITIVE before this rule); true would be a grant the scenarios never make and stays ADDITIVE.
+      INT-OF-BFD-ENTITLEMENT-FROM-SCOPES (the data service's side of the same decision) is unchanged and pending
+      until both services deploy.
+    owner: "open finance squad"
+    decision: "open-finance decision 4, explicit grant, 2026-10-17"
+    approval: {state: proposed}
+    match:
+      operations: ["of.consent.create", "of.consent.get", "of.consent.revoke", "of.consent.list"]
+      scenarios: ["OF-CON-01", "OF-CON-02", "OF-CON-03", "OF-CON-05", "OF-CON-08"]
+      steps:
+        - "OF-CON-01/create"
+        - "OF-CON-01/get-pending"
+        - "OF-CON-01/get-authorized"
+        - "OF-CON-02/create"
+        - "OF-CON-02/revoke"
+        - "OF-CON-03/create"
+        - "OF-CON-03/list"
+        - "OF-CON-05/create"
+        - "OF-CON-08/create"
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.fullBalancesGranted", "$[0].fullBalancesGranted"]
+      serviceValues:
+        "$.fullBalancesGranted": ["false"]
+        "$[0].fullBalancesGranted": ["false"]
 
   - id: INT-RTP-PAYMENTS-SCOPE-403
     description: >-
@@ -2250,7 +2148,7 @@ differences:
       legacy rows; the loan service answers the backfilled column.
     owner: "lending squad"
     decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (status); 02_transform_into_loan_service.sql"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
 
   - id: INT-LP02-RATE-BASIS
     description: >-
@@ -2258,15 +2156,17 @@ differences:
       over the term, 0.1 to 0.5), where the monolith API never named a basis.
     owner: "lending squad"
     decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (rate_basis, legacy_flat_rate)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
 
   - id: INT-LP02-ANNUAL-RATE
     description: >-
       Migrated loans answer annualInterestRate = interest_rate * 100 * 12 / number_of_installments, rounded to
-      4 decimals (percent per year, display only). The legacy rows hold only the flat total rate.
+      4 decimals (percent per year, display only). The legacy rows hold only the flat total rate. Approved on
+      2026-10-17 as a display-only value: nothing in the loan service calculates from it (rateBasis FLAT_TOTAL and
+      flatTotalRate stay the basis, INT-LP02-RATE-BASIS).
     owner: "lending squad"
     decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (annual_interest_rate)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
 
   - id: INT-LP02-DATES
     description: >-
@@ -2276,13 +2176,15 @@ differences:
       the backfilled columns. The monolith stored none of the three, so they can only pass under this rule.
     owner: "lending squad"
     decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (approval_date, disbursement_date, maturity_date); 02_transform_into_loan_service.sql"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
 
   - id: INT-LP02-CURRENCY
     description: >-
       Migrated loans answer the currency the backfill run declared (run-backfill.sh third argument, the harness's
       --currency); the legacy rows store none. The migrated-read companion of INT-CURRENCY (LP-01 behaviour),
-      kept apart so approving one does not approve the other.
+      kept apart so approving one does not approve the other. Owner's change 2026-10-17 (round 11): the backfill
+      must refuse to run without an explicit currency (no default, no fallback to USD), and this rule is approved
+      once the legacy currency is confirmed; it stays proposed until then.
     owner: "lending squad"
     decision: "Project decision 2026-10-08 (USD while the monolith currency question is open); RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (currency)"
     approval: {state: proposed}
@@ -2293,10 +2195,13 @@ differences:
       customers.used_credit_limit is never written by the live monolith (F6) and is not copied; runbook step
       3a rebuilds one credit reservation per open legacy loan (its principal) and used_credit as the open sum;
       the currency is the backfill run's parameter. migrated/customer-get.sql and customer-credit.sql derive
-      the same values from the loans table.
+      the same values from the loans table. Approved 2026-10-17 as intent: the parity copy of step 3a misses two
+      checks (loans never disbursed are skipped; each reservation row carries reserved = loan_amount with
+      released = 0), so the lane switches to the customer repo's db/backfill/step-3a-credit-reservations.sh once
+      it lands, and the projections follow that script.
     owner: "customer, risk and compliance squad"
     decision: "RUNBOOK-EXTRACT-cus-profile-kyc step 3a; 02_transform_into_customer_service.sql (used_credit, currency)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
 
   - id: INT-CR02-KYC-MIGRATED
     description: >-
@@ -2319,10 +2224,12 @@ differences:
       payments both sides refuse after the assessment (500 / 422). A validation refusal (PM-03, PM-04, PM-05
       over-balance; RK-08, RK-09, RK-11, RK-14) and a refusal before the risk call (PM-07, PM-12 officer-creates,
       PM-13 pays-for-someone-else, PM-15) leave none, so the rule names the assessing steps (the live core run
-      2026-10-17, CR-04 and LP-05, exactly) and no other.
+      2026-10-17, CR-04 and LP-05, exactly) and no other. Narrowed on 2026-10-17 after review: key and fields pinned; no widening
+      (the event is keyed by the assessment the service answered on an assess step, and by an assessment id of the
+      service's shape on a payment step, where the payment response does not show it).
     owner: "customer, risk and compliance squad"
     decision: "svc-rsk-decisioning event contract (RiskEventEnvelopeFactory); ADR-029 section 2.3; svc-pay-initiation-settlement RiskDecisioningHttpAdapter (POST /api/v1/risk/assess)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["risk.assess", "payment.create"]
       scenarios:
@@ -2345,46 +2252,49 @@ differences:
         - "PM-12"
         - "PM-13"
         - "PM-16"
-      steps:
-        - "RK-01/assess"
-        - "RK-02/at-10000"
-        - "RK-02/above-10000"
-        - "RK-03/v39"
-        - "RK-03/v40"
-        - "RK-03/v69"
-        - "RK-03/v70"
-        - "RK-04/review-by-amount"
-        - "RK-04/review-by-country"
-        - "RK-04/block-boundary"
-        - "RK-04/review-at-70"
-        - "RK-04/block-90"
-        - "RK-04/capped-at-100"
-        - "RK-05/first"
-        - "RK-06/first"
-        - "RK-12/assess"
-        - "RK-13/round-10000"
-        - "RK-13/round-12000"
-        - "RK-13/mobile-5000"
-        - "RK-13/mobile-5000.01"
-        - "PM-01/create"
-        - "PM-02/wire"
-        - "PM-02/ach-rounding"
-        - "PM-05/just-under-balance"
-        - "PM-06/round-amount"
-        - "PM-06/large-mobile"
-        - "PM-08/create"
-        - "PM-09/create"
-        - "PM-10/create"
-        - "PM-10/create-2"
-        - "PM-11/create"
-        - "PM-12/create"
-        - "PM-13/create"
-        - "PM-16/review-band"
-        - "PM-16/above-100000"
       kinds: ["ADDED_IN_SERVICE"]
-      paths: ["$events.riskAssessed"]
+      paths: ["$events.riskAssessed", "$events.riskAssessed[*].key"]
       serviceValues:
         "$events.riskAssessed": ["1"]
+      # the key per step: on an assess step the assessment the service answered (masked $.assessmentId, so the
+      # harness compares it as ${answered:$.assessmentId}); on a payment.create step the payment response never
+      # shows the assessment's id, so its shape (RISK-<uuid>, RiskAssessmentId.generate) is pinned instead
+      stepValues:
+        "RK-01/assess": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-02/at-10000": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-02/above-10000": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-03/v39": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-03/v40": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-03/v69": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-03/v70": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-04/review-by-amount": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-04/review-by-country": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-04/block-boundary": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-04/review-at-70": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-04/block-90": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-04/capped-at-100": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-05/first": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-06/first": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-12/assess": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-13/round-10000": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-13/round-12000": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-13/mobile-5000": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "RK-13/mobile-5000.01": {"$events.riskAssessed[*].key": ["\"${answered:$.assessmentId}\""]}
+        "PM-01/create": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-02/wire": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-02/ach-rounding": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-05/just-under-balance": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-06/round-amount": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-06/large-mobile": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-08/create": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-09/create": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-10/create": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-10/create-2": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-11/create": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-12/create": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-13/create": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-16/review-band": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
+        "PM-16/above-100000": {"$events.riskAssessed[*].key": ["shape:prefixed-uuid"]}
 
   - id: INT-EV-CMP-SCREENED
     description: >-
@@ -2393,10 +2303,12 @@ differences:
       out to it after the risk call (stores.yaml), so every created payment leaves one screening too (live core
       run 2026-10-17, LP-05). A payment refused at the risk step (PM-06, PM-16) or earlier (PM-12 officer-creates,
       PM-13 pays-for-someone-else) and a screening refused on validation (CP-04) leave none, so the rule names the
-      screening steps (the live core run 2026-10-17, CR-08 and LP-05, exactly) and no other.
+      screening steps (the live core run 2026-10-17, CR-08 and LP-05, exactly) and no other. Narrowed on 2026-10-17 after review: key and fields pinned; no widening
+      (the event is keyed by the screening the service answered on a screen step, and by a screening id of the
+      service's shape on a payment step, where the payment response does not show it).
     owner: "customer, risk and compliance squad"
     decision: "svc-cmp-evidence event contract (ComplianceEventEnvelopeFactory); ADR-029 section 2.3; svc-pay-initiation-settlement ComplianceEvidenceHttpAdapter (POST /api/v1/compliance/screen)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["compliance.screen", "payment.create"]
       scenarios:
@@ -2416,49 +2328,76 @@ differences:
         - "PM-11"
         - "PM-12"
         - "PM-13"
-      steps:
-        - "CP-01/screen"
-        - "CP-02/screen"
-        - "CP-03/screen"
-        - "CP-05/at-10000"
-        - "CP-05/above-10000"
-        - "CP-05/not-pep-large"
-        - "CP-06/first"
-        - "CP-07/first"
-        - "CP-10/service-screens"
-        - "PM-01/create"
-        - "PM-02/wire"
-        - "PM-02/ach-rounding"
-        - "PM-05/just-under-balance"
-        - "PM-08/create"
-        - "PM-09/create"
-        - "PM-10/create"
-        - "PM-10/create-2"
-        - "PM-11/create"
-        - "PM-12/create"
-        - "PM-13/create"
       kinds: ["ADDED_IN_SERVICE"]
-      paths: ["$events.complianceScreened"]
+      paths: ["$events.complianceScreened", "$events.complianceScreened[*].key"]
       serviceValues:
         "$events.complianceScreened": ["1"]
+      # the key per step, as INT-EV-RISK-ASSESSED: the screening the service answered (masked $.screeningId) on a
+      # screen step; the service's id shape (CMP-<uuid>, ComplianceResultId.generate) on a payment.create step
+      stepValues:
+        "CP-01/screen": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-02/screen": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-03/screen": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-05/at-10000": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-05/above-10000": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-05/not-pep-large": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-06/first": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-07/first": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "CP-10/service-screens": {"$events.complianceScreened[*].key": ["\"${answered:$.screeningId}\""]}
+        "PM-01/create": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-02/wire": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-02/ach-rounding": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-05/just-under-balance": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-08/create": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-09/create": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-10/create": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-10/create-2": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-11/create": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-12/create": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
+        "PM-13/create": {"$events.complianceScreened[*].key": ["shape:prefixed-uuid"]}
 
   - id: INT-EV-LOAN-CUSTOMER-RESERVATION
     description: >-
       The loan service reserves credit on svc-cus-profile-kyc when a loan is disbursed and releases it on full
       payoff, so a loan step produces one Customer.Customer.CreditReserved.v1 or CreditReleased.v1 in the
       customer outbox. The monolith moves credit through an in-process mock and publishes no customer event
-      for it. Pinned to exactly one per step; the amounts are compared field by field when both sides emit.
+      for it. Pinned to exactly one per step; the amounts are compared field by field when both sides emit. The
+      release-on-payoff part follows the owner's 2026-10-17 rejection of the schedule-balance rules: the loan
+      service must keep the principal-only balance, so LN-11's principal payoff is a full payoff that releases the
+      reservation (one CreditReleased.v1 there); a service that leaves the loan DISBURSED after it fails on the
+      status and the loanFullyPaid event, which no rule accepts any more. Narrowed on 2026-10-17 after the round-12
+      review to the exact steps and counts the live run evidenced (stepValues: one reservation on each accepted
+      disburse of LN-06, LN-10, LN-11, LN-12 and LN-14; one release on LN-11/payoff), without widening.
+      Narrowed on 2026-10-17 after review: key and fields pinned; no widening (each listed step is a 10000 USD loan of CUST-12345678, so
+      the reservation and the release are on that customer, for 10000.00 USD as the customer service's Money
+      renders it; a reservation for another amount, currency or customer is a REGRESSION).
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (credit reservation through the customer service); ADR-029 section 2.3"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
+    # Narrowed on 2026-10-17 after the round-12 review (no widening): the approved rule accepted one reservation
+    # or release on any loan step of eight scenarios; it now accepts exactly what the live core run of 2026-10-17
+    # evidenced, one CreditReserved.v1 on each accepted disburse and one CreditReleased.v1 on LN-11's payoff.
+    # LN-07, LN-15 and LN-18 (disburse refused on both sides) are no longer named: nothing was reserved there.
     match:
-      operations: ["loan.*"]
-      scenarios: ["LN-06", "LN-07", "LN-10", "LN-11", "LN-12", "LN-14", "LN-15", "LN-18"]
+      operations: ["loan.disburse", "loan.pay"]
+      scenarios: ["LN-06", "LN-10", "LN-11", "LN-12", "LN-14"]
       kinds: ["ADDED_IN_SERVICE"]
-      paths: ["$events.creditReserved", "$events.creditReleased"]
+      paths: ["$events.creditReserved", "$events.creditReserved[*].key", "$events.creditReserved[*].reservedAmount", "$events.creditReserved[*].currency",
+              "$events.creditReleased", "$events.creditReleased[*].key", "$events.creditReleased[*].releasedAmount", "$events.creditReleased[*].currency"]
       serviceValues:
-        "$events.creditReserved": ["1"]
-        "$events.creditReleased": ["1"]
+        "$events.creditReserved[*].key": ["\"CUST-12345678\""]
+        "$events.creditReserved[*].reservedAmount": ["\"10000.00\""]
+        "$events.creditReserved[*].currency": ["\"USD\""]
+        "$events.creditReleased[*].key": ["\"CUST-12345678\""]
+        "$events.creditReleased[*].releasedAmount": ["\"10000.00\""]
+        "$events.creditReleased[*].currency": ["\"USD\""]
+      stepValues:
+        "LN-06/disburse": {"$events.creditReserved": ["1"]}
+        "LN-10/disburse": {"$events.creditReserved": ["1"]}
+        "LN-11/disburse": {"$events.creditReserved": ["1"]}
+        "LN-12/disburse": {"$events.creditReserved": ["1"]}
+        "LN-14/disburse": {"$events.creditReserved": ["1"]}
+        "LN-11/payoff":   {"$events.creditReleased": ["1"]}
 
   # ===========================================================================================================
   # Accounts ledger (alignment row AC-01): svc-acc-accounts-ledger (PR #1 head 2db7a04) against the monolith's
@@ -2817,3 +2756,730 @@ differences:
       monolithStatus: "201"
       serviceStatus: "400"
       serviceValues: {"$.code": ["\"INVALID_REQUEST\""]}
+
+  # --- accounts ledger (AC-01) domain events, beside the INT-ACC-* response rules ---
+  - id: INT-EV-ACC-COUNTERPARTY-OPENED
+    description: >-
+      The clearing counterparty the scenarios open (accountType INTERNAL) is a ledger account: the ledger writes
+      one CoreBanking.Account.Opened.v1 for it, while the monolith oracle only registers an id (the monolith's
+      deposit and withdraw have no counter entry, so no monolith aggregate exists for it). Exactly one, only on the
+      open-clearing steps.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md 'Internal accounts' (INTERNAL category, opened by staff); monolith oracle AmanahFiAccountStore.registerCounterparty"
+    approval: {state: proposed}
+    match:
+      operations: ["account.open"]
+      scenarios: ["AC-01-S02", "AC-01-S03", "AC-01-S04", "AC-01-S05", "AC-01-S06", "AC-01-D02", "AC-01-D03"]
+      steps: ["AC-01-S02/open-clearing", "AC-01-S03/open-clearing", "AC-01-S04/open-clearing", "AC-01-S05/open-clearing",
+              "AC-01-S06/open-clearing", "AC-01-D02/open-clearing", "AC-01-D03/open-clearing"]
+      kinds: ["ADDED_IN_SERVICE"]
+      # the count, and the event itself: the clearing account the step captured, INTERNAL, in the scenario's currency,
+      # with no holder (the ledger writes holderId null for an internal account, AccountEventEnvelopeFactory; the
+      # mapping's customerId is that null, pinned 2026-10-17 on the re-check, RM1)
+      paths: ["$events.accountOpened", "$events.accountOpened[*].key", "$events.accountOpened[*].accountType", "$events.accountOpened[*].currency",
+              "$events.accountOpened[*].customerId"]
+      serviceValues:
+        "$events.accountOpened": ["1"]
+        "$events.accountOpened[*].key": ["\"${clearingAccountId}\""]
+        "$events.accountOpened[*].accountType": ["\"INTERNAL\""]
+        "$events.accountOpened[*].currency": ["\"AED\""]
+        "$events.accountOpened[*].customerId": ["null"]
+      stepValues:
+        "AC-01-S02/open-clearing": {"$events.accountOpened": ["1"]}
+        "AC-01-S03/open-clearing": {"$events.accountOpened": ["1"]}
+        "AC-01-S04/open-clearing": {"$events.accountOpened": ["1"]}
+        "AC-01-S05/open-clearing": {"$events.accountOpened": ["1"]}
+        "AC-01-S06/open-clearing": {"$events.accountOpened": ["1"]}
+        "AC-01-D02/open-clearing": {"$events.accountOpened": ["1"]}
+        "AC-01-D03/open-clearing": {"$events.accountOpened": ["1"]}
+
+  - id: INT-EV-ACC-COUNTERPARTY-DEBIT
+    description: >-
+      A credit posting books two lines on the ledger: the customer's CoreBanking.Account.Credited.v1 (compared with
+      the monolith's MoneyDepositedEvent) and the clearing counterparty's Debited.v1, which the monolith's
+      single-entry deposit never has. Exactly one extra Debited per credit posting both sides booked.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (double-entry journal, one event per posting line); svc-acc-accounts-ledger AccountEventEnvelopeFactory"
+    approval: {state: proposed}
+    match:
+      operations: ["journal.post"]
+      scenarios: ["AC-01-S02", "AC-01-S03", "AC-01-S04", "AC-01-S06", "AC-01-D02", "AC-01-D03"]
+      steps: ["AC-01-S02/credit-1000", "AC-01-S03/credit-100", "AC-01-S04/credit-50", "AC-01-S04/credit-after-unfreeze",
+              "AC-01-S06/credit-100", "AC-01-D02/admin-posts", "AC-01-D03/credit-20"]
+      kinds: ["ADDED_IN_SERVICE"]
+      # the count, and the leg itself: on the clearing account the scenario captured, for exactly the posted line's
+      # amount in its currency (review round 12, M5: a leg on another account or for another amount is not this rule)
+      paths: ["$events.accountDebited", "$events.accountDebited[*].key", "$events.accountDebited[*].amount", "$events.accountDebited[*].currency"]
+      serviceValues:
+        "$events.accountDebited[*].key": ["\"${clearingAccountId}\""]
+        "$events.accountDebited[*].currency": ["\"AED\""]
+      stepValues:
+        "AC-01-S02/credit-1000": {"$events.accountDebited": ["1"], "$events.accountDebited[*].amount": ["\"1000.00\""]}
+        "AC-01-S03/credit-100": {"$events.accountDebited": ["1"], "$events.accountDebited[*].amount": ["\"100.00\""]}
+        "AC-01-S04/credit-50": {"$events.accountDebited": ["1"], "$events.accountDebited[*].amount": ["\"50.00\""]}
+        "AC-01-S04/credit-after-unfreeze": {"$events.accountDebited": ["1"], "$events.accountDebited[*].amount": ["\"25.00\""]}
+        "AC-01-S06/credit-100": {"$events.accountDebited": ["1"], "$events.accountDebited[*].amount": ["\"100.00\""]}
+        "AC-01-D02/admin-posts": {"$events.accountDebited": ["1"], "$events.accountDebited[*].amount": ["\"1.00\""]}
+        "AC-01-D03/credit-20": {"$events.accountDebited": ["1"], "$events.accountDebited[*].amount": ["\"20.00\""]}
+
+  - id: INT-EV-ACC-COUNTERPARTY-CREDIT
+    description: >-
+      As INT-EV-ACC-COUNTERPARTY-DEBIT for a debit posting: the customer's Debited.v1 is compared with the monolith's
+      MoneyWithdrawnEvent, and the clearing counterparty's Credited.v1 is the ledger's extra leg. Exactly one per
+      debit posting both sides booked.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (double-entry journal, one event per posting line); svc-acc-accounts-ledger AccountEventEnvelopeFactory"
+    approval: {state: proposed}
+    match:
+      operations: ["journal.post"]
+      scenarios: ["AC-01-S02", "AC-01-S03"]
+      steps: ["AC-01-S02/debit-250.50", "AC-01-S02/debit-rest", "AC-01-S03/debit-exact"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.accountCredited", "$events.accountCredited[*].key", "$events.accountCredited[*].amount", "$events.accountCredited[*].currency"]
+      serviceValues:
+        "$events.accountCredited[*].key": ["\"${clearingAccountId}\""]
+        "$events.accountCredited[*].currency": ["\"AED\""]
+      stepValues:
+        "AC-01-S02/debit-250.50": {"$events.accountCredited": ["1"], "$events.accountCredited[*].amount": ["\"250.50\""]}
+        "AC-01-S02/debit-rest": {"$events.accountCredited": ["1"], "$events.accountCredited[*].amount": ["\"749.50\""]}
+        "AC-01-S03/debit-exact": {"$events.accountCredited": ["1"], "$events.accountCredited[*].amount": ["\"100.00\""]}
+
+  - id: INT-EV-ACC-CLOSED
+    description: >-
+      The event side of INT-ACC-CLOSE-NOT-IN-MONOLITH: the first close of a zero-balance account writes exactly one
+      CoreBanking.Account.Closed.v1; the monolith has no close transition (501) and no event class for it. Closing
+      again (AC-01-S05/close-again) answers 200 and writes nothing, so that step is not listed: a second Closed is
+      ADDITIVE.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (staff POST /{id}/close, idempotent); ledger Account.close (event on the first close only)"
+    approval: {state: proposed}
+    match:
+      operations: ["account.close"]
+      scenarios: ["AC-01-S05"]
+      steps: ["AC-01-S05/close"]
+      kinds: ["ADDED_IN_SERVICE"]
+      # the count, and the account it closes: the one the scenario opened and captured (key pinned 2026-10-17, re-check RM1)
+      paths: ["$events.accountClosed", "$events.accountClosed[*].key"]
+      serviceValues: {"$events.accountClosed": ["1"], "$events.accountClosed[*].key": ["\"${accountId}\""]}
+
+  - id: INT-EV-ACC-OPEN-REPLAY-SILENT
+    description: >-
+      The event side of INT-ACC-OPEN-REPLAY: opening again with the same x-idempotency-key answers the first account
+      and writes no second Opened.v1, while the monolith opens a second account and registers AccountCreatedEvent
+      again. Only on the replay; the first open must emit on both sides.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (POST /api/v1/accounts with x-idempotency-key: a replay returns the first account)"
+    approval: {state: proposed}
+    match:
+      operations: ["account.open"]
+      scenarios: ["AC-01-S07"]
+      steps: ["AC-01-S07/replay-open"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$events.accountOpened"]
+
+  - id: INT-EV-ACC-JOURNAL-REPLAY-SILENT
+    description: >-
+      The event side of INT-ACC-JOURNAL-REPLAY-200: a replayed journal reference answers the first booking and moves
+      nothing, so the ledger writes no Credited.v1, while the monolith books the deposit again and registers
+      MoneyDepositedEvent once more. Only on the replay step and only the replayed event's name.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (replay 200); docs/CONSUMER_CONTRACT.md 'Moving money'"
+    approval: {state: proposed}
+    match:
+      operations: ["journal.post"]
+      scenarios: ["AC-01-S06"]
+      steps: ["AC-01-S06/replay"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$events.accountCredited"]
+
+  - id: INT-EV-ACC-ISLAMIC-FLAG-IN-OPENED
+    description: >-
+      Opening an Islamic-compliant account registers a second monolith event, AccountMarkedIslamicCompliantEvent
+      (Account.withIslamicCompliance), which the ledger carries as the islamicCompliant field of Opened.v1 instead
+      of an event of its own. The monolith type has no service counterpart, so it is reported unmapped on the one
+      step that opens with islamicCompliant true.
+    owner: "core banking squad"
+    decision: "ADR-030; svc-acc-accounts-ledger AsyncAPI (Opened.v1 data.islamicCompliant); monolith Account.withIslamicCompliance"
+    approval: {state: proposed}
+    match:
+      operations: ["account.open"]
+      scenarios: ["AC-01-S01"]
+      steps: ["AC-01-S01/open"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$events.unmapped.AccountMarkedIslamicCompliantEvent"]
+
+  - id: INT-EV-ACC-WALLET-EVENT-NOT-CARRIED
+    description: >-
+      The event side of INT-ACC-WALLETS-NOT-CARRIED-OVER: the monolith's createCbdcWallet registers AccountCreatedEvent
+      (its silence on the refusing ledger is explained by that status rule) and CbdcWalletCreatedEvent, a type the
+      ledger has no counterpart for (wallets are deferred). Reported unmapped on the wallet step only.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md 'Deferred' (CBDC and stablecoin wallets not carried over)"
+    approval: {state: proposed}
+    match:
+      operations: ["account.open"]
+      scenarios: ["AC-01-D04"]
+      steps: ["AC-01-D04/wallet-type"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$events.unmapped.CbdcWalletCreatedEvent"]
+
+  # ---- open finance and payment-capability events (rows OF-01, OF-04, LP-08, LP-09, LP-10): the monolith emits none
+  # (events.yaml monolithEmitsNone), so each service event is ADDED_IN_SERVICE at $events.<name> and is accepted only
+  # with its count pinned to 1 on the steps the service accepts. Written from the service code at the heads COVERAGE.md
+  # names; no live run has confirmed them yet (each description says so), so every rule starts proposed.
+  - id: INT-EV-OF-CONSENT-CREATED
+    description: >-
+      svc-of-consent-authorization writes one OpenFinance.Consent.Created.v1 to its outbox per 201 create
+      (ConsentManagementService.createConsent, ConsentEventEnvelopeFactory); the monolith's consent capability has
+      no event class. Exactly one per accepted create, in OF-01 and in the PSU consents the LP-08 and LP-09
+      scenarios create first. A refused create (OF-CON-04 unknown-scope, expiry-in-past and no-customer; expiry-
+      beyond-90-days, which the service refuses under INT-OF-CONSENT-MAX-VALIDITY-90D; OF-CON-07 bearer) leaves
+      none. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "open finance squad"
+    decision: "svc-of-consent-authorization event contract (api/asyncapi/svc-of-consent-authorization.yaml, ConsentEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["of.consent.create"]
+      scenarios:
+        - "LP-08-D01"
+        - "LP-08-D02"
+        - "LP-08-D03"
+        - "LP-08-D04"
+        - "LP-08-D05"
+        - "LP-08-D06"
+        - "LP-08-D07"
+        - "LP-08-D08"
+        - "LP-08-D09"
+        - "LP-08-D10"
+        - "LP-08-D13"
+        - "LP-08-S01"
+        - "LP-08-S02"
+        - "LP-08-S03"
+        - "LP-08-S04"
+        - "LP-08-U01"
+        - "LP-08-U02"
+        - "LP-09-D01"
+        - "LP-09-D02"
+        - "LP-09-D03"
+        - "LP-09-D04"
+        - "LP-09-D05"
+        - "LP-09-D06"
+        - "LP-09-D07"
+        - "LP-09-D08"
+        - "LP-09-D09"
+        - "LP-09-D10"
+        - "LP-09-D13"
+        - "LP-09-D14"
+        - "LP-09-S01"
+        - "LP-09-S02"
+        - "LP-09-S03"
+        - "OF-CON-01"
+        - "OF-CON-02"
+        - "OF-CON-03"
+        - "OF-CON-05"
+        - "OF-CON-08"
+      steps:
+        - "OF-CON-01/create"
+        - "OF-CON-02/create"
+        - "OF-CON-03/create"
+        - "OF-CON-05/create"
+        - "OF-CON-08/create"
+        - "LP-08-S01/consent"
+        - "LP-08-S02/consent"
+        - "LP-08-S03/consent"
+        - "LP-08-S04/consent"
+        - "LP-08-D01/consent"
+        - "LP-08-D03/consent"
+        - "LP-08-D04/consent"
+        - "LP-08-D05/consent"
+        - "LP-08-D06/consent"
+        - "LP-08-D07/consent"
+        - "LP-08-D08/consent"
+        - "LP-08-D09/consent"
+        - "LP-08-D10/consent"
+        - "LP-08-D13/consent"
+        - "LP-08-U01/consent"
+        - "LP-08-U02/consent"
+        - "LP-08-D02/consent-pending"
+        - "LP-08-D02/consent-of-other-tpp"
+        - "LP-08-D02/consent-without-vrp"
+        - "LP-08-D02/consent"
+        - "LP-09-D13/consent"
+        - "LP-09-S01/consent"
+        - "LP-09-S02/consent"
+        - "LP-09-S03/consent"
+        - "LP-09-D01/consent"
+        - "LP-09-D02/consent"
+        - "LP-09-D04/consent"
+        - "LP-09-D05/consent"
+        - "LP-09-D06/consent"
+        - "LP-09-D07/consent"
+        - "LP-09-D08/consent"
+        - "LP-09-D09/consent"
+        - "LP-09-D10/consent"
+        - "LP-09-D14/consent"
+        - "LP-09-D03/consent-pending"
+        - "LP-09-D03/consent"
+        - "LP-09-D03/consent-without-bulk-scope"
+        - "LP-09-D03/consent-to-revoke"
+        - "LP-09-D10/consent-kwd"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the count, and the consent it is about: the one the step captured (consentId in OF-01, bulkConsentId in LP-09,
+      # psuConsentId in LP-08; a scenario captures one of the three names) (key pinned 2026-10-17, re-check RM1)
+      paths: ["$events.consentCreated", "$events.consentCreated[*].key"]
+      serviceValues:
+        "$events.consentCreated": ["1"]
+        "$events.consentCreated[*].key": ["\"${consentId}\"", "\"${bulkConsentId}\"", "\"${psuConsentId}\""]
+
+  - id: INT-EV-BULK-FILE-REJECTED
+    description: >-
+      svc-pay-bulk-orchestration's processor writes one Payments.BulkFile.Rejected.v1 per file it ends rejected
+      (BulkFile: ALL_ITEMS_REJECTED when every item fails, LP-09-D08's FullRejection file; stopBecauseConsentIsNotUsable, CONSENT_NOT_USABLE
+      when the consent is withdrawn while it processes, LP-09-D09). The processor runs on its own schedule, so the
+      row lands in whichever of the scenario's windows after the upload is open when it does (2026-10-17
+      round-12 runs: D08's between steps on both runs; D09's once between steps and once in the psu-revokes
+      window; since the round-12 fixes a step's window opens before its pauseMs and the settled scenario-end
+      window, ~end, closes the scenario, so between-steps is a window too). Accepted once per window from the
+      upload on, in those two scenarios, and the scenarios themselves expect exactly one Rejected over all their
+      windows (expectServiceEvents on LP-09-D08 and LP-09-D09): a file rejected twice, or never, is a REGRESSION
+      whatever this rule says. The monolith has no event.
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration event contract (api/asyncapi/svc-pay-bulk-orchestration.yaml, BulkFileEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      scenarios:
+        - "LP-09-D08"
+        - "LP-09-D09"
+      steps:
+        - "LP-09-D08/upload"
+        - "LP-09-D08/first-poll"
+        - "LP-09-D08/second-poll"
+        - "LP-09-D08/report"
+        - "LP-09-D08/~end"
+        - "LP-09-D09/upload"
+        - "LP-09-D09/psu-revokes"
+        - "LP-09-D09/first-poll"
+        - "LP-09-D09/report"
+        - "LP-09-D09/retry-stopped-upload"
+        - "LP-09-D09/~end"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the count, and the file it rejects: the one the scenario's upload captured (re-check r1: a Rejected for
+      # another file is a REGRESSION)
+      paths: ["$events.bulkFileRejected", "$events.bulkFileRejected[*].key"]
+      serviceValues:
+        "$events.bulkFileRejected": ["1"]
+        "$events.bulkFileRejected[*].key": ["\"${fileId}\""]
+
+  - id: INT-EV-OF-CONSENT-AUTHORIZED
+    description: >-
+      svc-of-consent-authorization writes one OpenFinance.Consent.Authorized.v1 per 200 authorise on the first-party
+      PSU path the LP-08 and LP-09 scenarios use (FirstPartyConsentController, ConsentManagementService.authorize).
+      The TPP path's authorise (OF-CON-01/authorize) is refused 403 by the service (INT-OF-CONSENT-CUSTOMER-
+      AUTHORIZES-403) and writes none, so it is not named here. Authorising a revoked (OF-CON-02, 409) or unknown
+      (OF-CON-06, 404) consent leaves none. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "open finance squad"
+    decision: "svc-of-consent-authorization event contract (ConsentEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["of.consent.authorize", "vrp.psu.authorize", "bulk.psu.authorize"]
+      scenarios:
+        - "LP-08-D01"
+        - "LP-08-D02"
+        - "LP-08-D03"
+        - "LP-08-D04"
+        - "LP-08-D05"
+        - "LP-08-D06"
+        - "LP-08-D07"
+        - "LP-08-D08"
+        - "LP-08-D09"
+        - "LP-08-D10"
+        - "LP-08-D13"
+        - "LP-08-S01"
+        - "LP-08-S02"
+        - "LP-08-S03"
+        - "LP-08-S04"
+        - "LP-08-U01"
+        - "LP-08-U02"
+        - "LP-09-D01"
+        - "LP-09-D02"
+        - "LP-09-D03"
+        - "LP-09-D04"
+        - "LP-09-D05"
+        - "LP-09-D06"
+        - "LP-09-D07"
+        - "LP-09-D08"
+        - "LP-09-D09"
+        - "LP-09-D10"
+        - "LP-09-D13"
+        - "LP-09-D14"
+        - "LP-09-S01"
+        - "LP-09-S02"
+        - "LP-09-S03"
+      steps:
+        - "LP-08-S01/psu-authorizes"
+        - "LP-08-S02/psu-authorizes"
+        - "LP-08-S03/psu-authorizes"
+        - "LP-08-S04/psu-authorizes"
+        - "LP-08-D01/psu-authorizes"
+        - "LP-08-D02/psu-authorizes"
+        - "LP-08-D03/psu-authorizes"
+        - "LP-08-D04/psu-authorizes"
+        - "LP-08-D05/psu-authorizes"
+        - "LP-08-D06/psu-authorizes"
+        - "LP-08-D07/psu-authorizes"
+        - "LP-08-D08/psu-authorizes"
+        - "LP-08-D09/psu-authorizes"
+        - "LP-08-D10/psu-authorizes"
+        - "LP-08-D13/psu-authorizes"
+        - "LP-08-U01/psu-authorizes"
+        - "LP-08-U02/psu-authorizes"
+        - "LP-08-D02/psu-authorizes-other-tpp"
+        - "LP-08-D02/psu-authorizes-without-vrp"
+        - "LP-09-D13/psu-authorizes"
+        - "LP-09-S01/psu-authorizes"
+        - "LP-09-S02/psu-authorizes"
+        - "LP-09-S03/psu-authorizes"
+        - "LP-09-D01/psu-authorizes"
+        - "LP-09-D02/psu-authorizes"
+        - "LP-09-D03/psu-authorizes"
+        - "LP-09-D04/psu-authorizes"
+        - "LP-09-D05/psu-authorizes"
+        - "LP-09-D06/psu-authorizes"
+        - "LP-09-D07/psu-authorizes"
+        - "LP-09-D08/psu-authorizes"
+        - "LP-09-D09/psu-authorizes"
+        - "LP-09-D10/psu-authorizes"
+        - "LP-09-D14/psu-authorizes"
+        - "LP-09-D03/psu-authorizes-without-bulk-scope"
+        - "LP-09-D03/psu-authorizes-before-revoking"
+        - "LP-09-D10/psu-authorizes-kwd"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the consent the PSU authorised: the one the scenario captured (bulkConsentId in LP-09, psuConsentId in LP-08)
+      paths: ["$events.consentAuthorized", "$events.consentAuthorized[*].key"]
+      serviceValues:
+        "$events.consentAuthorized": ["1"]
+        "$events.consentAuthorized[*].key": ["\"${bulkConsentId}\"", "\"${psuConsentId}\""]
+
+  - id: INT-EV-OF-CONSENT-REVOKED
+    description: >-
+      svc-of-consent-authorization writes one OpenFinance.Consent.Revoked.v1 per 200 revoke (TPP path in OF-
+      CON-02; the PSU's withdrawal in LP-08-D08, LP-09-D03 and LP-09-D09). A revoke the service refuses (OF-CON-05
+      blank reason, 400 under INT-OF-MISSING-INPUT-400; OF-CON-06 unknown, 404) leaves none. Pinned from the
+      service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "open finance squad"
+    decision: "svc-of-consent-authorization event contract (ConsentEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["of.consent.revoke", "vrp.psu.revoke", "bulk.psu.revoke"]
+      scenarios:
+        - "LP-08-D08"
+        - "LP-09-D03"
+        - "LP-09-D09"
+        - "OF-CON-02"
+      steps:
+        - "OF-CON-02/revoke"
+        - "LP-08-D08/psu-withdraws"
+        - "LP-09-D03/psu-revokes"
+        - "LP-09-D09/psu-revokes"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the consent revoked: the one the scenario captured (consentId in OF-CON-02, bulkConsentId in LP-09-D03 and D09;
+      # in LP-08-D08 the mandate holds the consent's id too, and the harness names the shared value ${mandateId})
+      paths: ["$events.consentRevoked", "$events.consentRevoked[*].key"]
+      serviceValues:
+        "$events.consentRevoked": ["1"]
+        "$events.consentRevoked[*].key": ["\"${consentId}\"", "\"${bulkConsentId}\"", "\"${mandateId}\"", "\"${psuConsentId}\""]
+
+  - id: INT-EV-OF-CONSENT-EXPIRED
+    description: >-
+      svc-of-consent-authorization writes one OpenFinance.Consent.Expired.v1 when a consent past its expiry is
+      expired, by a read (ConsentManagementService.getConsent through refreshExpiryState, which saves the EXPIRED
+      status) or by its expiry sweep (every minute, PT1M fixed delay). Only LP-09-D13 creates a consent that
+      expires during the run (30 s after its start), and since the round-12 fixes D13 makes the expiry
+      deterministic: its read-expired step (of.consent.get as the owning TPP) waits past the expiry inside its own
+      window (the window opens before the step's pauseMs) and reads the consent, so the one Expired for D13's
+      consent is written in that window, by the read or by a sweep tick that fell inside the wait; the retry that
+      follows is refused 403 without a second one. Accepted exactly there, for exactly that consent; the step
+      itself expects the event (expectServiceEvents), so a service that writes none fails as a REGRESSION. On
+      the two 2026-10-17 round-12 runs (before this pinning) the sweep's Expired landed between steps or in
+      LP-09-D05's window; those placements are no longer accepted. The monolith has no event.
+    owner: "open finance squad"
+    decision: "svc-of-consent-authorization event contract (ConsentEventEnvelopeFactory, ConsentExpiryService); ConsentManagementService.getConsent/refreshExpiryState; ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["of.consent.get"]
+      scenarios: ["LP-09-D13"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.consentExpired", "$events.consentExpired[*].key"]
+      stepValues:
+        "LP-09-D13/read-expired":
+          "$events.consentExpired": ["1"]
+          "$events.consentExpired[*].key": ["\"${bulkConsentId}\""]
+  - id: INT-EV-OF-COP-VERIFIED
+    description: >-
+      svc-of-payee-verification writes one OpenFinance.PayeeVerification.VerificationCompleted.v1 per decided
+      verification (VerifyPayeeService, PayeeVerificationEventEnvelopeFactory); the monolith's payee capability
+      has no event class. Exactly one per 200 confirmation that decides; a replay under the same interaction id
+      (OF-COP-05 same-id-other-account, refused as a different request under INT-OF-COP-IDEMPOTENCY) and a refused
+      request (OF-COP-03, OF-COP-04) leave none. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "open finance squad"
+    decision: "svc-of-payee-verification event contract (PayeeVerificationEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["of.cop.confirm"]
+      scenarios:
+        - "OF-COP-01"
+        - "OF-COP-02"
+        - "OF-COP-05"
+      steps:
+        - "OF-COP-01/match"
+        - "OF-COP-01/close-match"
+        - "OF-COP-01/no-match"
+        - "OF-COP-01/closed"
+        - "OF-COP-02/unknown"
+        - "OF-COP-05/first"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the verification's id is service-generated and the confirmation answers no id to capture: its shape is pinned
+      # (a UUID, bare or prefixed; the exact form at payee 0fe7dfb is unverified, see COVERAGE.md)
+      paths: ["$events.payeeVerificationCompleted", "$events.payeeVerificationCompleted[*].key"]
+      serviceValues:
+        "$events.payeeVerificationCompleted": ["1"]
+        "$events.payeeVerificationCompleted[*].key": ["shape:uuid", "shape:prefixed-uuid"]
+
+  - id: INT-EV-VRP-MANDATE-CREATED
+    description: >-
+      svc-pay-recurring-mandates writes one Payments.Mandate.Created.v1 to mandate_outbox_event per 201 mandate
+      (RecurringPaymentService.createConsent, MandateEventEnvelopeFactory); the monolith's recurringpayments
+      capability has no event class. A mandate the service refuses (LP-08-D01 bearer, D02, D03 second-mandate, D04
+      and D05 validation steps, D06, D12) leaves none; D04 lower-case-currency is accepted (INT-VRP-CURRENCY-
+      UPPER-CASE) and emits one. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates event contract (api/asyncapi/svc-pay-recurring-mandates.yaml, MandateEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["vrp.mandate.create"]
+      scenarios:
+        - "LP-08-D01"
+        - "LP-08-D03"
+        - "LP-08-D04"
+        - "LP-08-D05"
+        - "LP-08-D07"
+        - "LP-08-D08"
+        - "LP-08-D09"
+        - "LP-08-D10"
+        - "LP-08-D13"
+        - "LP-08-S01"
+        - "LP-08-S02"
+        - "LP-08-S03"
+        - "LP-08-S04"
+        - "LP-08-U01"
+        - "LP-08-U02"
+      steps:
+        - "LP-08-S01/mandate"
+        - "LP-08-S02/mandate"
+        - "LP-08-S03/mandate"
+        - "LP-08-S04/mandate"
+        - "LP-08-D01/mandate"
+        - "LP-08-D03/mandate"
+        - "LP-08-D07/mandate"
+        - "LP-08-D08/mandate"
+        - "LP-08-D09/mandate"
+        - "LP-08-D10/mandate"
+        - "LP-08-D13/mandate"
+        - "LP-08-U01/mandate"
+        - "LP-08-U02/mandate"
+        - "LP-08-D04/lower-case-currency"
+        - "LP-08-D05/usable-account"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the mandate created: the one the step captured (Data.ConsentId, which is the service's mandate id)
+      paths: ["$events.mandateCreated", "$events.mandateCreated[*].key"]
+      serviceValues:
+        "$events.mandateCreated": ["1"]
+        "$events.mandateCreated[*].key": ["\"${mandateId}\""]
+
+  - id: INT-EV-VRP-MANDATE-REVOKED
+    description: >-
+      svc-pay-recurring-mandates writes one Payments.Mandate.Revoked.v1 per revoke that changes the mandate
+      (RecurringPaymentService.revokeConsent publishes only when the change is not a no-op). Revoking again
+      (LP-08-S02 revoke-again, 204) and another TPP's or an unknown mandate (LP-08-D10) leave none. Pinned from
+      the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates event contract (MandateEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["vrp.mandate.revoke"]
+      scenarios:
+        - "LP-08-D07"
+        - "LP-08-S02"
+        - "LP-08-U01"
+      steps:
+        - "LP-08-S02/revoke"
+        - "LP-08-D07/revoke"
+        - "LP-08-U01/revoke"
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.mandateRevoked", "$events.mandateRevoked[*].key"]
+      serviceValues:
+        "$events.mandateRevoked": ["1"]
+        "$events.mandateRevoked[*].key": ["\"${mandateId}\""]
+
+  - id: INT-EV-VRP-PAYMENT-ACCEPTED
+    description: >-
+      svc-pay-recurring-mandates writes one Payments.Mandate.PaymentAccepted.v1 per 201 collection it authorises
+      (RecurringPaymentService, PaymentAuthorisation events). An idempotent replay (LP-08-S03 replay, D08 replay-
+      after-withdrawal) answers the stored collection and emits none; a refused collection (over the limit, other
+      currency, after a revoke or withdrawal, more decimals, unknown or another TPP's mandate) leaves none. Pinned
+      from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates event contract (MandateEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["vrp.payment.create"]
+      scenarios:
+        - "LP-08-D08"
+        - "LP-08-D10"
+        - "LP-08-S03"
+        - "LP-08-S04"
+        - "LP-08-U01"
+      steps:
+        - "LP-08-S03/collect"
+        - "LP-08-S04/collect"
+        - "LP-08-D08/collect"
+        - "LP-08-D10/collect"
+        - "LP-08-U01/collect"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the event is of the Mandate aggregate (Payments.Mandate.PaymentAccepted.v1), so its key is the mandate the
+      # scenario captured; the collection's own id (Data.PaymentId, captured on the same step) is allowed too, until
+      # a live run shows which the envelope carries (unverified at mandates 3baec66)
+      paths: ["$events.mandatePaymentAccepted", "$events.mandatePaymentAccepted[*].key"]
+      serviceValues:
+        "$events.mandatePaymentAccepted": ["1"]
+        "$events.mandatePaymentAccepted[*].key": ["\"${mandateId}\"", "\"${paymentId}\""]
+
+  - id: INT-EV-BULK-FILE-ACCEPTED
+    description: >-
+      svc-pay-bulk-orchestration writes one Payments.BulkFile.Accepted.v1 per 202 upload it stores
+      (BulkPaymentService.store, BulkFile.accept); the monolith's bulkpayments capability has no event class. A
+      replay (LP-09-D04 replay-first-upload, D09 retry-stopped-upload), a second file on the consent (D04 second-
+      file, 409), a refused upload (D01 bearer, D02, D03, D05, D11, S02) and D13's retry after the expiry leave
+      none. The processor's Payments.BulkFile.Rejected.v1 is INT-EV-BULK-FILE-REJECTED. Pinned from the service
+      code; the Accepted seen as pinned on the 2026-10-17 round-12 runs (11 uploads, one each).
+    owner: "lending and payments squad (bulk orchestration)"
+    decision: "svc-pay-bulk-orchestration event contract (api/asyncapi/svc-pay-bulk-orchestration.yaml, BulkFileEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["bulk.file.upload"]
+      scenarios:
+        - "LP-09-D04"
+        - "LP-09-D06"
+        - "LP-09-D07"
+        - "LP-09-D08"
+        - "LP-09-D09"
+        - "LP-09-D10"
+        - "LP-09-D13"
+        - "LP-09-D14"
+        - "LP-09-S01"
+        - "LP-09-S03"
+      steps:
+        - "LP-09-D13/upload"
+        - "LP-09-S01/upload"
+        - "LP-09-S03/upload"
+        - "LP-09-D04/upload"
+        - "LP-09-D06/upload"
+        - "LP-09-D07/upload"
+        - "LP-09-D08/upload"
+        - "LP-09-D09/upload"
+        - "LP-09-D10/upload-jpy"
+        - "LP-09-D10/upload-kwd"
+        - "LP-09-D14/upload"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the file accepted: the one the upload captured (Data.FilePaymentId)
+      paths: ["$events.bulkFileAccepted", "$events.bulkFileAccepted[*].key"]
+      serviceValues:
+        "$events.bulkFileAccepted": ["1"]
+        "$events.bulkFileAccepted[*].key": ["\"${fileId}\""]
+
+  - id: INT-EV-RTP-CREATED
+    description: >-
+      svc-pay-request-to-pay writes one Payments.PayRequest.Created.v1 per 201 pay request it creates
+      (PayRequestService.create, PayRequest.create registers the event; PayRequestEventEnvelopeFactory); the
+      monolith's requesttopay capability has no event class. An idempotent replay (LP-10-D06 same-key-same-
+      payload) answers the first request and emits none; a request the service refuses (D02, D03, D06 same-key-
+      other-payload and no-key, D07, D08, D09 more-decimals and not-iso-currency, S01 validation) leaves none.
+      Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay event contract (api/asyncapi/svc-pay-request-to-pay.yaml, PayRequestEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["rtp.create"]
+      scenarios:
+        - "LP-10-D04"
+        - "LP-10-D05"
+        - "LP-10-D06"
+        - "LP-10-D09"
+        - "LP-10-D10"
+        - "LP-10-S01"
+        - "LP-10-S02"
+        - "LP-10-S03"
+        - "LP-10-S04"
+      steps:
+        - "LP-10-S01/create"
+        - "LP-10-S02/create"
+        - "LP-10-S03/create"
+        - "LP-10-S04/create"
+        - "LP-10-D04/create"
+        - "LP-10-D05/create"
+        - "LP-10-D06/create"
+        - "LP-10-D10/create"
+        - "LP-10-D09/whole-amount"
+        - "LP-10-D10/create-for-reject"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the pay request: the one the scenario's create captured (Data.ConsentId)
+      paths: ["$events.payRequestCreated", "$events.payRequestCreated[*].key"]
+      serviceValues:
+        "$events.payRequestCreated": ["1"]
+        "$events.payRequestCreated[*].key": ["\"${consentId}\""]
+
+  - id: INT-EV-RTP-ACCEPTED
+    description: >-
+      svc-pay-request-to-pay writes one Payments.PayRequest.Accepted.v1 per 201 accept (PayRequest.accept
+      registers the event). Repeating the accept (LP-10-D10 accept-again, 400), accepting after a decision or an
+      unknown id leaves none. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay event contract (PayRequestEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["rtp.accept"]
+      scenarios:
+        - "LP-10-D10"
+        - "LP-10-S03"
+      steps:
+        - "LP-10-S03/accept"
+        - "LP-10-D10/accept"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the pay request: the one the scenario's create captured (Data.ConsentId)
+      paths: ["$events.payRequestAccepted", "$events.payRequestAccepted[*].key"]
+      serviceValues:
+        "$events.payRequestAccepted": ["1"]
+        "$events.payRequestAccepted[*].key": ["\"${consentId}\""]
+
+  - id: INT-EV-RTP-REJECTED
+    description: >-
+      svc-pay-request-to-pay writes one Payments.PayRequest.Rejected.v1 per 200 reject (PayRequest.reject
+      registers the event). Repeating the reject (LP-10-D10 reject-again, 400), rejecting after an accept or an
+      unknown id leaves none. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
+    owner: "lending and payments squad (request-to-pay)"
+    decision: "svc-pay-request-to-pay event contract (PayRequestEventEnvelopeFactory); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["rtp.reject"]
+      scenarios:
+        - "LP-10-D10"
+        - "LP-10-S04"
+      steps:
+        - "LP-10-S04/reject"
+        - "LP-10-D10/reject"
+      kinds: ["ADDED_IN_SERVICE"]
+      # the pay request: the one the scenario's create captured (Data.ConsentId)
+      paths: ["$events.payRequestRejected", "$events.payRequestRejected[*].key"]
+      serviceValues:
+        "$events.payRequestRejected": ["1"]
+        "$events.payRequestRejected[*].key": ["\"${consentId}\""]

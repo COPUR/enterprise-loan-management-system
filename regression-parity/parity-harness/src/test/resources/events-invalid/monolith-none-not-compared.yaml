@@ -1,0 +1,7 @@
+compareIn: [loan]
+monolithEmitsNone: [openfinance]
+events:
+  loanDisbursed:
+    monolith: {type: LoanDisbursedEvent, basis: registered}
+    service:  {type: Lending.Loan.Disbursed.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}

@@ -55,7 +55,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -64,10 +65,22 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
+      # the consent expires 30 s after the scenario started (consentExpirySoon); the TPP's own read past that
+      # moment expires it on the service (ConsentManagementService.refreshExpiryState saves EXPIRED and writes the
+      # one Expired), inside this step's window, which opens before the wait. Status only: the monolith's consent
+      # may or may not expire on read (INT-OF-* rules say), the event and the retry's refusal are what D13 checks
+      - id: read-expired
+        operation: of.consent.get
+        actor: of_tpp_client
+        pathParams: {consentId: "${bulkConsentId}"}
+        pauseMs: 32000
+        compare: STATUS_ONLY
+        expectStatus: 200
+        expectServiceEvents: {consentExpired: 1}
       - id: retry-after-expiry
         operation: bulk.file.upload.expired-consent
         actor: of_tpp_client
-        pauseMs: 35000
         headers: {x-idempotency-key: "${runId}-${scenarioId}-upload"}
         body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}
         expectStatus: 403
@@ -85,7 +98,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -94,6 +108,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: same-key-other-file, operation: bulk.file.upload, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-upload"}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good2.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50\nINS-3,AE070331234567890123456,1.00", FileHash: "uJj0Ng2XGuHGetOn6JdjRpac6XCAorHP78EpKvIaEfQ", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 409}
 
   - id: LP-09-S02
@@ -108,7 +123,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: empty-payload, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "", FileHash: "not-checked", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
       - {id: integrity-failure, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "9B8_piX_Eg3cp-9Fa_ZjcezqI8Ep9OTDI2cQHttRbPg", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
       - {id: wrong-header, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "badheader.csv", FileContent: "id,iban,amount\nINS-1,AE070331234567890123456,100.00", FileHash: "CTc_0u9H9sf921ZSIjaVT5Xmsnc8YMFVSH4gEs9o4V8", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 400}
@@ -127,7 +143,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -136,6 +153,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
 
   # ---------------------------------------------------------------- mapping statements, one scenario each
   - id: LP-09-D01
@@ -151,7 +169,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: bearer, operation: bulk.file.upload.bearer, actor: of_tpp_client, headers: {DPoP: proof-not-a-jwt}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
       - {id: no-proof, operation: bulk.file.status, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, headers: {DPoP: ""}, compare: STATUS_ONLY, expectStatus: 500}
 
@@ -167,7 +186,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: header-other-tpp, operation: bulk.file.upload, actor: of_tpp_client, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
 
   - id: LP-09-D03
@@ -183,6 +203,7 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
+        expectServiceEvents: {consentCreated: 1}
       - {id: not-authorised-consent, sameAs: unknown-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
       - id: consent
         operation: of.consent.create
@@ -191,7 +212,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: other-tpps-consent, sameAs: unknown-consent, operation: bulk.file.upload, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
       - id: consent-without-bulk-scope
         operation: of.consent.create
@@ -200,7 +222,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes-without-bulk-scope, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes-without-bulk-scope, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: consent-without-initiatebulkpayments, sameAs: unknown-consent, operation: bulk.file.upload.read-only-consent, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, expectStatus: 403}
       - id: consent-to-revoke
         operation: of.consent.create
@@ -209,8 +232,9 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes-before-revoking, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
-      - {id: psu-revokes, operation: bulk.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes-before-revoking, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
+      - {id: psu-revokes, operation: bulk.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentRevoked: 1}}
       - {id: revoked-consent, sameAs: unknown-consent, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
 
   - id: LP-09-D04
@@ -225,7 +249,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -234,6 +259,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: second-file, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good2.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50\nINS-3,AE070331234567890123456,1.00", FileHash: "uJj0Ng2XGuHGetOn6JdjRpac6XCAorHP78EpKvIaEfQ", Currency: "AED", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
       - id: replay-first-upload
         operation: bulk.file.upload
@@ -257,7 +283,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: no-currency, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
       - {id: unknown-currency, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "XYZ", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
       - {id: currency-without-minor-units, operation: bulk.file.upload, actor: of_tpp_client, body: {Data: {ConsentId: "${bulkConsentId}", FileName: "good.csv", FileContent: "instruction_id,payee_iban,amount\nINS-1,AE070331234567890123456,100.00\nINS-2,AE460260001015555555555,250.50", FileHash: "vyo1Gr52TgNtGraGMIn07-ct5jh_ikhCF41DL_jO0co", Currency: "XAU", IntegrityMode: "PartialRejection"}}, compare: STATUS_ONLY, expectStatus: 202}
@@ -278,7 +305,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -287,6 +315,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 3000, capture: {etag: "header:ETag"}, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
       - {id: second-poll, operation: bulk.file.status, actor: of_tpp_client, headers: {If-None-Match: "${etag}"}, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
       - {id: third-poll, operation: bulk.file.status, actor: of_tpp_client, capture: {etag: "header:ETag"}, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
@@ -305,7 +334,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -314,6 +344,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
       - {id: second-poll, operation: bulk.file.status, actor: of_tpp_client, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
       - {id: report, operation: bulk.file.report, actor: of_tpp_client, ignore: [$.Data.GeneratedAt], expectStatus: 200}
@@ -322,6 +353,9 @@ scenarios:
     title: "FullRejection: every item rejected; the report's status follows processing (section 2 GET Status values; report)"
     alignmentRow: LP-09
     tags: [happy-path, validation]
+    # the processor writes the file's one Rejected on its own schedule: in whichever window after the upload it
+    # lands (INT-EV-BULK-FILE-REJECTED), exactly once over the scenario including its settled end window
+    expectServiceEvents: {bulkFileRejected: 1}
     steps:
       - id: consent
         operation: of.consent.create
@@ -330,7 +364,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -339,6 +374,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
       - {id: second-poll, operation: bulk.file.status, actor: of_tpp_client, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
       - {id: report, operation: bulk.file.report, actor: of_tpp_client, ignore: [$.Data.GeneratedAt], expectStatus: 200}
@@ -347,6 +383,8 @@ scenarios:
     title: "The PSU revokes the consent while the file is processing: Stopped (section 3 item 4)"
     alignmentRow: LP-09
     tags: [authz]
+    # the stopped file's one Rejected (CONSENT_NOT_USABLE), wherever its tick lands: exactly once over the scenario
+    expectServiceEvents: {bulkFileRejected: 1}
     steps:
       - id: consent
         operation: of.consent.create
@@ -355,7 +393,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -364,7 +403,8 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
-      - {id: psu-revokes, operation: bulk.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {bulkFileAccepted: 1}
+      - {id: psu-revokes, operation: bulk.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentRevoked: 1}}
       - {id: first-poll, operation: bulk.file.status, actor: of_tpp_client, pauseMs: 4000, ignore: [$.Data.CreationDateTime, $.Data.ProcessedDateTime], expectStatus: 200}
       - {id: report, operation: bulk.file.report, actor: of_tpp_client, ignore: [$.Data.GeneratedAt], expectStatus: 200}
       - id: retry-stopped-upload
@@ -387,7 +427,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload-jpy
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -396,6 +437,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: report-jpy, operation: bulk.file.report, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.GeneratedAt], expectStatus: 200}
       - id: consent-kwd
         operation: of.consent.create
@@ -404,7 +446,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes-kwd, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes-kwd, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload-kwd
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -413,6 +456,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: report-kwd, operation: bulk.file.report, actor: of_tpp_client, pauseMs: 3000, ignore: [$.Data.GeneratedAt], expectStatus: 200}
 
   - id: LP-09-D11
@@ -442,7 +486,8 @@ scenarios:
         capture: {bulkConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: bulk.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: upload
         operation: bulk.file.upload
         actor: of_tpp_client
@@ -451,6 +496,7 @@ scenarios:
         ignore: [$.Data.CreationDateTime]
         compareHeaders: [X-OF-Idempotency]
         expectStatus: 202
+        expectServiceEvents: {bulkFileAccepted: 1}
       - {id: other-tpp-status, operation: bulk.file.status, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
       - {id: other-tpp-report, operation: bulk.file.report, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
       - {id: unknown-status, sameAs: other-tpp-status, operation: bulk.file.status, actor: of_tpp_client, pathParams: {fileId: FILE-BULK-unknown}, expectStatus: 404}

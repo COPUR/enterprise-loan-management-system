@@ -1,0 +1,6 @@
+{
+  "accountId": "ACC-1B2C3D4E",
+  "amount": {"amount": 1000.00, "currency": "AED", "currencyCode": "AED"},
+  "description": "credit 1000.00",
+  "timestamp": "2026-10-17T10:15:30.123456"
+}

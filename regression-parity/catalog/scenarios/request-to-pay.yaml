@@ -30,6 +30,7 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "500.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       - {id: amount-not-a-number, operation: rtp.create, actor: rtp_tpp, body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: abc, Currency: AED}}}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: amount-negative, operation: rtp.create, actor: rtp_tpp, body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "-5.00", Currency: AED}}}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: currency-blank, operation: rtp.create, actor: rtp_tpp, body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "500.00", Currency: ""}}}, compare: STATUS_ONLY, expectStatus: 400}
@@ -45,6 +46,7 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "120.50", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       - {id: status, operation: rtp.status, actor: rtp_tpp, capture: {etag: "header:ETag"}, expectStatus: 200}
       - {id: not-modified, operation: rtp.status, actor: rtp_tpp, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
       - {id: unknown, operation: rtp.status, actor: rtp_tpp, pathParams: {consentId: CONS-RTP-unknown}, expectStatus: 404}
@@ -60,8 +62,9 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "250.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       - {id: status-before, operation: rtp.status, actor: rtp_tpp, expectStatus: 200}
-      - {id: accept, operation: rtp.accept, actor: rtp_tpp, body: {paymentId: PAY-RTP-S03}, expectStatus: 201}
+      - {id: accept, operation: rtp.accept, actor: rtp_tpp, body: {paymentId: PAY-RTP-S03}, expectStatus: 201, expectServiceEvents: {payRequestAccepted: 1}}
       - {id: status-after, operation: rtp.status, actor: rtp_tpp, expectStatus: 200}
       - {id: accept-other-payment, operation: rtp.accept, actor: rtp_tpp, body: {paymentId: PAY-RTP-S03-B}, expectStatus: 400}
       - {id: reject-after-accept, operation: rtp.reject, actor: rtp_tpp, body: {}, expectStatus: 400}
@@ -78,8 +81,9 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "75.25", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       - {id: status-before, operation: rtp.status, actor: rtp_tpp, expectStatus: 200}
-      - {id: reject, operation: rtp.reject, actor: rtp_tpp, body: {}, expectStatus: 200}
+      - {id: reject, operation: rtp.reject, actor: rtp_tpp, body: {}, expectStatus: 200, expectServiceEvents: {payRequestRejected: 1}}
       - {id: status-after, operation: rtp.status, actor: rtp_tpp, expectStatus: 200}
       - {id: accept-after-reject, operation: rtp.accept, actor: rtp_tpp, body: {paymentId: PAY-RTP-S04}, expectStatus: 400}
       - {id: unknown, operation: rtp.reject, actor: rtp_tpp, pathParams: {consentId: CONS-RTP-unknown}, body: {}, expectStatus: 404}
@@ -119,6 +123,7 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "10.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       # the unknown-id read is compared in LP-10-S02; here it only anchors the one 404 the other-TPP steps must repeat
       - {id: unknown-id, operation: rtp.status, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, pathParams: {consentId: CONS-RTP-unknown}, compare: NONE}
       - {id: other-reads, sameAs: unknown-id, operation: rtp.status, actor: rtp_tpp_other, headers: {x-fapi-financial-id: TPP-002}, compare: STATUS_ONLY, expectStatus: 400}
@@ -137,6 +142,7 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "10.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       - {id: bearer, operation: rtp.status.bearer, actor: rtp_tpp, headers: {DPoP: proof-not-a-jwt}, compare: STATUS_ONLY, expectStatus: 200}
       - {id: no-proof, operation: rtp.status, actor: rtp_tpp, headers: {DPoP: ""}, compare: STATUS_ONLY, expectStatus: 500}
 
@@ -151,6 +157,7 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "33.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       # The monolith creates another pay request (a new id, ${replayId}); a replay answers with the first (${consentId}).
       - {id: same-key-same-payload, operation: rtp.create, actor: rtp_tpp, headers: {X-Idempotency-Key: "${runId}-${scenarioId}-create"}, body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "33.00", Currency: AED}}}, capture: {replayId: $.Data.ConsentId}, expectStatus: 201}
       - {id: same-key-other-payload, operation: rtp.create, actor: rtp_tpp, headers: {X-Idempotency-Key: "${runId}-${scenarioId}-create"}, body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "34.00", Currency: AED}}}, compare: STATUS_ONLY, expectStatus: 201}
@@ -183,6 +190,7 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "500", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {payRequestCreated: 1}
       - {id: whole-amount-status, operation: rtp.status, actor: rtp_tpp, expectStatus: 200}
 
   - id: LP-10-D10
@@ -196,7 +204,8 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "60.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
-      - {id: accept, operation: rtp.accept, actor: rtp_tpp, body: {paymentId: PAY-RTP-D10}, expectStatus: 201}
+        expectServiceEvents: {payRequestCreated: 1}
+      - {id: accept, operation: rtp.accept, actor: rtp_tpp, body: {paymentId: PAY-RTP-D10}, expectStatus: 201, expectServiceEvents: {payRequestAccepted: 1}}
       - {id: accept-again, operation: rtp.accept, actor: rtp_tpp, body: {paymentId: PAY-RTP-D10}, expectStatus: 400}
       - id: create-for-reject
         operation: rtp.create
@@ -204,7 +213,8 @@ scenarios:
         body: {Data: {PsuId: PSU-001, CreditorName: Al Tareq Trading LLC, InstructedAmount: {Amount: "61.00", Currency: AED}}}
         capture: {consentId: $.Data.ConsentId}
         expectStatus: 201
-      - {id: reject, operation: rtp.reject, actor: rtp_tpp, body: {}, expectStatus: 200}
+        expectServiceEvents: {payRequestCreated: 1}
+      - {id: reject, operation: rtp.reject, actor: rtp_tpp, body: {}, expectStatus: 200, expectServiceEvents: {payRequestRejected: 1}}
       - {id: reject-again, operation: rtp.reject, actor: rtp_tpp, body: {}, expectStatus: 400}
 
   - id: LP-10-D13

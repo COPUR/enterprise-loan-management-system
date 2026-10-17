@@ -35,6 +35,19 @@ class ScenarioCatalogTest {
         assertThat(create.pauseMs()).isZero();
         assertThat(create.expectEvents()).containsExactly("thingCreated");
         assertThat(get.expectEvents()).isEmpty();
+        // what the services side must write: per step, and per scenario over all its windows
+        assertThat(create.expectServiceEvents()).containsExactly(java.util.Map.entry("thingCreated", 1));
+        assertThat(get.expectServiceEvents()).isEmpty();
+        assertThat(first.expectServiceEvents()).isEmpty();
+        assertThat(scenarios.get(1).expectServiceEvents()).containsExactly(java.util.Map.entry("thingCreated", 0));
+    }
+
+    /** An expected count below zero means nothing; the load says which scenario. */
+    @Test
+    void aNegativeExpectedServiceEventCountIsRefused() {
+        assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-invalid-expect")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("FX-BAD").hasMessageContaining("expectServiceEvents");
     }
 
     /** A misspelt key must fail the load, or a guard such as expectEvents would be silently dropped. */

@@ -8,20 +8,20 @@ scenarios:
     title: Clean screening passes and can be read back
     tags: [happy-path]
     steps:
-      - {id: screen, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP01", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201}
+      - {id: screen, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP01", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
       - {id: get, operation: compliance.get, actor: svc_payment, pathParams: {transactionId: "TX-${runId}-CP01"}, expectStatus: 200}
 
   - id: CP-02
     title: Sanctions hit takes precedence
     tags: [rules]
     steps:
-      - {id: screen, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP02", customerId: CUST-12345678, currency: USD, amount: 50000, sanctionsHit: true, kycVerified: false, pep: true}, expectStatus: 201}
+      - {id: screen, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP02", customerId: CUST-12345678, currency: USD, amount: 50000, sanctionsHit: true, kycVerified: false, pep: true}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
 
   - id: CP-03
     title: KYC not verified fails
     tags: [rules]
     steps:
-      - {id: screen, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP03", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: false, pep: false}, expectStatus: 201}
+      - {id: screen, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP03", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: false, pep: false}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
 
   - id: CP-04
     title: Omitted kycVerified counts as not verified
@@ -33,22 +33,22 @@ scenarios:
     title: PEP review threshold at 10000
     tags: [rules]
     steps:
-      - {id: at-10000, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP05a", customerId: CUST-12345678, currency: USD, amount: 10000, sanctionsHit: false, kycVerified: true, pep: true}, expectStatus: 201}
-      - {id: above-10000, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP05b", customerId: CUST-12345678, currency: USD, amount: 10000.01, sanctionsHit: false, kycVerified: true, pep: true}, expectStatus: 201}
-      - {id: not-pep-large, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP05c", customerId: CUST-12345678, currency: USD, amount: 1000000, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201}
+      - {id: at-10000, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP05a", customerId: CUST-12345678, currency: USD, amount: 10000, sanctionsHit: false, kycVerified: true, pep: true}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
+      - {id: above-10000, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP05b", customerId: CUST-12345678, currency: USD, amount: 10000.01, sanctionsHit: false, kycVerified: true, pep: true}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
+      - {id: not-pep-large, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP05c", customerId: CUST-12345678, currency: USD, amount: 1000000, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
 
   - id: CP-06
     title: Identical retry returns the stored screening
     tags: [idempotency]
     steps:
-      - {id: first, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP06", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201}
+      - {id: first, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP06", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
       - {id: retry, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP06", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201}
 
   - id: CP-07
     title: Re-screen with different facts
     tags: [replay-different-input]
     steps:
-      - {id: first, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP07", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: false, pep: false}, expectStatus: 201}
+      - {id: first, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP07", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: false, pep: false}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
       - {id: clean-facts, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP07", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, compare: STATUS_ONLY, expectStatus: 201}
 
   - id: CP-08
@@ -69,6 +69,6 @@ scenarios:
     title: Callers without a compliance role; auditors may read
     tags: [authz]
     steps:
-      - {id: service-screens, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP10", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201}
+      - {id: service-screens, operation: compliance.screen, actor: svc_payment, body: {transactionId: "TX-${runId}-CP10", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, expectStatus: 201, expectServiceEvents: {complianceScreened: 1}}
       - {id: auditor-reads, operation: compliance.get, actor: auditor, pathParams: {transactionId: "TX-${runId}-CP10"}, expectStatus: 200}
       - {id: banker-screens, operation: compliance.screen, actor: banker, body: {transactionId: "TX-${runId}-CP10b", customerId: CUST-12345678, currency: USD, amount: 500, sanctionsHit: false, kycVerified: true, pep: false}, compare: STATUS_ONLY, expectStatus: 201}

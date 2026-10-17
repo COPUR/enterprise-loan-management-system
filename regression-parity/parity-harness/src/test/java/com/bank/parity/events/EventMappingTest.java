@@ -61,6 +61,26 @@ class EventMappingTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("integer").hasMessageContaining("decimal");
     }
 
+    /**
+     * A context whose monolith side has no event class at all (the open-finance oracle's capabilities) is declared
+     * {@code monolithEmitsNone}: its service events are compared against nothing. It must be a compared context,
+     * and no event of the mapping may claim a monolith type for it (checked per event, not per context: a
+     * monolith-silent event is simply {@code monolith: none}).
+     */
+    @Test
+    void aContextMayDeclareThatItsMonolithEmitsNothing() {
+        EventMapping mapping = EventMapping.load(Path.of("src/test/resources/events-fixture/monolith-none.yaml"));
+
+        assertThat(mapping.monolithEmitsNone("openfinance")).isTrue();
+        assertThat(mapping.monolithEmitsNone("loan")).isFalse();
+        assertThat(mapping.monolithEmitsNoneIn()).containsExactly("openfinance");
+        assertThat(mapping.forSelfParity().monolithEmitsNone("openfinance")).as("kept for an oracle's self-parity run").isTrue();
+        assertThatThrownBy(() -> EventMapping.load(Path.of("src/test/resources/events-invalid/monolith-none-not-compared.yaml")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("openfinance").hasMessageContaining("compareIn");
+        assertThatThrownBy(() -> EventMapping.load(Path.of("src/test/resources/events-invalid/monolith-none-not-compared.yaml"),
+                Set.of("loan", "openfinance"))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("compareIn");
+    }
+
     @Test
     void compareInMustNameKnownContexts() {
         assertThatThrownBy(() -> EventMapping.load(FIXTURE, Set.of("loan", "customer")))

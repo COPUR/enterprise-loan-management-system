@@ -41,10 +41,10 @@ class ScenarioRunnerEventsAndStateTest {
 
     private final AtomicInteger pauses = new AtomicInteger();
     private final DifferenceClassifier classifier = new DifferenceClassifier(List.of(new IntentionalDifference(
-            "INT-EV-RISK-ASSESSED", "once",
+            "INT-EV-RISK-ASSESSED", "once, for the assessment RA-1",
             new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-06"), List.of(),
-                    Set.of(DifferenceKind.ADDED_IN_SERVICE), List.of("$events.riskAssessed"), null, null,
-                    Map.of("$events.riskAssessed", List.of("1"))))));
+                    Set.of(DifferenceKind.ADDED_IN_SERVICE), List.of("$events.riskAssessed", "$events.riskAssessed[*].key"), null, null,
+                    Map.of("$events.riskAssessed", List.of("1"), "$events.riskAssessed[*].key", List.of("\"RA-1\""))))));
 
     private ScenarioRunner runner(FakeEventSource monolith, FakeEventSource services) {
         return new ScenarioRunner(classifier, List.of("$.**.createdAt"), List.of(), List.of(), Map.of())
@@ -177,7 +177,9 @@ class ScenarioRunnerEventsAndStateTest {
         assertThat(result.verdict()).isEqualTo(Verdict.REGRESSION);
         assertThat(result.steps().getFirst().differences()).extracting(c -> c.difference().path() + " " + c.verdict() + " " + c.ruleId())
                 .containsExactlyInAnyOrder("$events.loanDisbursed[0].principalAmount REGRESSION null",
-                        "$events.riskAssessed INTENTIONAL INT-EV-RISK-ASSESSED");
+                        "$events.riskAssessed INTENTIONAL INT-EV-RISK-ASSESSED",
+                        // the service-only event's key, accepted because the rule pins it (re-check RM1: a count pin alone would not)
+                        "$events.riskAssessed[0].key INTENTIONAL INT-EV-RISK-ASSESSED");
     }
 
     @Test
@@ -253,6 +255,185 @@ class ScenarioRunnerEventsAndStateTest {
         assertThat(result.verdict()).isEqualTo(Verdict.INTENTIONAL);
         assertThat(result.coverage().events().status()).isEqualTo(Coverage.Status.COMPARED);
         assertThat(result.coverage().events().basis()).isEqualTo("monolith emits none");
+    }
+
+    /**
+     * A context whose monolith emits nothing (events.yaml monolithEmitsNone: the open-finance oracle has no event
+     * class) is compared against an empty monolith window whatever the oracle recorder says: a service event there
+     * is ADDED_IN_SERVICE (its count ADDITIVE, its leaves REGRESSION) until a rule pins it, and the facet names the basis.
+     */
+    @Test
+    void aMonolithEmitsNoneContextIsComparedAgainstNothingEvenWithTheRecorderOff() {
+        EventMapping none = EventMapping.load(Path.of("src/test/resources/events-fixture/monolith-none.yaml"));
+        FakeEventSource sEvents = new FakeEventSource("outbox");
+        FakeTarget monolith = new FakeTarget("monolith").on("of.consent.create", 201, "{\"consentId\":\"C-M\"}");
+        FakeTarget services = new FakeTarget("services").on("of.consent.create", c -> {
+            sEvents.record("outbox", "OpenFinance.Consent.Created.v1", "Consent", "C-S", "{\"aggregateId\":\"C-S\",\"data\":{\"status\":\"PENDING\"}}");
+            return Exchange.of(201, FakeTarget.json("{\"consentId\":\"C-S\"}"));
+        });
+        Step create = new Step("create", "of.consent.create", "of_tpp_psu", Map.of(), null, Map.of("consentId", "$.consentId"),
+                CompareMode.STATUS_AND_BODY, List.of(), null);
+        ScenarioRunner runner = new ScenarioRunner(classifier, List.of(), List.of(), List.of(), Map.of())
+                .withPause(ms -> pauses.incrementAndGet())
+                .withEvents(none, FakeEventSource.unavailable("oracle recorder off"), sEvents, 0L);
+
+        ScenarioResult of = runner.run(new Scenario("OF-CON-01", "openfinance", "create", Set.of(), List.of(create)), monolith, services);
+        ScenarioResult loan = runner.run(scenario("loan", step("disburse", "loan.disburse", List.of())),
+                new FakeTarget("monolith").on("loan.disburse", 200, "{\"loanId\":\"M\"}"),
+                new FakeTarget("services").on("loan.disburse", 200, "{\"loanId\":\"S\"}"));
+
+        assertThat(of.coverage().events().status()).isEqualTo(Coverage.Status.COMPARED);
+        assertThat(of.coverage().events().basis()).isEqualTo("monolith emits none");
+        assertThat(of.verdict()).as("the unpinned leaves are a REGRESSION (re-check RM1)").isEqualTo(Verdict.REGRESSION);
+        // the count, then what the service event carries (its key as the captured id), each ADDED_IN_SERVICE
+        assertThat(of.steps().getFirst().differences()).extracting(c -> c.difference().path() + " " + c.difference().kind() + " " + c.difference().serviceValue())
+                .containsExactly("$events.consentCreated ADDED_IN_SERVICE 1",
+                        "$events.consentCreated[0].key ADDED_IN_SERVICE \"${consentId}\"",
+                        "$events.consentCreated[0].status ADDED_IN_SERVICE \"PENDING\"");
+        assertThat(loan.coverage().events().status()).as("the loan context still needs the recorder").isEqualTo(Coverage.Status.NOT_COMPARED);
+        assertThat(loan.coverage().events().reason()).isEqualTo("oracle recorder off");
+    }
+
+    /**
+     * Review round 12, B1: where the monolith emits none a service that writes nothing compared equal to nothing. A
+     * step's {@code expectServiceEvents} says what the services side must write in its window; any other count is
+     * SERVICE_EVENT_EXPECTED, a REGRESSION no rule accepts, and the expected count is shown on the monolith side.
+     */
+    @Test
+    void aStepExpectsWhatTheServicesSideMustWriteWhateverTheMonolithDid() {
+        EventMapping none = EventMapping.load(Path.of("src/test/resources/events-fixture/monolith-none.yaml"));
+        DifferenceClassifier accepting = new DifferenceClassifier(List.of(new IntentionalDifference("INT-EV-CREATED", "once, for the captured consent",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("OF-CON-01"), List.of(),
+                        Set.of(DifferenceKind.ADDED_IN_SERVICE),
+                        List.of("$events.consentCreated", "$events.consentCreated[*].key", "$events.consentCreated[*].status"), null, null,
+                        Map.of("$events.consentCreated", List.of("1"), "$events.consentCreated[*].key", List.of("\"${consentId}\""),
+                                "$events.consentCreated[*].status", List.of("\"PENDING\""))))));
+        Step create = new Step("create", "of.consent.create", "of_tpp_psu", Map.of(), null, Map.of("consentId", "$.consentId"),
+                CompareMode.STATUS_AND_BODY, List.of(), null).withExpectServiceEvents(Map.of("consentCreated", 1));
+        FakeTarget monolith = new FakeTarget("monolith").on("of.consent.create", 201, "{\"consentId\":\"C-M\"}");
+        for (int writes : List.of(0, 1, 2)) {
+            FakeEventSource sEvents = new FakeEventSource("outbox");
+            FakeTarget services = new FakeTarget("services").on("of.consent.create", c -> {
+                for (int i = 0; i < writes; i++) {
+                    sEvents.record("outbox", "OpenFinance.Consent.Created.v1", "Consent", "C-S", "{\"aggregateId\":\"C-S\",\"data\":{\"status\":\"PENDING\"}}");
+                }
+                return Exchange.of(201, FakeTarget.json("{\"consentId\":\"C-S\"}"));
+            });
+            ScenarioResult r = new ScenarioRunner(accepting, List.of(), List.of(), List.of(), Map.of())
+                    .withPause(ms -> pauses.incrementAndGet())
+                    .withEvents(none, FakeEventSource.unavailable("oracle recorder off"), sEvents, 0L)
+                    .run(new Scenario("OF-CON-01", "openfinance", "create", Set.of(), List.of(create)), monolith, services);
+            List<String> expectation = r.steps().getFirst().differences().stream()
+                    .filter(c -> c.difference().kind() == DifferenceKind.SERVICE_EVENT_EXPECTED)
+                    .map(c -> c.difference().path() + " " + c.difference().monolithValue() + "/" + c.difference().serviceValue() + " " + c.verdict()).toList();
+            if (writes == 1) {
+                assertThat(expectation).as("one written, one expected").isEmpty();
+                assertThat(r.verdict()).isEqualTo(Verdict.INTENTIONAL);
+            } else {
+                assertThat(expectation).as(writes + " written").containsExactly("$events.consentCreated 1/" + writes + " REGRESSION");
+                assertThat(r.verdict()).isEqualTo(Verdict.REGRESSION);
+            }
+            assertThat(r.coverage().events().status()).isEqualTo(Coverage.Status.COMPARED);
+        }
+    }
+
+    /** A name events.yaml does not map cannot be expected: the scenario is an ERROR, not a silent pass. */
+    @Test
+    void anExpectedEventTheMappingDoesNotKnowIsAnError() {
+        Step create = step("create", "loan.create", List.of()).withExpectServiceEvents(Map.of("somethingElse", 1));
+        ScenarioResult r = runner(new FakeEventSource("oracle"), new FakeEventSource("outbox")).run(scenario("loan", create),
+                new FakeTarget("monolith").on("loan.create", 201, "{\"loanId\":\"M\"}"),
+                new FakeTarget("services").on("loan.create", 201, "{\"loanId\":\"S\"}"));
+
+        assertThat(r.verdict()).isEqualTo(Verdict.ERROR);
+        assertThat(r.note()).contains("somethingElse").contains("events.yaml");
+    }
+
+    /**
+     * Review round 12, M3: a step's window opens before its pause (what a scheduled processor writes while the
+     * harness waits is in it), the next step's window opens as soon as the previous one has settled (a read-back's
+     * write is not dropped), and the settled window after the last step is compared under {@code ~end}, where the
+     * scenario's own expectation (a count over every window) is checked.
+     */
+    @Test
+    void windowsOpenBeforeThePauseChainWithoutAGapAndTheScenarioEndWindowIsCompared() {
+        EventMapping none = EventMapping.load(Path.of("src/test/resources/events-fixture/monolith-none.yaml"));
+        FakeEventSource sEvents = new FakeEventSource("outbox");
+        String consent = "{\"aggregateId\":\"C-S\",\"data\":{\"status\":\"PENDING\"}}";
+        FakeTarget monolith = new FakeTarget("monolith").on("of.consent.create", 201, "{\"consentId\":\"C-M\",\"status\":\"PENDING\"}")
+                .on("of.consent.get", 200, "{\"consentId\":\"C-M\",\"status\":\"PENDING\"}");
+        FakeTarget services = new FakeTarget("services")
+                .on("of.consent.create", 201, "{\"consentId\":\"C-S\",\"status\":\"PENDING\"}")
+                // the read-back GET (after the create's window settled) is what writes here, like a consent expiring on read
+                .on("of.consent.get", c -> {
+                    sEvents.record("outbox", "OpenFinance.Consent.Created.v1", "Consent", "C-S", consent);
+                    return Exchange.of(200, FakeTarget.json("{\"consentId\":\"C-S\",\"status\":\"PENDING\"}"));
+                });
+        Step create = new Step("create", "of.consent.create", "of_tpp_psu", Map.of(), null, Map.of("consentId", "$.consentId"),
+                CompareMode.STATUS_AND_BODY, List.of(), null);
+        Step paused = new Step("later", "of.consent.create", "of_tpp_psu", Map.of(), null, Map.of("consentId", "$.consentId"),
+                CompareMode.STATUS_AND_BODY, List.of(), null, null, null, null, 5000L, null, List.of());
+        ReadBackTable readBack = ReadBackTable.of(Map.of("of.consent.create", new ReadBackTable.ReadBack("of.consent.get", "of_tpp_psu", Map.of())));
+        ScenarioRunner runner = new ScenarioRunner(classifier, List.of(), List.of(), List.of(), Map.of())
+                .withPause(ms -> {
+                    if (ms == 5000L) {
+                        // the processor's tick during the pause
+                        sEvents.record("outbox", "OpenFinance.Consent.Created.v1", "Consent", "C-S", consent);
+                    }
+                })
+                .withEvents(none, FakeEventSource.unavailable("oracle recorder off"), sEvents, 0L)
+                .withReadBack(readBack);
+        Scenario twoSteps = new Scenario("OF-CON-01", "openfinance", "create", Set.of(), List.of(create, paused))
+                .withExpectServiceEvents(Map.of("consentCreated", 3));
+
+        ScenarioResult r = runner.run(twoSteps, monolith, services);
+
+        // create's window: nothing; its read-back's write opens later's window, which also holds the pause's write;
+        // later's read-back writes one more after later's window settled, which lands in the end window
+        assertThat(r.steps()).extracting(StepResult::stepId).containsExactly("create", "create~state", "later", "later~state", "~end");
+        assertThat(r.steps().get(2).differences()).extracting(c -> c.difference().path() + "=" + c.difference().serviceValue())
+                .contains("$events.consentCreated=2");
+        StepResult end = r.steps().get(4);
+        assertThat(end.operation()).isEqualTo(ScenarioRunner.END_OPERATION);
+        assertThat(end.differences()).extracting(c -> c.difference().path() + " " + c.difference().kind() + " " + c.difference().serviceValue())
+                .contains("$events.consentCreated ADDED_IN_SERVICE 1");
+        assertThat(end.differences()).noneMatch(c -> c.difference().kind() == DifferenceKind.SERVICE_EVENT_EXPECTED);
+
+        // the scenario expected a different total: checked at ~end against every window, a REGRESSION
+        ScenarioResult off = runner.run(twoSteps.withExpectServiceEvents(Map.of("consentCreated", 1)), monolith,
+                new FakeTarget("services").on("of.consent.create", 201, "{\"consentId\":\"C-S\",\"status\":\"PENDING\"}")
+                        .on("of.consent.get", c -> {
+                            sEvents.record("outbox", "OpenFinance.Consent.Created.v1", "Consent", "C-S", consent);
+                            return Exchange.of(200, FakeTarget.json("{\"consentId\":\"C-S\",\"status\":\"PENDING\"}"));
+                        }));
+        assertThat(off.verdict()).isEqualTo(Verdict.REGRESSION);
+        StepResult offEnd = off.steps().stream().filter(s -> s.stepId().equals(ScenarioRunner.END_STEP)).findFirst().orElseThrow();
+        assertThat(offEnd.differences()).extracting(c -> c.difference().path() + " " + c.difference().kind() + " " + c.difference().monolithValue() + "/" + c.difference().serviceValue())
+                .contains("$events.consentCreated SERVICE_EVENT_EXPECTED 1/3");
+        // the scenario's expectation is only checked once every step was played: an early stop reports no ~end
+        ScenarioResult stopped = runner.run(twoSteps.withSteps(List.of(create, new Step("missing", "of.consent.nope", "of_tpp_psu",
+                Map.of(), null, Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null))), monolith, services);
+        assertThat(stopped.verdict()).isEqualTo(Verdict.NOT_RUNNABLE);
+        assertThat(stopped.steps()).extracting(StepResult::stepId).doesNotContain(ScenarioRunner.END_STEP);
+    }
+
+    /** Both sides declared silent (monolith emits none, the called services have no outbox): the basis says so. */
+    @Test
+    void aRowWhereNeitherSideEmitsIsComparedWithThatBasis() {
+        EventMapping none = EventMapping.load(Path.of("src/test/resources/events-fixture/monolith-none.yaml"));
+        FakeTarget monolith = new FakeTarget("monolith").on("of.atm.list", 200, "[]");
+        FakeTarget services = new FakeTarget("services").on("of.atm.list", 200, "[]");
+        Step list = new Step("all", "of.atm.list", "anonymous", Map.of(), null, Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null);
+        ScenarioRunner runner = new ScenarioRunner(classifier, List.of(), List.of(), List.of(), Map.of())
+                .withPause(ms -> pauses.incrementAndGet())
+                .withEvents(none, FakeEventSource.unavailable("oracle recorder off"),
+                        com.bank.parity.events.EventSource.empty("no outbox declared for svc-of-atm-directory"), 0L);
+
+        ScenarioResult atm = runner.run(new Scenario("OF-ATM-01", "openfinance", "list", Set.of(), List.of(list)), monolith, services);
+
+        assertThat(atm.verdict()).isEqualTo(Verdict.MATCH);
+        assertThat(atm.coverage().events().status()).isEqualTo(Coverage.Status.COMPARED);
+        assertThat(atm.coverage().events().basis()).isEqualTo("none: monolith emits none, no outbox declared for svc-of-atm-directory");
     }
 
     /** Review m10: a scenario that stopped early (a step errored or could not run) did not compare the rest. */
@@ -341,8 +522,8 @@ class ScenarioRunnerEventsAndStateTest {
 
     /**
      * Only the refusing service's silence is explained by its status rule. When the monolith refused and the
-     * service accepted, what the service emitted is the service's own behaviour (re-check N1): it stays ADDITIVE
-     * until a count-pinned event rule accepts it, as INT-EV-RISK-ASSESSED does.
+     * service accepted, what the service emitted is the service's own behaviour (re-check N1): its count stays
+     * ADDITIVE and its leaves are a REGRESSION until an event rule pins them, as INT-EV-RISK-ASSESSED does.
      */
     @Test
     void aRefusingServicesSilenceIsAcceptedUnderItsStatusRuleButAnAcceptingServicesEventsAreNot() {
@@ -354,11 +535,13 @@ class ScenarioRunnerEventsAndStateTest {
                 .extracting(c -> c.difference().path() + " " + c.difference().kind() + " " + c.verdict() + " " + c.ruleId())
                 .containsExactlyInAnyOrder("status STATUS INTENTIONAL " + STATUS_RULE,
                         "$events.loanDisbursed MISSING_IN_SERVICE INTENTIONAL " + STATUS_RULE);
-        assertThat(monolithRefused.verdict()).isEqualTo(Verdict.ADDITIVE);
+        assertThat(monolithRefused.verdict()).isEqualTo(Verdict.REGRESSION);
         assertThat(monolithRefused.steps().getFirst().differences())
                 .extracting(c -> c.difference().path() + " " + c.difference().kind() + " " + c.verdict() + " " + c.ruleId())
-                .containsExactlyInAnyOrder("status STATUS INTENTIONAL INT-STATUS-RULE-500",
-                        "$events.loanDisbursed ADDED_IN_SERVICE ADDITIVE null");
+                .contains("status STATUS INTENTIONAL INT-STATUS-RULE-500",
+                        "$events.loanDisbursed ADDED_IN_SERVICE ADDITIVE null",
+                        "$events.loanDisbursed[0].key ADDED_IN_SERVICE REGRESSION null",
+                        "$events.loanDisbursed[0].principalAmount ADDED_IN_SERVICE REGRESSION null");
     }
 
     /** The reviewer's probe (re-check N1): the accepting service emits twice, once for another loan with 1.00. */
@@ -372,23 +555,31 @@ class ScenarioRunnerEventsAndStateTest {
                 new IntentionalDifference("INT-STATUS-RULE-500", "the monolith fails where the service answers",
                         new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-06"), List.of(),
                                 Set.of(DifferenceKind.STATUS), List.of(), "500", "201", Map.of())),
-                new IntentionalDifference("INT-EV-ONCE", "exactly one disbursed",
+                new IntentionalDifference("INT-EV-ONCE", "exactly one disbursed, for the answered loan and its figures",
                         new IntentionalDifference.Match(List.of(), List.of(), List.of("LN-06"), List.of(),
-                                Set.of(DifferenceKind.ADDED_IN_SERVICE), List.of("$events.loanDisbursed"), null, null,
-                                Map.of("$events.loanDisbursed", List.of("1"))))));
+                                Set.of(DifferenceKind.ADDED_IN_SERVICE),
+                                List.of("$events.loanDisbursed", "$events.loanDisbursed[*].key", "$events.loanDisbursed[*].customerId",
+                                        "$events.loanDisbursed[*].principalAmount", "$events.loanDisbursed[*].currency",
+                                        "$events.loanDisbursed[*].disbursementDate"), null, null,
+                                Map.of("$events.loanDisbursed", List.of("1"), "$events.loanDisbursed[*].key", List.of("\"${answered:$.loanId}\""),
+                                        "$events.loanDisbursed[*].customerId", List.of("\"CUST-1\""),
+                                        "$events.loanDisbursed[*].principalAmount", List.of("\"10000.00\""),
+                                        "$events.loanDisbursed[*].currency", List.of("\"USD\""),
+                                        "$events.loanDisbursed[*].disbursementDate", List.of("shape:iso-date"))))));
 
         ScenarioResult doubleUnderStatusRule = refusalRun(500, false, 201, twice, withStatusRules);
         ScenarioResult doubleUnderCountPin = refusalRun(500, false, 201, twice, statusAndCountPin);
         ScenarioResult onceUnderCountPin = refusalRun(500, false, 201, e -> e.record("outbox", "Lending.Loan.Disbursed.v1",
                 "Loan", "LOAN-S-1", SERVICE_DISBURSED.formatted("LOAN-S-1", "10000.00")), statusAndCountPin);
 
-        assertThat(doubleUnderStatusRule.verdict()).isEqualTo(Verdict.ADDITIVE);
+        // the double emission's unpinned leaves are a REGRESSION (re-check RM1); its count stays ADDITIVE
+        assertThat(doubleUnderStatusRule.verdict()).isEqualTo(Verdict.REGRESSION);
         assertThat(doubleUnderStatusRule.steps().getFirst().differences()).filteredOn(c -> c.difference().path().equals("$events.loanDisbursed"))
                 .singleElement().satisfies(c -> {
                     assertThat(c.difference().serviceValue()).isEqualTo("2");
                     assertThat(c.verdict()).isEqualTo(Verdict.ADDITIVE);
                 });
-        assertThat(doubleUnderCountPin.verdict()).isEqualTo(Verdict.ADDITIVE);
+        assertThat(doubleUnderCountPin.verdict()).isEqualTo(Verdict.REGRESSION);
         assertThat(onceUnderCountPin.verdict()).isEqualTo(Verdict.INTENTIONAL);
         assertThat(onceUnderCountPin.steps().getFirst().differences()).filteredOn(c -> c.difference().path().equals("$events.loanDisbursed"))
                 .singleElement().satisfies(c -> assertThat(c.ruleId()).isEqualTo("INT-EV-ONCE"));
@@ -407,12 +598,15 @@ class ScenarioRunnerEventsAndStateTest {
                 new IntentionalDifference("INT-BOTH", "both refuse", new IntentionalDifference.Match(List.of(), List.of(),
                         List.of("LN-06"), List.of(), Set.of(DifferenceKind.STATUS), List.of(), "500", "422", Map.of())))));
 
-        assertThat(extra.verdict()).isEqualTo(Verdict.ADDITIVE);
+        // the extra event's count is ADDITIVE, its unpinned key a REGRESSION (re-check RM1): the scenario fails either way
+        assertThat(extra.verdict()).isEqualTo(Verdict.REGRESSION);
         assertThat(extra.steps().getFirst().differences()).filteredOn(c -> c.difference().path().equals("$events.riskAssessed"))
                 .singleElement().satisfies(c -> assertThat(c.verdict()).isEqualTo(Verdict.ADDITIVE));
-        assertThat(answeringSideSilent.verdict()).isEqualTo(Verdict.ADDITIVE);
+        assertThat(extra.steps().getFirst().differences()).filteredOn(c -> c.difference().path().equals("$events.riskAssessed[0].key"))
+                .singleElement().satisfies(c -> assertThat(c.verdict()).isEqualTo(Verdict.REGRESSION));
+        assertThat(answeringSideSilent.verdict()).isEqualTo(Verdict.REGRESSION);
         assertThat(unruled.verdict()).isEqualTo(Verdict.REGRESSION);
-        assertThat(bothRefused.verdict()).isEqualTo(Verdict.ADDITIVE);
+        assertThat(bothRefused.verdict()).isEqualTo(Verdict.REGRESSION);
     }
 
     // ---- an idempotent replay (sameAs) answers its original's position; its read-back shows the current one
@@ -500,6 +694,95 @@ class ScenarioRunnerEventsAndStateTest {
         assertThat(services.calls.get(1).pathParams()).containsEntry("loanId", "S-1");
         assertThat(monolith.calls.get(1).pathParams()).containsEntry("loanId", "M-1");
         assertThat(result.coverage().state().status()).isEqualTo(Coverage.Status.COMPARED);
+    }
+
+    /**
+     * Open finance writes are played by TPP actors whose identity differs by step, so a read-back with
+     * {@code actor: ${step.actor}} is played as whoever wrote, and it repeats the write's own headers (the
+     * caller identity and consent context the write carried, such as x-fapi-financial-id naming another TPP).
+     * A step may name another actor for its read-back ({@code readBackActor}) when the reader must differ from
+     * the writer (the PSU authorises a consent the TPP then reads).
+     */
+    @Test
+    void aReadBackIsPlayedAsTheWritingActorWithItsHeadersUnlessTheStepNamesAnotherReader() {
+        ReadBackTable byWriter = ReadBackTable.of(Map.of(
+                "of.consent.create", new ReadBackTable.ReadBack("of.consent.get", ReadBackTable.STEP_ACTOR, Map.of("consentId", "$.consentId")),
+                "vrp.psu.authorize", new ReadBackTable.ReadBack("of.consent.get", "of_tpp_client", Map.of("consentId", "$.consentId"))));
+        FakeTarget monolith = consentSide("M");
+        FakeTarget services = consentSide("S");
+        Step create = new Step("create", "of.consent.create", "of_tpp_other", Map.of(), null, Map.of("psuConsentId", "$.consentId"),
+                CompareMode.STATUS_ONLY, List.of(), null, Map.of("x-fapi-financial-id", "TPP-002"), null, null, 0L, null, null, null);
+        Step authorize = new Step("psu-authorizes", "vrp.psu.authorize", "vrp_psu", Map.of(), null, Map.of(),
+                CompareMode.STATUS_ONLY, List.of(), null, null, null, null, 0L, null, null, "of_tpp_other");
+        ScenarioRunner runner = new ScenarioRunner(classifier, List.of(), List.of(), List.of(), Map.of()).withReadBack(byWriter);
+
+        ScenarioResult result = runner.run(new Scenario("LP-08-D02", "recurringmandates", "other tpp", Set.of(), List.of(create, authorize)),
+                monolith, services);
+
+        assertThat(result.note()).isNull();
+        assertThat(result.verdict()).isEqualTo(Verdict.MATCH);
+        assertThat(result.steps()).extracting(StepResult::stepId).containsExactly("create", "create~state", "psu-authorizes", "psu-authorizes~state");
+        assertThat(services.calls).extracting(FakeTarget.Call::operation)
+                .containsExactly("of.consent.create", "of.consent.get", "vrp.psu.authorize", "of.consent.get");
+        assertThat(services.calls.get(1).actor()).as("read as the writer").isEqualTo("of_tpp_other");
+        assertThat(services.calls.get(1).extras().headers()).containsEntry("x-fapi-financial-id", "TPP-002");
+        assertThat(services.calls.get(1).pathParams()).containsEntry("consentId", "S-1");
+        assertThat(services.calls.get(3).actor()).as("read as the actor the step names, not the PSU").isEqualTo("of_tpp_other");
+        assertThat(monolith.calls.get(3).actor()).isEqualTo("of_tpp_other");
+        assertThat(result.coverage().state().status()).isEqualTo(Coverage.Status.COMPARED);
+    }
+
+    private static FakeTarget consentSide(String name) {
+        return new FakeTarget(name)
+                .on("of.consent.create", 201, "{\"consentId\":\"" + name + "-1\",\"status\":\"PENDING\",\"scopes\":[\"INITIATEVRP\"]}")
+                .on("of.consent.get", c -> {
+                    boolean authorized = c.actor() != null && Boolean.TRUE.equals(AUTHORIZED.get(name));
+                    return Exchange.of(200, FakeTarget.json("{\"consentId\":\"" + c.pathParams().get("consentId")
+                            + "\",\"status\":\"" + (authorized ? "AUTHORIZED" : "PENDING") + "\",\"scopes\":[\"INITIATEVRP\"]}"));
+                })
+                .on("vrp.psu.authorize", c -> {
+                    AUTHORIZED.put(name, true);
+                    return Exchange.of(200, FakeTarget.json("{\"consentId\":\"" + name + "-1\",\"status\":\"AUTHORIZED\",\"scopes\":[\"INITIATEVRP\"]}"));
+                });
+    }
+
+    private static final Map<String, Boolean> AUTHORIZED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * LP-08-S04 and D09 on the monolith: vrp.payment.create echoes {@code Meta.IdempotencyReplay} (response
+     * metadata) and the instructed amount as sent, while its GET shows neither; the entry's {@code ignore} keeps
+     * those paths out of the state comparison, on both sides, and the rest of the body is still compared.
+     */
+    @Test
+    void aReadBackLeavesOutThePathsItsEntryIgnoresAndComparesTheRest() {
+        ReadBackTable ignoring = ReadBackTable.of(Map.of("loan.create", new ReadBackTable.ReadBack("loan.get", "banker",
+                Map.of("loanId", "$.loanId"), List.of("$.Meta.Replay", "$.amount"))));
+        ReadBackTable plain = ReadBackTable.of(Map.of("loan.create", new ReadBackTable.ReadBack("loan.get", "banker",
+                Map.of("loanId", "$.loanId"))));
+        FakeTarget monolith = echoingSide("M", "CREATED");
+        FakeTarget services = echoingSide("S", "CREATED");
+        ScenarioRunner withIgnore = new ScenarioRunner(classifier, List.of(), List.of(), List.of(), Map.of()).withReadBack(ignoring);
+        ScenarioRunner without = new ScenarioRunner(classifier, List.of(), List.of(), List.of(), Map.of()).withReadBack(plain);
+
+        ScenarioResult kept = withIgnore.run(scenario("loan", create()), monolith, services);
+        ScenarioResult raw = without.run(scenario("loan", create()), monolith, services);
+        ScenarioResult stillCompared = withIgnore.run(scenario("loan", create()), echoingSide("M", "DISBURSED"), services);
+
+        assertThat(kept.verdict()).isEqualTo(Verdict.MATCH);
+        assertThat(kept.steps().get(1).differences()).isEmpty();
+        assertThat(raw.verdict()).isEqualTo(Verdict.ORACLE_MISMATCH);
+        assertThat(raw.steps().get(1).differences()).extracting(c -> c.difference().path())
+                .containsExactlyInAnyOrder("$state.Meta.Replay", "$state.amount", "$state.Meta.Replay", "$state.amount");
+        assertThat(stillCompared.verdict()).as("the status is still read back").isEqualTo(Verdict.ORACLE_MISMATCH);
+        assertThat(stillCompared.steps().get(1).differences()).extracting(c -> c.difference().path()).containsExactly("$state.status");
+    }
+
+    /** Answers {@code Meta.Replay: true} and the amount as sent; stores {@code false} and the scaled amount. */
+    private static FakeTarget echoingSide(String name, String readStatus) {
+        return new FakeTarget(name)
+                .on("loan.create", 201, "{\"loanId\":\"" + name + "-1\",\"status\":\"CREATED\",\"amount\":\"25\",\"Meta\":{\"Replay\":true}}")
+                .on("loan.get", c -> Exchange.of(200, FakeTarget.json("{\"loanId\":\"" + c.pathParams().get("loanId")
+                        + "\",\"status\":\"" + readStatus + "\",\"amount\":\"25.00\",\"Meta\":{\"Replay\":false}}")));
     }
 
     @Test
@@ -622,6 +905,52 @@ class ScenarioRunnerEventsAndStateTest {
         assertThat(bothRefused.steps()).extracting(StepResult::stepId).containsExactly("reserve");
         assertThat(bothRefused.coverage().state().status()).isEqualTo(Coverage.Status.NOT_APPLICABLE);
         assertThat(bothRefused.coverage().state().reason()).contains("refused");
+    }
+
+    /**
+     * AC-01: the ledger's journal entry has a GET the monolith has no counterpart for (no journal there), so its
+     * read-back is played on the services side only and the facet says so; {@code replay} is a fact about the call,
+     * not the stored entry, so the entry's {@code ignore} drops it from the read-back comparison and nothing else.
+     */
+    @Test
+    void aReadBackNamingOneSideIsPlayedThereOnlyAndItsIgnoredPathsAreNotCompared() {
+        ReadBackTable journal = ReadBackTable.of(Map.of("journal.post", new ReadBackTable.ReadBack("journal.get", "banker",
+                Map.of("journalEntryId", "$.journalEntryId"), Set.of("services"), List.of("$.replay"))));
+        String posted = "{\"journalEntryId\":\"J-1\",\"reference\":\"r\",\"narrative\":\"credit 100.00\",\"replay\":true}";
+        FakeTarget monolith = new FakeTarget("monolith").on("journal.post", 201, "{\"reference\":\"r\",\"narrative\":\"credit 100.00\"}");
+        FakeTarget persisted = new FakeTarget("services").on("journal.post", 201, posted)
+                .on("journal.get", c -> Exchange.of(200, FakeTarget.json("{\"journalEntryId\":\"" + c.pathParams().get("journalEntryId")
+                        + "\",\"reference\":\"r\",\"narrative\":\"credit 100.00\",\"replay\":false}")));
+        FakeTarget drifting = new FakeTarget("services").on("journal.post", 201, posted)
+                .on("journal.get", 200, "{\"journalEntryId\":\"J-1\",\"reference\":\"r\",\"narrative\":\"credit 10.00\",\"replay\":false}");
+        FakeTarget refusing = new FakeTarget("services").on("journal.post", 422, "{\"code\":\"UNBALANCED_ENTRY\"}");
+        Step post = new Step("credit", "journal.post", "svc_payment", Map.of(), null, Map.of(), CompareMode.STATUS_ONLY, List.of(), null);
+        ScenarioRunner runner = new ScenarioRunner(classifier, List.of(), List.of("$.journalEntryId"), List.of(), Map.of())
+                .withReadBack(journal);
+
+        ScenarioResult kept = runner.run(scenario("accounts", post), monolith, persisted);
+        ScenarioResult drift = runner.run(scenario("accounts", post), monolith, drifting);
+        ScenarioResult serviceRefused = runner.run(scenario("accounts", post), monolith, refusing);
+
+        assertThat(kept.verdict()).isEqualTo(Verdict.MATCH);
+        assertThat(kept.steps()).extracting(StepResult::stepId).containsExactly("credit", "credit~state");
+        assertThat(kept.steps().get(1).differences()).as("replay is ignored on the read-back").isEmpty();
+        assertThat(kept.steps().get(1).monolithStatus()).as("nothing was read on the monolith: its command status stands").isEqualTo(201);
+        assertThat(kept.steps().get(1).serviceStatus()).isEqualTo(200);
+        assertThat(monolith.calls).extracting(FakeTarget.Call::operation).as("the monolith is never read").doesNotContain("journal.get");
+        assertThat(persisted.calls.get(1).pathParams()).containsEntry("journalEntryId", "J-1");
+        assertThat(kept.coverage().state().status()).isEqualTo(Coverage.Status.COMPARED);
+        assertThat(kept.coverage().state().basis()).startsWith(Coverage.STATE_BASIS).contains("journal.post").contains("services side only");
+
+        assertThat(drift.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(drift.steps().get(1).differences()).singleElement().satisfies(c -> {
+            assertThat(c.difference().path()).isEqualTo("$state.narrative");
+            assertThat(c.difference().kind()).isEqualTo(DifferenceKind.STATE_NOT_PERSISTED);
+        });
+
+        // the only side the entry reads refused the write: nothing is read anywhere, and that is said
+        assertThat(serviceRefused.steps()).extracting(StepResult::stepId).containsExactly("credit");
+        assertThat(serviceRefused.coverage().state().status()).isEqualTo(Coverage.Status.NOT_APPLICABLE);
     }
 
     /** Re-check N4: a masked id or a captured id in common is a lookup key, not a compared value. */

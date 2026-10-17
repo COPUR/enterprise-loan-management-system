@@ -147,7 +147,7 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-ANY-STRING-REGEX: serviceValues value re:\"[^\"]*\" is a free pattern; use a named shape")
                 .hasMessageContaining("INT-STATUS-PIN-WILDCARD: a STATUS rule pins the service body only at $ or $.field paths, not $.items[*].code")
                 .hasMessageContaining("INT-MIXED-PIN-WILDCARD: a STATUS rule pins the service body only at $ or $.field paths, not $.items[*].code")
-                .hasMessageContaining("INT-UNKNOWN-SHAPE: serviceValues value shape:anything is not a known shape (shape:currency, shape:iso-date, shape:iso-instant, shape:uuid)");
+                .hasMessageContaining("INT-UNKNOWN-SHAPE: serviceValues value shape:anything is not a known shape (shape:currency, shape:iso-date, shape:iso-instant, shape:prefixed-uuid, shape:uuid)");
     }
 
     /** Review m2: a match-less rule (a derived field cites one) goes through the same governance checks. */
@@ -352,6 +352,73 @@ class DifferenceClassifierTest {
                 .isEqualTo(Verdict.ADDITIVE);
         assertThat(pinned.classify(ctx, new Difference("$events.unmapped.Weird.v1", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict())
                 .isEqualTo(Verdict.ADDITIVE);
+    }
+
+    /**
+     * Review round 12, B1: the scenario says what the services side must write; a count other than that is a
+     * REGRESSION whatever the registry holds, and a rule naming the kind does not load.
+     */
+    @Test
+    void noRuleMayAcceptAServiceEventCountTheScenarioExpectedOtherwise() {
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/service-event-expected-kind.yaml")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INT-EXPECTED")
+                .hasMessageContaining("SERVICE_EVENT_EXPECTED cannot be accepted");
+        DifferenceClassifier wide = new DifferenceClassifier(List.of(new IntentionalDifference("INT-WIDE", "everything",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of(), List.of(),
+                        Set.of(DifferenceKind.SERVICE_EVENT_EXPECTED, DifferenceKind.ADDED_IN_SERVICE), List.of("$events.**"),
+                        null, null, Map.of("$events.**", List.of("1", "0"))))));
+
+        Classified c = wide.classify(new DifferenceContext("OF-CON-01", Set.of(), "of.consent.create", "create"),
+                new Difference("$events.consentCreated", DifferenceKind.SERVICE_EVENT_EXPECTED, "1", "0"));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(c.ruleId()).isNull();
+    }
+
+    /**
+     * Review round 12, M5 and M6, and the re-check's RM1: a count pin ({@code $events.<name>}) pins the count only,
+     * so the event's key and field leaves are a REGRESSION under a rule that pins just the count and are held by a
+     * rule that pins them (a leaf the rule does not pin is never accepted); under
+     * stepValues a step accepts only the paths its own entry (or serviceValues) pins, so a path the registry lists
+     * for another step is not accepted on this one, and the registry needs every listed path pinned in some entry.
+     */
+    @Test
+    void aCountPinHoldsTheCountOnlyAndAStepValuesEntryAcceptsOnlyWhatItPins() {
+        IntentionalDifference countOnly = new IntentionalDifference("INT-EV-COUNT", "count only", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("AC-01-S02"), List.of(),
+                        Set.of(DifferenceKind.ADDED_IN_SERVICE), List.of("$events.accountDebited"), null, null,
+                        Map.of("$events.accountDebited", List.of("1"))));
+        IntentionalDifference pinned = new IntentionalDifference("INT-EV-LEG", "the leg itself", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("AC-01-S02", "LN-11"), List.of(),
+                        Set.of(DifferenceKind.ADDED_IN_SERVICE),
+                        List.of("$events.accountDebited", "$events.accountDebited[*].amount", "$events.creditReleased"), null, null,
+                        Map.of("$events.accountDebited[*].amount", List.of("\"1000.00\"")),
+                        Map.of("AC-01-S02/credit-1000", Map.of("$events.accountDebited", List.of("1")),
+                                "LN-11/payoff", Map.of("$events.creditReleased", List.of("1")))));
+        DifferenceContext credit = new DifferenceContext("AC-01-S02", Set.of(), "journal.post", "credit-1000");
+        Difference count = new Difference("$events.accountDebited", DifferenceKind.ADDED_IN_SERVICE, null, "1");
+        Difference amount = new Difference("$events.accountDebited[0].amount", DifferenceKind.ADDED_IN_SERVICE, null, "\"1.00\"");
+        Difference key = new Difference("$events.accountDebited[0].key", DifferenceKind.ADDED_IN_SERVICE, null, "\"${clearingAccountId}\"");
+
+        DifferenceClassifier loose = new DifferenceClassifier(List.of(countOnly));
+        assertThat(loose.classify(credit, count).verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(loose.classify(credit, amount).verdict()).as("a count-only rule accepts the count path only").isEqualTo(Verdict.REGRESSION);
+
+        DifferenceClassifier strict = new DifferenceClassifier(List.of(pinned));
+        assertThat(strict.classify(credit, count).verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(strict.classify(credit, amount).verdict()).as("the wrong amount").isEqualTo(Verdict.REGRESSION);
+        assertThat(strict.classify(credit, new Difference("$events.accountDebited[0].amount", DifferenceKind.ADDED_IN_SERVICE, null, "\"1000.00\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(strict.classify(credit, key).verdict()).as("an unpinned leaf under a pinned count is a REGRESSION").isEqualTo(Verdict.REGRESSION);
+        assertThat(strict.classify(credit, new Difference("$events.creditReleased", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict())
+                .as("a path pinned on another step only").isEqualTo(Verdict.ADDITIVE);
+        assertThat(strict.classify(new DifferenceContext("LN-11", Set.of(), "loan.pay", "payoff"),
+                new Difference("$events.creditReleased", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict()).isEqualTo(Verdict.INTENTIONAL);
+        assertThat(strict.classify(new DifferenceContext("LN-11", Set.of(), "loan.pay", "payoff"), count).verdict())
+                .as("the debit count is pinned on the credit step only").isEqualTo(Verdict.ADDITIVE);
     }
 
     /** Section 3: a read-back mismatch is a side's own inconsistency; no registry entry can accept it. */

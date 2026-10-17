@@ -513,3 +513,8 @@ operations:
     service: svc-acc-accounts-ledger
     method: POST
     path: /api/v1/journal-entries
+  # the booked entry (state.yaml read-back after journal.post, services side only: the monolith has no journal)
+  journal.get:
+    service: svc-acc-accounts-ledger
+    method: GET
+    path: /api/v1/journal-entries/${journalEntryId}

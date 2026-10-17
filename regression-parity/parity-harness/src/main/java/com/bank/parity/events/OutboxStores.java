@@ -17,8 +17,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * {@code catalog/stores.yaml} (design section 2.2): the outbox table and sequence column per service id, and the
- * monolith tables a migrated read touches (the read-only guard refuses a role that can INSERT into them).
+ * {@code catalog/stores.yaml} (design section 2.2): the outbox table and sequence column per service id ({@code none}
+ * for a service that has no outbox at all), and the monolith tables a migrated read touches (the read-only guard
+ * refuses a role that can INSERT into them).
  */
 public final class OutboxStores {
 
@@ -36,16 +37,20 @@ public final class OutboxStores {
     private static final Set<String> TOP_KEYS = Set.of("monolith", "outboxes");
     private static final Set<String> OUTBOX_KEYS = Set.of("outbox", "seq", "fanOut");
 
+    private static final String NONE = "none";
+
     private final List<String> monolithReadTables;
     private final Map<String, Outbox> outboxes;
+    private final List<String> withoutOutbox;
 
-    private OutboxStores(List<String> monolithReadTables, Map<String, Outbox> outboxes) {
+    private OutboxStores(List<String> monolithReadTables, Map<String, Outbox> outboxes, List<String> withoutOutbox) {
         this.monolithReadTables = List.copyOf(monolithReadTables);
         this.outboxes = Collections.unmodifiableMap(new LinkedHashMap<>(outboxes));
+        this.withoutOutbox = List.copyOf(withoutOutbox);
     }
 
     public static OutboxStores of(List<String> monolithReadTables, Map<String, Outbox> outboxes) {
-        return new OutboxStores(monolithReadTables, outboxes);
+        return new OutboxStores(monolithReadTables, outboxes, List.of());
     }
 
     public static OutboxStores load(Path yaml) {
@@ -58,6 +63,7 @@ public final class OutboxStores {
         List<String> problems = new ArrayList<>();
         List<String> tables = new ArrayList<>();
         Map<String, Outbox> outboxes = new LinkedHashMap<>();
+        List<String> withoutOutbox = new ArrayList<>();
         if (root == null || !root.isObject()) {
             problems.add("the file must be a mapping with monolith and outboxes");
         } else {
@@ -86,8 +92,13 @@ public final class OutboxStores {
                 while (it.hasNext()) {
                     Map.Entry<String, JsonNode> e = it.next();
                     String at = "outboxes." + e.getKey();
+                    if (e.getValue().isTextual() && NONE.equals(e.getValue().asText())) {
+                        // a service with no outbox at all: its events are compared as an empty window, never read
+                        withoutOutbox.add(e.getKey());
+                        continue;
+                    }
                     if (!e.getValue().isObject()) {
-                        problems.add(at + " must be {outbox, seq}");
+                        problems.add(at + " must be {outbox, seq} or none");
                         continue;
                     }
                     e.getValue().fieldNames().forEachRemaining(k -> {
@@ -113,13 +124,14 @@ public final class OutboxStores {
                     outboxes.put(e.getKey(), new Outbox(checked(table, at + ".outbox", problems), checked(seq, at + ".seq", problems), fanOut));
                 }
                 outboxes.forEach((id, o) -> o.fanOut().stream().filter(t -> !outboxes.containsKey(t)).forEach(t ->
-                        problems.add("outboxes." + id + ".fanOut names " + t + ", which has no outbox here")));
+                        problems.add("outboxes." + id + ".fanOut names " + t + ", which has no outbox here"
+                                + (withoutOutbox.contains(t) ? " (declared none: it can leave no row)" : ""))));
             }
         }
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException("invalid stores " + yaml + ":\n  " + String.join("\n  ", problems));
         }
-        return new OutboxStores(tables, outboxes);
+        return new OutboxStores(tables, outboxes, withoutOutbox);
     }
 
     private static String checked(String name, String at, List<String> problems) {
@@ -141,6 +153,16 @@ public final class OutboxStores {
 
     public Map<String, Outbox> outboxes() {
         return outboxes;
+    }
+
+    /** Whether {@code serviceId} is declared {@code none}: it has no outbox, so its window is empty by declaration. */
+    public boolean declaresNone(String serviceId) {
+        return withoutOutbox.contains(serviceId);
+    }
+
+    /** The services declared {@code none}, in file order. */
+    public List<String> withoutOutbox() {
+        return withoutOutbox;
     }
 
     /**

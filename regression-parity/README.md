@@ -106,7 +106,7 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 | svc-pay-recurring-mandates | LP-08 | LP-08-S01..S04, D01..D13, U01..U02 (`recurring-mandates.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`), the PSU's consents live there |
 | svc-pay-request-to-pay | LP-10 | LP-10-S01..S04, D01..D10, D13 (`request-to-pay.yaml`) | runnable |
 | svc-pay-bulk-orchestration | LP-09 | LP-09-S01..S03, D01..D14, U01 (`bulk-payments.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`) for the PSU's INITIATEBULKPAYMENTS consents; steps with `pauseMs` wait for its scheduled processor |
-| svc-acc-accounts-ledger | AC-01 | AC-01-S01..S07, D01..D04 (`accounts.yaml`) | runnable; the monolith side is the oracle's adapter over the AmanahFi accounts domain (the monolith has no accounts API); stored state not compared for `account.open` and `journal.post` |
+| svc-acc-accounts-ledger | AC-01 | AC-01-S01..S07, D01..D04 (`accounts.yaml`) | runnable; the monolith side is the oracle's adapter over the AmanahFi accounts domain (the monolith has no accounts API); events compared from the ledger outbox (`--service-db svc-acc-accounts-ledger=...`) against what the AmanahFi `Account` registers; `journal.post` is read back on the ledger side only (the monolith has no journal to GET) |
 
 Beside the HTTP rows, a run compares two more facets per scenario (ADR-029 section 2.3):
 
@@ -115,15 +115,50 @@ Beside the HTTP rows, a run compares two more facets per scenario (ADR-029 secti
   against every service outbox named in `catalog/stores.yaml` and given as `--service-db ID=JDBC_URL`
   (password only from `PARITY_DB_PASSWORD_<ID upper, - to _>`; a URL carrying `password=` is refused). Both
   windows map through `catalog/events.yaml` to neutral events; a service-only event is ADDED_IN_SERVICE at
-  `$events.<name>` and passes only through a rule that pins the count. Basis per row: loan and payment events
-  are those the monolith aggregates register (it never publishes them), customer events are published, risk and
-  compliance emit none (`events: compared (monolith emits none)`).
+  `$events.<name>` (the count) and, per event, at `$events.<name>[i].key` and `$events.<name>[i].<field>` (what
+  it carries). The count passes only through a rule that pins it; a leaf passes only through a rule that pins
+  that leaf (`$events.<name>[*].key`, `[*].<field>`: a captured id such as `"${loanId}"`, a fixed value, or a
+  `shape:` such as `shape:prefixed-uuid` for an id the scenario never sees), and an unpinned leaf is a
+  REGRESSION, so a rule that pins only the count accepts the count and nothing beneath it. Every shipped event
+  rule pins the key, and the ledger's counterparty legs are held to the clearing account, the posted amount and
+  the currency per step. A step's window opens before its `pauseMs`, the next step's starts exactly where the
+  previous settled read ended (not at a fresh watermark, so nothing committed between the read and the next
+  window is lost), and the settled window after the last step is compared under the step id `~end` (a rule may
+  name `SCENARIO/~end`), so what a scheduled processor writes while the harness waits, between steps, or after
+  the last step, is compared rather than dropped. Where the monolith
+  emits none, a service that writes nothing would compare equal to nothing, so a step says what the services
+  side must write: `expectServiceEvents: {name: count}` (the twin of `expectEvents`; every step a count-pinned
+  event rule covers carries it), or a scenario does over all its windows (`LP-09-D08`'s one Rejected wherever
+  the processor's tick lands); any other count is `SERVICE_EVENT_EXPECTED`, a REGRESSION no rule can accept.
+  Basis per row: loan, payment and accounts
+  events are those the monolith aggregates register (it never publishes them; the AmanahFi `Account` registers
+  plain objects the oracle's accounts adapter hands to the recorder), customer events are published, risk and
+  compliance emit none (`events: compared (monolith emits none)`). A monolith type the mapping does not know is
+  reported at `$events.unmapped.<type>` and needs a rule of its own (the accounts row has two:
+  `AccountMarkedIslamicCompliantEvent`, `CbdcWalletCreatedEvent`). The open finance contexts (`openfinance`,
+  `recurringmandates`, `bulkpayments`, `requesttopay`) are listed in `events.yaml` under `monolithEmitsNone`:
+  the capabilities the open-finance oracle boots have no event class, so their service outboxes (consent,
+  payee, mandates, bulk, request-to-pay in `stores.yaml`) are compared against an empty monolith window
+  whatever the core oracle's recorder says; a service `stores.yaml` declares `none` for (ATM, products, the
+  three data services) contributes an empty window by declaration (`compared (none ...)`), and a called service
+  the file does not mention makes the facet not compared (`svc-x is not in stores.yaml (no outbox, not declared
+  none)`).
 - stored state: after a write (POST, PUT, PATCH or DELETE unless the route says otherwise) answered 2xx, the
   read in `catalog/state.yaml` is played on each side that accepted it and compared with that side's own command
   response on the paths both share, masked and captured ids aside (`<stepId>~state`); a write with no read-back
   makes the facet `not compared (no read-back for <operation>)`, and a replay held by `sameAs` passes only when
   the stored state is unchanged; a mismatch is `STATE_NOT_PERSISTED`, a REGRESSION on the services side, ORACLE_MISMATCH on
-  the monolith side, and no registry rule can accept it.
+  the monolith side, and no registry rule can accept it. The read is played as the actor `state.yaml` names, or
+  as whoever played the write (`actor: ${step.actor}`, the open finance TPP writes), or as the actor a step names
+  in `readBackActor` when its reader must differ from its writer; it repeats the write step's own request headers.
+  An entry may name the `sides` it is read on (a read only one side has, such as the ledger's `journal.get`: the
+  monolith has no journal); the facet's basis then names the operation and the side
+  (`... (journal.post: services side only)`), so a one-sided read-back is never mistaken for a two-sided one;
+  `services`, the side under test, can never be left out. An entry's `ignore` names paths left out of the
+  read-back comparison (never of the step's own comparison): what the answer carries but the store does not
+  (`$.Meta.IdempotencyReplay`, the journal's `replay`), as a list for both sides or as `{both: [...], monolith:
+  [...], services: [...]}` for one side only (the monolith echoes a collection amount as sent where its store
+  keeps the currency scale; the services' stored amount is still compared with their own answer).
 
 The report shape (Proposed, consumers of `parity-report.json` must be told): `scope` is computed
 (`response-only` | `mixed` | `full`), `coverage` holds per alignment row and facet (`events`, `state`) a
@@ -132,8 +167,7 @@ a row makes the row NOT_COMPARED), and `notCompared` lists one line per row and 
 reason (`no --service-db for svc-cus-profile-kyc`, `oracle recorder off`, `context not in events.yaml
 compareIn`). A `--cutover` run fails with one gate line per entry of that list, so only a run that compared
 every facet of every row is cut-over evidence (governance ruling, 2026-10-08); a run without event sources is
-response-only parity and its matrix label must say so. Open finance rows (OF-01..07, LP-08/09/10) have no
-recorder yet and stay not compared for events. Numbers are compared exactly, scale included: responses are
+response-only parity and its matrix label must say so. Numbers are compared exactly, scale included: responses are
 parsed as BigDecimal without stripping zeros, so 100.00, 100.0 and 100 all differ (ADR-029 section 2.3).
 
 The JDBC adapters are covered by `./gradlew :regression-parity:parity-harness:parityDbTest` with
@@ -251,3 +285,38 @@ migrated scenarios `migrated` (`monolithSide: legacy-rows`, the snapshot id, the
 Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = PASSED, or INCOMPLETE under `--allow-not-runnable` (governance ruling: exit 0 for local debugging, so
 a CI job must read the `PARITY <verdict>` line or the JSON `verdict`, never only the exit code, and must not set
 the flag), 1 = FAILED, 2 = usage or setup error (bad flags, filters that select nothing, or an invalid catalog or registry).
+
+## Ephemeral environment run
+
+`.github/workflows/parity-ephemeral.yml` (Proposed) runs the suite in the cicd-templates `ephemeral-env.yml`
+workflow, pinned to a commit of templates PR #11, with `compare-monolith.sh` as its `test-command`. It runs
+one lane at a time (`lending`, `payments`, `openfinance`; `max-parallel: 1`, 11264 MiB memory budget), with the
+monolith oracle built from the checkout and `parity-fixtures` on. Each lane runs one harness call per alignment row
+(the `openfinance` lane runs its whole context), report-only (`PARITY_CUTOVER=false`). The usual gate still sets the
+exit code. The template uploads `parity/<row or context>/parity-report.json` and `.md` in the artifact
+`ephemeral-env-<lane>-<run id>-<attempt>`.
+
+Dispatch it by hand only. It has no push or pull_request trigger, and it must be on the default branch to be
+dispatched:
+
+```bash
+gh workflow run parity-ephemeral.yml --ref master                         # all three lanes
+gh workflow run parity-ephemeral.yml --ref master -f lanes='["lending"]'  # one lane
+```
+
+What it needs:
+
+- The fbx-ci-env VM, the self-hosted runner for the ephemeral environment (label `fbx-ci-env`, repository variable
+  `CI_RUNNER_ENV=fbx-ci-env`). Rerun the governance runner setup script with `--env` to create or repair it;
+  `--status` shows its state. Without the VM or the variable, jobs wait in the queue or fall back to `ubuntu-latest`.
+  The `runner` input overrides both.
+- Repository variables `PARITY_SERVICE_IMAGES` (`FBX_IMAGE_<SERVICE>=<image@sha256:...>` lines, arm64 or
+  multi-arch images) and `PARITY_ECR_PULL_ROLE` (the role ARN the run assumes through OIDC to pull them).
+  Variables, not secrets: neither value is a credential.
+- Read access to the identity realm. The template downloads it unauthenticated from a private repository, so the
+  fetch step fails until the template can read private platform assets (a template change).
+
+Expected red until the next steps land: LP-08, LP-09, LP-10 and the `openfinance` context route to `monolith-of`,
+which needs the open-finance oracle running and `FBX_MONOLITH_OF_BASE_URL` exported. LP-02 and CR-02 (migrated
+rows, `--monolith-db`) and AC-01 (no lane) are not selected. Events are not compared (no recorder, no `--service-db`),
+so the reports are response-only parity.

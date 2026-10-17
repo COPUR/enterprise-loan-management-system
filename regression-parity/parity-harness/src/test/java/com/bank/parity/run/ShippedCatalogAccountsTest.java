@@ -58,11 +58,21 @@ class ShippedCatalogAccountsTest {
                 "INT-ACC-JOURNAL-REPLAY-POSITION", "INT-ACC-REFERENCE-REUSED-409", "INT-ACC-OPEN-REPLAY",
                 "INT-ACC-OPEN-IDEMPOTENCY-KEY-400", "INT-ACC-DOUBLE-ENTRY-422", "INT-ACC-POSTING-INPUT-400",
                 "INT-ACC-ERROR-400", "INT-ACC-WALLETS-NOT-CARRIED-OVER");
-        for (IntentionalDifference rule : rules) {
+        // the event side of the row (round 12): every one proposed by the same squad, and none approved yet
+        List<IntentionalDifference> eventRules = classifier.rules().stream().filter(r -> r.id().startsWith("INT-EV-ACC-")).toList();
+        assertThat(eventRules).extracting(IntentionalDifference::id).containsExactlyInAnyOrder(
+                "INT-EV-ACC-COUNTERPARTY-OPENED", "INT-EV-ACC-COUNTERPARTY-DEBIT", "INT-EV-ACC-COUNTERPARTY-CREDIT",
+                "INT-EV-ACC-CLOSED", "INT-EV-ACC-OPEN-REPLAY-SILENT", "INT-EV-ACC-JOURNAL-REPLAY-SILENT",
+                "INT-EV-ACC-ISLAMIC-FLAG-IN-OPENED", "INT-EV-ACC-WALLET-EVENT-NOT-CARRIED");
+        for (IntentionalDifference rule : java.util.stream.Stream.concat(rules.stream(), eventRules.stream()).toList()) {
             assertThat(rule.owner()).as(rule.id()).isEqualTo("core banking squad");
             assertThat(rule.decision()).as(rule.id()).contains("ADR-030");
             assertThat(rule.approval().state()).as(rule.id()).isEqualTo(IntentionalDifference.Approval.State.PROPOSED);
             assertThat(rule.match().scenarios()).as(rule.id()).allMatch(s -> s.startsWith("AC-01-"));
+        }
+        for (IntentionalDifference rule : eventRules) {
+            assertThat(rule.match().paths()).as(rule.id()).allMatch(p -> p.startsWith("$events."));
+            assertThat(rule.match().steps()).as(rule.id() + " names its steps").isNotEmpty();
         }
         List<Scenario> accounts = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream()
                 .filter(s -> "accounts".equals(s.context())).toList();
@@ -176,7 +186,45 @@ class ShippedCatalogAccountsTest {
                 new Probe("AC-01-D04", "wallet-type", "account.open", status("201", "500"), Verdict.REGRESSION),
                 // role checks are compared plainly: a 403 the ledger drops is a regression
                 new Probe("AC-01-D02", "banker-posts", "journal.post", status("403", "201"), Verdict.REGRESSION),
-                new Probe("AC-01-D02", "customer-opens", "account.open", status("403", "201"), Verdict.REGRESSION));
+                new Probe("AC-01-D02", "customer-opens", "account.open", status("403", "201"), Verdict.REGRESSION),
+                // --- domain events (round 12): the ledger's extra legs are pinned to exactly one, on the named steps only
+                new Probe("AC-01-S02", "open-clearing", "account.open", added("$events.accountOpened", "1"), Verdict.INTENTIONAL),
+                new Probe("AC-01-S02", "open-clearing", "account.open", added("$events.accountOpened", "2"), Verdict.ADDITIVE),
+                new Probe("AC-01-S02", "open", "account.open", added("$events.accountOpened", "1"), Verdict.ADDITIVE),
+                new Probe("AC-01-S02", "credit-1000", "journal.post", added("$events.accountDebited", "1"), Verdict.INTENTIONAL),
+                new Probe("AC-01-S02", "credit-1000", "journal.post", added("$events.accountDebited", "2"), Verdict.ADDITIVE),
+                new Probe("AC-01-S02", "credit-1000", "journal.post", added("$events.accountCredited", "1"), Verdict.ADDITIVE),
+                new Probe("AC-01-S02", "debit-250.50", "journal.post", added("$events.accountCredited", "1"), Verdict.INTENTIONAL),
+                new Probe("AC-01-S02", "debit-250.50", "journal.post", added("$events.accountDebited", "1"), Verdict.ADDITIVE),
+                new Probe("AC-01-D03", "credit-20", "journal.post", added("$events.accountDebited", "1"), Verdict.INTENTIONAL),
+                // the refused postings emit nothing on the ledger: an event there is never accepted
+                new Probe("AC-01-D03", "single-line", "journal.post", added("$events.accountDebited", "1"), Verdict.ADDITIVE),
+                new Probe("AC-01-S03", "overdraw", "journal.post", added("$events.accountDebited", "1"), Verdict.ADDITIVE),
+                // close: one Closed on the first close, none on the second
+                new Probe("AC-01-S05", "close", "account.close", added("$events.accountClosed", "1"), Verdict.INTENTIONAL),
+                new Probe("AC-01-S05", "close", "account.close", added("$events.accountClosed", "2"), Verdict.ADDITIVE),
+                new Probe("AC-01-S05", "close-again", "account.close", added("$events.accountClosed", "1"), Verdict.ADDITIVE),
+                // replays are silent on the ledger where the monolith registers the event again; first bookings are not
+                new Probe("AC-01-S07", "replay-open", "account.open",
+                        new Difference("$events.accountOpened", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                new Probe("AC-01-S07", "open", "account.open",
+                        new Difference("$events.accountOpened", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                new Probe("AC-01-S06", "replay", "journal.post",
+                        new Difference("$events.accountCredited", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                new Probe("AC-01-S06", "credit-100", "journal.post",
+                        new Difference("$events.accountCredited", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                // monolith types the ledger has no counterpart for, on the one step each arises
+                new Probe("AC-01-S01", "open", "account.open",
+                        new Difference("$events.unmapped.AccountMarkedIslamicCompliantEvent", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                new Probe("AC-01-S02", "open", "account.open",
+                        new Difference("$events.unmapped.AccountMarkedIslamicCompliantEvent", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                new Probe("AC-01-D04", "wallet-type", "account.open",
+                        new Difference("$events.unmapped.CbdcWalletCreatedEvent", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                // a field that differs on a paired event is never accepted: the amount must agree exactly
+                new Probe("AC-01-S02", "credit-1000", "journal.post",
+                        new Difference("$events.accountCredited[0].amount", DifferenceKind.VALUE, "\"1000.00\"", "\"1000.0000\""), Verdict.REGRESSION),
+                new Probe("AC-01-S04", "freeze", "account.freeze",
+                        new Difference("$events.accountFrozen", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION));
 
         for (Probe p : probes) {
             Scenario scenario = scenarios.get(p.scenario());

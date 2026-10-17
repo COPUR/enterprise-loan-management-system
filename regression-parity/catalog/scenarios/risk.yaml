@@ -13,48 +13,48 @@ scenarios:
     title: Low-risk transaction is allowed with no reasons, and can be read back
     tags: [happy-path]
     steps:
-      - {id: assess, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK01", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: TRANSFER}, expectStatus: 201}
+      - {id: assess, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK01", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
       - {id: get, operation: risk.get, actor: svc_payment, pathParams: {transactionId: "TX-${runId}-RK01"}, expectStatus: 200}
 
   - id: RK-02
     title: Amount boundary at 10000
     tags: [rules]
     steps:
-      - {id: at-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02a", amount: 10000, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: above-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02b", amount: 10000.01, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201}
+      - {id: at-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02a", amount: 10000, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: above-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK02b", amount: 10000.01, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
 
   - id: RK-03
     title: Velocity bands
     tags: [rules]
     steps:
-      - {id: v39, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03a", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 39, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: v40, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03b", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 40, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: v69, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03c", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 69, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: v70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03d", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 70, paymentType: TRANSFER}, expectStatus: 201}
+      - {id: v39, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03a", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 39, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: v40, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03b", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 40, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: v69, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03c", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 69, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: v70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK03d", amount: 15000, currency: USD, highRiskCountry: false, velocityScore: 70, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
 
   - id: RK-04
     title: Review and block decisions
     tags: [rules]
     steps:
-      - {id: review-by-amount, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04a", amount: 60000, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: review-by-country, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04b", amount: 100, currency: USD, highRiskCountry: true, velocityScore: 40, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: block-boundary, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04c", amount: 10000.01, currency: USD, highRiskCountry: true, velocityScore: 40, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: review-at-70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04d", amount: 100, currency: USD, highRiskCountry: true, velocityScore: 70, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: block-90, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04e", amount: 60000, currency: USD, highRiskCountry: true, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: capped-at-100, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04f", amount: 60000, currency: USD, highRiskCountry: true, velocityScore: 70, paymentType: TRANSFER}, expectStatus: 201}
+      - {id: review-by-amount, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04a", amount: 60000, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: review-by-country, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04b", amount: 100, currency: USD, highRiskCountry: true, velocityScore: 40, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: block-boundary, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04c", amount: 10000.01, currency: USD, highRiskCountry: true, velocityScore: 40, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: review-at-70, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04d", amount: 100, currency: USD, highRiskCountry: true, velocityScore: 70, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: block-90, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04e", amount: 60000, currency: USD, highRiskCountry: true, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: capped-at-100, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK04f", amount: 60000, currency: USD, highRiskCountry: true, velocityScore: 70, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
 
   - id: RK-05
     title: Identical retry returns the stored assessment
     tags: [idempotency]
     steps:
-      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK05", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: TRANSFER}, expectStatus: 201}
+      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK05", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
       - {id: retry, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK05", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: TRANSFER}, expectStatus: 201}
 
   - id: RK-06
     title: Retry with different facts for the same transaction
     tags: [replay-different-input]
     steps:
-      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: TRANSFER}, expectStatus: 201}
+      - {id: first, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
       - {id: different-facts, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 999999, currency: USD, highRiskCountry: true, velocityScore: 10, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: different-payment-type, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK06", amount: 5000, currency: USD, highRiskCountry: false, velocityScore: 10, paymentType: WIRE_TRANSFER}, compare: STATUS_ONLY, expectStatus: 201}
 
@@ -102,15 +102,16 @@ scenarios:
         actor: svc_payment
         body: {transactionId: "TX-${runId}-RK12", amount: 15000, currency: AED, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}
         expectStatus: 201
+        expectServiceEvents: {riskAssessed: 1}
 
   - id: RK-13
     title: Suspicious round and mobile amounts (the monolith's payment fraud patterns) at their boundaries
     tags: [rules, suspicious-pattern]
     steps:
-      - {id: round-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13a", amount: 10000.00, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: round-12000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13b", amount: 12000.00, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201}
-      - {id: mobile-5000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13c", amount: 5000.00, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: MOBILE_PAYMENT}, expectStatus: 201}
-      - {id: mobile-5000.01, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13d", amount: 5000.01, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: MOBILE_PAYMENT}, expectStatus: 201}
+      - {id: round-10000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13a", amount: 10000.00, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: round-12000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13b", amount: 12000.00, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: mobile-5000, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13c", amount: 5000.00, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: MOBILE_PAYMENT}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
+      - {id: mobile-5000.01, operation: risk.assess, actor: svc_payment, body: {transactionId: "TX-${runId}-RK13d", amount: 5000.01, currency: USD, highRiskCountry: false, velocityScore: 0, paymentType: MOBILE_PAYMENT}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1}}
 
   - id: RK-14
     title: paymentType omitted or unknown (the monolith ignores it; risk refuses)

@@ -197,6 +197,25 @@ class ScenarioRunnerTest {
                 .containsExactly("2026-10-10T10:00:30Z", "2026-10-10T10:07:30Z");
     }
 
+    /**
+     * Live run 2026-10-17, LP-09-D13: the consent service stores expiresAt in a timestamptz(6) and answers the
+     * nanoseconds it was sent, so a read-back of a nanosecond expiry disagreed with the create's own answer
+     * (STATE_NOT_PERSISTED on a value only the harness had invented). The seeded expiry is a whole second.
+     */
+    @Test
+    void consentExpirySoonIsAWholeSecondWhateverTheClockSays() {
+        Step step = new Step("consent", "loan.get", "banker", Map.of("loanId", "${consentExpirySoon}"), null,
+                Map.of(), CompareMode.STATUS_AND_BODY, List.of(), null);
+        FakeTarget monolith = new FakeTarget("monolith").on("loan.get", 200, "{}");
+        FakeTarget services = new FakeTarget("services").on("loan.get", 200, "{}");
+        ScenarioRunner clocked = runner.withClock(() -> java.time.Instant.parse("2026-10-17T19:51:45.920790572Z"));
+
+        clocked.run(scenario(step), monolith, services);
+
+        assertThat(monolith.calls.getFirst().pathParams()).containsEntry("loanId", "2026-10-17T19:52:15Z");
+        assertThat(services.calls.getFirst().pathParams()).containsEntry("loanId", "2026-10-17T19:52:15Z");
+    }
+
     @Test
     void anExplicitConsentExpirySoonRunVariableWins() {
         Step step = new Step("consent", "loan.get", "banker", Map.of("loanId", "${consentExpirySoon}"), null,

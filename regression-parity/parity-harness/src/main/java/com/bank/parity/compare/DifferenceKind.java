@@ -28,5 +28,13 @@ public enum DifferenceKind {
      * rule so {@code rulesUsed} and the cut-over gate see it; never produced by the comparator, never matched by
      * a rule.
      */
-    DERIVED
+    DERIVED,
+    /**
+     * The services side wrote a different number of a neutral event than the step ({@code expectServiceEvents}) or
+     * the scenario (over all its windows) said it must, reported at {@code $events.<name>} with the expected count
+     * on the monolith side and the written count on the services side. Where the monolith emits nothing a missing
+     * service event compares equal to nothing, so this is the only check that catches it: a REGRESSION no rule can
+     * accept (review round 12, B1).
+     */
+    SERVICE_EVENT_EXPECTED
 }

@@ -56,4 +56,33 @@ class OracleEventRecorderUnitTest {
         assertThat(recorder.since(2)).isEmpty();
         assertThat(recorder.since(0)).extracting(RecordedEvent::basis).containsOnly("registered");
     }
+
+    /**
+     * AC-01: the AmanahFi Account registers plain objects (no DomainEvent interface, no eventType); they are recorded
+     * as registered under their simple class name, with the bean view of their fields and the monolith Money's scale.
+     */
+    @Test
+    void plainRegisteredObjectsAreRecordedUnderTheirSimpleClassNameWithTheirBeanView() throws Exception {
+        // the event objects the AmanahFi Account registers (Account itself is not named here: javac would read its
+        // JPA annotations, which the test classpath does not carry)
+        List<Object> afterCreate = List.of(new com.amanahfi.accounts.domain.account.AccountCreatedEvent("ACC-1B2C3D4E", "CUST-1",
+                com.amanahfi.accounts.domain.account.AccountType.CURRENT, "AED"));
+        List<Object> afterDeposit = List.of(afterCreate.get(0), new com.amanahfi.accounts.domain.account.MoneyDepositedEvent(
+                "ACC-1B2C3D4E", com.amanahfi.shared.domain.money.Money.of("1000", "AED"), "credit 1000.00"));
+
+        recorder.recordRegistered("Account", "ACC-1B2C3D4E", afterCreate);
+        recorder.recordRegistered("Account", "ACC-1B2C3D4E", afterDeposit);
+        recorder.recordRegistered("Account", "ACC-1B2C3D4E", afterDeposit);   // nothing new
+
+        assertThat(recorder.watermark()).isEqualTo(2);
+        assertThat(recorder.since(0)).extracting(RecordedEvent::type).containsExactly("AccountCreatedEvent", "MoneyDepositedEvent");
+        assertThat(recorder.since(0)).extracting(RecordedEvent::basis).containsOnly("registered");
+        assertThat(recorder.since(0)).extracting(RecordedEvent::aggregateType).containsOnly("Account");
+        assertThat(recorder.since(0)).extracting(RecordedEvent::aggregateId).containsOnly("ACC-1B2C3D4E");
+        String created = BOOT_LIKE.writeValueAsString(recorder.since(0).get(0).payload());
+        String deposited = BOOT_LIKE.writeValueAsString(recorder.since(1).get(0).payload());
+        assertThat(created).contains("\"accountId\":\"ACC-1B2C3D4E\"").contains("\"customerId\":\"CUST-1\"")
+                .contains("\"accountType\":\"CURRENT\"").contains("\"currency\":\"AED\"");
+        assertThat(deposited).contains("\"amount\":{\"amount\":1000.00,\"currency\":\"AED\"").contains("\"description\":\"credit 1000.00\"");
+    }
 }

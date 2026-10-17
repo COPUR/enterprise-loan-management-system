@@ -40,24 +40,27 @@ scenarios:
         body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
         capture: {accountId: $.accountId}
         expectStatus: 201
-      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {accountOpened: 1}}
       - id: credit-1000
         operation: journal.post
         actor: svc_payment
         body: {reference: "${scenarioId}-credit-1000", currency: AED, narrative: "credit 1000.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 1000.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 1000.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountDebited: 1}
       - {id: get-after-credit, operation: account.get, actor: banker, expectStatus: 200}
       - id: debit-250.50
         operation: journal.post
         actor: svc_payment
         body: {reference: "${scenarioId}-debit-250.50", currency: AED, narrative: "debit 250.50", lines: [{accountId: "${accountId}", side: DEBIT, amount: 250.50}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 250.50}]}
         expectStatus: 201
+        expectServiceEvents: {accountCredited: 1}
       - {id: get-after-debit, operation: account.get, actor: banker, expectStatus: 200}
       - id: debit-rest
         operation: journal.post
         actor: svc_payment
         body: {reference: "${scenarioId}-debit-rest", currency: AED, narrative: "debit the rest", lines: [{accountId: "${accountId}", side: DEBIT, amount: 749.50}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 749.50}]}
         expectStatus: 201
+        expectServiceEvents: {accountCredited: 1}
       - {id: get-emptied, operation: account.get, actor: banker, expectStatus: 200}
 
   - id: AC-01-S03
@@ -70,12 +73,13 @@ scenarios:
         body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
         capture: {accountId: $.accountId}
         expectStatus: 201
-      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {accountOpened: 1}}
       - id: credit-100
         operation: journal.post
         actor: svc_payment
         body: {reference: "${scenarioId}-credit-100", currency: AED, narrative: "credit 100.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 100.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 100.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountDebited: 1}
       - id: overdraw
         operation: journal.post
         actor: svc_payment
@@ -87,6 +91,7 @@ scenarios:
         actor: svc_payment
         body: {reference: "${scenarioId}-debit-exact", currency: AED, narrative: "debit 100.00", lines: [{accountId: "${accountId}", side: DEBIT, amount: 100.00}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 100.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountCredited: 1}
       - {id: get-zero, operation: account.get, actor: banker, expectStatus: 200}
 
   - id: AC-01-S04
@@ -99,12 +104,13 @@ scenarios:
         body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
         capture: {accountId: $.accountId}
         expectStatus: 201
-      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {accountOpened: 1}}
       - id: credit-50
         operation: journal.post
         actor: svc_payment
         body: {reference: "${scenarioId}-credit-50", currency: AED, narrative: "credit 50.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 50.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 50.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountDebited: 1}
       - {id: freeze, operation: account.freeze, actor: banker, body: {reason: compliance review}, expectStatus: 200}
       - id: credit-while-frozen
         operation: journal.post
@@ -124,6 +130,7 @@ scenarios:
         actor: svc_payment
         body: {reference: "${scenarioId}-credit-after-unfreeze", currency: AED, narrative: "credit 25.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 25.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 25.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountDebited: 1}
       - {id: get-after, operation: account.get, actor: banker, expectStatus: 200}
 
   - id: AC-01-S05
@@ -136,8 +143,8 @@ scenarios:
         body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
         capture: {accountId: $.accountId}
         expectStatus: 201
-      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
-      - {id: close, operation: account.close, actor: banker, expectStatus: 501}
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {accountOpened: 1}}
+      - {id: close, operation: account.close, actor: banker, expectStatus: 501, expectServiceEvents: {accountClosed: 1}}
       - {id: close-again, operation: account.close, actor: banker, expectStatus: 501}
       - {id: get-after-close, operation: account.get, actor: banker, expectStatus: 200}
       - id: credit-after-close
@@ -157,12 +164,13 @@ scenarios:
         body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
         capture: {accountId: $.accountId}
         expectStatus: 201
-      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {accountOpened: 1}}
       - id: credit-100
         operation: journal.post
         actor: svc_payment
         body: {reference: "${scenarioId}-credit", currency: AED, narrative: "credit 100.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 100.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 100.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountDebited: 1}
       - id: replay
         operation: journal.post
         actor: svc_payment
@@ -236,7 +244,7 @@ scenarios:
         body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
         capture: {accountId: $.accountId}
         expectStatus: 201
-      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {accountOpened: 1}}
       - id: banker-posts
         operation: journal.post
         actor: banker
@@ -255,6 +263,7 @@ scenarios:
         actor: admin
         body: {reference: "${scenarioId}-admin-posts", currency: AED, narrative: "credit 1.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 1.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 1.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountDebited: 1}
       - {id: get, operation: account.get, actor: banker, expectStatus: 200}
 
   - id: AC-01-D03
@@ -267,12 +276,13 @@ scenarios:
         body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
         capture: {accountId: $.accountId}
         expectStatus: 201
-      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {accountOpened: 1}}
       - id: credit-20
         operation: journal.post
         actor: svc_payment
         body: {reference: "${scenarioId}-credit-20", currency: AED, narrative: "credit 20.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 20.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 20.00}]}
         expectStatus: 201
+        expectServiceEvents: {accountDebited: 1}
       # one line: the monolith's deposit needs no counter entry (+5.00 there), the ledger refuses an unbalanced entry
       - id: single-line
         operation: journal.post

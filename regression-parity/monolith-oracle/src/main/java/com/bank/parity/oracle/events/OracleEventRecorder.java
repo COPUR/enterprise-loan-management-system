@@ -68,8 +68,10 @@ public class OracleEventRecorder {
     /**
      * Basis {@code registered}: {@code allEvents} is the aggregate's full, never-cleared event list after a save;
      * only the events beyond what this recorder already saw for {@code aggregateType/aggregateId} are recorded.
+     * The list holds {@link DomainEvent}s (loan, payment) or plain objects (the AmanahFi Account registers event
+     * classes with no common interface, AC-01); a plain object is typed by its simple class name.
      */
-    public synchronized void recordRegistered(String aggregateType, String aggregateId, List<? extends DomainEvent> allEvents) {
+    public synchronized void recordRegistered(String aggregateType, String aggregateId, List<?> allEvents) {
         String key = aggregateType + "/" + aggregateId;
         int seen = seenPerAggregate.getOrDefault(key, 0);
         for (int i = seen; i < allEvents.size(); i++) {
@@ -78,9 +80,9 @@ public class OracleEventRecorder {
         seenPerAggregate.put(key, Math.max(seen, allEvents.size()));
     }
 
-    private synchronized void append(String basis, DomainEvent event, String aggregateType, String aggregateId) {
-        events.add(new RecordedEvent(events.size() + 1L, basis, event.getEventType(), aggregateType, aggregateId,
-                mapper.valueToTree(event)));
+    private synchronized void append(String basis, Object event, String aggregateType, String aggregateId) {
+        String type = event instanceof DomainEvent domainEvent ? domainEvent.getEventType() : event.getClass().getSimpleName();
+        events.add(new RecordedEvent(events.size() + 1L, basis, type, aggregateType, aggregateId, mapper.valueToTree(event)));
     }
 
     /** The seq of the last recorded event (0 when nothing was recorded). */

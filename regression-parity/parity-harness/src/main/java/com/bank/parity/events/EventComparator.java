@@ -19,8 +19,11 @@ import java.util.function.UnaryOperator;
  * ({@code $events.<name>}, value = count: ADDED_IN_SERVICE when the monolith recorded none, MISSING_IN_SERVICE
  * when the service wrote none, VALUE otherwise); equal counts are compared pairwise in sequence order through the
  * {@link ResponseComparator} at {@code $events.<name>[i].<field>}, each side normalised with its own captured
- * ids so keys compare as {@code ${loanId}}. A recorded type events.yaml does not know is a difference at
- * {@code $events.unmapped.<type>}; it is never skipped.
+ * ids so keys compare as {@code ${loanId}}. A name the monolith recorded none of has nothing to pair with, so each
+ * service event's key and mapped fields are reported beside the count as ADDED_IN_SERVICE leaves at
+ * {@code $events.<name>[i].key} and {@code $events.<name>[i].<field>} (review round 12, M5): a rule accepting the
+ * count may pin them per step, so a counterparty leg is held to its account and amount, not to its number. A
+ * recorded type events.yaml does not know is a difference at {@code $events.unmapped.<type>}; it is never skipped.
  */
 public final class EventComparator {
 
@@ -43,6 +46,11 @@ public final class EventComparator {
                         : theirs.isEmpty() ? DifferenceKind.MISSING_IN_SERVICE : DifferenceKind.VALUE;
                 out.add(new Difference(ROOT + name, kind, mine.isEmpty() ? null : String.valueOf(mine.size()),
                         theirs.isEmpty() ? null : String.valueOf(theirs.size())));
+                if (mine.isEmpty()) {
+                    for (int i = 0; i < theirs.size(); i++) {
+                        leaves(ROOT + name + "[" + i + "]", serviceNormaliser.apply(theirs.get(i).asJson()), out);
+                    }
+                }
                 continue;
             }
             for (int i = 0; i < mine.size(); i++) {
@@ -67,6 +75,22 @@ public final class EventComparator {
                     sc == null ? null : String.valueOf(sc)));
         }
         return out;
+    }
+
+    /** Every scalar of a service-only event, as what the service wrote against nothing on the monolith side. */
+    private static void leaves(String path, JsonNode node, List<Difference> out) {
+        if (node == null) {
+            return;
+        }
+        if (node.isObject()) {
+            node.fields().forEachRemaining(f -> leaves(path + "." + f.getKey(), f.getValue(), out));
+        } else if (node.isArray()) {
+            for (int i = 0; i < node.size(); i++) {
+                leaves(path + "[" + i + "]", node.get(i), out);
+            }
+        } else {
+            out.add(new Difference(path, DifferenceKind.ADDED_IN_SERVICE, null, node.toString()));
+        }
     }
 
     private static Map<String, List<NeutralEvent>> byName(List<NeutralEvent> events) {

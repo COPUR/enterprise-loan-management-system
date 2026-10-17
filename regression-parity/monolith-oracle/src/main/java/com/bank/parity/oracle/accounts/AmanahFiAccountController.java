@@ -57,8 +57,7 @@ public class AmanahFiAccountController {
     @PreAuthorize("hasAnyRole('BANKER', 'ADMIN')")
     public ResponseEntity<Object> open(@RequestBody OpenAccountRequest request) {
         if (INTERNAL.equals(request.accountType())) {
-            return ResponseEntity.status(HttpStatus.CREATED).body(new CounterpartyView(store.registerCounterparty(),
-                    INTERNAL, request.currency(), "ACTIVE"));
+            return ResponseEntity.status(HttpStatus.CREATED).body(store.registerCounterparty(request.currency()));
         }
         AccountType type = AccountType.valueOf(request.accountType());
         Account account = switch (type) {
@@ -72,11 +71,21 @@ public class AmanahFiAccountController {
         return ResponseEntity.status(HttpStatus.CREATED).body(AccountView.of(store.save(account)));
     }
 
+    /**
+     * A monolith account as {@link AccountView}; a registered counterparty as the {@link CounterpartyView} its
+     * opening answered (staff only: it is nobody's account), so a read-back after either open agrees with the open.
+     */
     @GetMapping("/{accountId}")
     @PreAuthorize("hasAnyRole('CUSTOMER', 'BANKER', 'ADMIN', 'SERVICE')")
-    public AccountView get(@PathVariable String accountId, Authentication authentication) {
-        Account account = store.require(accountId);
+    public Object get(@PathVariable String accountId, Authentication authentication) {
         boolean staff = authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).anyMatch(STAFF::contains);
+        if (store.isCounterparty(accountId)) {
+            if (!staff) {
+                throw new AccessDeniedException("Customers read only their own accounts");
+            }
+            return store.counterparty(accountId).orElseThrow();
+        }
+        Account account = store.require(accountId);
         if (!staff && !account.getCustomerId().equals(authentication.getName())) {
             throw new AccessDeniedException("Customers read only their own accounts");
         }
@@ -88,6 +97,7 @@ public class AmanahFiAccountController {
     public AccountView freeze(@PathVariable String accountId, @RequestBody FreezeRequest request) {
         Account account = store.require(accountId);
         account.freeze(request.reason());
+        store.record(account);
         return AccountView.of(account);
     }
 
@@ -97,6 +107,7 @@ public class AmanahFiAccountController {
     public AccountView unfreeze(@PathVariable String accountId, @RequestBody(required = false) FreezeRequest request) {
         Account account = store.require(accountId);
         account.unfreeze(request == null || request.reason() == null ? "unfrozen" : request.reason());
+        store.record(account);
         return AccountView.of(account);
     }
 

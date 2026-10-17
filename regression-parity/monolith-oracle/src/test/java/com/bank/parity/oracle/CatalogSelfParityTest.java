@@ -4,6 +4,7 @@ import com.bank.parity.classify.Verdict;
 import com.bank.parity.report.ParityReport;
 import com.bank.parity.run.ParityRun;
 import com.bank.parity.run.ScenarioResult;
+import com.bank.parity.run.SelfParity;
 import com.bank.parity.scenario.Scenario;
 import com.bank.parity.scenario.ScenarioCatalog;
 import com.bank.parity.target.HttpTarget;
@@ -50,7 +51,7 @@ class CatalogSelfParityTest {
                 // select these contexts; anywhere else it would be played by neither oracle
                 assertThat(all).filteredOn(s -> monolithSteps(catalog, s) == 0 && !OPEN_FINANCE_ORACLE_CONTEXTS.contains(s.context()))
                         .extracting(Scenario::id).as("monolith-of scenarios outside the open finance oracle's contexts").isEmpty();
-                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity")).selfParity()
+                List<ScenarioResult> results = SelfParity.of(new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity")))
                         .run(all.stream()
                                 // contexts routed to monolith-of (open finance, request to pay, mandates...) run
                                 // against their own oracle (open-finance-oracle's self-parity tests)

@@ -47,7 +47,10 @@ public final class DifferenceClassifier {
             "currency", Pattern.compile("\"[A-Z]{3}\""),
             "iso-date", Pattern.compile("\"\\d{4}-\\d{2}-\\d{2}\""),
             "iso-instant", Pattern.compile("\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z\""),
-            "uuid", Pattern.compile("\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\"")));
+            "uuid", Pattern.compile("\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\""),
+            // a service-generated aggregate id the scenario never sees in a response (RISK-<uuid>, CMP-<uuid>):
+            // an upper-case prefix, a dash and a UUID in either case
+            "prefixed-uuid", Pattern.compile("\"[A-Z][A-Z0-9]*-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\"")));
 
     /**
      * Loads and validates the registry. Unknown keys are refused (a typo must not widen a rule); every rule, with or
@@ -123,6 +126,9 @@ public final class DifferenceClassifier {
         if (m.kinds().contains(DifferenceKind.DERIVED)) {
             problems.add(id + ": DERIVED is never matched; a derived field cites a match-less rule from the scenario");
         }
+        if (m.kinds().contains(DifferenceKind.SERVICE_EVENT_EXPECTED)) {
+            problems.add(id + ": SERVICE_EVENT_EXPECTED cannot be accepted (the scenario says what the services side must write)");
+        }
         if (m.kinds().isEmpty() || m.kinds().contains(DifferenceKind.STATUS)) {
             if (m.monolithStatus() == null || !EXACT_STATUS.matcher(m.monolithStatus()).matches()) {
                 problems.add(id + ": monolithStatus must be an exact code");
@@ -140,12 +146,13 @@ public final class DifferenceClassifier {
             if (m.serviceValues().isEmpty() && m.stepValues().isEmpty()) {
                 problems.add(id + ": VALUE, TYPE and ADDED_IN_SERVICE rules must pin serviceValues or stepValues");
             } else {
-                // every listed path must be pinned, or a second path would accept any value
+                // every listed path must be pinned somewhere, or a second path would accept any value; under
+                // stepValues a step accepts only the paths its own entry (or serviceValues) pins, see applies()
                 for (String path : m.paths()) {
                     boolean pinned = m.serviceValues().containsKey(path)
-                            || (!m.stepValues().isEmpty() && m.stepValues().values().stream().allMatch(v -> v.containsKey(path)));
+                            || m.stepValues().values().stream().anyMatch(v -> v.containsKey(path));
                     if (!pinned) {
-                        problems.add(id + ": path " + path + " is not pinned in serviceValues or in every stepValues entry");
+                        problems.add(id + ": path " + path + " is not pinned in serviceValues or in any stepValues entry");
                     }
                 }
             }
@@ -233,7 +240,7 @@ public final class DifferenceClassifier {
 
     public Classified classify(DifferenceContext ctx, Difference diff) {
         if (diff.kind() == DifferenceKind.NOT_UNIFORM || diff.kind() == DifferenceKind.STATE_NOT_PERSISTED
-                || diff.kind() == DifferenceKind.DERIVED) {
+                || diff.kind() == DifferenceKind.DERIVED || diff.kind() == DifferenceKind.SERVICE_EVENT_EXPECTED) {
             return new Classified(diff, Verdict.REGRESSION, null);
         }
         for (IntentionalDifference rule : rules) {
@@ -241,7 +248,10 @@ public final class DifferenceClassifier {
                 return new Classified(diff, Verdict.INTENTIONAL, rule.id());
             }
         }
-        Verdict verdict = diff.kind() == DifferenceKind.ADDED_IN_SERVICE ? Verdict.ADDITIVE : Verdict.REGRESSION;
+        // what a service-only event carries (its key, a field) is the service's behaviour nobody vouched for: a
+        // REGRESSION, not an additive extra, until a rule pins it (round-12 re-check, RM1)
+        Verdict verdict = diff.kind() == DifferenceKind.ADDED_IN_SERVICE && !isEventLeafPath(diff.path())
+                ? Verdict.ADDITIVE : Verdict.REGRESSION;
         return new Classified(diff, verdict, null);
     }
 
@@ -269,14 +279,58 @@ public final class DifferenceClassifier {
         if (!m.paths().isEmpty() && m.paths().stream().noneMatch(p -> PathPattern.of(p).matchesOrIsAncestorOf(diff.path()))) {
             return false;
         }
+        Map<String, List<String>> forStep = ctx.stepId() == null ? null : m.stepValues().get(ctx.scenarioId() + "/" + ctx.stepId());
+        if (diff.kind() == DifferenceKind.ADDED_IN_SERVICE && isEventLeafPath(diff.path())
+                && !pinsLeaf(m.serviceValues(), diff.path()) && (forStep == null || !pinsLeaf(forStep, diff.path()))) {
+            // a count pin says how many, nothing about what the events carry: a rule accepts a service-only event's
+            // key or field leaf only where it pins that leaf itself (round-12 re-check, RM1)
+            return false;
+        }
         if (!pinnedValuesAllow(m.serviceValues(), diff)) {
             return false;
         }
         if (!m.stepValues().isEmpty()) {
-            Map<String, List<String>> forStep = ctx.stepId() == null ? null : m.stepValues().get(ctx.scenarioId() + "/" + ctx.stepId());
-            return forStep != null && pinnedValuesAllow(forStep, diff);
+            // a step accepts only what its own entry (or serviceValues) pins: an entry pinning one event name does
+            // not accept another listed name on that step (review round 12, M6); for a service-only event's leaf the
+            // step's own entry must name the event (its count, or the leaf), or a key pinned once in serviceValues
+            // would accept the event on a step that never accepted its count
+            if (forStep == null || !pinnedValuesAllow(forStep, diff)) {
+                return false;
+            }
+            return isEventLeafPath(diff.path()) ? pins(forStep, diff.path())
+                    : pins(m.serviceValues(), diff.path()) || pins(forStep, diff.path());
         }
         return true;
+    }
+
+    private static boolean pins(Map<String, List<String>> pinned, String path) {
+        return pinned.keySet().stream().anyMatch(p -> PathPattern.of(p).matchesOrIsAncestorOf(path));
+    }
+
+    /** A pin on the leaf itself (or an ancestor below the count path): {@code $events.<name>[*].key}, never the count. */
+    private static boolean pinsLeaf(Map<String, List<String>> pinned, String path) {
+        return pinned.keySet().stream().anyMatch(p -> !isEventCountPath(p) && PathPattern.of(p).matchesOrIsAncestorOf(path));
+    }
+
+    /** {@code $events.<name>}: a per-name count path, whose pin is the count and says nothing about the events' fields. */
+    private static boolean isEventCountPath(String path) {
+        String prefix = "$events.";
+        if (!path.startsWith(prefix) || path.startsWith(prefix + "unmapped.")) {
+            return false;
+        }
+        String name = path.substring(prefix.length());
+        return !name.isEmpty() && name.indexOf('[') < 0 && name.indexOf('.') < 0;
+    }
+
+    /** {@code $events.<name>[i].key} or {@code [i].<field>}: what one event of a mapped name carries. */
+    private static boolean isEventLeafPath(String path) {
+        String prefix = "$events.";
+        if (!path.startsWith(prefix) || path.startsWith(prefix + "unmapped.")) {
+            return false;
+        }
+        String rest = path.substring(prefix.length());
+        int bracket = rest.indexOf('[');
+        return bracket > 0 && rest.substring(0, bracket).indexOf('.') < 0;
     }
 
     /**
@@ -322,11 +376,21 @@ public final class DifferenceClassifier {
         return m.kinds().contains(DifferenceKind.STATUS);
     }
 
+    /**
+     * Each pin whose path is the difference's or an ancestor of it must allow the service value. An event count pin
+     * ({@code $events.<name>}) on a service-only event (ADDED_IN_SERVICE) is the exception: it pins the count only,
+     * and the key and field leaves beneath it ({@code $events.<name>[i].key}, ...) are held by pins of their own
+     * ({@code $events.<name>[*].key}), which {@link #applies} requires before a leaf is accepted at all. For a
+     * paired comparison (VALUE, TYPE) the count pin is an ordinary ancestor pin: a rule pinning a count accepts no
+     * field difference beneath it (round-12 re-check, r3).
+     */
     private static boolean pinnedValuesAllow(Map<String, List<String>> pinned, Difference diff) {
         String actual = String.valueOf(diff.serviceValue());
         for (Map.Entry<String, List<String>> entry : pinned.entrySet()) {
-            if (PathPattern.of(entry.getKey()).matchesOrIsAncestorOf(diff.path())
-                    && entry.getValue().stream().noneMatch(v -> allows(v, actual))) {
+            boolean constrains = isEventCountPath(entry.getKey()) && diff.kind() == DifferenceKind.ADDED_IN_SERVICE
+                    ? entry.getKey().equals(diff.path())
+                    : PathPattern.of(entry.getKey()).matchesOrIsAncestorOf(diff.path());
+            if (constrains && entry.getValue().stream().noneMatch(v -> allows(v, actual))) {
                 return false;
             }
         }

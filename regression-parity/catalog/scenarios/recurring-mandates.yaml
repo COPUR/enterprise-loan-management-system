@@ -47,13 +47,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - {id: read, operation: vrp.mandate.get, actor: of_tpp_client, capture: {etag: "header:ETag"}, expectStatus: 200}
       - {id: not-modified, operation: vrp.mandate.get, actor: of_tpp_client, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
 
@@ -69,14 +71,16 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
-      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
+        expectServiceEvents: {mandateCreated: 1}
+      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204, expectServiceEvents: {mandateRevoked: 1}}
       - {id: revoke-again, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
       - {id: read-revoked, operation: vrp.mandate.get, actor: of_tpp_client, ignore: [$.Data.RevokedAt], expectStatus: 200}
       - {id: collect-after-revoke, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 403}
@@ -93,13 +97,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - id: collect
         operation: vrp.payment.create
         actor: of_tpp_client
@@ -107,6 +113,7 @@ scenarios:
         capture: {paymentId: $.Data.PaymentId}
         ignore: [$.Data.CreationDateTime]
         expectStatus: 201
+        expectServiceEvents: {mandatePaymentAccepted: 1}
       - {id: read-payment, operation: vrp.payment.get, actor: of_tpp_client, ignore: [$.Data.CreationDateTime], expectStatus: 200}
       - {id: replay, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, ignore: [$.Data.CreationDateTime], expectStatus: 201}
       - {id: same-key-other-amount, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "26.00", Currency: AED}}}, expectStatus: 409}
@@ -125,13 +132,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - id: collect
         operation: vrp.payment.create
         actor: of_tpp_client
@@ -139,6 +148,7 @@ scenarios:
         capture: {paymentId: $.Data.PaymentId}
         ignore: [$.Data.CreationDateTime]
         expectStatus: 201
+        expectServiceEvents: {mandatePaymentAccepted: 1}
       - {id: read-payment, operation: vrp.payment.get, actor: of_tpp_client, ignore: [$.Data.CreationDateTime], expectStatus: 200}
 
   # ---------------------------------------------------------------- mapping statements, one scenario each
@@ -155,7 +165,8 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: bearer, operation: vrp.mandate.create.bearer, actor: of_tpp_client, headers: {DPoP: proof-not-a-jwt}, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - id: mandate
         operation: vrp.mandate.create
@@ -163,6 +174,7 @@ scenarios:
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - {id: no-proof, operation: vrp.mandate.get, actor: of_tpp_client, headers: {DPoP: ""}, compare: STATUS_ONLY, expectStatus: 500}
 
   - id: LP-08-D02
@@ -178,6 +190,7 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
+        expectServiceEvents: {consentCreated: 1}
       - {id: not-authorised-consent, sameAs: unknown-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - id: consent-of-other-tpp
         operation: of.consent.create
@@ -186,7 +199,8 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes-other-tpp, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes-other-tpp, operation: vrp.psu.authorize, actor: vrp_psu, readBackActor: of_tpp_other, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: other-tpps-consent, sameAs: unknown-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - id: consent-without-vrp
         operation: of.consent.create
@@ -195,7 +209,8 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes-without-vrp, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes-without-vrp, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: consent-without-initiatevrp, sameAs: unknown-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - id: consent
         operation: of.consent.create
@@ -204,7 +219,8 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: other-psu-id, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-002, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: expiry-after-the-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "2099-01-01T00:00:00Z"}}, compare: STATUS_ONLY, expectStatus: 201}
 
@@ -220,13 +236,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - {id: second-mandate, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
 
   - id: LP-08-D04
@@ -241,7 +259,8 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: expiry-in-the-past, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "2020-01-01T00:00:00Z"}}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: more-decimals-than-minor-unit, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.001", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: not-iso-currency, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: XYZ}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
@@ -251,6 +270,7 @@ scenarios:
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: aed}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
 
   - id: LP-08-D05
     title: "Debtor account outside the consent, inactive, or not chosen among several (Endpoints, POST payment-consents)"
@@ -264,7 +284,8 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE, ACC-AED-BLOCKED]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE, ACC-AED-BLOCKED]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: account-outside-the-consent, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}", DebtorAccount: {Identification: ACC-AED-OTHER}}}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: inactive-account, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}", DebtorAccount: {Identification: ACC-AED-BLOCKED}}}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: no-account-among-several, operation: vrp.mandate.create, actor: of_tpp_client, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
@@ -274,6 +295,7 @@ scenarios:
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}", DebtorAccount: {Identification: ACC-AED-ACTIVE}}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
 
   - id: LP-08-D06
     title: "x-fapi-financial-id names another TPP than the token (Intentional changes, TPP identity)"
@@ -287,7 +309,8 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - {id: header-other-tpp, operation: vrp.mandate.create, actor: of_tpp_client, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}, compare: STATUS_ONLY, expectStatus: 201}
 
   - id: LP-08-D07
@@ -302,15 +325,17 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - {id: read, operation: vrp.mandate.get, actor: of_tpp_client, capture: {etag: "header:ETag"}, expectStatus: 200}
-      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
+      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204, expectServiceEvents: {mandateRevoked: 1}}
       - {id: stale-etag, operation: vrp.mandate.get, actor: of_tpp_client, headers: {If-None-Match: "${etag}"}, compare: STATUS_ONLY, expectStatus: 304}
 
   - id: LP-08-D08
@@ -325,13 +350,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - id: collect
         operation: vrp.payment.create
         actor: of_tpp_client
@@ -339,7 +366,8 @@ scenarios:
         capture: {paymentId: $.Data.PaymentId}
         ignore: [$.Data.CreationDateTime]
         expectStatus: 201
-      - {id: psu-withdraws, operation: vrp.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {mandatePaymentAccepted: 1}
+      - {id: psu-withdraws, operation: vrp.psu.revoke, actor: vrp_psu, body: {reason: customer withdrew}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentRevoked: 1}}
       - {id: collect-after-withdrawal, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: replay-after-withdrawal, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, ignore: [$.Data.CreationDateTime], expectStatus: 201}
 
@@ -355,13 +383,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - {id: more-decimals-than-minor-unit, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "10.001", Currency: AED}}}, compare: STATUS_ONLY, expectStatus: 201}
 
   - id: LP-08-D10
@@ -376,13 +406,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - id: collect
         operation: vrp.payment.create
         actor: of_tpp_client
@@ -390,6 +422,7 @@ scenarios:
         capture: {paymentId: $.Data.PaymentId}
         ignore: [$.Data.CreationDateTime]
         expectStatus: 201
+        expectServiceEvents: {mandatePaymentAccepted: 1}
       - {id: other-tpp-reads-mandate, operation: vrp.mandate.get, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
       - {id: other-tpp-revokes-mandate, operation: vrp.mandate.revoke, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, query: {reason: not mine}, expectStatus: 403}
       - {id: other-tpp-reads-payment, operation: vrp.payment.get, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, expectStatus: 403}
@@ -425,13 +458,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - {id: read, operation: vrp.mandate.get, actor: of_tpp_client, compareHeaders: [X-OF-Cache], expectStatus: 200}
 
   # ---------------------------------------------------------------- service changes the mapping does not list
@@ -447,13 +482,15 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - id: collect
         operation: vrp.payment.create
         actor: of_tpp_client
@@ -461,7 +498,8 @@ scenarios:
         capture: {paymentId: $.Data.PaymentId}
         ignore: [$.Data.CreationDateTime]
         expectStatus: 201
-      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204}
+        expectServiceEvents: {mandatePaymentAccepted: 1}
+      - {id: revoke, operation: vrp.mandate.revoke, actor: of_tpp_client, query: {reason: customer request}, expectStatus: 204, expectServiceEvents: {mandateRevoked: 1}}
       - {id: replay-after-revoke, operation: vrp.payment.create, actor: of_tpp_client, headers: {x-idempotency-key: "${runId}-${scenarioId}-collect"}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, ignore: [$.Data.CreationDateTime], expectStatus: 403}
 
   - id: LP-08-U02
@@ -476,12 +514,14 @@ scenarios:
         capture: {psuConsentId: $.consentId}
         compare: STATUS_ONLY
         expectStatus: 201
-      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200}
+        expectServiceEvents: {consentCreated: 1}
+      - {id: psu-authorizes, operation: vrp.psu.authorize, actor: vrp_psu, body: {accountIds: [ACC-AED-ACTIVE]}, compare: STATUS_ONLY, expectStatus: 200, expectServiceEvents: {consentAuthorized: 1}}
       - id: mandate
         operation: vrp.mandate.create
         actor: of_tpp_client
         body: {Data: {ConsentId: "${psuConsentId}", PsuId: PSU-001, Limit: {Amount: "500.00", Currency: AED}, ExpiryDateTime: "${consentExpiry}"}}
         capture: {mandateId: $.Data.ConsentId}
         expectStatus: 201
+        expectServiceEvents: {mandateCreated: 1}
       - {id: unknown-mandate-collect, operation: vrp.payment.create, actor: of_tpp_client, body: {Data: {ConsentId: "CONS-VRP-unknown", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 404}
       - {id: other-tpp-collects, sameAs: unknown-mandate-collect, operation: vrp.payment.create, actor: of_tpp_other, headers: {x-fapi-financial-id: TPP-002}, body: {Data: {ConsentId: "${mandateId}", InstructedAmount: {Amount: "25.00", Currency: AED}}}, expectStatus: 403}

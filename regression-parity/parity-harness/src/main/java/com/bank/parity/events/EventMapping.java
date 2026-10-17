@@ -23,10 +23,11 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * {@code catalog/events.yaml} (ADR-029 section 2.3): which contexts compare domain events, and for each neutral
- * event name the monolith class and basis, the service's public type, the key path and the field paths per side.
- * Strict: unknown keys, a type mapped twice, a conversion other than {@code decimal} and an unknown context in
- * {@code compareIn} fail the load.
+ * {@code catalog/events.yaml} (ADR-029 section 2.3): which contexts compare domain events ({@code compareIn}), which
+ * of them have a monolith side that records nothing ({@code monolithEmitsNone}), and for each neutral event name the
+ * monolith class and basis, the service's public type, the key path and the field paths per side. Strict: unknown
+ * keys, a type mapped twice, a conversion other than {@code decimal}, an unknown context in {@code compareIn} and a
+ * {@code monolithEmitsNone} context outside {@code compareIn} fail the load.
  */
 public final class EventMapping {
 
@@ -54,7 +55,7 @@ public final class EventMapping {
         }
     }
 
-    private static final Set<String> TOP_KEYS = Set.of("compareIn", "events");
+    private static final Set<String> TOP_KEYS = Set.of("compareIn", "monolithEmitsNone", "events");
     private static final Set<String> EVENT_KEYS = Set.of("monolith", "service", "key", "fields");
     private static final Set<String> SIDE_KEYS = Set.of("type", "basis");
     private static final Set<String> KEY_KEYS = Set.of("monolith", "service");
@@ -64,12 +65,14 @@ public final class EventMapping {
     private static final String NONE = "none";
 
     private final Set<String> compareIn;
+    private final Set<String> monolithEmitsNone;
     private final Map<String, Spec> events;
     private final Map<String, String> monolithTypes = new HashMap<>();
     private final Map<String, String> serviceTypes = new HashMap<>();
 
-    private EventMapping(Set<String> compareIn, Map<String, Spec> events) {
+    private EventMapping(Set<String> compareIn, Set<String> monolithEmitsNone, Map<String, Spec> events) {
         this.compareIn = Collections.unmodifiableSet(new LinkedHashSet<>(compareIn));
+        this.monolithEmitsNone = Collections.unmodifiableSet(new LinkedHashSet<>(monolithEmitsNone));
         this.events = Collections.unmodifiableMap(new LinkedHashMap<>(events));
         events.values().forEach(spec -> {
             if (spec.monolith() != null) {
@@ -94,6 +97,7 @@ public final class EventMapping {
         }
         List<String> problems = new ArrayList<>();
         Set<String> compareIn = new LinkedHashSet<>();
+        Set<String> monolithEmitsNone = new LinkedHashSet<>();
         Map<String, Spec> events = new LinkedHashMap<>();
         if (root == null || !root.isObject()) {
             problems.add("the file must be a mapping with compareIn and events");
@@ -109,6 +113,19 @@ public final class EventMapping {
                     }
                     compareIn.add(c.asText());
                 });
+            }
+            JsonNode silent = root.get("monolithEmitsNone");
+            if (silent != null) {
+                if (!silent.isArray()) {
+                    problems.add("monolithEmitsNone must list contexts");
+                } else {
+                    silent.forEach(c -> {
+                        if (!compareIn.contains(c.asText())) {
+                            problems.add("monolithEmitsNone names " + c.asText() + ", which is not in compareIn");
+                        }
+                        monolithEmitsNone.add(c.asText());
+                    });
+                }
             }
             JsonNode specs = root.get("events");
             if (specs == null || !specs.isObject()) {
@@ -142,7 +159,7 @@ public final class EventMapping {
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException("invalid events mapping " + yaml + ":\n  " + String.join("\n  ", problems));
         }
-        return new EventMapping(compareIn, events);
+        return new EventMapping(compareIn, monolithEmitsNone, events);
     }
 
     private static Spec readSpec(String name, JsonNode node, List<String> problems) {
@@ -265,6 +282,19 @@ public final class EventMapping {
         return compareIn.contains(context);
     }
 
+    /**
+     * Whether the monolith side of {@code context} records nothing at all ({@code monolithEmitsNone}): the
+     * open-finance oracle's capabilities have no event class, so their service events are compared against an
+     * empty window, whatever the oracle recorder answers.
+     */
+    public boolean monolithEmitsNone(String context) {
+        return monolithEmitsNone.contains(context);
+    }
+
+    public Set<String> monolithEmitsNoneIn() {
+        return monolithEmitsNone;
+    }
+
     public Map<String, Spec> events() {
         return events;
     }
@@ -282,7 +312,7 @@ public final class EventMapping {
             self.put(spec.name(), new Spec(spec.name(), spec.monolith(), spec.monolith(), spec.monolithKey(),
                     spec.monolithKey(), fields));
         });
-        return new EventMapping(compareIn, self);
+        return new EventMapping(compareIn, monolithEmitsNone, self);
     }
 
     /** The neutral name of a recorded type on one side, or empty when the mapping does not know it. */

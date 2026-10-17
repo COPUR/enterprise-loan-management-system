@@ -1,0 +1,6 @@
+context: demo
+scenarios:
+  - id: FX-BAD
+    title: a negative expected count
+    steps:
+      - {id: create, operation: demo.create, actor: banker, expectServiceEvents: {thingCreated: -1}}

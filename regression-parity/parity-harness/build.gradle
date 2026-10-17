@@ -9,6 +9,8 @@
 // =================================================================
 
 apply plugin: 'application'
+// src/testFixtures: SelfParity, the oracles' self-parity run (test-only; the CLI has no path to it)
+apply plugin: 'java-test-fixtures'
 
 description = 'Regression parity harness - monolith vs extracted services'
 

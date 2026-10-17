@@ -157,7 +157,7 @@ scenarios:
         body: {firstName: Sami, lastName: Service, email: "cu13-${runId}@example.com", initialCreditLimit: 10000, currency: AED}
         capture: {customerId: $.customerId}
         expectStatus: 201
-      - {id: service-reserves, operation: customer.reserveCredit, actor: svc_loan, body: {amount: 1000, currency: AED}, compare: STATUS_ONLY, expectStatus: 403}
+      - {id: service-reserves, operation: customer.reserveCredit, actor: svc_loan, body: {amount: 1000, currency: AED}, compare: STATUS_ONLY, expectStatus: 403, expectServiceEvents: {creditReserved: 1}}
 
   - id: CU-14
     title: A replayed reserve or release answers with the position the original call left behind, and moves nothing

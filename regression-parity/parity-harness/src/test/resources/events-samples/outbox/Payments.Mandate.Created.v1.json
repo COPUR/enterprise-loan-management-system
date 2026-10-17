@@ -1,0 +1,22 @@
+{
+  "eventId": "0b6e5b1e-7d2c-4c1a-9a6b-3d5f2e8c1a02",
+  "eventType": "Payments.Mandate.Created.v1",
+  "occurredAt": "2026-10-17T10:15:30.123456Z",
+  "aggregateId": "CONS-00000001",
+  "aggregateVersion": 1,
+  "correlationId": "corr-00000001",
+  "causationId": null,
+  "producer": "svc-pay-recurring-mandates",
+  "data": {
+    "mandateId": "CONS-00000001",
+    "tppId": "TPP-001",
+    "psuId": "PSU-001",
+    "maximumAmount": {
+      "amount": "500.00",
+      "currency": "AED"
+    },
+    "periodType": "Month",
+    "expiresAt": "2026-11-16T00:00:00Z",
+    "debtorAccountLinked": true
+  }
+}

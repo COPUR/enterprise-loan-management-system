@@ -154,6 +154,31 @@ class AccountsOracleTest {
         assertThat(MAPPER.readTree(read.body()).get("status").asText()).isEqualTo("ACTIVE");
     }
 
+    /**
+     * The counterparty registered through {@code accountType: INTERNAL} is read back as the same view its opening
+     * answered (so the parity run's read-back after account.open agrees with the command on this side too); it is
+     * nobody's account, so a customer gets the same 403 as for another customer's account.
+     */
+    @Test
+    void readsTheRegisteredCounterpartyBackAsItsOpeningAnswered() throws Exception {
+        HttpResponse<String> opened = call("POST", "/api/v1/accounts", "banker", "{\"accountType\":\"INTERNAL\",\"currency\":\"AED\"}");
+        assertThat(opened.statusCode()).as(opened.body()).isEqualTo(201);
+        String clearing = MAPPER.readTree(opened.body()).get("accountId").asText();
+
+        HttpResponse<String> read = call("GET", "/api/v1/accounts/" + clearing, "banker", null);
+        HttpResponse<String> asService = call("GET", "/api/v1/accounts/" + clearing, "svc_payment", null);
+        HttpResponse<String> asCustomer = call("GET", "/api/v1/accounts/" + clearing, "customer", null);
+
+        assertThat(read.statusCode()).as(read.body()).isEqualTo(200);
+        assertThat(MAPPER.readTree(read.body())).isEqualTo(MAPPER.readTree(opened.body()));
+        assertThat(MAPPER.readTree(read.body()).get("accountType").asText()).isEqualTo("INTERNAL");
+        assertThat(MAPPER.readTree(read.body()).get("currency").asText()).isEqualTo("AED");
+        assertThat(MAPPER.readTree(read.body()).get("status").asText()).isEqualTo("ACTIVE");
+        assertThat(MAPPER.readTree(read.body()).has("balance")).as("the monolith holds no balance for it").isFalse();
+        assertThat(asService.statusCode()).isEqualTo(200);
+        assertThat(asCustomer.statusCode()).isEqualTo(403);
+    }
+
     @Test
     void enforcesOwnershipAndRoles() throws Exception {
         String account = open("CUST-12345678", "CURRENT");

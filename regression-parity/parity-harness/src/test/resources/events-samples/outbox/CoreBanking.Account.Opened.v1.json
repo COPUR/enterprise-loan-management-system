@@ -1,0 +1,18 @@
+{
+  "eventId": "0b6e5b1e-7d2c-4c1a-9a6b-3d5f2e8c1a01",
+  "eventType": "CoreBanking.Account.Opened.v1",
+  "occurredAt": "2026-10-17T10:15:30.123456Z",
+  "aggregateId": "ACC-1B2C3D4E",
+  "aggregateVersion": 0,
+  "correlationId": "corr-00000001",
+  "causationId": null,
+  "producer": "svc-acc-accounts-ledger",
+  "data": {
+    "accountId": "ACC-1B2C3D4E",
+    "category": "CUSTOMER",
+    "holderId": "CUST-00000001",
+    "accountType": "CURRENT",
+    "currency": "AED",
+    "islamicCompliant": true
+  }
+}

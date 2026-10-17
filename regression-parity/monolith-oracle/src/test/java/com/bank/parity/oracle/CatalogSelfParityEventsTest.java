@@ -6,6 +6,7 @@ import com.bank.parity.report.ParityReport;
 import com.bank.parity.run.Coverage;
 import com.bank.parity.run.ParityRun;
 import com.bank.parity.run.ScenarioResult;
+import com.bank.parity.run.SelfParity;
 import com.bank.parity.scenario.Scenario;
 import com.bank.parity.scenario.ScenarioCatalog;
 import com.bank.parity.target.HttpTarget;
@@ -67,8 +68,7 @@ class CatalogSelfParityEventsTest {
                 List<Scenario> scenarios = ScenarioCatalog.load(OracleFixture.CATALOG.resolve("scenarios")).stream()
                         .filter(s -> CONTEXTS.contains(s.context()) && !s.isMigrated())
                         .toList();
-                List<ScenarioResult> results = new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity-events"))
-                        .selfParity()
+                List<ScenarioResult> results = SelfParity.of(new ParityRun(catalog, Map.of("currency", "USD", "runId", "self-parity-events")))
                         // both sides are the monolith: the copy's window holds monolith class names too
                         .withEvents(catalog.events().forSelfParity(), leftEvents, rightEvents, 1500L)
                         .run(scenarios, left, right, r -> { });

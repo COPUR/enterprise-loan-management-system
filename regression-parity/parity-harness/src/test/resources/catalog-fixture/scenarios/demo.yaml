@@ -13,6 +13,7 @@ scenarios:
         capture:
           thingId: $.id
         expectEvents: [thingCreated]
+        expectServiceEvents: {thingCreated: 1}
       - operation: demo.get
         actor: banker
         pathParams:
@@ -23,6 +24,7 @@ scenarios:
         pauseMs: 1500
   - id: FX-02
     title: Reject an invalid thing
+    expectServiceEvents: {thingCreated: 0}
     steps:
       - operation: demo.create
         actor: banker

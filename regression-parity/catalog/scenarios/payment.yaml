@@ -17,14 +17,15 @@ scenarios:
         body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 1500.00, currency: USD, paymentType: TRANSFER, description: rent}
         capture: {paymentId: $.paymentId}
         expectStatus: 201
+        expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}
       - {id: get, operation: payment.get, actor: customer, expectStatus: 200}
 
   - id: PM-02
     title: Fees and totals per payment type and currency
     tags: [money]
     steps:
-      - {id: wire, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 2500.50, currency: USD, paymentType: WIRE_TRANSFER}, expectStatus: 201}
-      - {id: ach-rounding, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 100.005, currency: USD, paymentType: ACH}, expectStatus: 201}
+      - {id: wire, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 2500.50, currency: USD, paymentType: WIRE_TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
+      - {id: ach-rounding, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 100.005, currency: USD, paymentType: ACH}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
 
   # Kept right after PM-02: the monolith debits the account here, and PM-05 depends on that balance.
   - id: PM-15
@@ -56,14 +57,14 @@ scenarios:
     tags: [money]
     steps:
       - {id: over-balance, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 30000, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
-      - {id: just-under-balance, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 24999.99, currency: USD, paymentType: TRANSFER}, expectStatus: 201}
+      - {id: just-under-balance, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 24999.99, currency: USD, paymentType: TRANSFER}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
 
   - id: PM-06
     title: In-process fraud rules (round amounts, large mobile payments)
     tags: [screening-rules]
     steps:
-      - {id: round-amount, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 12000.00, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
-      - {id: large-mobile, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 5000.01, currency: USD, paymentType: MOBILE_PAYMENT}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: round-amount, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 12000.00, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500, expectServiceEvents: {riskAssessed: 1}}
+      - {id: large-mobile, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 5000.01, currency: USD, paymentType: MOBILE_PAYMENT}, compare: STATUS_ONLY, expectStatus: 500, expectServiceEvents: {riskAssessed: 1}}
 
   - id: PM-07
     title: In-process KYC rule for pending-KYC customers above 3000
@@ -76,7 +77,7 @@ scenarios:
     title: Confirm then refund, refund only once
     tags: [state-machine]
     steps:
-      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 200, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 200, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
       - {id: confirm, operation: payment.confirm, actor: banker, expectStatus: 200}
       - {id: refund, operation: payment.refund, actor: banker, expectStatus: 200}
       - {id: refund-again, operation: payment.refund, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
@@ -85,7 +86,7 @@ scenarios:
     title: Fail with a reason, then confirm is refused
     tags: [state-machine]
     steps:
-      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 300, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 300, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
       - {id: fail, operation: payment.fail, actor: banker, body: {reason: Insufficient funds at core}, expectStatus: 200}
       - {id: confirm-failed, operation: payment.confirm, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
 
@@ -93,9 +94,9 @@ scenarios:
     title: Cancel a pending payment; a completed one cannot be cancelled
     tags: [state-machine]
     steps:
-      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 400, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 400, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
       - {id: cancel, operation: payment.cancel, actor: customer, body: {reason: duplicate}, expectStatus: 200}
-      - {id: create-2, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 401, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: create-2, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 401, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
       - {id: confirm, operation: payment.confirm, actor: banker, expectStatus: 200}
       - {id: cancel-completed, operation: payment.cancel, actor: customer, body: {reason: too late}, compare: STATUS_ONLY, expectStatus: 500}
 
@@ -103,14 +104,14 @@ scenarios:
     title: Refund before completion is refused
     tags: [state-machine]
     steps:
-      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 500, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 500, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
       - {id: refund-pending, operation: payment.refund, actor: banker, compare: STATUS_ONLY, expectStatus: 500}
 
   - id: PM-12
     title: Role checks on payment operations
     tags: [authz]
     steps:
-      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 600, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 600, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
       - {id: customer-confirms, operation: payment.confirm, actor: customer, compare: STATUS_ONLY, expectStatus: 403}
       - {id: officer-creates, operation: payment.create, actor: loan_officer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 10, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 403}
 
@@ -118,7 +119,7 @@ scenarios:
     title: A customer reads or pays from someone else's account
     tags: [ownership]
     steps:
-      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 700, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201}
+      - {id: create, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 700, currency: USD, paymentType: TRANSFER}, capture: {paymentId: $.paymentId}, expectStatus: 201, expectServiceEvents: {riskAssessed: 1, complianceScreened: 1}}
       - {id: other-customer-reads, operation: payment.get, actor: other_customer, compare: STATUS_ONLY, expectStatus: 200}
       - {id: pays-for-someone-else, operation: payment.create, actor: other_customer, body: {customerId: CUST-12345678, fromAccountId: ACC-11111111, toAccountId: ACC-22222222, amount: 10, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 201}
 
@@ -136,5 +137,5 @@ scenarios:
     title: Amounts in the risk review band (50000 to 100000) and above 100000
     tags: [screening-rules, money]
     steps:
-      - {id: review-band, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-44444444, toAccountId: ACC-22222222, amount: 60000.37, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
-      - {id: above-100000, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-44444444, toAccountId: ACC-22222222, amount: 120000.37, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500}
+      - {id: review-band, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-44444444, toAccountId: ACC-22222222, amount: 60000.37, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500, expectServiceEvents: {riskAssessed: 1}}
+      - {id: above-100000, operation: payment.create, actor: customer, body: {customerId: CUST-12345678, fromAccountId: ACC-44444444, toAccountId: ACC-22222222, amount: 120000.37, currency: USD, paymentType: TRANSFER}, compare: STATUS_ONLY, expectStatus: 500, expectServiceEvents: {riskAssessed: 1}}

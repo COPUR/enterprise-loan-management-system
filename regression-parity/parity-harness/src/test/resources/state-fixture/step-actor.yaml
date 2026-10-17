@@ -1,0 +1,4 @@
+# Test fixture: a read-back played as whoever wrote (TPP tokens differ by step) beside a fixed one
+readBack:
+  thing.create: {read: thing.get, actor: "${step.actor}", key: {id: $.id}}
+  thing.close:  {read: thing.get, actor: banker}

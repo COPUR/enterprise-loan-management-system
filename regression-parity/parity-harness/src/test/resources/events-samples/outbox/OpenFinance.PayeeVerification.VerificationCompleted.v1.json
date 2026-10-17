@@ -1,0 +1,18 @@
+{
+  "eventId": "0b6e5b1e-7d2c-4c1a-9a6b-3d5f2e8c1a02",
+  "eventType": "OpenFinance.PayeeVerification.VerificationCompleted.v1",
+  "occurredAt": "2026-10-17T10:15:30.123456Z",
+  "aggregateId": "7c1f2a3b-0000-4000-8000-000000000001",
+  "aggregateVersion": 0,
+  "correlationId": "parity-OF-COP-01-match",
+  "causationId": null,
+  "producer": "svc-of-payee-verification",
+  "data": {
+    "verificationId": "7c1f2a3b-0000-4000-8000-000000000001",
+    "tppId": "TPP-001",
+    "accountReferenceHash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "outcome": "MATCH",
+    "reasonCode": "NAME_MATCH",
+    "occurredAt": "2026-10-17T10:15:30.123456Z"
+  }
+}

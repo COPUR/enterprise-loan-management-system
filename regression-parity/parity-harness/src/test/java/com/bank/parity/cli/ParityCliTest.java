@@ -272,6 +272,29 @@ class ParityCliTest {
         }
     }
 
+    /**
+     * A called service that stores.yaml declares {@code none} (no outbox at all) makes the services side an empty
+     * but available window; one the file does not mention (neither an outbox nor {@code none}) makes the facet
+     * not compared with that reason (review round 12, m2): nothing is read silently.
+     */
+    @Test
+    void aCalledServiceDeclaredWithoutAnOutboxIsSilentAndAnUndeclaredOneIsNotCompared() {
+        com.bank.parity.events.OutboxStores stores = com.bank.parity.events.OutboxStores.load(
+                Path.of("src/test/resources/stores-fixture/none.yaml"));
+
+        try (com.bank.parity.events.CompositeEventSource quiet = ParityCli.serviceEvents(ParityCliArgs.parse(new String[] {
+                "--monolith-url", "http://m", "--service-url", "svc-quiet=http://q"}), stores, k -> null)) {
+            assertThat(quiet.unavailable()).isEmpty();
+            assertThat(quiet.silentByDeclaration()).hasValue("no outbox declared for svc-quiet");
+        }
+        try (com.bank.parity.events.CompositeEventSource unknown = ParityCli.serviceEvents(ParityCliArgs.parse(new String[] {
+                "--monolith-url", "http://m", "--service-url", "svc-quiet=http://q", "--service-url", "svc-mystery=http://x"}), stores, k -> null)) {
+            assertThat(unknown.unavailable()).hasValueSatisfying(reason ->
+                    assertThat(reason).contains("svc-mystery").contains("stores.yaml"));
+            assertThat(unknown.describe()).contains("svc-quiet");
+        }
+    }
+
     @Test
     void aServiceDbNeedsAnOutboxInStoresYamlForAServiceTheRunCalls() {
         assertThat(run("--service-db", "svc-demo=jdbc:postgresql://127.0.0.1:1/demo?user=parity_ro")).isEqualTo(2);

@@ -40,6 +40,31 @@ class EventComparatorTest {
         assertThat(comparator.compare(m, s, PLAIN, PLAIN)).isEmpty();
     }
 
+    /**
+     * Review round 12, M5: a name the monolith recorded none of is reported with the count and, per service event,
+     * its key and each mapped field as ADDED_IN_SERVICE leaves, so a rule can pin what the event carries. A name
+     * both sides recorded in different numbers keeps the count difference only.
+     */
+    @Test
+    void aServiceOnlyEventIsReportedLeafByLeafBesideItsCount() {
+        EventMapping.Mapped m = window(event("loanDisbursed", "L-1", 1));
+        EventMapping.Mapped s = window(event("loanDisbursed", "L-1", 1), event("loanDisbursed", "L-1", 2),
+                event("accountDebited", "CLR-1", 3, "amount", "\"1000.00\"", "currency", "\"AED\""),
+                event("accountDebited", "CLR-1", 4, "amount", "\"5.00\"", "currency", "\"AED\""));
+
+        List<Difference> diffs = comparator.compare(m, s, PLAIN, PLAIN);
+
+        assertThat(diffs).containsExactlyInAnyOrder(
+                new Difference("$events.loanDisbursed", DifferenceKind.VALUE, "1", "2"),
+                new Difference("$events.accountDebited", DifferenceKind.ADDED_IN_SERVICE, null, "2"),
+                new Difference("$events.accountDebited[0].key", DifferenceKind.ADDED_IN_SERVICE, null, "\"CLR-1\""),
+                new Difference("$events.accountDebited[0].amount", DifferenceKind.ADDED_IN_SERVICE, null, "\"1000.00\""),
+                new Difference("$events.accountDebited[0].currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""),
+                new Difference("$events.accountDebited[1].key", DifferenceKind.ADDED_IN_SERVICE, null, "\"CLR-1\""),
+                new Difference("$events.accountDebited[1].amount", DifferenceKind.ADDED_IN_SERVICE, null, "\"5.00\""),
+                new Difference("$events.accountDebited[1].currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""));
+    }
+
     @Test
     void countDifferencesAreReportedPerNeutralNameWithTheCountAsValue() {
         EventMapping.Mapped m = window(event("loanDisbursed", "L-1", 1), event("creditReserved", "C-1", 2),
@@ -51,7 +76,8 @@ class EventComparatorTest {
 
         assertThat(diffs).containsExactlyInAnyOrder(
                 new Difference("$events.creditReserved", DifferenceKind.VALUE, "2", "1"),
-                new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"));
+                new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"),
+                new Difference("$events.riskAssessed[0].key", DifferenceKind.ADDED_IN_SERVICE, null, "\"RA-1\""));
         assertThat(comparator.compare(m, window(), PLAIN, PLAIN)).containsExactlyInAnyOrder(
                 new Difference("$events.loanDisbursed", DifferenceKind.MISSING_IN_SERVICE, "1", null),
                 new Difference("$events.creditReserved", DifferenceKind.MISSING_IN_SERVICE, "2", null));

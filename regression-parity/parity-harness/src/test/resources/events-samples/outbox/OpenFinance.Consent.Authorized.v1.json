@@ -1,0 +1,27 @@
+{
+  "eventId": "0b6e5b1e-7d2c-4c1a-9a6b-3d5f2e8c1a02",
+  "eventType": "OpenFinance.Consent.Authorized.v1",
+  "occurredAt": "2026-10-17T10:15:30.123456Z",
+  "aggregateId": "CONS-00000001",
+  "aggregateVersion": 2,
+  "correlationId": "corr-00000001",
+  "causationId": null,
+  "producer": "svc-of-consent-authorization",
+  "data": {
+    "consentId": "CONS-00000001",
+    "participantId": "TPP-001",
+    "customerId": "PSU-001",
+    "scopes": [
+      "ReadAccounts"
+    ],
+    "accountIds": [
+      "ACC-AED-ACTIVE"
+    ],
+    "purpose": "parity",
+    "status": "AUTHORIZED",
+    "expiresAt": "2026-11-16T00:00:00Z",
+    "createdAt": "2026-10-17T10:15:30.123456Z",
+    "authorizedAt": "2026-10-17T10:16:00Z",
+    "revokedAt": null
+  }
+}

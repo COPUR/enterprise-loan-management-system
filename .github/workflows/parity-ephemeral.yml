@@ -1,0 +1,108 @@
+name: Parity ephemeral environment
+
+# Regression parity (ADR-029) in the cicd-templates ephemeral environment: one lane of
+# services at a time (compose/lanes.tsv), the monolith oracle built from this checkout,
+# and regression-parity/scripts/compare-monolith.sh as the template's test-command.
+# Report-only: PARITY_CUTOVER=false, so approval states are not gated. The ordinary
+# parity gate still sets the exit code (a NOT_RUNNABLE scenario never passes), and the
+# template uploads parity-report.json for every selection, pass or fail.
+#
+# Dispatch only, from the default branch (never pull_request): the job runs on the
+# self-hosted fbx-ci-env VM, which must not run code from a pull request.
+# How to dispatch and what it needs: regression-parity/README.md, "Ephemeral environment run".
+
+on:
+  workflow_dispatch:
+    inputs:
+      lanes:
+        description: JSON array of lanes from compose/lanes.tsv to run, e.g. ["lending"].
+        type: string
+        # Only the lending lane by default: the payments and openfinance lanes need the
+        # open-finance oracle (FBX_MONOLITH_OF_BASE_URL, see the test-command note below)
+        # and are red by design until it runs in the environment. Pass them explicitly.
+        default: '["lending"]'
+      runner:
+        description: Runner label; empty = the CI_RUNNER_ENV repository variable, else ubuntu-latest.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One run at a time: the lanes share the one fbx-ci-env VM and the compose stack's
+# host ports, so a second dispatch waits instead of starting a second stack.
+concurrency:
+  group: parity-ephemeral-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  parity:
+    name: parity (${{ matrix.lane }})
+    # Only from the default branch: the job runs on the self-hosted fbx-ci-env VM, so a
+    # dispatch from any other ref is skipped rather than run there.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # PR #11 of the templates repository (claude/platform-deployable-tkl0z7). The uses:
+    # pin, platform-ref, identity-ref and kafka-ref below point at PR heads: re-pin all
+    # four to release shas once those PRs merge (they are left as they are until then).
+    uses: COPUR/fintechbankx-platform-delivery-iac-cicd-templates/.github/workflows/ephemeral-env.yml@73e18810d9731c2fe1bb9372bcb02d48624f0e29
+    permissions:
+      contents: read
+      id-token: write # required statically by the template's job (ECR pulls via OIDC)
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # one lane at a time on the 12 GiB VM
+      matrix:
+        lane: ${{ fromJSON(inputs.lanes) }}
+    with:
+      runner: ${{ inputs.runner }}
+      lane: ${{ matrix.lane }}
+      memory-budget-mib: 11264
+      timeout-minutes: 60
+      # Same commit as the uses: pin, so compose/ (lanes.tsv) matches the workflow.
+      platform-ref: 73e18810d9731c2fe1bb9372bcb02d48624f0e29
+      # Identity PR #11 head: the realm declares customer_id, the customer-id client
+      # scope and realm/admin-permissions.json, which parity-fixtures needs.
+      identity-ref: 1c5272823e054f4524ee345a7b6edc42a26e07ed
+      # Kafka PR #12 head: topics/generated/topics.tsv (not on main yet).
+      kafka-ref: 3e4da033e7d0ffb954d16589fd35f10b076acb93
+      # Service images: FBX_IMAGE_<SERVICE>=<image@sha256:...> lines (arm64 or
+      # multi-arch builds for fbx-ci-env), and the role that may pull them from ECR.
+      service-images: ${{ vars.PARITY_SERVICE_IMAGES }}
+      aws-role-to-assume: ${{ vars.PARITY_ECR_PULL_ROLE }}
+      # The monolith side: the monolith oracle, built here with a local tag (never pushed).
+      # legacy-open-finance-host keeps its default, the monolith container.
+      monolith-build-command: ./gradlew --no-daemon :regression-parity:monolith-oracle:installDist
+      monolith-build-context: regression-parity/monolith-oracle
+      java-version: "23"
+      parity-fixtures: true
+      # One harness run per alignment row (or context) of the lane, each into its own
+      # $FBX_RESULTS_DIR/parity/<selection>/ (parity-report.json and .md), which the
+      # template uploads as ephemeral-env-<lane>-<run id>-<attempt>.
+      # Left out on purpose: LP-02 and CR-02 (migrated rows, need --monolith-db at a
+      # backfill snapshot) and AC-01 (svc-acc-accounts-ledger is in no lane yet).
+      # Next steps: start regression-parity/open-finance-oracle and export
+      # FBX_MONOLITH_OF_BASE_URL (until then LP-08, LP-09, LP-10 and the openfinance
+      # context are NOT_RUNNABLE, so those selections fail); run the monolith with
+      # ORACLE_PARITY_ENDPOINTS=true and pass --service-db per outbox for the events facet.
+      # The lane name was already checked by the template (^[a-z0-9-]+$, in lanes.tsv).
+      test-command: |
+        set -uo pipefail
+        lane='${{ matrix.lane }}'
+        case "$lane" in
+          lending) selections='row:LP-01 row:CR-01 row:CR-04 row:CR-08' ;;
+          payments) selections='row:LP-05 row:LP-08 row:LP-09 row:LP-10' ;;
+          openfinance) selections='context:openfinance' ;;
+          *) echo "::error::no parity selections are mapped for lane $lane"; exit 2 ;;
+        esac
+        export PARITY_CUTOVER=false FBX_REVISION_MONOLITH="$GITHUB_SHA"
+        status=0
+        for selection in $selections; do
+          kind="${selection%%:*}"; value="${selection#*:}"
+          out="$FBX_RESULTS_DIR/parity/$value"
+          mkdir -p "$out"
+          rc=0
+          regression-parity/scripts/compare-monolith.sh "--$kind" "$value" --out "$out" || rc=$?
+          echo "parity lane=$lane $kind=$value exit=$rc report=parity/$value/parity-report.json"
+          if [ "$rc" -gt "$status" ]; then status=$rc; fi
+        done
+        exit "$status"

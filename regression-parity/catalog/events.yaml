@@ -2,17 +2,31 @@
 # Per step the harness reads the oracle recorder (GET /__oracle/events) and every service outbox named in
 # stores.yaml, maps both windows to the neutral events below and compares them per name: a count difference
 # at $events.<name> (ADDED_IN_SERVICE when the monolith emits none; a rule accepting it must pin the count),
-# then field by field at $events.<name>[i].<field>. A recorded type missing here is reported at
-# $events.unmapped.<type>, never skipped.
+# then field by field at $events.<name>[i].<field>. A name the monolith recorded none of is also reported leaf by
+# leaf ($events.<name>[i].key, [i].<field>) so a rule can pin what the service event carries, not just how many.
+# A recorded type missing here is reported at $events.unmapped.<type>, never skipped. A step (or a scenario, over
+# all its windows) may say what the services side must write (expectServiceEvents: {name: count}); any other
+# count is SERVICE_EVENT_EXPECTED, a REGRESSION no rule accepts.
 #
 # monolith.basis (the recorder's view of what the monolith does, design section 2.1):
 #   registered  loan and payment aggregates add the event but the monolith never publishes it
 #   published   customer events go through DomainEventPublisher after save
-#   none        the monolith has no event class for it (risk, compliance)
+#   none        the monolith has no event class for it (risk, compliance, the accounts close)
+#   accounts (AC-01) are registered too: the AmanahFi Account adds plain event objects nobody publishes; the oracle records them
 # service.type is the public eventType in the outbox envelope; monolith.type the domain event's simple class name.
 # as: decimal compares the BigDecimal plain string with its scale (the monolith's 10000.00 number equals the
 # service's "10000.00" string; "10000.0000" does not).
-compareIn: [loan, customer, payment, risk, compliance]
+#
+# monolithEmitsNone: contexts whose monolith side records nothing at all. The open-finance oracle boots the
+# monolith's consent, payeeverification, recurringpayments, bulkpayments and requesttopay capabilities, and none of
+# those packages (domain, application, infrastructure) has an event class or a publish call (the monolith's
+# event-bearing Consent aggregate is com.enterprise.openfinance.domain.model.consent.Consent, driven by
+# com.enterprise.openfinance.application.consent.DistributedConsentService, which no oracle serves), so there is
+# no recorder to add: every service event in these contexts is compared against an empty monolith
+# window and is ADDED_IN_SERVICE until a count-pinned rule accepts it (INT-EV-OF-*, INT-EV-VRP-*, INT-EV-BULK-*,
+# INT-EV-RTP-*). Rows whose services have no outbox either (stores.yaml none) report "compared (none ...)".
+compareIn: [loan, customer, payment, risk, compliance, accounts, openfinance, recurringmandates, bulkpayments, requesttopay]
+monolithEmitsNone: [openfinance, recurringmandates, bulkpayments, requesttopay]
 events:
   # --- loan (svc-ln-loan-lifecycle), registered on the monolith ---
   loanCreated:
@@ -203,4 +217,113 @@ events:
   complianceScreened:
     monolith: none
     service:  {type: Compliance.ComplianceScreening.Screened.v1}
+    key:      {service: $.aggregateId}
+
+  # --- accounts (svc-acc-accounts-ledger, AC-01), registered on the monolith: the AmanahFi Account aggregate adds
+  # plain event objects (AccountCreatedEvent, MoneyDepositedEvent, ...) that nothing in the monolith publishes; the
+  # oracle's accounts adapter hands them to the recorder after each aggregate call (basis registered). The ledger
+  # writes one CoreBanking.Account.<Event>.v1 per account change to sc_acc_accounts_ledger.outbox_event, keyed by
+  # the account id. A journal entry books one Debited or Credited per line, so the clearing counterparty's leg is
+  # service-only on every posting (the monolith's deposit and withdraw have no counter entry): INT-EV-ACC-COUNTERPARTY-*
+  # pin that extra event to exactly one. balanceAfter and journalEntryId are service-only: not mapped.
+  accountOpened:
+    monolith: {type: AccountCreatedEvent, basis: registered}
+    service:  {type: CoreBanking.Account.Opened.v1}
+    key:      {monolith: $.accountId, service: $.aggregateId}
+    fields:
+      customerId:  {monolith: $.customerId,  service: $.data.holderId}
+      accountType: {monolith: $.accountType, service: $.data.accountType}
+      currency:    {monolith: $.currency,    service: $.data.currency}
+  # the freeze reason stays inside the service (it can name an investigation): key only
+  accountFrozen:
+    monolith: {type: AccountFrozenEvent, basis: registered}
+    service:  {type: CoreBanking.Account.Frozen.v1}
+    key:      {monolith: $.accountId, service: $.aggregateId}
+  accountUnfrozen:
+    monolith: {type: AccountUnfrozenEvent, basis: registered}
+    service:  {type: CoreBanking.Account.Unfrozen.v1}
+    key:      {monolith: $.accountId, service: $.aggregateId}
+  # the monolith's Account has no close transition (account.close answers 501 there): INT-EV-ACC-CLOSED pins one
+  accountClosed:
+    monolith: none
+    service:  {type: CoreBanking.Account.Closed.v1}
+    key:      {service: $.aggregateId}
+  accountDebited:
+    monolith: {type: MoneyWithdrawnEvent, basis: registered}
+    service:  {type: CoreBanking.Account.Debited.v1}
+    key:      {monolith: $.accountId, service: $.aggregateId}
+    fields:
+      amount:   {monolith: $.amount.amount,   service: $.data.amount.amount, as: decimal}
+      currency: {monolith: $.amount.currency, service: $.data.amount.currency}
+  accountCredited:
+    monolith: {type: MoneyDepositedEvent, basis: registered}
+    service:  {type: CoreBanking.Account.Credited.v1}
+    key:      {monolith: $.accountId, service: $.aggregateId}
+    fields:
+      amount:   {monolith: $.amount.amount,   service: $.data.amount.amount, as: decimal}
+      currency: {monolith: $.amount.currency, service: $.data.amount.currency}
+
+  # --- open finance (svc-of-consent-authorization, svc-of-payee-verification) and the payment capabilities
+  # (svc-pay-recurring-mandates, svc-pay-bulk-orchestration, svc-pay-request-to-pay): the monolith emits nothing
+  # (monolithEmitsNone above), so only the service type and key are mapped; a field would compare against nothing.
+  # Types from each service's envelope factory at the head COVERAGE.md names (ConsentEventEnvelopeFactory,
+  # PayeeVerificationEventEnvelopeFactory, MandateEventEnvelopeFactory, BulkFileEventEnvelopeFactory,
+  # PayRequestEventEnvelopeFactory). The consent events also appear in the recurringmandates and bulkpayments
+  # contexts: those scenarios create and authorise the PSU's consent on svc-of-consent-authorization first.
+  consentCreated:
+    monolith: none
+    service:  {type: OpenFinance.Consent.Created.v1}
+    key:      {service: $.aggregateId}
+  consentAuthorized:
+    monolith: none
+    service:  {type: OpenFinance.Consent.Authorized.v1}
+    key:      {service: $.aggregateId}
+  consentRevoked:
+    monolith: none
+    service:  {type: OpenFinance.Consent.Revoked.v1}
+    key:      {service: $.aggregateId}
+  # recorded by the service when a read (its own GET, or the service view the bulk and mandates services call)
+  # finds the consent past its expiry, or by its expiry sweep
+  consentExpired:
+    monolith: none
+    service:  {type: OpenFinance.Consent.Expired.v1}
+    key:      {service: $.aggregateId}
+  payeeVerificationCompleted:
+    monolith: none
+    service:  {type: OpenFinance.PayeeVerification.VerificationCompleted.v1}
+    key:      {service: $.aggregateId}
+  mandateCreated:
+    monolith: none
+    service:  {type: Payments.Mandate.Created.v1}
+    key:      {service: $.aggregateId}
+  mandateRevoked:
+    monolith: none
+    service:  {type: Payments.Mandate.Revoked.v1}
+    key:      {service: $.aggregateId}
+  mandatePaymentAccepted:
+    monolith: none
+    service:  {type: Payments.Mandate.PaymentAccepted.v1}
+    key:      {service: $.aggregateId}
+  bulkFileAccepted:
+    monolith: none
+    service:  {type: Payments.BulkFile.Accepted.v1}
+    key:      {service: $.aggregateId}
+  # written by the scheduled processor when a file ends with every item rejected or is stopped (BulkFile): it
+  # lands in whichever window after the upload is open, the scenario-end window included; LP-09-D08 and D09
+  # expect exactly one over the scenario (INT-EV-BULK-FILE-REJECTED accepts it per window)
+  bulkFileRejected:
+    monolith: none
+    service:  {type: Payments.BulkFile.Rejected.v1}
+    key:      {service: $.aggregateId}
+  payRequestCreated:
+    monolith: none
+    service:  {type: Payments.PayRequest.Created.v1}
+    key:      {service: $.aggregateId}
+  payRequestAccepted:
+    monolith: none
+    service:  {type: Payments.PayRequest.Accepted.v1}
+    key:      {service: $.aggregateId}
+  payRequestRejected:
+    monolith: none
+    service:  {type: Payments.PayRequest.Rejected.v1}
     key:      {service: $.aggregateId}

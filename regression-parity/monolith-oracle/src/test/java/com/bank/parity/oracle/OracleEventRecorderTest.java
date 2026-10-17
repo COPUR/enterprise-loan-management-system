@@ -181,4 +181,62 @@ class OracleEventRecorderTest {
         assertThat(completed.get("paymentId").get("value").asText()).isEqualTo(paymentId);
         assertThat(completed.get("amount").get("amount").decimalValue()).isEqualTo(new java.math.BigDecimal("1500.00"));
     }
+
+    /**
+     * AC-01: the AmanahFi Account registers plain event objects that nothing in the monolith publishes (its accounts
+     * context has no application service); the oracle's accounts adapter records them as {@code registered} after
+     * each aggregate call, once each. The clearing counterparty is no monolith aggregate and records nothing.
+     */
+    @Test
+    void accountsAggregateEventsAreRecordedOnceAsRegistered() throws Exception {
+        long before = watermark();
+
+        HttpResponse<String> opened = fixture.call(base, "POST", "/api/v1/accounts", "banker",
+                "{\"customerId\":\"CUST-12345678\",\"accountType\":\"CURRENT\",\"currency\":\"AED\",\"islamicCompliant\":true}");
+        assertThat(opened.statusCode()).as(opened.body()).isEqualTo(201);
+        String accountId = json(opened).get("accountId").asText();
+        HttpResponse<String> clearingOpened = fixture.call(base, "POST", "/api/v1/accounts", "banker",
+                "{\"accountType\":\"INTERNAL\",\"currency\":\"AED\"}");
+        String clearingId = json(clearingOpened).get("accountId").asText();
+        HttpResponse<String> credited = fixture.call(base, "POST", "/api/v1/journal-entries", "svc_payment",
+                "{\"reference\":\"EV-1\",\"currency\":\"AED\",\"narrative\":\"credit 1000.00\",\"lines\":["
+                        + "{\"accountId\":\"" + accountId + "\",\"side\":\"CREDIT\",\"amount\":1000.00},"
+                        + "{\"accountId\":\"" + clearingId + "\",\"side\":\"DEBIT\",\"amount\":1000.00}]}");
+        assertThat(credited.statusCode()).as(credited.body()).isEqualTo(201);
+        HttpResponse<String> debited = fixture.call(base, "POST", "/api/v1/journal-entries", "svc_payment",
+                "{\"reference\":\"EV-2\",\"currency\":\"AED\",\"narrative\":\"debit 250.50\",\"lines\":["
+                        + "{\"accountId\":\"" + accountId + "\",\"side\":\"DEBIT\",\"amount\":250.50},"
+                        + "{\"accountId\":\"" + clearingId + "\",\"side\":\"CREDIT\",\"amount\":250.50}]}");
+        assertThat(debited.statusCode()).as(debited.body()).isEqualTo(201);
+        assertThat(fixture.call(base, "POST", "/api/v1/accounts/" + accountId + "/freeze", "banker",
+                "{\"reason\":\"compliance review\"}").statusCode()).isEqualTo(200);
+        // a refused posting (frozen) and a read register nothing
+        assertThat(fixture.call(base, "POST", "/api/v1/journal-entries", "svc_payment",
+                "{\"reference\":\"EV-3\",\"currency\":\"AED\",\"narrative\":\"while frozen\",\"lines\":["
+                        + "{\"accountId\":\"" + accountId + "\",\"side\":\"CREDIT\",\"amount\":10.00},"
+                        + "{\"accountId\":\"" + clearingId + "\",\"side\":\"DEBIT\",\"amount\":10.00}]}").statusCode()).isEqualTo(500);
+        assertThat(fixture.call(base, "POST", "/api/v1/accounts/" + accountId + "/unfreeze", "banker", null).statusCode()).isEqualTo(200);
+        assertThat(fixture.call(base, "GET", "/api/v1/accounts/" + accountId, "banker", null).statusCode()).isEqualTo(200);
+        assertThat(fixture.call(base, "POST", "/api/v1/accounts/" + accountId + "/close", "banker", null).statusCode()).isEqualTo(501);
+
+        JsonNode window = eventsSince(before);
+        List<JsonNode> events = eventsOf(window, accountId);
+        assertThat(events).extracting(e -> e.get("type").asText()).containsExactly("AccountCreatedEvent",
+                "AccountMarkedIslamicCompliantEvent", "MoneyDepositedEvent", "MoneyWithdrawnEvent", "AccountFrozenEvent", "AccountUnfrozenEvent");
+        assertThat(events).extracting(e -> e.get("basis").asText()).containsOnly("registered");
+        assertThat(events).extracting(e -> e.get("aggregateType").asText()).containsOnly("Account");
+        assertThat(eventsOf(window, clearingId)).as("the counterparty is no monolith aggregate").isEmpty();
+        JsonNode created = events.get(0).get("payload");
+        assertThat(created.get("accountId").asText()).isEqualTo(accountId);
+        assertThat(created.get("customerId").asText()).isEqualTo("CUST-12345678");
+        assertThat(created.get("accountType").asText()).isEqualTo("CURRENT");
+        assertThat(created.get("currency").asText()).isEqualTo("AED");
+        JsonNode deposited = events.get(2).get("payload");
+        assertThat(deposited.get("accountId").asText()).isEqualTo(accountId);
+        assertThat(deposited.get("amount").get("amount").decimalValue()).isEqualTo(new java.math.BigDecimal("1000.00"));
+        assertThat(deposited.get("amount").get("currency").asText()).isEqualTo("AED");
+        assertThat(events.get(3).get("payload").get("amount").get("amount").decimalValue()).isEqualTo(new java.math.BigDecimal("250.50"));
+        assertThat(events.get(4).get("payload").get("reason").asText()).isEqualTo("compliance review");
+        assertThat(window.get("watermark").asLong()).isEqualTo(watermark());
+    }
 }
