@@ -43,6 +43,11 @@ jobs:
 
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v3
+        with:
+          # sha256 of gradle/wrapper/gradle-wrapper.jar, the jar shipped inside the Gradle 9.4.0
+          # distribution (lib/plugins/gradle-wrapper-main-9.4.0.jar). Listing it avoids fetching every
+          # published checksum, which times out on the fbx-ci runner. Update it with the wrapper.
+          allow-checksums: 55243ef57851f12b070ad14f7f5bb8302daceeebc5bce5ece5fa6edb23e1145c
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v3
