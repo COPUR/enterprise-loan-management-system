@@ -304,6 +304,42 @@ public final class ParityReport {
         return reasons;
     }
 
+    /**
+     * Whether this report may be cited as cut-over evidence (ADR-029 section 2.5): only a {@code --cutover} run that
+     * PASSED and relied on approved rules only. Anything else says why, so a report-only run, or one that applied a
+     * proposed or pending rule, is never mistaken for cut-over evidence.
+     */
+    public record Evidence(boolean cutoverEvidence, List<String> reasons) {
+        public static final String REPORT_ONLY = "report-only run (--cutover off)";
+        public static final String GATE_FAILED = "cut-over gate FAILED";
+        public static final String UNAPPROVED_RULES = "unapproved rules applied: ";
+        private static final String NOT_EVIDENCE = "not cut-over evidence";
+
+        /** The first line of the markdown report, or empty for cut-over evidence. */
+        public String banner(Gate gate) {
+            if (cutoverEvidence) {
+                return "";
+            }
+            return "> **" + (gate.cutover() ? "FAILED" : "REPORT-ONLY") + " \u2014 " + NOT_EVIDENCE + ".** "
+                    + String.join("; ", reasons);
+        }
+    }
+
+    public Evidence evidence(Gate gate) {
+        List<String> reasons = new ArrayList<>();
+        if (!gate.cutover()) {
+            reasons.add(Evidence.REPORT_ONLY);
+        } else if (outcome(gate) != Outcome.PASSED) {
+            reasons.add(Evidence.GATE_FAILED);
+        }
+        List<String> unapproved = rulesUsed().stream().filter(use -> !"approved".equals(use.approval()))
+                .map(use -> use.id() + " (" + (use.approval() == null ? "not in registry" : use.approval()) + ")").toList();
+        if (!unapproved.isEmpty()) {
+            reasons.add(Evidence.UNAPPROVED_RULES + String.join(", ", unapproved));
+        }
+        return new Evidence(reasons.isEmpty(), List.copyOf(reasons));
+    }
+
     public void write(Path dir) {
         write(dir, Gate.PARITY);
     }
@@ -325,6 +361,7 @@ public final class ParityReport {
             json.put("requireAll", !gate.allowNotRunnable());
             json.put("cutover", gate.cutover());
             json.put("gateFailures", gateFailures(gate));
+            json.put("evidence", evidence(gate));
             json.put("totals", totals());
             json.put("rulesUsed", rulesUsed());
             json.put("scenarios", scenarios);
@@ -342,6 +379,11 @@ public final class ParityReport {
 
     String markdown(Gate gate) {
         StringBuilder md = new StringBuilder();
+        // first line, before the title: nobody cites a report-only or failed run as cut-over evidence by its numbers
+        String banner = evidence(gate).banner(gate);
+        if (!banner.isEmpty()) {
+            md.append(banner).append("\n\n");
+        }
         md.append("# Parity report ").append(runId).append("\n\n");
         metadata.forEach((k, v) -> md.append("- ").append(k).append(": ").append(v).append('\n'));
         revisions.forEach((k, v) -> md.append("- revision ").append(k).append(": ").append(v).append('\n'));

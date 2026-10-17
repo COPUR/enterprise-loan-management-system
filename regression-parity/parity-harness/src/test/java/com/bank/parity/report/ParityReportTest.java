@@ -320,4 +320,83 @@ class ParityReportTest {
                 .doesNotContain("INT-UNUSED")
                 .contains("Gate: FAILED").contains("--cutover");
     }
+
+    private static final String NOT_EVIDENCE = "not cut-over evidence";
+
+    /** A run without --cutover passes the ordinary gate and is still marked, in JSON and on the first markdown line. */
+    @Test
+    void aReportOnlyRunIsMarkedNotCutOverEvidenceEvenWhenItsGatePasses(@TempDir Path dir) throws Exception {
+        ParityReport report = ParityReport.of(accepted, "r", Map.of(),
+                Map.of("INT-CURRENCY", rule("INT-CURRENCY", IntentionalDifference.Approval.State.PROPOSED)));
+        assertThat(report.passed(ParityReport.Gate.PARITY)).isTrue();
+
+        report.write(dir, ParityReport.Gate.PARITY);
+
+        JsonNode json = new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json")));
+        assertThat(json.get("passed").asBoolean()).isTrue();
+        assertThat(json.get("cutover").asBoolean()).isFalse();
+        JsonNode evidence = json.get("evidence");
+        assertThat(evidence.get("cutoverEvidence").asBoolean()).isFalse();
+        assertThat(evidence.get("reasons")).extracting(JsonNode::asText).containsExactly(
+                "report-only run (--cutover off)",
+                "unapproved rules applied: INT-CURRENCY (proposed)");
+        String md = Files.readString(dir.resolve("parity-report.md"));
+        assertThat(md.lines().findFirst().orElseThrow()).isEqualTo("> **REPORT-ONLY — " + NOT_EVIDENCE + ".** "
+                + "report-only run (--cutover off); unapproved rules applied: INT-CURRENCY (proposed)");
+        assertThat(md).contains("# Parity report r");
+    }
+
+    /** A --cutover run that failed (here on a pending rule) names the gate and the rules it relied on. */
+    @Test
+    void aFailedCutoverRunIsMarkedNotCutOverEvidenceWithTheUnapprovedRules(@TempDir Path dir) throws Exception {
+        ParityReport report = ParityReport.of(accepted, "r", Map.of(),
+                Map.of("INT-CURRENCY", rule("INT-CURRENCY", IntentionalDifference.Approval.State.PENDING_DECISION)));
+
+        report.write(dir, ParityReport.Gate.CUTOVER);
+
+        JsonNode evidence = new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json"))).get("evidence");
+        assertThat(evidence.get("cutoverEvidence").asBoolean()).isFalse();
+        assertThat(evidence.get("reasons")).extracting(JsonNode::asText).containsExactly(
+                "cut-over gate FAILED",
+                "unapproved rules applied: INT-CURRENCY (pending_decision)");
+        assertThat(Files.readString(dir.resolve("parity-report.md")).lines().findFirst().orElseThrow())
+                .isEqualTo("> **FAILED — " + NOT_EVIDENCE + ".** cut-over gate FAILED; "
+                        + "unapproved rules applied: INT-CURRENCY (pending_decision)");
+    }
+
+    /** A rule the registry does not know is named as such; the ordinary gate accepted it, so it is not a gate failure. */
+    @Test
+    void aReportOnlyRunNamesARuleMissingFromTheRegistryAmongTheUnapprovedOnes(@TempDir Path dir) throws Exception {
+        ParityReport.of(accepted, "r", Map.of(), Map.of()).write(dir, ParityReport.Gate.PARITY);
+
+        JsonNode evidence = new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json"))).get("evidence");
+        assertThat(evidence.get("reasons")).extracting(JsonNode::asText)
+                .contains("unapproved rules applied: INT-CURRENCY (not in registry)");
+    }
+
+    /** The only report without a banner: --cutover, PASSED, every rule used approved. The existing fields stay. */
+    @Test
+    void aPassingCutoverRunWithOnlyApprovedRulesIsCutOverEvidenceAndHasNoBanner(@TempDir Path dir) throws Exception {
+        Coverage full = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.compared(Coverage.STATE_BASIS));
+        StepResult step = new StepResult("s1", "op.LN-02", 200, 200, List.of(new Classified(
+                new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"USD\""),
+                Verdict.INTENTIONAL, "INT-CURRENCY")), Verdict.INTENTIONAL);
+        ScenarioResult intentional = new ScenarioResult("LN-02", "loan", "title LN-02", "LP-01", Verdict.INTENTIONAL,
+                List.of(step), null, full);
+        ParityReport report = ParityReport.of(List.of(covered("LN-01", "LP-01", full), intentional), "r", Map.of(),
+                Map.of("INT-CURRENCY", rule("INT-CURRENCY", IntentionalDifference.Approval.State.APPROVED)));
+        assertThat(report.passed(ParityReport.Gate.CUTOVER)).isTrue();
+
+        report.write(dir, ParityReport.Gate.CUTOVER);
+
+        JsonNode json = new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json")));
+        assertThat(json.get("evidence").get("cutoverEvidence").asBoolean()).isTrue();
+        assertThat(json.get("evidence").get("reasons")).isEmpty();
+        assertThat(json.get("passed").asBoolean()).isTrue();
+        assertThat(json.get("cutover").asBoolean()).isTrue();
+        assertThat(json.get("verdict").asText()).isEqualTo("PASSED");
+        assertThat(json.get("rulesUsed").get(0).get("approval").asText()).isEqualTo("approved");
+        String md = Files.readString(dir.resolve("parity-report.md"));
+        assertThat(md).startsWith("# Parity report r").doesNotContain(NOT_EVIDENCE).contains("Gate: PASSED");
+    }
 }

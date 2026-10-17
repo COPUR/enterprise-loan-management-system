@@ -190,6 +190,8 @@ public final class ParityCli {
             out.println("totals " + report.totals() + "; not runnable: " + report.notRunnable()
                     + (report.notRunnable() > 0 ? " (not usable as a matrix parity label)" : ""));
             report.gateFailures(gate).stream().limit(20).forEach(r -> out.println("gate: " + r));
+            ParityReport.Evidence evidence = report.evidence(gate);
+            out.println("cut-over evidence: " + (evidence.cutoverEvidence() ? "yes" : "no (" + String.join("; ", evidence.reasons()) + ")"));
             out.println("report " + args.out().toAbsolutePath().resolve("parity-report.md"));
             // INCOMPLETE exits 0 (governance ruling 2026-10-08, local debugging only): CI reads the verdict
             ParityReport.Outcome outcome = report.outcome(gate);

@@ -367,8 +367,23 @@ class R12ReviewRegressionTest {
         Path workflow = Path.of("../../.github/workflows/parity-ephemeral.yml");
         assertThat(workflow).isRegularFile();
         String text = Files.readString(workflow);
-        assertThat(text).contains("if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
+        assertThat(text).contains("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
         assertThat(text).containsIgnoringCase("re-pin");
+    }
+
+    /**
+     * Round 13 should-fix: the job holds id-token: write, so the runner is never a dispatch input (a free-text label
+     * could send it to another runner); it is the CI_RUNNER_ENV variable, and the job runs only when that is fbx-ci-env.
+     */
+    @Test
+    void m5b_theEphemeralWorkflowTakesNoRunnerInputAndRunsOnlyOnTheFbxCiEnvRunner() throws Exception {
+        Path workflow = Path.of("../../.github/workflows/parity-ephemeral.yml");
+        String text = Files.readString(workflow);
+        assertThat(text).doesNotContain("inputs.runner");
+        assertThat(text).doesNotContainPattern("(?m)^\\s+runner:\\s*$");
+        assertThat(text).contains("runner: ${{ vars.CI_RUNNER_ENV }}");
+        assertThat(text).containsPattern("(?s)if: >-\\s*\\n\\s*github\\.ref == format\\('refs/heads/\\{0\\}', github\\.event\\.repository\\.default_branch\\)"
+                + "\\s*\\n\\s*&& vars\\.CI_RUNNER_ENV == 'fbx-ci-env'");
     }
 
     // ---------------------------------------------------------------------------------------------------- m6

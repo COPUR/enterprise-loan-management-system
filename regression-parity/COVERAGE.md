@@ -91,9 +91,10 @@ on that step, never as a hidden pass.
 
 ## Registry
 
-167 rules: 103 approved, 63 proposed, 1 pending_decision (the eight `INT-EV-ACC-*` rules, the thirteen open
-finance and payment-capability event rules of round 12 and the review-time INT-OF-CONSENT-FULL-BALANCES-GRANT-FLAG
-start proposed). The repository owner's round-11 answer
+168 rules: 103 approved, 64 proposed, 1 pending_decision (the eight `INT-EV-ACC-*` rules, the thirteen open
+finance and payment-capability event rules of round 12, the review-time INT-OF-CONSENT-FULL-BALANCES-GRANT-FLAG
+and the round-13 INT-LN-PAYOFF-REFUSAL-STATUS, LN-11's 409 INVALID_LOAN_STATE after a payoff where the monolith
+answers 500, start proposed). The repository owner's round-11 answer
 ("tüm önerileri kabul", 2026-10-17 19:14Z) approved 13 rules (approvedBy COPUR, approvedOn 2026-10-17) and
 rejected the five loan schedule-balance rules (INT-LOAN-SCHEDULE-BALANCE, INT-LOAN-PRINCIPAL-PAYOFF,
 INT-EV-LOAN-SCHEDULE-BALANCE, INT-EV-LOAN-PRINCIPAL-PAYOFF, INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT), which are
@@ -113,7 +114,8 @@ date the registry refuses to load until it is decided.
    INT-CR02-KYC-MIGRATED on the customer rows, the INT-ACC-* and INT-EV-ACC-* rules on AC-01, the INT-EV-OF-*,
    INT-EV-VRP-*, INT-EV-BULK-* and INT-EV-RTP-* rules on OF-01, OF-04 and LP-08/09/10,
    INT-OF-BFD-ENTITLEMENT-FROM-SCOPES on OF-03), and LP-01 fails on the loan service's amortised balance until the
-   service keeps the principal-only one.
+   service keeps the principal-only one. Loans created under the schedule model hold the schedule total in
+   `outstanding_balance` and need a backfill decision before cut-over (lending).
 2. Events are mapped for every row since round 12 (AC-01 through the ledger outbox; the open-finance contexts and
    LP-08/09/10 under `monolithEmitsNone`), but every round-12 event rule is proposed, and the review fixes
    (expectations, the end window, the leaf pins) have not been run yet.

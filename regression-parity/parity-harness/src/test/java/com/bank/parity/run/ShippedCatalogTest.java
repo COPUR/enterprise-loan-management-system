@@ -457,6 +457,15 @@ class ShippedCatalogTest {
                         new Difference("$.status", DifferenceKind.VALUE, "\"FULLY_PAID\"", "\"DISBURSED\""), Verdict.REGRESSION),
                 new Probe("LN-11", "pay-after-payoff", "loan.pay",
                         new Difference("status", DifferenceKind.STATUS, "500", "200"), Verdict.REGRESSION),
+                // INT-LN-PAYOFF-REFUSAL-STATUS (proposed, loan 7429afa): on a fully paid loan the service refuses a
+                // further payment with 409 INVALID_LOAN_STATE where the monolith crashes with 500; any other code,
+                // and an accepted payment (500 -> 200 above), stay regressions
+                new Probe("LN-11", "pay-after-payoff", "loan.pay",
+                        new Difference("status", DifferenceKind.STATUS, "500", "409"), Verdict.INTENTIONAL,
+                        "{\"code\":\"INVALID_LOAN_STATE\",\"message\":\"Loan is fully paid\"}"),
+                new Probe("LN-11", "pay-after-payoff", "loan.pay",
+                        new Difference("status", DifferenceKind.STATUS, "500", "409"), Verdict.REGRESSION,
+                        "{\"code\":\"LOAN_NOT_FOUND\",\"message\":\"Loan is fully paid\"}"),
                 new Probe("OF-ATM-01", "all", "of.atm.list",
                         new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
                                 "\"http://evil.example/x\""), Verdict.REGRESSION),

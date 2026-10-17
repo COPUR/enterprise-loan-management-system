@@ -282,6 +282,17 @@ arguments instead of running and exits 3, so it can never pass a job (the script
 `gateFailures`, `rulesUsed`), the computed `scope`, the per-row `coverage` and the `notCompared` lines, and for
 migrated scenarios `migrated` (`monolithSide: legacy-rows`, the snapshot id, the sample and its seed, the currency).
 
+Its top-level `evidence` object says whether the report may be cited as cut-over evidence:
+`{"cutoverEvidence": true|false, "reasons": [...]}`. `cutoverEvidence` is `true` only when the run was `--cutover`,
+its gate PASSED and every accepted-difference rule it used is `approved`; otherwise `reasons` names why
+(`report-only run (--cutover off)`, `cut-over gate FAILED`, `unapproved rules applied: INT-... (proposed), ...`).
+`parity-report.md` then opens with a banner on its first line, before the title:
+`> **REPORT-ONLY — not cut-over evidence.** <reasons>` for a run without `--cutover`, or
+`> **FAILED — not cut-over evidence.** <reasons>` for a `--cutover` run that failed. A passing `--cutover` run with
+only approved rules has no banner. So a report-only run (the ephemeral-environment workflow, `PARITY_CUTOVER=false`),
+or any run that applied `proposed` or `pending_decision` rules, is never cited as cut-over evidence. The fields
+listed above are unchanged; `evidence` and the banner are additions.
+
 Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = PASSED, or INCOMPLETE under `--allow-not-runnable` (governance ruling: exit 0 for local debugging, so
 a CI job must read the `PARITY <verdict>` line or the JSON `verdict`, never only the exit code, and must not set
 the flag), 1 = FAILED, 2 = usage or setup error (bad flags, filters that select nothing, or an invalid catalog or registry).
@@ -296,8 +307,8 @@ monolith oracle built from the checkout and `parity-fixtures` on. Each lane runs
 exit code. The template uploads `parity/<row or context>/parity-report.json` and `.md` in the artifact
 `ephemeral-env-<lane>-<run id>-<attempt>`.
 
-Dispatch it by hand only. It has no push or pull_request trigger, and it must be on the default branch to be
-dispatched:
+Dispatch it by hand only. It has no push or pull_request trigger, it must be on the default branch to be
+dispatched, and its only input is `lanes`:
 
 ```bash
 gh workflow run parity-ephemeral.yml --ref master                         # all three lanes
@@ -306,10 +317,13 @@ gh workflow run parity-ephemeral.yml --ref master -f lanes='["lending"]'  # one 
 
 What it needs:
 
-- The fbx-ci-env VM, the self-hosted runner for the ephemeral environment (label `fbx-ci-env`, repository variable
-  `CI_RUNNER_ENV=fbx-ci-env`). Rerun the governance runner setup script with `--env` to create or repair it;
-  `--status` shows its state. Without the VM or the variable, jobs wait in the queue or fall back to `ubuntu-latest`.
-  The `runner` input overrides both.
+- The fbx-ci-env VM, the self-hosted runner for the ephemeral environment (label `fbx-ci-env`), and the repository
+  variable `CI_RUNNER_ENV=fbx-ci-env`. The workflow passes that variable to the template as its runner and has no
+  `runner` input: the job holds `id-token: write`, so a free-text label must not be able to send it to another
+  runner (fbx-ci, `ubuntu-latest`). The job-level `if:` skips the run unless the variable is exactly `fbx-ci-env`,
+  so with the variable unset or different nothing runs anywhere (no fallback to `ubuntu-latest`). Rerun the
+  governance runner setup script with `--env` to create or repair the VM; `--status` shows its state. With the
+  variable set but the VM down, the job waits in the queue.
 - Repository variables `PARITY_SERVICE_IMAGES` (`FBX_IMAGE_<SERVICE>=<image@sha256:...>` lines, arm64 or
   multi-arch images) and `PARITY_ECR_PULL_ROLE` (the role ARN the run assumes through OIDC to pull them).
   Variables, not secrets: neither value is a credential.

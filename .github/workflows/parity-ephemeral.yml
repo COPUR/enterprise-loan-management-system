@@ -8,7 +8,9 @@ name: Parity ephemeral environment
 # template uploads parity-report.json for every selection, pass or fail.
 #
 # Dispatch only, from the default branch (never pull_request): the job runs on the
-# self-hosted fbx-ci-env VM, which must not run code from a pull request.
+# self-hosted fbx-ci-env VM, which must not run code from a pull request. The runner is
+# never an input: it is the CI_RUNNER_ENV repository variable, and the job runs only when
+# that variable is fbx-ci-env (see the job-level if:).
 # How to dispatch and what it needs: regression-parity/README.md, "Ephemeral environment run".
 
 on:
@@ -21,10 +23,6 @@ on:
         # open-finance oracle (FBX_MONOLITH_OF_BASE_URL, see the test-command note below)
         # and are red by design until it runs in the environment. Pass them explicitly.
         default: '["lending"]'
-      runner:
-        description: Runner label; empty = the CI_RUNNER_ENV repository variable, else ubuntu-latest.
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -38,9 +36,16 @@ concurrency:
 jobs:
   parity:
     name: parity (${{ matrix.lane }})
-    # Only from the default branch: the job runs on the self-hosted fbx-ci-env VM, so a
-    # dispatch from any other ref is skipped rather than run there.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # Two conditions, both skip the job rather than run it elsewhere:
+    # - only from the default branch: the job runs on the self-hosted fbx-ci-env VM, which
+    #   must not run code from any other ref;
+    # - only when the CI_RUNNER_ENV repository variable is fbx-ci-env: the job holds
+    #   id-token: write (OIDC role assumption for ECR pulls), so it must land on the
+    #   ephemeral-environment VM only, never on another self-hosted runner (e.g. fbx-ci) or
+    #   on ubuntu-latest, which the template would otherwise fall back to.
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && vars.CI_RUNNER_ENV == 'fbx-ci-env'
     # PR #11 of the templates repository (claude/platform-deployable-tkl0z7). The uses:
     # pin, platform-ref, identity-ref and kafka-ref below point at PR heads: re-pin all
     # four to release shas once those PRs merge (they are left as they are until then).
@@ -54,7 +59,9 @@ jobs:
       matrix:
         lane: ${{ fromJSON(inputs.lanes) }}
     with:
-      runner: ${{ inputs.runner }}
+      # The repository variable, not a dispatch input: an input would let the id-token: write
+      # job land on any runner label. The if: above has already checked it is fbx-ci-env.
+      runner: ${{ vars.CI_RUNNER_ENV }}
       lane: ${{ matrix.lane }}
       memory-budget-mib: 11264
       timeout-minutes: 60

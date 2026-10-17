@@ -158,6 +158,23 @@ differences:
       monolithStatus: "500"
       serviceStatus: "409"
 
+  - id: INT-LN-PAYOFF-REFUSAL-STATUS
+    description: >-
+      On a fully paid loan a further payment is refused. The monolith answers 500 (the domain error crashes it,
+      as for INT-ERROR-409); the loan service answers 409 INVALID_LOAN_STATE. Pinned to LN-11's step after the
+      payoff and to that code, so an accepted payment (200) or any other refusal code stays a regression.
+    owner: "lending squad"
+    decision: "Lending proposal 2026-10-17 (principal-only balance kept; loan 7429afa)"
+    approval: {state: proposed}
+    match:
+      operations: ["loan.pay"]
+      scenarios: ["LN-11"]
+      steps: ["LN-11/pay-after-payoff"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "409"
+      serviceValues: {"$.code": ['"INVALID_LOAN_STATE"']}
+
   - id: INT-ERROR-422
     description: >-
       Domain errors that crash the monolith with 500 (no exception handler is compiled into it:
