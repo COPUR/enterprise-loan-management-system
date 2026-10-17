@@ -1,0 +1,9 @@
+{
+  "paymentId": {
+    "value": "PAY-00000001"
+  },
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "version": 1
+}

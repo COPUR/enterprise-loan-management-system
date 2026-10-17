@@ -1,0 +1,8 @@
+compareIn: [demo]
+events:
+  thingCreated:
+    monolith: {type: ThingCreatedEvent, basis: registered}
+    service:  {type: Demo.Thing.Created.v1}
+    key:      {monolith: $.id, service: $.aggregateId}
+    fields:
+      name: {monolith: $.name, service: $.data.name}

@@ -15,5 +15,18 @@ public enum DifferenceKind {
      * The service answered a step differently from the earlier step it must answer exactly like ({@code sameAs}):
      * ADR-025 item 5 gives an unknown id and another TPP's id one fixed answer. No rule can accept it.
      */
-    NOT_UNIFORM
+    NOT_UNIFORM,
+    /**
+     * A side's read-back after a 2xx money-moving command disagrees with that side's own command response on a
+     * path both bodies share ({@code $state.<path>}, ADR-029 section 2.3 stored state). On the services side a
+     * REGRESSION, on the monolith side ORACLE_MISMATCH; no rule can accept it.
+     */
+    STATE_NOT_PERSISTED,
+    /**
+     * A migrated-read field the monolith never stored, derived by the runbook mapping and cited by a match-less
+     * registry rule ({@code $.status} from {@code is_paid}, ...). Recorded by the runner as INTENTIONAL under that
+     * rule so {@code rulesUsed} and the cut-over gate see it; never produced by the comparator, never matched by
+     * a rule.
+     */
+    DERIVED
 }

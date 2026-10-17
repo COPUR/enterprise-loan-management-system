@@ -62,6 +62,107 @@ class ShippedCatalogTest {
         assertThat(dangling).isEmpty();
     }
 
+    /**
+     * Sections 1.4, 2.2 and 3: the catalog ships the event mapping, the outbox table per service, the read-back
+     * table (every read routed on both sides, every actor known) and the migrated reads (every projection file
+     * exists, binds exactly one parameter and is routed on the services side).
+     */
+    @Test
+    void theShippedCatalogComparesEventsReadsStateBackAndProjectsMigratedRows() throws java.io.IOException {
+        ParityRun.Catalog catalog = ParityRun.Catalog.load(CATALOG);
+
+        assertThat(catalog.events()).as("events.yaml").isNotNull();
+        assertThat(catalog.events().compareIn()).containsExactlyInAnyOrder("loan", "customer", "payment", "risk", "compliance");
+        assertThat(catalog.events().events()).containsKeys("loanCreated", "loanDisbursed", "loanPaymentMade", "creditReserved",
+                "creditReleased", "paymentCreated", "paymentCompleted", "riskAssessed", "complianceScreened");
+        assertThat(catalog.events().events().get("riskAssessed").monolith()).as("the monolith emits no risk event").isNull();
+        assertThat(catalog.events().events().get("complianceScreened").monolith()).isNull();
+
+        assertThat(catalog.stores()).as("stores.yaml").isNotNull();
+        assertThat(catalog.stores().outboxes()).containsOnlyKeys("svc-ln-loan-lifecycle", "svc-cus-profile-kyc",
+                "svc-pay-initiation-settlement", "svc-rsk-decisioning", "svc-cmp-evidence");
+        assertThat(catalog.stores().outbox("svc-ln-loan-lifecycle").orElseThrow().table()).isEqualTo("sc_ln_loan_lifecycle.outbox_event");
+        assertThat(catalog.stores().monolithReadTables()).contains("loans", "loan_installments", "customers");
+        // review M2: the loan service reserves credit on the customer service; the payment service asks risk and
+        // compliance (CustomerProfileHttpAdapter, RiskDecisioningHttpAdapter, ComplianceEvidenceHttpAdapter)
+        assertThat(catalog.stores().outbox("svc-ln-loan-lifecycle").orElseThrow().fanOut()).containsExactly("svc-cus-profile-kyc");
+        assertThat(catalog.stores().outbox("svc-pay-initiation-settlement").orElseThrow().fanOut())
+                .containsExactlyInAnyOrder("svc-rsk-decisioning", "svc-cmp-evidence");
+        assertThat(catalog.stores().outbox("svc-cus-profile-kyc").orElseThrow().fanOut()).isEmpty();
+
+        assertThat(catalog.readBack()).as("state.yaml").isNotNull();
+        assertThat(catalog.readBack().all()).containsKeys("loan.create", "loan.approve", "loan.reject", "loan.disburse", "loan.pay",
+                "loan.cancel", "customer.create", "customer.updateCreditLimit", "customer.reserveCredit", "customer.releaseCredit",
+                "payment.create", "payment.confirm", "payment.fail", "payment.cancel", "payment.refund", "risk.assess",
+                "compliance.screen");
+        catalog.readBack().all().forEach((operation, rb) -> {
+            assertThat(catalog.monolithRoutes().route(rb.read())).as(operation + " read on the monolith").isPresent();
+            assertThat(catalog.serviceRoutes().route(rb.read())).as(operation + " read on the services").isPresent();
+            assertThat(catalog.actors().all()).as(operation + " read-back actor").containsKey(rb.actor());
+            assertThat(catalog.readBack().writes(operation)).as(operation + " is a write").isTrue();
+        });
+        // review M1: every write the catalog routes either has a read-back or is listed here as "not compared" (the
+        // journal has no GET; the open-finance commands are played by a TPP actor whose identity a fixed read-back
+        // actor cannot express, so their stored state stays NOT_COMPARED until the catalog gains per-step actors)
+        List<String> writesWithoutReadBack = catalog.serviceRoutes().all().keySet().stream()
+                .filter(catalog.readBack()::writes).filter(op -> catalog.readBack().forOperation(op).isEmpty()).sorted().toList();
+        // account.open has none either: the clearing counterparty the scenarios open (accountType INTERNAL) is not a
+        // monolith account, so the oracle's account.get answers 500 for it (AmanahFiAccountStore.require), and the
+        // read-back table cannot read back one open and not the other
+        assertThat(writesWithoutReadBack).containsExactly(
+                "account.open", "bulk.file.upload", "bulk.file.upload.bearer", "bulk.file.upload.consent-as-sent", "bulk.file.upload.expired-consent",
+                "bulk.file.upload.read-only-consent", "bulk.psu.authorize", "bulk.psu.revoke", "journal.post",
+                "of.consent.authorize", "of.consent.create", "of.consent.create.bearer", "of.consent.revoke", "of.cop.confirm",
+                "rtp.accept", "rtp.create", "rtp.reject", "vrp.mandate.create", "vrp.mandate.create.bearer", "vrp.mandate.revoke",
+                "vrp.payment.create", "vrp.psu.authorize", "vrp.psu.revoke");
+        assertThat(catalog.readBack().all()).containsKeys("account.freeze", "account.unfreeze", "account.close").doesNotContainKey("account.open");
+
+        List<Scenario> migrated = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream().filter(Scenario::isMigrated).toList();
+        assertThat(migrated).extracting(Scenario::id).containsExactlyInAnyOrder("LN-M01", "CU-M01");
+        assertThat(migrated).extracting(Scenario::alignmentRow).containsExactlyInAnyOrder("LP-02", "CR-02");
+        for (Scenario s : migrated) {
+            assertThat(s.context()).isIn("loan", "customer");
+            for (com.bank.parity.scenario.MigratedSpec.Read read : s.migrated().reads()) {
+                Path projection = CATALOG.resolve(read.projection());
+                assertThat(projection).as(s.id() + " projection").isRegularFile();
+                assertThat(java.nio.file.Files.readString(projection).chars().filter(c -> c == '?').count())
+                        .as(read.projection() + " binds the currency once").isEqualTo(1L);
+                assertThat(catalog.serviceRoutes().route(read.operation())).as(read.operation()).isPresent();
+            }
+            s.migrated().derived().forEach((path, rule) -> {
+                assertThat(catalog.classifier().rule(rule)).as(rule).isNotNull();
+                // review m3: a derivation is documented by a match-less rule, never by a rule that also accepts differences
+                assertThat(catalog.classifier().rule(rule).match()).as(s.id() + " " + path + " cites " + rule).isNull();
+            });
+        }
+        // review M3: the dates loan-get.sql derives from create_date are declared, never compared as legacy fields
+        Scenario loans = migrated.stream().filter(s -> s.id().equals("LN-M01")).findFirst().orElseThrow();
+        assertThat(loans.migrated().derived()).containsEntry("$.approvalDate", "INT-LP02-DATES")
+                .containsEntry("$.disbursementDate", "INT-LP02-DATES").containsEntry("$.maturityDate", "INT-LP02-DATES")
+                .containsEntry("$.currency", "INT-LP02-CURRENCY");
+        assertThat(catalog.classifier().rule("INT-LP02-DATES").owner()).isEqualTo("lending squad");
+        assertThat(catalog.classifier().rule("INT-LP02-DATES").approval().state()).isEqualTo(IntentionalDifference.Approval.State.PROPOSED);
+        assertThat(CATALOG.resolve("migrated/seed/monolith-data.sql")).isRegularFile();
+        // the credit position is a service-only read: the legacy rows answer it through the projection
+        assertThat(catalog.serviceRoutes().route("customer.credit")).isPresent();
+        assertThat(catalog.monolithRoutes().route("customer.credit")).isEmpty();
+
+        // a monolith-silent event passes only through a pinned, proposed rule: exactly once, never twice
+        DifferenceClassifier classifier = catalog.classifier();
+        DifferenceContext risk = new DifferenceContext("RK-01", Set.of("happy-path"), "risk.assess", "assess");
+        assertThat(classifier.classify(risk, new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(classifier.classify(risk, new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "2")).verdict())
+                .isEqualTo(Verdict.ADDITIVE);
+        DifferenceContext compliance = new DifferenceContext("CP-01", Set.of("happy-path"), "compliance.screen", "screen");
+        assertThat(classifier.classify(compliance, new Difference("$events.complianceScreened", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        // a read-only migrated scenario must keep the outboxes empty: nothing accepts an event there
+        DifferenceContext migratedRead = new DifferenceContext("LN-M01", Set.of("migrated", "money"), "loan.get", "get@x");
+        assertThat(classifier.classify(migratedRead, new Difference("$events.loanCreated", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict())
+                .isEqualTo(Verdict.ADDITIVE);
+    }
+
     /** Differences an earlier, wider registry accepted; each must stay a regression under the shipped rules. */
     @Test
     void theShippedRegistryKeepsKnownRegressionsAndAcceptsOnlyPinnedAnswers() {
@@ -291,6 +392,17 @@ class ShippedCatalogTest {
                         "{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\"}"),
                 new Probe("OF-BFD-05", "account-not-in-consent", "of.bfd.balances",
                         new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.REGRESSION),
+                // an unknown consent id: one 404 with the consent service's fixed NOT_FOUND body, and only that
+                new Probe("OF-CON-06", "get", "of.consent.get",
+                        new Difference("$", DifferenceKind.TYPE, "null",
+                                "{\"code\":\"NOT_FOUND\",\"message\":\"consent not found\"}"), Verdict.INTENTIONAL),
+                new Probe("OF-CON-06", "revoke", "of.consent.revoke",
+                        new Difference("$", DifferenceKind.TYPE, "null",
+                                "{\"code\":\"NOT_FOUND\",\"message\":\"consent not found\"}"), Verdict.INTENTIONAL),
+                new Probe("OF-CON-06", "get", "of.consent.get",
+                        new Difference("$", DifferenceKind.TYPE, "null",
+                                "{\"code\":\"NOT_FOUND\",\"message\":\"consent CONSENT-DOES-NOT-EXIST not found\"}"),
+                        Verdict.REGRESSION),
                 // the unknown-account steps beside each outside-consent step: same pinned 404, held to it by sameAs
                 new Probe("OF-AIS-04", "unknown-account", "of.ais.account",
                         new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.INTENTIONAL,
@@ -304,6 +416,98 @@ class ShippedCatalogTest {
                 new Probe("OF-BFD-05", "unknown-account", "of.bfd.balances",
                         new Difference("status", DifferenceKind.STATUS, "403", "404"), Verdict.REGRESSION,
                         "{\"code\":\"NOT_FOUND\",\"message\":\"Account ACC-M-999 not found\"}"),
+                // live core run 2026-10-17 (LP-01): the schedule balance shows in loanPaymentMade too, pinned to the
+                // same figures as the response (INT-LOAN-SCHEDULE-BALANCE), and LN-11's payoff leaves scheduled interest
+                // due, so the service emits no loanFullyPaid there (INT-LOAN-PRINCIPAL-PAYOFF); nowhere else
+                new Probe("LN-10", "pay", "loan.pay",
+                        new Difference("$events.loanPaymentMade[0].previousBalance", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.INTENTIONAL),
+                new Probe("LN-10", "pay", "loan.pay",
+                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"9554.54\"", "\"10245.66\""), Verdict.INTENTIONAL),
+                new Probe("LN-10", "pay", "loan.pay",
+                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"9554.54\"", "\"10245.67\""), Verdict.REGRESSION),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade[0].previousBalance", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.INTENTIONAL),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"0.00\"", "\"691.12\""), Verdict.INTENTIONAL),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade[0].newBalance", DifferenceKind.VALUE, "\"0.00\"", "\"691.13\""), Verdict.REGRESSION),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade[0].paymentAmount", DifferenceKind.VALUE, "\"10000.00\"", "\"10691.12\""), Verdict.REGRESSION),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$events.loanFullyPaid", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                new Probe("LN-10", "pay", "loan.pay",
+                        new Difference("$events.loanFullyPaid", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                // live core run 2026-10-17 (CR-01): a replayed credit movement moves nothing on the service, so it
+                // emits no creditReleased / creditReserved while the monolith, applying it again, does; only on the replays
+                new Probe("CU-14", "replay-release", "customer.releaseCredit",
+                        new Difference("$events.creditReleased", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                new Probe("CU-14", "replay-reserve", "customer.reserveCredit",
+                        new Difference("$events.creditReserved", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.INTENTIONAL),
+                new Probe("CU-14", "replay-release", "customer.releaseCredit",
+                        new Difference("$events.creditReserved", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                new Probe("CU-14", "release", "customer.releaseCredit",
+                        new Difference("$events.creditReleased", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                new Probe("CU-14", "reserve", "customer.reserveCredit",
+                        new Difference("$events.creditReserved", DifferenceKind.MISSING_IN_SERVICE, "1", null), Verdict.REGRESSION),
+                // live core run 2026-10-17 (LP-05): a payment fans out to risk and compliance, whose outboxes hold one
+                // assessment and one screening per created payment; PM-06 and PM-16 are refused by both sides after
+                // the risk call (one assessment, no screening); nothing on a validation refusal (PM-03)
+                new Probe("PM-01", "create", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("PM-01", "create", "payment.create",
+                        new Difference("$events.complianceScreened", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("PM-01", "create", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "2"), Verdict.ADDITIVE),
+                new Probe("PM-10", "create-2", "payment.create",
+                        new Difference("$events.complianceScreened", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("PM-06", "round-amount", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("PM-06", "round-amount", "payment.create",
+                        new Difference("$events.complianceScreened", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("PM-16", "above-100000", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("PM-03", "zero-amount", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                // re-check N3: the rules' own text says these steps are refused before the risk call; an assessment or a
+                // screening there would be a side effect of an unauthorised create, never accepted
+                new Probe("PM-12", "officer-creates", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("PM-12", "officer-creates", "payment.create",
+                        new Difference("$events.complianceScreened", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("PM-13", "pays-for-someone-else", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("PM-13", "pays-for-someone-else", "payment.create",
+                        new Difference("$events.complianceScreened", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("PM-05", "over-balance", "payment.create",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("RK-05", "first", "risk.assess",
+                        new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("CP-05", "not-pep-large", "compliance.screen",
+                        new Difference("$events.complianceScreened", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                // re-check N1: where the monolith refused and the service accepted, the service's events are its own
+                // behaviour, accepted only with the count pinned to exactly one on exactly that step (live run 2026-10-17)
+                new Probe("LN-18", "next-loan", "loan.create",
+                        new Difference("$events.loanCreated", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("LN-18", "next-loan", "loan.create",
+                        new Difference("$events.loanCreated", DifferenceKind.ADDED_IN_SERVICE, null, "2"), Verdict.ADDITIVE),
+                new Probe("LN-18", "next-loan", "loan.create",
+                        new Difference("$events.loanDisbursed", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("LN-18", "create", "loan.create",
+                        new Difference("$events.loanCreated", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("CU-13", "service-reserves", "customer.reserveCredit",
+                        new Difference("$events.creditReserved", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("CU-13", "service-reserves", "customer.reserveCredit",
+                        new Difference("$events.creditReserved", DifferenceKind.ADDED_IN_SERVICE, null, "2"), Verdict.ADDITIVE),
+                new Probe("CU-13", "service-reserves", "customer.reserveCredit",
+                        new Difference("$events.creditReleased", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
+                new Probe("LN-11", "pay-after-payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.INTENTIONAL),
+                new Probe("LN-11", "pay-after-payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade", DifferenceKind.ADDED_IN_SERVICE, null, "2"), Verdict.ADDITIVE),
+                new Probe("LN-11", "payoff", "loan.pay",
+                        new Difference("$events.loanPaymentMade", DifferenceKind.ADDED_IN_SERVICE, null, "1"), Verdict.ADDITIVE),
                 new Probe("OF-CON-01", "create", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION));
 

@@ -375,4 +375,15 @@ class ScenarioRunnerTest {
 
         assertThat(sets.run(scenario(step), monolith, services).verdict()).isEqualTo(Verdict.MATCH);
     }
+
+    /** Review B1: a scenario that plays no step compared nothing; it must never be a MATCH. */
+    @Test
+    void aScenarioWithoutStepsIsNotRunnableAndComparedNothing() {
+        ScenarioResult result = runner.run(scenario(), new FakeTarget("monolith"), new FakeTarget("services"));
+
+        assertThat(result.verdict()).isEqualTo(Verdict.NOT_RUNNABLE);
+        assertThat(result.note()).contains("no step");
+        assertThat(result.coverage().events().status()).isEqualTo(Coverage.Status.NOT_COMPARED);
+        assertThat(result.coverage().state().status()).isEqualTo(Coverage.Status.NOT_COMPARED);
+    }
 }

@@ -66,6 +66,34 @@ public final class JsonNormalizer {
         return normalize(node, "$");
     }
 
+    /**
+     * The scalar values {@code body} answers at the masked paths (generated ids, event times), keyed
+     * {@code answered:<path>}: what a side may legitimately cite elsewhere, such as an event key, without a
+     * capture. Fed to a normaliser as captured values, both sides' citations of their own answer compare as the
+     * same placeholder, as a captured id compares as {@code ${loanId}}.
+     */
+    public Map<String, String> answeredAtMaskedPaths(JsonNode body) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        if (body != null && !body.isMissingNode()) {
+            collectMasked(body, "$", out);
+        }
+        return out;
+    }
+
+    private void collectMasked(JsonNode node, String path, Map<String, String> out) {
+        if (node.isValueNode() && !node.isNull() && matchesAny(masked, path)) {
+            out.put("answered:" + path, node.asText());
+            return;
+        }
+        if (node.isObject()) {
+            node.fields().forEachRemaining(f -> collectMasked(f.getValue(), path + "." + f.getKey(), out));
+        } else if (node.isArray()) {
+            for (int i = 0; i < node.size(); i++) {
+                collectMasked(node.get(i), path + "[" + i + "]", out);
+            }
+        }
+    }
+
     private JsonNode normalize(JsonNode node, String path) {
         if (!node.isNull() && matchesAny(masked, path)) {
             return NODES.textNode(PRESENT);

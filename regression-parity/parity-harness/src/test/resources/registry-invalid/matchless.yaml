@@ -1,0 +1,13 @@
+differences:
+  - id: INT-DOC-NO-OWNER
+    description: a documentation-only rule without owner, decision or approval
+  - id: INT-DOC-UNSIGNED
+    description: a documentation-only rule approved by nobody on no date
+    owner: o
+    decision: d
+    approval: {state: approved}
+  - id: INT-DOC-PENDING-FOREVER
+    description: a documentation-only rule waiting on a decision with no expiry
+    owner: o
+    decision: d
+    approval: {state: pending_decision}

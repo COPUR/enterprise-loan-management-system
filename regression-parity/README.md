@@ -17,6 +17,10 @@ accepted, intentional change listed in `catalog/intentional-differences.yaml`, o
 | `catalog/actors.yaml` | Callers (banker, customer, service clients, open finance TPPs...) with realm roles, `sub`, `azp`, and for TPPs `dpop: true` and `scopes`. |
 | `catalog/intentional-differences.yaml` | Accepted behaviour changes (ADR-029 section 2.4), each with an owner, the decision that allows it, its approval state and the exact scenarios, steps, statuses, paths and service values it covers. |
 | `catalog/ignore.yaml` | Volatile fields that are never compared (timestamps, links), fields compared for presence only (`mask`) and arrays compared as sets (`unordered`, e.g. consent `scopes`). |
+| `catalog/events.yaml` | The domain events compared beside the HTTP rows: which contexts, and per neutral event the monolith class and basis, the service's public type, the key and the fields on each side. |
+| `catalog/stores.yaml` | The outbox table per service id and the monolith tables the migrated projections read; the harness refuses a database role that can write any of them. |
+| `catalog/state.yaml` | The read played on each side after a money-moving command, to compare stored state with that side's own answer. |
+| `catalog/migrated/*.sql`, `catalog/migrated/seed/monolith-data.sql` | Projections of the legacy rows into the services' read shapes for rows LP-02 and CR-02 (contract: `key text, body jsonb`, one `?` = the run currency), and the deterministic legacy data of the local lane. |
 
 ## How a comparison works
 
@@ -77,34 +81,65 @@ Per service, in this order (ADR-026 backfill, ADR-029 parity):
 1. Behaviour parity on fresh data, before the backfill: the scenarios in this catalog, against the monolith
    oracle and the composed services, gate green with `--cutover`.
 2. Backfill, then reconcile (the service repo's backfill and verify tooling).
-3. Read parity on migrated records: for a sample of migrated ids, GET the loan, customer and credit position on
-   the monolith (pinned at the backfill snapshot) and on the service, comparing money exactly (for loans
-   `flatTotalRate`, `monthlyPayment` and outstanding amounts). This is a required gate for rows LP-02 and
-   CR-02 (project default, 2026-10-08). **Not built yet**: it needs a monolith with the production data model,
-   which the in-memory oracle does not have. Until it exists, loan and customer cannot pass the cut-over gate.
+3. Read parity on migrated records (rows LP-02 and CR-02, a required gate, project default 2026-10-08): for a
+   sample of migrated ids, the loan, customer and credit position on the service are compared with **the legacy
+   rows at the backfill snapshot**, read over JDBC (`--monolith-db`, read-only, one REPEATABLE READ snapshot per
+   scenario) through the reviewed projections in `catalog/migrated/*.sql`, money compared exactly (`flatTotalRate`,
+   `monthlyPayment`, outstanding amounts, scale included). The monolith side of these rows is therefore the
+   legacy data, not the oracle's behaviour: the report labels them `monolithSide: legacy-rows` (Proposed; open
+   question Q1 of the parity design). Values the legacy rows never stored (status, rate basis, annual rate,
+   currency, used credit) are `derived`: each cites a match-less registry rule, recorded as used, so `--cutover`
+   fails until the rule is approved. Scenarios: `scenarios/loan-migrated.yaml`, `scenarios/customer-migrated.yaml`
+   (`migrated:` instead of `steps:`); without `--monolith-db` they are NOT_RUNNABLE and the gate fails.
 4. Behaviour parity again just before the flag flip.
 
 ## Coverage and known gaps
 
 | Service | Rows | Scenarios | State |
 |---|---|---|---|
-| svc-ln-loan-lifecycle | LP-01 | LN-01..LN-20 | runnable; LP-02 (migrated loans) not covered |
-| svc-pay-initiation-settlement | LP-05 | PM-01..PM-15 | runnable |
-| svc-cus-profile-kyc | CR-01 | CU-01..CU-14 | runnable; CR-02 (migrated customers) not covered |
+| svc-ln-loan-lifecycle | LP-01, LP-02 | LN-01..LN-20; LN-M01 (`loan-migrated.yaml`) | runnable; LP-02 needs `--monolith-db` (the backfill snapshot) |
+| svc-pay-initiation-settlement | LP-05 | PM-01..PM-16 | runnable |
+| svc-cus-profile-kyc | CR-01, CR-02 | CU-01..CU-14; CU-M01 (`customer-migrated.yaml`) | runnable; CR-02 needs `--monolith-db` and the backfill plus step 3a |
 | svc-rsk-decisioning | CR-04 | RK-01..RK-14 | runnable |
 | svc-cmp-evidence | CR-08 | CP-01..CP-10 | runnable |
 | seven svc-of-* services | OF-01..OF-07 | `openfinance.yaml` | runnable |
 | svc-pay-recurring-mandates | LP-08 | LP-08-S01..S04, D01..D13, U01..U02 (`recurring-mandates.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`), the PSU's consents live there |
 | svc-pay-request-to-pay | LP-10 | LP-10-S01..S04, D01..D10, D13 (`request-to-pay.yaml`) | runnable |
 | svc-pay-bulk-orchestration | LP-09 | LP-09-S01..S03, D01..D14, U01 (`bulk-payments.yaml`) | runnable; needs svc-of-consent-authorization (`--service-url`) for the PSU's INITIATEBULKPAYMENTS consents; steps with `pauseMs` wait for its scheduled processor |
+| svc-acc-accounts-ledger | AC-01 | AC-01-S01..S07, D01..D04 (`accounts.yaml`) | runnable; the monolith side is the oracle's adapter over the AmanahFi accounts domain (the monolith has no accounts API); stored state not compared for `account.open` and `journal.post` |
 
-Not compared yet: domain events (no Kafka tap; the oracle has no Kafka) and read-back of state after every
-money-moving command beyond the GET steps in the scenarios. ADR-029 section 2.3 asks for events, so a green
-run today is **response-only parity**: matrix labels should say so, and no slice that emits events can cut
-over on it. Both are cut-over preconditions still to build. The report lists both under `notCompared`, and a `--cutover`
-run fails while that list is not empty, so only a full run can be cut-over evidence (governance ruling,
-2026-10-08). Numbers are compared exactly, scale included: responses are parsed as BigDecimal without
-stripping zeros, so 100.00, 100.0 and 100 all differ (ADR-029 section 2.3).
+Beside the HTTP rows, a run compares two more facets per scenario (ADR-029 section 2.3):
+
+- domain events: per step, the oracle's recording (`GET /__oracle/events`, on when the oracle runs with
+  `ORACLE_PARITY_ENDPOINTS=true`; the harness sends the run's monolith token, a 404 means the recorder is off)
+  against every service outbox named in `catalog/stores.yaml` and given as `--service-db ID=JDBC_URL`
+  (password only from `PARITY_DB_PASSWORD_<ID upper, - to _>`; a URL carrying `password=` is refused). Both
+  windows map through `catalog/events.yaml` to neutral events; a service-only event is ADDED_IN_SERVICE at
+  `$events.<name>` and passes only through a rule that pins the count. Basis per row: loan and payment events
+  are those the monolith aggregates register (it never publishes them), customer events are published, risk and
+  compliance emit none (`events: compared (monolith emits none)`).
+- stored state: after a write (POST, PUT, PATCH or DELETE unless the route says otherwise) answered 2xx, the
+  read in `catalog/state.yaml` is played on each side that accepted it and compared with that side's own command
+  response on the paths both share, masked and captured ids aside (`<stepId>~state`); a write with no read-back
+  makes the facet `not compared (no read-back for <operation>)`, and a replay held by `sameAs` passes only when
+  the stored state is unchanged; a mismatch is `STATE_NOT_PERSISTED`, a REGRESSION on the services side, ORACLE_MISMATCH on
+  the monolith side, and no registry rule can accept it.
+
+The report shape (Proposed, consumers of `parity-report.json` must be told): `scope` is computed
+(`response-only` | `mixed` | `full`), `coverage` holds per alignment row and facet (`events`, `state`) a
+`status` (`COMPARED` | `NOT_COMPARED` | `NOT_APPLICABLE`), `basis` and `reason` (any NOT_COMPARED scenario of
+a row makes the row NOT_COMPARED), and `notCompared` lists one line per row and facet not compared with its
+reason (`no --service-db for svc-cus-profile-kyc`, `oracle recorder off`, `context not in events.yaml
+compareIn`). A `--cutover` run fails with one gate line per entry of that list, so only a run that compared
+every facet of every row is cut-over evidence (governance ruling, 2026-10-08); a run without event sources is
+response-only parity and its matrix label must say so. Open finance rows (OF-01..07, LP-08/09/10) have no
+recorder yet and stay not compared for events. Numbers are compared exactly, scale included: responses are
+parsed as BigDecimal without stripping zeros, so 100.00, 100.0 and 100 all differ (ADR-029 section 2.3).
+
+The JDBC adapters are covered by `./gradlew :regression-parity:parity-harness:parityDbTest` with
+`PARITY_TEST_PG_URL` set to a superuser URL of a disposable PostgreSQL (it creates and drops only
+`parity_test_`-prefixed databases and roles, and fails rather than skips when the database is unreachable); it
+is not part of `check`.
 
 ## Running it
 
@@ -210,7 +245,8 @@ arguments instead of running and exits 3, so it can never pass a job (the script
 `CompareMonolithScriptTest`, uses it). `FBX_REVISION_<NAME>=<sha>` becomes
 `--revision <name>=<sha>`, recorded in the report so each result names the commits it tested.
 `parity-report.json` records the verdict the CLI exits with (`passed`, `verdict`, `notRunnable`, `mode`, `cutover`,
-`gateFailures`, `rulesUsed`).
+`gateFailures`, `rulesUsed`), the computed `scope`, the per-row `coverage` and the `notCompared` lines, and for
+migrated scenarios `migrated` (`monolithSide: legacy-rows`, the snapshot id, the sample and its seed, the currency).
 
 Reports land in `--out` as `parity-report.json` and `parity-report.md`. Exit code 0 = PASSED, or INCOMPLETE under `--allow-not-runnable` (governance ruling: exit 0 for local debugging, so
 a CI job must read the `PARITY <verdict>` line or the JSON `verdict`, never only the exit code, and must not set

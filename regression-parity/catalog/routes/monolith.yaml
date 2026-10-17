@@ -482,3 +482,31 @@ operations:
     authScheme: dpop
     headers:
       X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+
+# Accounts (alignment row AC-01). The monolith's AmanahFi accounts context has no controller; the monolith oracle's
+# com.bank.parity.oracle.accounts adapter drives its Account aggregate (create, deposit, withdraw, freeze, unfreeze) on
+# these paths. journal.post applies each CREDIT line as the monolith's deposit and each DEBIT line as its withdraw.
+  account.open:
+    service: monolith
+    method: POST
+    path: /api/v1/accounts
+  account.get:
+    service: monolith
+    method: GET
+    path: /api/v1/accounts/${accountId}
+  account.freeze:
+    service: monolith
+    method: POST
+    path: /api/v1/accounts/${accountId}/freeze
+  account.unfreeze:
+    service: monolith
+    method: POST
+    path: /api/v1/accounts/${accountId}/unfreeze
+  account.close:
+    service: monolith
+    method: POST
+    path: /api/v1/accounts/${accountId}/close
+  journal.post:
+    service: monolith
+    method: POST
+    path: /api/v1/journal-entries

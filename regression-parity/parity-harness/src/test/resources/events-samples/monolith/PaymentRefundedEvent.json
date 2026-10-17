@@ -1,0 +1,10 @@
+{
+  "paymentId": {
+    "value": "PAY-00000001"
+  },
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "refundAmount": {"amount": 100.00, "currency": "USD"},
+  "version": 1
+}

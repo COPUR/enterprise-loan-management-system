@@ -13,6 +13,8 @@ mask:
   - $.paymentId
   - $.assessmentId
   - $.screeningId
+  # accounts ledger (AC-01): the entry id the monolith has no counterpart for
+  - $.journalEntryId
   - $.assessedAt
   - $.checkedAt
   - $.completedAt

@@ -7,7 +7,6 @@ import com.bank.parity.auth.KeycloakTokenProvider;
 import com.bank.parity.auth.TokenProvider;
 import com.bank.parity.scenario.Templates;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
 import com.nimbusds.jose.jwk.ECKey;
@@ -29,12 +28,6 @@ import java.util.TreeMap;
 
 /** Plays operations over HTTP using a route table, base URLs per service and a token provider. */
 public final class HttpTarget implements Target {
-
-    // decimals as BigDecimal: money keeps its exact value and scale (ADR-029 section 2.3)
-    private static final ObjectMapper MAPPER = com.fasterxml.jackson.databind.json.JsonMapper.builder()
-            .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .disable(com.fasterxml.jackson.databind.cfg.JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
-            .build();
 
     private final String name;
     private final RouteTable routes;
@@ -172,15 +165,9 @@ public final class HttpTarget implements Target {
         return out.toString();
     }
 
+    /** Decimals keep their scale (ADR-029 section 2.3); a non-JSON body becomes a text node. */
     static JsonNode parse(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            return MAPPER.readTree(raw);
-        } catch (IOException e) {
-            return JsonNodeFactory.instance.textNode(raw);
-        }
+        return com.bank.parity.json.ExactJson.parse(raw);
     }
 
     private static String stripSlash(String base) {

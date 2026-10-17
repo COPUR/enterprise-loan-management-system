@@ -3,6 +3,7 @@ package com.bank.parity.report;
 import com.bank.parity.classify.Classified;
 import com.bank.parity.classify.IntentionalDifference;
 import com.bank.parity.classify.Verdict;
+import com.bank.parity.run.Coverage;
 import com.bank.parity.run.ScenarioResult;
 import com.bank.parity.run.StepResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,13 +34,18 @@ public final class ParityReport {
     private final Map<String, String> revisions;
 
     /**
-     * What a run compares: HTTP status, the bodies and the headers a step lists in compareHeaders. Domain
-     * events and stored state are not compared (ADR-029 section 2.3), so no run is full parity yet.
+     * What a run compared, computed from every executed scenario's {@link Coverage} (design section 4):
+     * {@code response-only} when no scenario compared events or state, {@code full} when every row compared
+     * both (or they did not apply), {@code mixed} otherwise. A cut-over run passes only when it is {@code full}.
      */
-    public static final String SCOPE = "response-only";
-
-    /** What ADR-029 section 2.3 asks for and no run compares yet; a cut-over run fails while this is not empty. */
-    public static final List<String> NOT_COMPARED = List.of("domain events", "stored state after commands");
+    public static final String SCOPE_RESPONSE_ONLY = "response-only";
+    public static final String SCOPE_MIXED = "mixed";
+    public static final String SCOPE_FULL = "full";
+    private static final String FACET_EVENTS = "events";
+    private static final String FACET_STATE = "state";
+    private static final String MONOLITH_EMITS_NONE = "monolith emits none";
+    /** The runner's reason for a write without a read-back, followed by the operations, comma-separated. */
+    private static final String NO_READ_BACK = "no read-back for ";
 
     /**
      * What the gate demands (governance ruling 2026-10-08, ADR-029 section 2.5). Every gate fails on NOT_RUNNABLE.
@@ -130,6 +136,98 @@ public final class ParityReport {
         return scenarios;
     }
 
+    /** Scenarios that ran (NOT_RUNNABLE ones compared nothing, and fail every gate on their own). */
+    private List<ScenarioResult> executed() {
+        return scenarios.stream().filter(s -> s.verdict() != Verdict.NOT_RUNNABLE).toList();
+    }
+
+    private static String rowOf(ScenarioResult s) {
+        return s.alignmentRow() != null ? s.alignmentRow() : s.scenarioId();
+    }
+
+    /** The scenarios of a row each name the operations they left unread; the row names each operation once. */
+    private static List<String> foldReadBackReasons(List<String> reasons) {
+        java.util.TreeSet<String> operations = new java.util.TreeSet<>();
+        List<String> folded = new ArrayList<>();
+        int at = -1;
+        for (String reason : reasons) {
+            if (reason.startsWith(NO_READ_BACK)) {
+                operations.addAll(java.util.Arrays.asList(reason.substring(NO_READ_BACK.length()).split(",\\s*")));
+                if (at < 0) {
+                    at = folded.size();
+                    folded.add(null);
+                }
+            } else {
+                folded.add(reason);
+            }
+        }
+        if (at >= 0) {
+            folded.set(at, NO_READ_BACK + String.join(", ", operations));
+        }
+        return folded;
+    }
+
+    /**
+     * Coverage per alignment row and facet ({@code events}, {@code state}): a row's facet is COMPARED only if
+     * every executed scenario of the row compared it; any NOT_COMPARED wins (reasons joined); all NOT_APPLICABLE
+     * stays NOT_APPLICABLE. Rows in alignment-row order.
+     */
+    public Map<String, Map<String, Coverage.Facet>> coverage() {
+        Map<String, List<ScenarioResult>> byRow = new TreeMap<>();
+        executed().forEach(s -> byRow.computeIfAbsent(rowOf(s), r -> new ArrayList<>()).add(s));
+        Map<String, Map<String, Coverage.Facet>> out = new TreeMap<>();
+        byRow.forEach((row, results) -> {
+            Map<String, Coverage.Facet> facets = new LinkedHashMap<>();
+            facets.put(FACET_EVENTS, merge(results.stream().map(s -> s.coverage().events()).toList()));
+            facets.put(FACET_STATE, merge(results.stream().map(s -> s.coverage().state()).toList()));
+            out.put(row, facets);
+        });
+        return out;
+    }
+
+    private static Coverage.Facet merge(List<Coverage.Facet> facets) {
+        List<String> reasons = foldReadBackReasons(facets.stream().filter(f -> f.status() == Coverage.Status.NOT_COMPARED)
+                .map(Coverage.Facet::reason).filter(java.util.Objects::nonNull).distinct().toList());
+        if (!reasons.isEmpty()) {
+            return Coverage.Facet.notCompared(String.join("; ", reasons));
+        }
+        List<String> bases = facets.stream().filter(Coverage.Facet::compared)
+                .map(Coverage.Facet::basis).filter(java.util.Objects::nonNull).distinct().toList();
+        if (facets.stream().anyMatch(Coverage.Facet::compared)) {
+            // "monolith emits none" names a row where no scenario saw a basis; beside a real basis it says nothing
+            List<String> named = bases.stream().filter(b -> !b.equals(MONOLITH_EMITS_NONE)).toList();
+            return Coverage.Facet.compared(String.join(", ", named.isEmpty() ? bases : named));
+        }
+        List<String> why = facets.stream().map(Coverage.Facet::reason).filter(java.util.Objects::nonNull).distinct().toList();
+        return Coverage.Facet.notApplicable(String.join("; ", why));
+    }
+
+    public String scope() {
+        Map<String, Map<String, Coverage.Facet>> coverage = coverage();
+        if (coverage.isEmpty()) {
+            return SCOPE_RESPONSE_ONLY;
+        }
+        boolean anyCompared = coverage.values().stream().flatMap(f -> f.values().stream()).anyMatch(Coverage.Facet::compared);
+        boolean allCovered = coverage.values().stream().flatMap(f -> f.values().stream())
+                .allMatch(f -> f.status() != Coverage.Status.NOT_COMPARED);
+        return allCovered ? SCOPE_FULL : anyCompared ? SCOPE_MIXED : SCOPE_RESPONSE_ONLY;
+    }
+
+    /** One line per row and facet not compared ({@code LP-01 domain events: oracle recorder off}); empty only when nothing is missing. */
+    public List<String> notCompared() {
+        List<String> out = new ArrayList<>();
+        coverage().forEach((row, facets) -> facets.forEach((name, facet) -> {
+            if (facet.status() == Coverage.Status.NOT_COMPARED) {
+                out.add(row + " " + facetName(name) + ": " + facet.reason());
+            }
+        }));
+        return out;
+    }
+
+    private static String facetName(String facet) {
+        return FACET_EVENTS.equals(facet) ? Coverage.EVENTS : Coverage.STATE;
+    }
+
     public Map<Verdict, Integer> totals() {
         Map<Verdict, Integer> totals = new EnumMap<>(Verdict.class);
         for (Verdict v : Verdict.values()) {
@@ -185,10 +283,12 @@ public final class ParityReport {
             }
         }
         if (gate.cutover()) {
-            if (!NOT_COMPARED.isEmpty()) {
-                reasons.add(SCOPE + " parity (--cutover): not compared: " + String.join(", ", NOT_COMPARED)
-                        + " (ADR-029 section 2.3)");
-            }
+            coverage().forEach((row, facets) -> facets.forEach((name, facet) -> {
+                if (facet.status() == Coverage.Status.NOT_COMPARED) {
+                    reasons.add(row + " not compared (--cutover): " + facetName(name) + " (" + facet.reason()
+                            + "; ADR-029 section 2.3)");
+                }
+            }));
             for (RuleUse use : rulesUsed()) {
                 if (use.approval() == null) {
                     reasons.add(use.id() + " is not in the registry (--cutover): used by " + String.join(", ", use.scenarios()));
@@ -211,8 +311,9 @@ public final class ParityReport {
             Map<String, Object> json = new LinkedHashMap<>();
             json.put("runId", runId);
             json.put("metadata", metadata);
-            json.put("scope", SCOPE);
-            json.put("notCompared", NOT_COMPARED);
+            json.put("scope", scope());
+            json.put("coverage", coverage());
+            json.put("notCompared", notCompared());
             json.put("revisions", revisions);
             json.put("passed", passed(gate));
             json.put("verdict", outcome(gate));
@@ -241,9 +342,8 @@ public final class ParityReport {
         md.append("# Parity report ").append(runId).append("\n\n");
         metadata.forEach((k, v) -> md.append("- ").append(k).append(": ").append(v).append('\n'));
         revisions.forEach((k, v) -> md.append("- revision ").append(k).append(": ").append(v).append('\n'));
-        md.append("- scope: ").append(SCOPE)
-                .append(" (HTTP status, bodies and listed headers; not compared: ").append(String.join(", ", NOT_COMPARED))
-                .append(")\n");
+        md.append("- scope: ").append(scope())
+                .append(" (HTTP status, bodies and listed headers always; domain events and stored state per row, see Coverage)\n");
         List<String> failures = gateFailures(gate);
         md.append("\nGate: ").append(outcome(gate))
                 .append(" (every scenario must run and every difference must be an accepted intentional difference")
@@ -281,6 +381,20 @@ public final class ParityReport {
             }
             md.append('\n');
         });
+
+        md.append("\n## Coverage\n\nWhat each row compared beyond responses (ADR-029 section 2.3). A cut-over run fails on every "
+                + "`not compared` cell.\n\n| Row | Domain events | Stored state |\n|---|---|---|\n");
+        coverage().forEach((row, facets) -> md.append("| ").append(row).append(" | ")
+                .append(text(facets.get(FACET_EVENTS).describe())).append(" | ")
+                .append(text(facets.get(FACET_STATE).describe())).append(" |\n"));
+        List<ScenarioResult> migrated = scenarios.stream().filter(s -> s.migrated() != null).toList();
+        if (!migrated.isEmpty()) {
+            md.append("\nMigrated reads (monolith side = legacy rows through the catalog projection, never monolith behaviour):\n\n")
+                    .append("| Scenario | Snapshot | Sample | Currency |\n|---|---|---|---|\n");
+            migrated.forEach(s -> md.append("| ").append(s.scenarioId()).append(" | ").append(text(s.migrated().snapshot().toString()))
+                    .append(" | seed ").append(text(s.migrated().sample().seed())).append(", ").append(s.migrated().sample().selected().size())
+                    .append(" of ").append(s.migrated().sample().total()).append(" | ").append(text(s.migrated().currency())).append(" |\n"));
+        }
 
         md.append("\n## Accepted-difference rules used\n\n");
         List<RuleUse> used = rulesUsed();

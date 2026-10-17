@@ -1,0 +1,6 @@
+monolith:
+  readTables: [things]
+outboxes:
+  svc-demo:  {outbox: sc_demo.outbox_event,  seq: created_seq, fanOut: [svc-other]}
+  svc-other: {outbox: sc_other.outbox_event, seq: created_seq}
+  svc-third: {outbox: sc_third.outbox_event, seq: created_seq, fanOut: [svc-demo]}

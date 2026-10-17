@@ -1,0 +1,2 @@
+readBack:
+  demo.create: {read: demo.get, actor: svc}

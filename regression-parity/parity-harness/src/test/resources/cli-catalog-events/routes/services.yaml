@@ -1,0 +1,10 @@
+target: services
+operations:
+  demo.create:
+    service: svc-demo
+    method: POST
+    path: /things
+  demo.get:
+    service: svc-demo
+    method: GET
+    path: /things/${thingId}

@@ -1,0 +1,7 @@
+{
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "releasedAmount": {"amount": 1000.00, "currency": "AED"},
+  "version": 1
+}

@@ -38,6 +38,11 @@ operations:
     service: svc-cus-profile-kyc
     method: GET
     path: /api/v1/customers/${customerId}
+  # services only: the credit position the migrated customers (CU-M01, row CR-02) are read back through
+  customer.credit:
+    service: svc-cus-profile-kyc
+    method: GET
+    path: /api/v1/customers/${customerId}/credit
   customer.updateCreditLimit:
     service: svc-cus-profile-kyc
     method: PUT
@@ -479,3 +484,32 @@ operations:
     authScheme: bearer
     headers:
       X-FAPI-Interaction-ID: ${runId}-${scenarioId}-${stepId}
+
+# Accounts ledger (alignment row AC-01, svc-acc-accounts-ledger, PR #1 head 2db7a04). Opening needs an
+# x-idempotency-key; a step may override it (same key = replay) or send it empty to drop it.
+  account.open:
+    service: svc-acc-accounts-ledger
+    method: POST
+    path: /api/v1/accounts
+    headers:
+      x-idempotency-key: ${runId}-${scenarioId}-${stepId}
+  account.get:
+    service: svc-acc-accounts-ledger
+    method: GET
+    path: /api/v1/accounts/${accountId}
+  account.freeze:
+    service: svc-acc-accounts-ledger
+    method: POST
+    path: /api/v1/accounts/${accountId}/freeze
+  account.unfreeze:
+    service: svc-acc-accounts-ledger
+    method: POST
+    path: /api/v1/accounts/${accountId}/unfreeze
+  account.close:
+    service: svc-acc-accounts-ledger
+    method: POST
+    path: /api/v1/accounts/${accountId}/close
+  journal.post:
+    service: svc-acc-accounts-ledger
+    method: POST
+    path: /api/v1/journal-entries

@@ -12,3 +12,6 @@ differences:
       serviceValues: {"$.currency": ['"USD"']}
   - id: INT-DOC
     description: documentation only
+    owner: o
+    decision: d
+    approval: {state: proposed}

@@ -1,0 +1,12 @@
+{
+  "loanId": {
+    "value": "LOAN-00000001"
+  },
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "paymentAmount": {"amount": 445.46, "currency": "USD"},
+  "previousBalance": {"amount": 10000.00, "currency": "USD"},
+  "newBalance": {"amount": 9554.54, "currency": "USD"},
+  "version": 1
+}

@@ -1,0 +1,8 @@
+{
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "newEmail": "test.customer@example.com",
+  "newPhoneNumber": "+971500000000",
+  "version": 1
+}

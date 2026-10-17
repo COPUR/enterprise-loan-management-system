@@ -1,0 +1,10 @@
+differences:
+  - id: INT-DERIVED
+    description: a derived field is cited by a match-less rule, never matched
+    owner: lending squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-M01]
+      kinds: [DERIVED]
+      paths: ["$.status"]

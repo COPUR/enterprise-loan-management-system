@@ -208,6 +208,96 @@ class ParityCliTest {
         assertThat(out.resolve("parity-report.json")).doesNotExist();
     }
 
+    /** Section 1.5: migrated scenarios read legacy rows, so a run without --monolith-db cannot play them. */
+    @Test
+    void aMigratedScenarioWithoutMonolithDbIsNotRunnableAndNamesTheFlag() throws Exception {
+        int strict = run("--catalog", "src/test/resources/cli-catalog-migrated", "--service-url", "svc-loan=http://127.0.0.1:1");
+        JsonNode report = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+
+        assertThat(strict).isEqualTo(1);
+        assertThat(console()).contains("NOT_RUNNABLE  LN-M01").contains("--monolith-db");
+        assertThat(report.get("totals").get("NOT_RUNNABLE").asInt()).isEqualTo(1);
+        assertThat(report.get("scenarios").get(0).get("note").asText()).contains("--monolith-db");
+    }
+
+    /** A monolith database the run cannot open is a setup error, never a parity verdict. */
+    @Test
+    void anUnreachableMonolithDbIsASetupError() {
+        assertThat(run("--catalog", "src/test/resources/cli-catalog-migrated", "--service-url", "svc-loan=http://127.0.0.1:1",
+                "--monolith-db", "jdbc:postgresql://127.0.0.1:1/legacy?user=parity_ro")).isEqualTo(2);
+        assertThat(console()).contains("--monolith-db").doesNotContain("PARITY ");
+    }
+
+    /**
+     * Sections 2 and 3: events.yaml, stores.yaml and state.yaml in the catalog wire the event sources and the
+     * read-back; what a run could not compare is per row in the report, never silently response-only.
+     */
+    @Test
+    void eventsAndStateFromTheCatalogAreWiredAndWhatWasNotComparedIsPerRow() throws Exception {
+        HttpServer both = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        List<String> oracleAuth = new ArrayList<>();
+        both.createContext("/things", ex -> {
+            byte[] body = "{\"id\":\"T-1\",\"name\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        both.createContext("/__oracle/events", ex -> {
+            oracleAuth.add(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
+            ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
+        both.start();
+        String url = "http://127.0.0.1:" + both.getAddress().getPort();
+        try {
+            int exit = run("--catalog", "src/test/resources/cli-catalog-events", "--monolith-url", url, "--service-url",
+                    "svc-demo=" + url, "--local-issuer");
+            JsonNode report = new ObjectMapper().readTree(Files.readString(out.resolve("parity-report.json")));
+
+            assertThat(exit).isZero();
+            JsonNode row = report.get("coverage").get("DEMO-01");
+            assertThat(row.get("events").get("status").asText()).isEqualTo("NOT_COMPARED");
+            assertThat(row.get("events").get("reason").asText()).contains("oracle recorder off").contains("no --service-db for svc-demo")
+                    // review M2: the outbox svc-demo fans out to must be read as well, with or without its own --service-url
+                    .contains("no --service-db for svc-other (svc-demo fans out to it)");
+            assertThat(row.get("state").get("status").asText()).isEqualTo("COMPARED");
+            assertThat(report.get("scope").asText()).isEqualTo("mixed");
+            assertThat(console()).contains("not compared: DEMO-01 domain events");
+            // the recorder probe carried the run's monolith token: 404 means off, not unauthenticated
+            assertThat(oracleAuth).isNotEmpty().allMatch(a -> a.startsWith("Bearer "));
+            assertThat(report.get("scenarios").get(0).get("steps")).extracting(n -> n.get("stepId").asText())
+                    .containsExactly("create", "create~state", "get");
+        } finally {
+            both.stop(0);
+        }
+    }
+
+    @Test
+    void aServiceDbNeedsAnOutboxInStoresYamlForAServiceTheRunCalls() {
+        assertThat(run("--service-db", "svc-demo=jdbc:postgresql://127.0.0.1:1/demo?user=parity_ro")).isEqualTo(2);
+        assertThat(console()).contains("svc-demo").contains("stores.yaml");
+        assertThat(run("--catalog", "src/test/resources/cli-catalog-events", "--service-db",
+                "svc-lonely=jdbc:postgresql://127.0.0.1:1/demo?user=parity_ro")).isEqualTo(2);
+        assertThat(console()).contains("svc-lonely").contains("--service-url");
+        // review M2: an outbox a called service fans out to is read without a --service-url of its own
+        assertThat(run("--catalog", "src/test/resources/cli-catalog-events", "--service-db",
+                "svc-other=jdbc:postgresql://127.0.0.1:1/demo?user=parity_ro")).isEqualTo(2);
+        assertThat(console()).contains("--service-db svc-other:").doesNotContain("svc-other needs --service-url");
+    }
+
+    @Test
+    void anUnreachableServiceDbIsASetupError() {
+        assertThat(run("--catalog", "src/test/resources/cli-catalog-events", "--service-db",
+                "svc-demo=jdbc:postgresql://127.0.0.1:1/demo?user=parity_ro")).isEqualTo(2);
+        assertThat(console()).contains("--service-db svc-demo").doesNotContain("PARITY ");
+    }
+
+    @Test
+    void aReadBackTableNamingAnUnroutedReadIsASetupError() {
+        assertThat(run("--catalog", "src/test/resources/cli-catalog-state-invalid")).isEqualTo(2);
+        assertThat(console()).contains("invalid catalog").contains("demo.fetch");
+    }
+
     @Test
     void anInvalidRegistryIsASetupErrorNotAParityFailure(@TempDir Path catalog) throws Exception {
         Path source = Path.of("src/test/resources/cli-catalog-cutover");

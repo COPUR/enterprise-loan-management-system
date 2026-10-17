@@ -1,0 +1,324 @@
+# Accounts ledger. Alignment row AC-01 (neo-fintechbankx-corebanking-accounts-ledger-service, svc-acc-accounts-ledger,
+# PR #1 head 2db7a04) against the monolith's AmanahFi accounts context (amanahfi-platform/accounts-context).
+#
+# The monolith side is the monolith oracle's com.bank.parity.oracle.accounts adapter over the monolith's own
+# Account aggregate, which has no controller, application service or repository of its own: account.open is
+# Account.create (+ withIslamicCompliance), journal.post applies each CREDIT line as Account.deposit and each DEBIT
+# line as Account.withdraw, account.freeze/unfreeze are Account.freeze/unfreeze. Its domain exceptions are unmapped
+# (500), like the other contexts' in this oracle; a customer reading someone else's account gets 403, as the
+# monolith's customer controller answers. account.close answers 501: AccountStatus.CLOSED exists but no Account
+# method sets it. accountType INTERNAL opens the ledger's counterparty for the double-entry postings (the monolith's
+# deposit and withdraw have none); those steps are compared on status only and capture the id.
+# The monolith applies journal lines in order with no rollback, so every entry puts the customer line first; the
+# counterparty line is never booked on the monolith.
+# Every account is opened in AED by the banker for the seed customer CUST-12345678 (actor customer), so the owner read
+# needs no identity link.
+context: accounts
+alignmentRow: AC-01
+scenarios:
+  - id: AC-01-S01
+    title: Open a current account in AED and read it back as staff, service and owner
+    tags: [happy-path]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED, islamicCompliant: true}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: get, operation: account.get, actor: banker, expectStatus: 200}
+      - {id: get-as-service, operation: account.get, actor: svc_payment, expectStatus: 200}
+      - {id: get-as-owner, operation: account.get, actor: customer, expectStatus: 200}
+
+  - id: AC-01-S02
+    title: Credit then debit; the balance moves by exactly the posted lines
+    tags: [money]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: credit-1000
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit-1000", currency: AED, narrative: "credit 1000.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 1000.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 1000.00}]}
+        expectStatus: 201
+      - {id: get-after-credit, operation: account.get, actor: banker, expectStatus: 200}
+      - id: debit-250.50
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-debit-250.50", currency: AED, narrative: "debit 250.50", lines: [{accountId: "${accountId}", side: DEBIT, amount: 250.50}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 250.50}]}
+        expectStatus: 201
+      - {id: get-after-debit, operation: account.get, actor: banker, expectStatus: 200}
+      - id: debit-rest
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-debit-rest", currency: AED, narrative: "debit the rest", lines: [{accountId: "${accountId}", side: DEBIT, amount: 749.50}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 749.50}]}
+        expectStatus: 201
+      - {id: get-emptied, operation: account.get, actor: banker, expectStatus: 200}
+
+  - id: AC-01-S03
+    title: A debit beyond the balance is refused; the exact balance can be debited
+    tags: [money]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: credit-100
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit-100", currency: AED, narrative: "credit 100.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 100.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 100.00}]}
+        expectStatus: 201
+      - id: overdraw
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-overdraw", currency: AED, narrative: "debit 100.01", lines: [{accountId: "${accountId}", side: DEBIT, amount: 100.01}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 100.01}]}
+        expectStatus: 500
+      - {id: get-unchanged, operation: account.get, actor: banker, expectStatus: 200}
+      - id: debit-exact
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-debit-exact", currency: AED, narrative: "debit 100.00", lines: [{accountId: "${accountId}", side: DEBIT, amount: 100.00}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 100.00}]}
+        expectStatus: 201
+      - {id: get-zero, operation: account.get, actor: banker, expectStatus: 200}
+
+  - id: AC-01-S04
+    title: A frozen account takes no postings until it is unfrozen
+    tags: [state, money]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: credit-50
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit-50", currency: AED, narrative: "credit 50.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 50.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 50.00}]}
+        expectStatus: 201
+      - {id: freeze, operation: account.freeze, actor: banker, body: {reason: compliance review}, expectStatus: 200}
+      - id: credit-while-frozen
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit-while-frozen", currency: AED, narrative: "credit 10.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 10.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 10.00}]}
+        expectStatus: 500
+      - id: debit-while-frozen
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-debit-while-frozen", currency: AED, narrative: "debit 10.00", lines: [{accountId: "${accountId}", side: DEBIT, amount: 10.00}, {accountId: "${clearingAccountId}", side: CREDIT, amount: 10.00}]}
+        expectStatus: 500
+      - {id: get-frozen, operation: account.get, actor: banker, expectStatus: 200}
+      - {id: unfreeze, operation: account.unfreeze, actor: banker, expectStatus: 200}
+      - {id: unfreeze-again, operation: account.unfreeze, actor: banker, expectStatus: 500}
+      - id: credit-after-unfreeze
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit-after-unfreeze", currency: AED, narrative: "credit 25.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 25.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 25.00}]}
+        expectStatus: 201
+      - {id: get-after, operation: account.get, actor: banker, expectStatus: 200}
+
+  - id: AC-01-S05
+    title: Close is a transition the monolith does not have
+    tags: [state]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - {id: close, operation: account.close, actor: banker, expectStatus: 501}
+      - {id: close-again, operation: account.close, actor: banker, expectStatus: 501}
+      - {id: get-after-close, operation: account.get, actor: banker, expectStatus: 200}
+      - id: credit-after-close
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit-after-close", currency: AED, narrative: "credit 10.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 10.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 10.00}]}
+        expectStatus: 201
+      - {id: freeze-after-close, operation: account.freeze, actor: banker, body: {reason: after close}, expectStatus: 200}
+
+  - id: AC-01-S06
+    title: Replaying a journal reference answers the first booking and moves nothing
+    tags: [idempotency, money]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: credit-100
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit", currency: AED, narrative: "credit 100.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 100.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 100.00}]}
+        expectStatus: 201
+      - id: replay
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit", currency: AED, narrative: "credit 100.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 100.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 100.00}]}
+        expectStatus: 201
+      - {id: get-after-replay, operation: account.get, actor: banker, expectStatus: 200}
+      - id: replay-other-lines
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit", currency: AED, narrative: "credit 100.01", lines: [{accountId: "${accountId}", side: CREDIT, amount: 100.01}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 100.01}]}
+        expectStatus: 201
+      - {id: get-final, operation: account.get, actor: banker, expectStatus: 200}
+
+  - id: AC-01-S07
+    title: Opening with the same idempotency key answers the first account
+    tags: [idempotency]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      # the monolith opens a second account here (captured as replayedAccountId); the ledger answers the first one
+      - id: replay-open
+        operation: account.open
+        actor: banker
+        headers: {x-idempotency-key: "${runId}-${scenarioId}-open"}
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {replayedAccountId: $.accountId}
+        expectStatus: 201
+      # the ledger refuses the next two (409, 400); the monolith's fresh ids on them are nobody's reference
+      - id: replay-other-content
+        operation: account.open
+        actor: banker
+        headers: {x-idempotency-key: "${runId}-${scenarioId}-open"}
+        body: {customerId: CUST-12345678, accountType: SAVINGS, currency: AED}
+        ignore: ["$.accountId"]
+        expectStatus: 201
+      - id: open-without-key
+        operation: account.open
+        actor: banker
+        headers: {x-idempotency-key: ""}
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        ignore: ["$.accountId"]
+        expectStatus: 201
+
+  - id: AC-01-D01
+    title: Another customer's account and an unknown id get one fixed answer
+    tags: [authz, not-found]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: owner-reads, operation: account.get, actor: customer, expectStatus: 200}
+      - {id: other-reads, operation: account.get, actor: other_customer, expectStatus: 403}
+      - {id: unknown-id, operation: account.get, actor: banker, pathParams: {accountId: ACC-00000000}, expectStatus: 500, sameAs: other-reads}
+      - {id: other-unknown, operation: account.get, actor: other_customer, pathParams: {accountId: ACC-00000000}, expectStatus: 500, sameAs: other-reads}
+
+  - id: AC-01-D02
+    title: Role checks on opening, reading and posting
+    tags: [authz]
+    steps:
+      - {id: customer-opens, operation: account.open, actor: customer, body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}, compare: STATUS_ONLY, expectStatus: 403}
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: banker-posts
+        operation: journal.post
+        actor: banker
+        body: {reference: "${scenarioId}-banker-posts", currency: AED, narrative: "credit 1.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 1.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 1.00}]}
+        compare: STATUS_ONLY
+        expectStatus: 403
+      - id: customer-posts
+        operation: journal.post
+        actor: customer
+        body: {reference: "${scenarioId}-customer-posts", currency: AED, narrative: "credit 1.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 1.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 1.00}]}
+        compare: STATUS_ONLY
+        expectStatus: 403
+      - {id: anonymous-reads, operation: account.get, actor: anonymous, compare: STATUS_ONLY, expectStatus: 401}
+      - id: admin-posts
+        operation: journal.post
+        actor: admin
+        body: {reference: "${scenarioId}-admin-posts", currency: AED, narrative: "credit 1.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 1.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 1.00}]}
+        expectStatus: 201
+      - {id: get, operation: account.get, actor: banker, expectStatus: 200}
+
+  - id: AC-01-D03
+    title: Posting validation; the monolith books what the ledger refuses
+    tags: [validation, money]
+    steps:
+      - id: open
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CURRENT, currency: AED}
+        capture: {accountId: $.accountId}
+        expectStatus: 201
+      - {id: open-clearing, operation: account.open, actor: banker, body: {accountType: INTERNAL, currency: AED}, capture: {clearingAccountId: $.accountId}, compare: STATUS_ONLY, expectStatus: 201}
+      - id: credit-20
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-credit-20", currency: AED, narrative: "credit 20.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 20.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 20.00}]}
+        expectStatus: 201
+      # one line: the monolith's deposit needs no counter entry (+5.00 there), the ledger refuses an unbalanced entry
+      - id: single-line
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-single-line", currency: AED, narrative: "credit 5.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 5.00}]}
+        expectStatus: 201
+      - id: zero-amount
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-zero-amount", currency: AED, narrative: "credit 0.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: 0.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 0.00}]}
+        expectStatus: 201
+      - id: negative-amount
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-negative-amount", currency: AED, narrative: "credit -1.00", lines: [{accountId: "${accountId}", side: CREDIT, amount: -1.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: -1.00}]}
+        expectStatus: 500
+      # the monolith's Money rounds HALF_UP to scale 2 (+10.01 there); the ledger refuses a third decimal
+      - id: three-decimals
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-three-decimals", currency: AED, narrative: "credit 10.005", lines: [{accountId: "${accountId}", side: CREDIT, amount: 10.005}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 10.005}]}
+        expectStatus: 201
+      - id: currency-mismatch
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-currency-mismatch", currency: USD, narrative: "credit USD", lines: [{accountId: "${accountId}", side: CREDIT, amount: 1.00}, {accountId: "${clearingAccountId}", side: DEBIT, amount: 1.00}]}
+        expectStatus: 500
+      # the unknown account is the first line, so the monolith fails before touching the customer account
+      - id: unknown-account
+        operation: journal.post
+        actor: svc_payment
+        body: {reference: "${scenarioId}-unknown-account", currency: AED, narrative: "credit from unknown", lines: [{accountId: ACC-00000000, side: DEBIT, amount: 5.00}, {accountId: "${accountId}", side: CREDIT, amount: 5.00}]}
+        expectStatus: 500
+      - {id: get, operation: account.get, actor: banker, expectStatus: 200}
+
+  - id: AC-01-D04
+    title: Opening validation; wallets are not carried over
+    tags: [validation]
+    steps:
+      - {id: bad-currency, operation: account.open, actor: banker, body: {customerId: CUST-12345678, accountType: CURRENT, currency: AE}, expectStatus: 500}
+      - {id: missing-customer, operation: account.open, actor: banker, body: {accountType: CURRENT, currency: AED}, expectStatus: 500}
+      - {id: unknown-type, operation: account.open, actor: banker, body: {customerId: CUST-12345678, accountType: VAULT, currency: AED}, expectStatus: 500}
+      # Account.createCbdcWallet: an AED wallet with cbdcEnabled; the ledger has no wallet types (accounts-ledger.md, deferred)
+      - id: wallet-type
+        operation: account.open
+        actor: banker
+        body: {customerId: CUST-12345678, accountType: CBDC_WALLET, currency: AED}
+        ignore: ["$.accountId"]
+        expectStatus: 201

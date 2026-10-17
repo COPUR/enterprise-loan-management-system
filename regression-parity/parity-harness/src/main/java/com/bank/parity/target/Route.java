@@ -20,10 +20,13 @@ import java.util.Map;
  * @param headers    extra request headers, templated (e.g. {@code x-idempotency-key: ${runId}-reserve})
  * @param authScheme scheme this side expects: {@code bearer} (default) or {@code dpop} ({@code Authorization:
  *                   DPoP <token>} plus a fresh RFC 9449 proof per request)
+ * @param effect     whether the operation moves state: {@code write} or {@code read}; null decides by the method
+ *                   (GET, HEAD and OPTIONS read, anything else writes). A POST lookup says {@code read}, a GET that
+ *                   moves state says {@code write}. The stored-state facet rests on it (design section 4).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record Route(String service, String method, String path, Map<String, String> headers,
-                    RequestTransform request, ResponseTransform response, String authScheme) {
+                    RequestTransform request, ResponseTransform response, String authScheme, String effect) {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     /**
@@ -50,11 +53,32 @@ public record Route(String service, String method, String path, Map<String, Stri
         if (!authScheme.equals("bearer") && !authScheme.equals("dpop")) {
             throw new IllegalArgumentException("authScheme must be bearer or dpop, not " + authScheme);
         }
+        effect = effect == null || effect.isBlank() ? null : effect.toLowerCase(Locale.ROOT);
+        if (effect != null && !effect.equals(EFFECT_READ) && !effect.equals(EFFECT_WRITE)) {
+            throw new IllegalArgumentException("effect must be read or write, not " + effect);
+        }
+    }
+
+    public Route(String service, String method, String path, Map<String, String> headers,
+                 RequestTransform request, ResponseTransform response, String authScheme) {
+        this(service, method, path, headers, request, response, authScheme, null);
     }
 
     public Route(String service, String method, String path, Map<String, String> headers,
                  RequestTransform request, ResponseTransform response) {
-        this(service, method, path, headers, request, response, null);
+        this(service, method, path, headers, request, response, null, null);
+    }
+
+    private static final String EFFECT_READ = "read";
+    private static final String EFFECT_WRITE = "write";
+    private static final java.util.Set<String> READ_METHODS = java.util.Set.of("GET", "HEAD", "OPTIONS");
+
+    /** Whether a call of this route may move stored state: the declared effect, else by the HTTP method. */
+    public boolean writes() {
+        if (effect != null) {
+            return effect.equals(EFFECT_WRITE);
+        }
+        return method == null || !READ_METHODS.contains(method.toUpperCase(Locale.ROOT));
     }
 
     public static Route simple(String service, String method, String path) {

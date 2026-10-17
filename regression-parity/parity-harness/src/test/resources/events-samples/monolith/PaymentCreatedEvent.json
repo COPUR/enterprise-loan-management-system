@@ -1,0 +1,11 @@
+{
+  "paymentId": {
+    "value": "PAY-00000001"
+  },
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "amount": {"amount": 100.00, "currency": "USD"},
+  "paymentType": "TRANSFER",
+  "version": 1
+}

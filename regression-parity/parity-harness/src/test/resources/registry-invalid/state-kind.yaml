@@ -1,0 +1,10 @@
+differences:
+  - id: INT-STATE
+    description: no rule may accept a read-back mismatch
+    owner: lending squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LN-01]
+      kinds: [STATE_NOT_PERSISTED]
+      paths: ["$state.status"]

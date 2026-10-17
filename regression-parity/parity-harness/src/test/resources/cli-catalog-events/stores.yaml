@@ -1,0 +1,8 @@
+monolith:
+  readTables: [things]
+outboxes:
+  # svc-demo writes through svc-other on every create: its outbox must be read too (fanOut)
+  svc-demo:   {outbox: sc_demo.outbox_event,   seq: created_seq, fanOut: [svc-other]}
+  svc-other:  {outbox: sc_other.outbox_event,  seq: created_seq}
+  # an outbox no called service fans out to: a --service-db for it is a typo
+  svc-lonely: {outbox: sc_lonely.outbox_event, seq: created_seq}

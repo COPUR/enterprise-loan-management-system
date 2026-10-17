@@ -1,0 +1,23 @@
+{
+  "eventId": "0b6e5b1e-7d2c-4c1a-9a6b-3d5f2e8c1a01",
+  "eventType": "Risk.RiskAssessment.Assessed.v1",
+  "occurredAt": "2026-10-17T10:15:30.123456Z",
+  "aggregateId": "RA-00000001",
+  "aggregateVersion": 0,
+  "correlationId": "corr-00000001",
+  "causationId": null,
+  "producer": "svc-rsk-decisioning",
+  "data": {
+    "assessmentId": "RA-00000001",
+    "transactionId": "PAY-00000001",
+    "decision": "ALLOW",
+    "score": 12,
+    "amount": {
+      "amount": "100.00",
+      "currency": "USD"
+    },
+    "reasons": [],
+    "assessedAt": "2026-10-17T10:15:30.123456Z",
+    "attestationSource": "CALLER_ATTESTED"
+  }
+}

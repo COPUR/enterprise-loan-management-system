@@ -1,0 +1,28 @@
+# Migrated loans. Alignment row LP-02 (loan data split). The monolith side is NOT the oracle: it is the
+# legacy rows at the backfill snapshot (--monolith-db), read through migrated/loan-get.sql and labelled
+# monolithSide: legacy-rows in the report (parity design section 1.2). Needs --monolith-db; without it the
+# scenario is NOT_RUNNABLE and the gate fails. The services side is the loan service after the backfill
+# (scripts: local-lane.sh prepare, backfill, run).
+context: loan
+alignmentRow: LP-02
+scenarios:
+  - id: LN-M01
+    title: Migrated loans read back with the legacy money, exactly
+    tags: [migrated, money]
+    migrated:
+      source: monolith-db
+      key: loanId
+      sample: {all-up-to: 200, size: 20, minMax: true}
+      reads:
+        - {operation: loan.get, actor: banker, projection: migrated/loan-get.sql}
+      # values the legacy rows never stored: each cites the match-less rule that documents the derivation;
+      # the run records the rule as used, so --cutover fails until it is approved
+      derived:
+        "$.status": INT-LP02-STATUS
+        "$.rateBasis": INT-LP02-RATE-BASIS
+        "$.annualInterestRate": INT-LP02-ANNUAL-RATE
+        "$.currency": INT-LP02-CURRENCY
+        # the monolith stored no approval, disbursement or maturity date: loan-get.sql derives them from create_date
+        "$.approvalDate": INT-LP02-DATES
+        "$.disbursementDate": INT-LP02-DATES
+        "$.maturityDate": INT-LP02-DATES

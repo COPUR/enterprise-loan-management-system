@@ -5,6 +5,7 @@ import com.bank.parity.classify.IntentionalDifference;
 import com.bank.parity.classify.Verdict;
 import com.bank.parity.compare.Difference;
 import com.bank.parity.compare.DifferenceKind;
+import com.bank.parity.run.Coverage;
 import com.bank.parity.run.ScenarioResult;
 import com.bank.parity.run.StepResult;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -171,15 +172,108 @@ class ParityReportTest {
                 .contains("INT-CURRENCY is proposed, not approved (--cutover): used by LN-02");
     }
 
+    /** Section 4: the gate names each row and facet a run did not compare, with the reason, not a global line. */
     @Test
-    void withEveryUsedRuleApprovedCutoverStillFailsOnWhatIsNotCompared() {
+    void withEveryUsedRuleApprovedCutoverStillFailsPerRowAndFacetNotCompared() {
         ParityReport report = ParityReport.of(accepted, "r", Map.of(),
                 Map.of("INT-CURRENCY", rule("INT-CURRENCY", IntentionalDifference.Approval.State.APPROVED)));
 
         assertThat(report.passed(ParityReport.Gate.PARITY)).isTrue();
+        assertThat(report.scope()).isEqualTo("response-only");
+        assertThat(report.notCompared()).containsExactly(
+                "ELMS-LN-001 domain events: no event source",
+                "ELMS-LN-001 stored state: no state.yaml read-back table");
         assertThat(report.gateFailures(ParityReport.Gate.CUTOVER)).containsExactly(
-                "response-only parity (--cutover): not compared: domain events, stored state after commands"
-                        + " (ADR-029 section 2.3)");
+                "ELMS-LN-001 not compared (--cutover): domain events (no event source; ADR-029 section 2.3)",
+                "ELMS-LN-001 not compared (--cutover): stored state (no state.yaml read-back table; ADR-029 section 2.3)");
+    }
+
+    private static ScenarioResult covered(String id, String row, Coverage coverage) {
+        return new ScenarioResult(id, "loan", "title " + id, row, Verdict.MATCH, List.of(), null, coverage);
+    }
+
+    @Test
+    void aRowsFacetIsComparedOnlyWhenEveryExecutedScenarioComparedItAndScopeFollows() {
+        Coverage full = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.compared(Coverage.STATE_BASIS));
+        Coverage eventsOff = new Coverage(Coverage.Facet.notCompared("oracle recorder off"), Coverage.Facet.notApplicable("read-only scenario"));
+        ScenarioResult notRun = new ScenarioResult("LN-09", "loan", "t", "LP-01", Verdict.NOT_RUNNABLE, List.of(), "no route",
+                Coverage.responseOnly());
+
+        ParityReport mixed = ParityReport.of(List.of(covered("LN-01", "LP-01", full), covered("LN-02", "LP-01", eventsOff),
+                covered("CU-01", "CR-01", full), notRun), "r");
+        ParityReport whole = ParityReport.of(List.of(covered("LN-01", "LP-01", full),
+                covered("LN-M01", "LP-02", new Coverage(Coverage.Facet.compared("monolith emits none"), Coverage.Facet.notApplicable("read-only scenario")))), "r");
+        ParityReport none = ParityReport.of(List.of(covered("LN-01", "LP-01", Coverage.responseOnly())), "r");
+
+        assertThat(mixed.coverage().get("LP-01").get("events").status()).isEqualTo(Coverage.Status.NOT_COMPARED);
+        assertThat(mixed.coverage().get("LP-01").get("events").reason()).isEqualTo("oracle recorder off");
+        assertThat(mixed.coverage().get("LP-01").get("state").status()).isEqualTo(Coverage.Status.COMPARED);
+        assertThat(mixed.coverage().get("CR-01").get("events").basis()).isEqualTo("registered");
+        assertThat(mixed.coverage()).doesNotContainKey("LP-09");
+        assertThat(mixed.scope()).isEqualTo("mixed");
+        assertThat(mixed.notCompared()).containsExactly("LP-01 domain events: oracle recorder off");
+        assertThat(mixed.gateFailures(ParityReport.Gate.CUTOVER)).contains(
+                "LP-01 not compared (--cutover): domain events (oracle recorder off; ADR-029 section 2.3)")
+                .noneMatch(l -> l.contains("CR-01"));
+        assertThat(whole.scope()).isEqualTo("full");
+        assertThat(whole.notCompared()).isEmpty();
+        assertThat(whole.passed(ParityReport.Gate.CUTOVER)).isTrue();
+        assertThat(whole.coverage().get("LP-02").get("state").status()).isEqualTo(Coverage.Status.NOT_APPLICABLE);
+        assertThat(none.scope()).isEqualTo("response-only");
+    }
+
+    /** A row's basis names what the monolith emitted; "monolith emits none" is only stated when no scenario saw a basis. */
+    @Test
+    void aRowsBasisDropsMonolithEmitsNoneWhenAnotherScenarioOfTheRowSawABasis() {
+        Coverage registered = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.compared(Coverage.STATE_BASIS));
+        Coverage silent = new Coverage(Coverage.Facet.compared("monolith emits none"), Coverage.Facet.compared(Coverage.STATE_BASIS));
+
+        ParityReport mixed = ParityReport.of(List.of(covered("LN-19", "LP-01", silent), covered("LN-01", "LP-01", registered)), "r");
+        ParityReport onlySilent = ParityReport.of(List.of(covered("RK-01", "CR-04", silent), covered("RK-02", "CR-04", silent)), "r");
+
+        assertThat(mixed.coverage().get("LP-01").get("events").basis()).isEqualTo("registered");
+        assertThat(onlySilent.coverage().get("CR-04").get("events").basis()).isEqualTo("monolith emits none");
+    }
+
+    /** Two scenarios of a row missing read-backs for overlapping operations name each operation once. */
+    @Test
+    void aRowsMissingReadBacksAreNamedOnceAcrossItsScenarios() {
+        Coverage openOnly = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.notCompared("no read-back for account.open"));
+        Coverage openAndPost = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.notCompared("no read-back for account.open, journal.post"));
+        Coverage stopped = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.notCompared("scenario stopped early at step x"));
+
+        ParityReport report = ParityReport.of(List.of(covered("AC-01-S01", "AC-01", openOnly), covered("AC-01-S02", "AC-01", openAndPost),
+                covered("AC-01-S03", "AC-01", stopped)), "r");
+
+        assertThat(report.coverage().get("AC-01").get("state").reason())
+                .isEqualTo("no read-back for account.open, journal.post; scenario stopped early at step x");
+    }
+
+    @Test
+    void theReportWritesCoveragePerRowAndTheMigratedSnapshot(@TempDir Path dir) throws Exception {
+        Coverage full = new Coverage(Coverage.Facet.compared("registered"), Coverage.Facet.compared(Coverage.STATE_BASIS));
+        ScenarioResult migrated = covered("LN-M01", "LP-02", new Coverage(Coverage.Facet.compared("monolith emits none"),
+                Coverage.Facet.notApplicable("read-only scenario")))
+                .withMigrated(new com.bank.parity.run.MigratedRun("legacy-rows", Map.of("database", "parity_monolith", "rowCount", "6"),
+                        new com.bank.parity.run.MigratedRun.Sample("r", 6, List.of("a", "b")), "USD (declared; the monolith stores none)"));
+
+        ParityReport.of(List.of(covered("LN-01", "LP-01", full), migrated), "r").write(dir, ParityReport.Gate.CUTOVER);
+        JsonNode json = new ObjectMapper().readTree(Files.readString(dir.resolve("parity-report.json")));
+        String md = Files.readString(dir.resolve("parity-report.md"));
+
+        assertThat(json.get("scope").asText()).isEqualTo("full");
+        assertThat(json.get("notCompared")).isEmpty();
+        assertThat(json.get("coverage").get("LP-01").get("events").get("status").asText()).isEqualTo("COMPARED");
+        assertThat(json.get("coverage").get("LP-01").get("events").get("basis").asText()).isEqualTo("registered");
+        assertThat(json.get("coverage").get("LP-02").get("state").get("status").asText()).isEqualTo("NOT_APPLICABLE");
+        JsonNode m = json.get("scenarios").get(1).get("migrated");
+        assertThat(m.get("monolithSide").asText()).isEqualTo("legacy-rows");
+        assertThat(m.get("snapshot").get("database").asText()).isEqualTo("parity_monolith");
+        assertThat(m.get("sample").get("selected")).hasSize(2);
+        assertThat(m.get("currency").asText()).startsWith("USD (declared");
+        assertThat(md).contains("## Coverage").contains("| LP-01 |").contains("compared (registered)")
+                .contains("| LP-02 |").contains("not applicable (read-only scenario)")
+                .contains("scope: full");
     }
 
     @Test

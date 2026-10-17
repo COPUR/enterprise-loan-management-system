@@ -1,0 +1,10 @@
+compareIn: [loan]
+events:
+  loanDisbursed:
+    monolith: {type: LoanDisbursedEvent, basis: registered}
+    service:  {type: Lending.Loan.Disbursed.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+  loanDisbursedAgain:
+    monolith: {type: LoanDisbursedEvent, basis: registered}
+    service:  {type: Lending.Loan.DisbursedAgain.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}

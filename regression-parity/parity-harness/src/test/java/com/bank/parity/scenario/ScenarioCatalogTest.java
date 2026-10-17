@@ -33,6 +33,18 @@ class ScenarioCatalogTest {
         assertThat(get.compareHeaders()).containsExactly("X-OF-Cache");
         assertThat(get.pauseMs()).isEqualTo(1500L);
         assertThat(create.pauseMs()).isZero();
+        assertThat(create.expectEvents()).containsExactly("thingCreated");
+        assertThat(get.expectEvents()).isEmpty();
+    }
+
+    /** A misspelt key must fail the load, or a guard such as expectEvents would be silently dropped. */
+    @Test
+    void anUnknownKeyInAScenarioOrStepIsRefused() {
+        assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-unknown-key/step")))
+                .hasMessageContaining("expectEvent")
+                .hasMessageContaining("typo.yaml");
+        assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-unknown-key/scenario")))
+                .hasMessageContaining("\"tag\"");
     }
 
     @Test
@@ -54,5 +66,38 @@ class ScenarioCatalogTest {
         assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-duplicates")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("FX-01");
+    }
+
+    /** Section 1.4: a migrated scenario has a projection spec instead of steps; the expander writes the steps. */
+    @Test
+    void aMigratedScenarioLoadsItsSpecAndHasNoStepsUntilExpanded() {
+        List<Scenario> scenarios = ScenarioCatalog.load(Path.of("src/test/resources/catalog-migrated/scenarios"));
+
+        Scenario m = scenarios.getFirst();
+        assertThat(m.id()).isEqualTo("LN-M01");
+        assertThat(m.alignmentRow()).isEqualTo("LP-02");
+        assertThat(m.steps()).isEmpty();
+        assertThat(m.migrated()).isNotNull();
+        assertThat(m.migrated().source()).isEqualTo("monolith-db");
+        assertThat(m.migrated().key()).isEqualTo("loanId");
+        assertThat(m.migrated().sample().allUpTo()).isEqualTo(2);
+        assertThat(m.migrated().sample().size()).isEqualTo(1);
+        assertThat(m.migrated().sample().minMax()).isTrue();
+        assertThat(m.migrated().reads()).extracting(MigratedSpec.Read::operation).containsExactly("loan.get", "loan.schedule");
+        assertThat(m.migrated().reads().getFirst().projection()).isEqualTo("migrated/loan-get.sql");
+        assertThat(m.migrated().derived()).containsEntry("$.status", "INT-LP02-STATUS").containsEntry("$.currency", "INT-CURRENCY");
+        assertThat(m.migrated().ignore()).containsExactly("$.createdAt");
+        assertThat(m.derived()).isEqualTo(m.migrated().derived());
+        Scenario defaults = scenarios.get(1);
+        assertThat(defaults.migrated().sample()).isEqualTo(new MigratedSpec.Sample(200, 20, true));
+        assertThat(ScenarioCatalog.load(FIXTURE).getFirst().migrated()).isNull();
+    }
+
+    @Test
+    void aMigratedScenarioWithStepsOrAMisspeltSampleKeyIsRefused() {
+        assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-migrated-invalid/steps")))
+                .hasMessageContaining("LN-M09").hasMessageContaining("steps");
+        assertThatThrownBy(() -> ScenarioCatalog.load(Path.of("src/test/resources/catalog-migrated-invalid/sample")))
+                .hasMessageContaining("allUpTo");
     }
 }

@@ -1,0 +1,7 @@
+{
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "reservedAmount": {"amount": 4000.00, "currency": "AED"},
+  "version": 1
+}

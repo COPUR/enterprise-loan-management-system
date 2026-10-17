@@ -1,0 +1,10 @@
+target: monolith
+operations:
+  demo.create:
+    service: monolith
+    method: POST
+    path: /things
+  demo.get:
+    service: monolith
+    method: GET
+    path: /things/${thingId}

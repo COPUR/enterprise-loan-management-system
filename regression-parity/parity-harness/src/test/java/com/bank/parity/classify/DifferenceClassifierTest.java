@@ -150,6 +150,19 @@ class DifferenceClassifierTest {
                 .hasMessageContaining("INT-UNKNOWN-SHAPE: serviceValues value shape:anything is not a known shape (shape:currency, shape:iso-date, shape:iso-instant, shape:uuid)");
     }
 
+    /** Review m2: a match-less rule (a derived field cites one) goes through the same governance checks. */
+    @Test
+    void aMatchlessRuleNeedsOwnerDecisionAndACompleteApprovalToo() {
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/matchless.yaml"),
+                java.time.LocalDate.of(2026, 10, 17)))
+                .hasMessageContaining("INT-DOC-NO-OWNER: owner is required")
+                .hasMessageContaining("INT-DOC-NO-OWNER: decision is required")
+                .hasMessageContaining("INT-DOC-NO-OWNER: approval is required")
+                .hasMessageContaining("INT-DOC-UNSIGNED: an approved rule needs approvedBy")
+                .hasMessageContaining("INT-DOC-UNSIGNED: an approved rule needs approvedOn as YYYY-MM-DD")
+                .hasMessageContaining("INT-DOC-PENDING-FOREVER: a pending_decision rule needs expires as YYYY-MM-DD");
+    }
+
     @Test
     void anExpiredInterimRuleFailsTheLoadUntilRenewedAndPendingDecisionsMustExpire() {
         assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/expiry.yaml"),
@@ -317,5 +330,50 @@ class DifferenceClassifierTest {
         } catch (Exception e) {
             throw new IllegalArgumentException(e);
         }
+    }
+
+    /** Section 2.3 step 4: an ADDED event rule pins the count, which is the "emitted exactly once" check. */
+    @Test
+    void anAddedEventRuleNeedsAPinnedCountAndThePinAcceptsOnlyThatCount() {
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/event-unpinned.yaml")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INT-EV-RISK-ASSESSED")
+                .hasMessageContaining("pin");
+
+        DifferenceClassifier pinned = new DifferenceClassifier(List.of(new IntentionalDifference("INT-EV-RISK-ASSESSED", "once",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("RK-01"), List.of(),
+                        Set.of(DifferenceKind.ADDED_IN_SERVICE), List.of("$events.riskAssessed"), null, null,
+                        Map.of("$events.riskAssessed", List.of("1"))))));
+        DifferenceContext ctx = new DifferenceContext("RK-01", Set.of(), "risk.assess", "assess");
+
+        assertThat(pinned.classify(ctx, new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(pinned.classify(ctx, new Difference("$events.riskAssessed", DifferenceKind.ADDED_IN_SERVICE, null, "2")).verdict())
+                .isEqualTo(Verdict.ADDITIVE);
+        assertThat(pinned.classify(ctx, new Difference("$events.unmapped.Weird.v1", DifferenceKind.ADDED_IN_SERVICE, null, "1")).verdict())
+                .isEqualTo(Verdict.ADDITIVE);
+    }
+
+    /** Section 3: a read-back mismatch is a side's own inconsistency; no registry entry can accept it. */
+    @Test
+    void noRuleMayNameStateNotPersistedOrDerivedAndAStateMismatchIsAlwaysARegression() {
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/state-kind.yaml")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INT-STATE")
+                .hasMessageContaining("STATE_NOT_PERSISTED cannot be accepted");
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/derived-kind.yaml")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INT-DERIVED")
+                .hasMessageContaining("DERIVED");
+
+        DifferenceClassifier wide = new DifferenceClassifier(List.of(new IntentionalDifference("INT-WIDE", "everything",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of(), List.of(),
+                        Set.of(DifferenceKind.STATE_NOT_PERSISTED, DifferenceKind.VALUE), List.of("$state.**", "$.**"),
+                        null, null, Map.of()))));
+        Classified c = wide.classify(new DifferenceContext("LN-01", Set.of(), "loan.create", "create"),
+                new Difference("$state.status", DifferenceKind.STATE_NOT_PERSISTED, "\"CREATED\"", "\"APPROVED\""));
+
+        assertThat(c.verdict()).isEqualTo(Verdict.REGRESSION);
+        assertThat(c.ruleId()).isNull();
     }
 }

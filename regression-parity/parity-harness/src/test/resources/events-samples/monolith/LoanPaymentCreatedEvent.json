@@ -1,0 +1,13 @@
+{
+  "paymentId": {
+    "value": "PAY-00000001"
+  },
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "loanId": {
+    "value": "LOAN-00000001"
+  },
+  "scheduledAmount": {"amount": 445.46, "currency": "USD"},
+  "version": 1
+}

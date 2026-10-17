@@ -1,0 +1,15 @@
+context: demo
+alignmentRow: DEMO-01
+scenarios:
+  - id: DEMO-01
+    title: Create and read a thing
+    steps:
+      - id: create
+        operation: demo.create
+        actor: svc
+        body: {name: "x"}
+        capture: {thingId: "$.id"}
+      - id: get
+        operation: demo.get
+        actor: svc
+        pathParams: {thingId: "${thingId}"}

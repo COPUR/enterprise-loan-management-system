@@ -1,0 +1,18 @@
+{
+  "eventId": "0b6e5b1e-7d2c-4c1a-9a6b-3d5f2e8c1a01",
+  "eventType": "Lending.Loan.Approved.v1",
+  "occurredAt": "2026-10-17T10:15:30.123456Z",
+  "aggregateId": "LOAN-00000001",
+  "aggregateVersion": 1,
+  "correlationId": "corr-00000001",
+  "causationId": null,
+  "producer": "svc-ln-loan-lifecycle",
+  "data": {
+    "loanId": "LOAN-00000001",
+    "customerId": "CUST-00000001",
+    "principalAmount": {
+      "amount": "10000.00",
+      "currency": "USD"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+context: loan
+alignmentRow: LP-02
+scenarios:
+  - id: LN-M01
+    title: Migrated loans read back with the legacy money, exactly
+    tags: [migrated, money]
+    migrated:
+      source: monolith-db
+      key: loanId
+      sample: {all-up-to: 2, size: 1, minMax: true}
+      reads:
+        - {operation: loan.get, actor: banker, projection: migrated/loan-get.sql}
+        - {operation: loan.schedule, actor: banker, projection: migrated/loan-schedule.sql}
+      derived:
+        "$.status": INT-LP02-STATUS
+        "$.currency": INT-CURRENCY
+      ignore: ["$.createdAt"]
+  - id: LN-M02
+    title: Defaults for the sample
+    tags: [migrated]
+    migrated:
+      source: monolith-db
+      key: loanId
+      reads:
+        - {operation: loan.get, actor: banker, projection: migrated/loan-get.sql}

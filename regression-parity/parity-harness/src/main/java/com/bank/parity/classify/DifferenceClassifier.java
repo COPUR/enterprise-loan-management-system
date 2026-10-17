@@ -50,9 +50,10 @@ public final class DifferenceClassifier {
             "uuid", Pattern.compile("\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\"")));
 
     /**
-     * Loads and validates the registry. Unknown keys are refused (a typo must not widen a rule), and every rule
-     * that accepts anything must name its owner, decision, approval state and scenario ids, pin exact statuses
-     * for STATUS differences and paths for the others; 401, 403 and 429 are accepted only by rules with tags.
+     * Loads and validates the registry. Unknown keys are refused (a typo must not widen a rule); every rule, with or
+     * without a match, must name its owner, decision and approval state (an approved one its approver and date);
+     * every rule that accepts anything must list scenario ids, pin exact statuses for STATUS differences and paths
+     * for the others; 401, 403 and 429 are accepted only by rules with tags.
      */
     public static DifferenceClassifier load(Path yaml) {
         return load(yaml, java.time.LocalDate.now(java.time.ZoneOffset.UTC));
@@ -85,10 +86,9 @@ public final class DifferenceClassifier {
 
     private static void validate(IntentionalDifference rule, List<String> problems) {
         IntentionalDifference.Match m = rule.match();
-        if (m == null) {
-            return;
-        }
         String id = rule.id();
+        // governance fields first: a match-less rule documents a derivation (cited from a migrated scenario) and
+        // gates --cutover like any other, so it needs the same owner, decision and signed approval (review m2)
         if (blank(rule.owner())) {
             problems.add(id + ": owner is required");
         }
@@ -105,6 +105,9 @@ public final class DifferenceClassifier {
                 problems.add(id + ": an approved rule needs approvedOn as YYYY-MM-DD");
             }
         }
+        if (m == null) {
+            return;
+        }
         if (m.scenarios().isEmpty() || m.scenarios().stream().anyMatch(s -> s.contains("*"))) {
             problems.add(id + ": scenarios must list scenario ids");
         }
@@ -113,6 +116,12 @@ public final class DifferenceClassifier {
         }
         if (m.kinds().contains(DifferenceKind.NOT_UNIFORM)) {
             problems.add(id + ": NOT_UNIFORM cannot be accepted (ADR-025 item 5: one fixed answer)");
+        }
+        if (m.kinds().contains(DifferenceKind.STATE_NOT_PERSISTED)) {
+            problems.add(id + ": STATE_NOT_PERSISTED cannot be accepted (a side's read-back must agree with its own answer)");
+        }
+        if (m.kinds().contains(DifferenceKind.DERIVED)) {
+            problems.add(id + ": DERIVED is never matched; a derived field cites a match-less rule from the scenario");
         }
         if (m.kinds().isEmpty() || m.kinds().contains(DifferenceKind.STATUS)) {
             if (m.monolithStatus() == null || !EXACT_STATUS.matcher(m.monolithStatus()).matches()) {
@@ -162,8 +171,7 @@ public final class DifferenceClassifier {
 
     private static void validateExpiry(IntentionalDifference rule, java.time.LocalDate today, List<String> problems) {
         if (rule.expires() == null) {
-            if (rule.match() != null && rule.approval() != null
-                    && rule.approval().state() == IntentionalDifference.Approval.State.PENDING_DECISION) {
+            if (rule.approval() != null && rule.approval().state() == IntentionalDifference.Approval.State.PENDING_DECISION) {
                 problems.add(rule.id() + ": a pending_decision rule needs expires as YYYY-MM-DD");
             }
             return;
@@ -224,7 +232,8 @@ public final class DifferenceClassifier {
     }
 
     public Classified classify(DifferenceContext ctx, Difference diff) {
-        if (diff.kind() == DifferenceKind.NOT_UNIFORM) {
+        if (diff.kind() == DifferenceKind.NOT_UNIFORM || diff.kind() == DifferenceKind.STATE_NOT_PERSISTED
+                || diff.kind() == DifferenceKind.DERIVED) {
             return new Classified(diff, Verdict.REGRESSION, null);
         }
         for (IntentionalDifference rule : rules) {

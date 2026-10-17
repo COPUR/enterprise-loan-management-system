@@ -1,0 +1,5 @@
+# Parity-owned SQL, re-included under the repository's *.sql and *-data.sql rules: the reviewed read projections
+# of the migrated rows (migrated/*.sql) and the deterministic legacy seed of the local lane (migrated/seed/).
+# They are catalog files, not data dumps; ShippedCatalogTest fails without them.
+!*.sql
+!*-data.sql

@@ -8,6 +8,9 @@
 #   approval  {state: proposed | pending_decision | approved, approvedBy, approvedOn}; accepted differences are
 #             proposed by the owning squad and approved by the Architecture Board (default 2026-10-08), and only
 #             approved rules let a cut-over run pass (--cutover)
+#             Record of the first bulk approval: the repository owner (COPUR) answered "Evet" to decision K3
+#             ("approve the 90 'approve' rules of APPROVAL_LIST.md") on 2026-10-17 12:08Z in the project chat;
+#             those 90 rules carry approvedBy "COPUR", approvedOn 2026-10-17. Rules added later start proposed.
 #   match.scenarios  exact scenario ids
 # expires (YYYY-MM-DD) dates an interim acceptance, one waiting on a service fix or a pending decision; it is
 # required on pending_decision rules, and past the date the load fails until the rule is renewed or removed.
@@ -68,7 +71,7 @@ differences:
       published OpenAPI promised. Listed step by step, so a 400 anywhere else is still a regression.
     owner: "lending squad and customer, risk and compliance squad"
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["CP-08", "CU-04", "CU-08", "LN-04", "LN-12", "LN-14", "PM-03", "RK-07"]
       steps:
@@ -110,7 +113,7 @@ differences:
       OpenAPI promised. Listed step by step, so a 404 anywhere else is still a regression.
     owner: "lending squad and customer, risk and compliance squad"
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["CU-12", "LN-17", "PM-14"]
       steps: ["CU-12/get", "LN-17/get", "PM-14/get"]
@@ -125,7 +128,7 @@ differences:
       published OpenAPI promised. Listed step by step, so a 409 anywhere else is still a regression.
     owner: "lending squad and customer, risk and compliance squad"
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["CU-05", "LN-07", "LN-08", "LN-13", "LN-18", "PM-08", "PM-09", "PM-10", "PM-11"]
       steps:
@@ -151,7 +154,7 @@ differences:
       published OpenAPI promised. Listed step by step, so a 422 anywhere else is still a regression.
     owner: "lending squad and customer, risk and compliance squad"
     decision: "Service mappings, error sections (loan, payments, customer, risk, compliance); published OpenAPI error responses"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["CU-02", "CU-07", "CU-10", "LN-05", "PM-04", "PM-05", "PM-06"]
       steps:
@@ -174,7 +177,7 @@ differences:
       only.
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 3; svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["ownership"]
       scenarios: ["LN-16", "PM-13"]
@@ -188,7 +191,7 @@ differences:
       A customer may only pay for themselves from an account they hold; the monolith checked roles only.
     owner: "lending squad"
     decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["ownership"]
       scenarios: ["PM-13"]
@@ -204,7 +207,7 @@ differences:
       screening; the monolith applied its KYC rule (refuse above 3000, accept at 3000).
     owner: "lending squad"
     decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["screening-rules"]
       scenarios: ["PM-07"]
@@ -218,7 +221,7 @@ differences:
       As INT-PAYMENT-ACCOUNT-HOLDER, for the PM-07 step the monolith refused with 500 (KYC above 3000).
     owner: "lending squad"
     decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 2"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["screening-rules"]
       scenarios: ["PM-07"]
@@ -234,7 +237,7 @@ differences:
       only.
     owner: "customer, risk and compliance squad"
     decision: "svc-cus-profile-kyc mapping (customer PR #13, c3596f2), credit API"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["service-caller"]
       operations: ["customer.reserveCredit", "customer.releaseCredit"]
@@ -244,6 +247,25 @@ differences:
       monolithStatus: "403"
       serviceStatus: "200"
 
+  - id: INT-EV-SERVICE-CREDIT-CALLS
+    description: >-
+      The event side of INT-SERVICE-CREDIT-CALLS: the reservation the monolith refuses to a service token (403) is
+      applied by the service, which publishes exactly one Customer.Customer.CreditReserved.v1 for it; the monolith
+      publishes none (live core run 2026-10-17, CR-01: $events.creditReserved ADDED_IN_SERVICE 1 on
+      CU-13/service-reserves). Pinned to one reservation on that step; a second one, or a release, is not accepted.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-cus-profile-kyc mapping (customer PR #13, c3596f2), credit API; ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      tags: ["service-caller"]
+      operations: ["customer.reserveCredit"]
+      scenarios: ["CU-13"]
+      steps: ["CU-13/service-reserves"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.creditReserved"]
+      serviceValues:
+        "$events.creditReserved": ["1"]
+
   - id: INT-AUTHZ-RISK-COMPLIANCE
     description: >-
       Risk and compliance endpoints now require roles (risk: banker, admin or an allow-listed service;
@@ -251,7 +273,7 @@ differences:
       any authenticated caller was served.
     owner: "customer, risk and compliance squad"
     decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e) and svc-cmp-evidence mapping (compliance PR #13, 68c6357), security"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["authz"]
       operations: ["risk.*", "compliance.*"]
@@ -285,7 +307,7 @@ differences:
       and ignored paymentType.
     owner: "customer, risk and compliance squad"
     decision: "svc-rsk-decisioning mapping (risk PR #13, d51d33e; paymentType required since 7776da9) (waived breaking change)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["strict-validation"]
       operations: ["risk.assess"]
@@ -317,7 +339,7 @@ differences:
       USD.
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 1"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["strict-validation"]
       operations: ["loan.create"]
@@ -333,7 +355,7 @@ differences:
       conversion). The monolith's credit check compared amounts across currencies.
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 1"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["currency-mismatch"]
       operations: ["loan.create"]
@@ -438,13 +460,73 @@ differences:
       serviceValues:
         "$.status": ["\"DISBURSED\""]
 
+  - id: INT-EV-LOAN-SCHEDULE-BALANCE
+    description: >-
+      The same schedule balance as INT-LOAN-SCHEDULE-BALANCE, seen in the loanPaymentMade event
+      (Lending.Loan.PaymentMade.v1 previousBalance and newBalance): the service's balances before and after a
+      payment are the schedule totals, the monolith's the principal. Live core run 2026-10-17 (LP-01): LN-10 pays
+      445.46 against 10000 at 6.5% over 24 months, so 10691.12 -> 10245.66 (monolith 10000.00 -> 9554.54); LN-11
+      pays the 10000 principal, so 10691.12 -> 691.12 (monolith 10000.00 -> 0.00). Pinned to these figures per
+      step; paymentAmount and currency are still compared. Same decision and expiry as INT-LOAN-SCHEDULE-BALANCE.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
+    approval: {state: pending_decision}
+    expires: "2026-11-08"
+    match:
+      operations: ["loan.pay"]
+      scenarios: ["LN-10", "LN-11"]
+      steps: ["LN-10/pay", "LN-11/payoff"]
+      kinds: ["VALUE"]
+      paths: ["$events.loanPaymentMade[0].previousBalance", "$events.loanPaymentMade[0].newBalance"]
+      stepValues:
+        "LN-10/pay": {"$events.loanPaymentMade[0].previousBalance": ["\"10691.12\""], "$events.loanPaymentMade[0].newBalance": ["\"10245.66\""]}
+        "LN-11/payoff": {"$events.loanPaymentMade[0].previousBalance": ["\"10691.12\""], "$events.loanPaymentMade[0].newBalance": ["\"691.12\""]}
+
+  - id: INT-EV-LOAN-PRINCIPAL-PAYOFF
+    description: >-
+      Consequence of INT-LOAN-PRINCIPAL-PAYOFF in the events: LN-11's payoff leaves 691.12 of scheduled interest
+      due, so the loan is not fully paid and the service emits no Lending.Loan.FullyPaid.v1 where the monolith
+      emits LoanFullyPaidEvent (live core run 2026-10-17, LP-01: $events.loanFullyPaid MISSING_IN_SERVICE on
+      LN-11/payoff). Only that step; a missing loanPaymentMade stays a regression. Same decision and expiry.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
+    approval: {state: pending_decision}
+    expires: "2026-11-08"
+    match:
+      tags: ["schedule-balance"]
+      operations: ["loan.pay"]
+      scenarios: ["LN-11"]
+      steps: ["LN-11/payoff"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$events.loanFullyPaid"]
+
+  - id: INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT
+    description: >-
+      The other event consequence of INT-LOAN-PRINCIPAL-PAYOFF: the payment after the payoff that the monolith
+      refuses (500, loan fully paid) is accepted by the service, which emits exactly one Lending.Loan.PaymentMade.v1
+      for it (live core run 2026-10-17, LP-01: $events.loanPaymentMade ADDED_IN_SERVICE 1 on
+      LN-11/pay-after-payoff). Pinned to one on that step. Same decision and expiry as INT-LOAN-PRINCIPAL-PAYOFF.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 5; user decision card 2026-10-08 (pending)"
+    approval: {state: pending_decision}
+    expires: "2026-11-08"
+    match:
+      tags: ["schedule-balance"]
+      operations: ["loan.pay"]
+      scenarios: ["LN-11"]
+      steps: ["LN-11/pay-after-payoff"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.loanPaymentMade"]
+      serviceValues:
+        "$events.loanPaymentMade": ["1"]
+
   - id: INT-LOAN-RATE-BASIS
     description: >-
       Loans state how annualInterestRate is meant (rateBasis NOMINAL_ANNUAL for loans the service creates,
       FLAT_TOTAL for migrated loans) and carry flatTotalRate (null for new loans).
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 2"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["loan.*"]
       scenarios:
@@ -476,7 +558,7 @@ differences:
       conversion). The monolith debited the amount as if it were in the account's currency.
     owner: "lending squad"
     decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 10"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["currency-mismatch"]
       operations: ["payment.create"]
@@ -493,7 +575,7 @@ differences:
       later loans are refused (LoanManagementService.java:104-106).
     owner: "lending squad"
     decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 2 (a failed disbursement cancels its reservation)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: ["credit-leak"]
       scenarios: ["LN-18"]
@@ -502,15 +584,42 @@ differences:
       monolithStatus: "500"
       serviceStatus: "201"
 
+  - id: INT-EV-LOAN-DISBURSE-GUARD-CREATED
+    description: >-
+      The event side of INT-LOAN-DISBURSE-GUARD: the next loan the monolith refuses (500, credit leaked by the failed
+      disbursement) is created by the service, which writes exactly one Lending.Loan.Created.v1 for it; the
+      monolith, refusing, registers none (live core run 2026-10-17, LP-01: $events.loanCreated ADDED_IN_SERVICE 1
+      on LN-18/next-loan). A status rule never explains what the accepting service emitted (re-check N1); this
+      rule pins it to exactly one created event on exactly that step. The loan is not disbursed there, so no
+      reservation event belongs to the step.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (loan PR #14, c9de96c) section 3 item 2; ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      tags: ["credit-leak"]
+      operations: ["loan.create"]
+      scenarios: ["LN-18"]
+      steps: ["LN-18/next-loan"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.loanCreated"]
+      serviceValues:
+        "$events.loanCreated": ["1"]
+
   - id: INT-AUDIENCE
     description: >-
       Services reject tokens whose aud does not contain their own service id (platform contract addendum). The
-      parity runs mint correct audiences, so this is not exercised black-box.
+      parity runs mint correct audiences, so this is not exercised black-box. Documents only; accepts nothing.
+    owner: "core banking squad"
+    decision: "platform contract addendum (token audience per service id)"
+    approval: {state: proposed}
 
   - id: INT-INFLIGHT-REPAYMENTS
     description: >-
       Repayments already in flight at cut-over finish in the monolith (project default 2026-10-08); a migration
-      concern, not API behaviour.
+      concern, not API behaviour. Documents only; accepts nothing.
+    owner: "lending squad"
+    decision: "project default 2026-10-08 (in-flight repayments finish in the monolith)"
+    approval: {state: proposed}
 
   - id: INT-PAYMENT-SCREENING-DELEGATED
     description: >-
@@ -519,6 +628,9 @@ differences:
       longer apply in deployments. Black-box, PM-06 shows the refusals as 422 under INT-ERROR-422 and PM-07
       never reaches screening (INT-PAYMENT-ACCOUNT-HOLDER), so this rule documents only. Source:
       svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 5.
+    owner: "lending and payments squad (payments)"
+    decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 3 item 5"
+    approval: {state: proposed}
 
   - id: INT-COMPLIANCE-ATTESTED
     description: >-
@@ -542,7 +654,7 @@ differences:
       payments instead of POST /loans/{id}/payments.
     owner: "lending squad"
     decision: "svc-pay-initiation-settlement mapping (payments PR #14, 3eb1f4a) section 2"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["payment.*"]
       scenarios: ["PM-01", "PM-02", "PM-05", "PM-08", "PM-09", "PM-10", "PM-11", "PM-12", "PM-13"]
@@ -558,7 +670,7 @@ differences:
       figures are still compared exactly.
     owner: "customer, risk and compliance squad"
     decision: "svc-cus-profile-kyc mapping (customer PR #13, c3596f2), credit API (final 2026-10-08)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["customer.reserveCredit", "customer.releaseCredit"]
       scenarios: ["CU-02", "CU-07", "CU-09", "CU-10", "CU-14"]
@@ -580,7 +692,7 @@ differences:
       stays a regression.
     owner: "lending and payments squad (payments) with customer, risk and compliance squad (risk)"
     decision: "svc-pay-initiation-settlement ApiExceptionHandler fraud and compliance refusals 422 PAYMENT_REJECTED (payments 818885e); risk ADR 0001 decision 7"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["PM-16"]
       steps:
@@ -605,7 +717,7 @@ differences:
       decision and matches nothing.
     owner: "customer, risk and compliance squad (risk)"
     decision: "svc-rsk-decisioning ADR 0001 decision 7 (risk 0782b9d); governance APPROVAL_LIST 'Announced, not yet in the registry'; ACC-44444444 seeded by lending (payments fbb40e0)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
 
   - id: INT-CUS-RELEASE-BEYOND-RESERVED-422
     description: >-
@@ -621,7 +733,7 @@ differences:
       change; the monolith clamped at 0 and answered 200 each time).
     owner: "customer, risk and compliance squad (customer)"
     decision: "svc-cus-profile-kyc release by reference (customer #13 e8938f0, migration V10; unknown reference a6ebe01, head 4a8f468); CRC relay 2026-10-08 21:26Z"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["customer.releaseCredit"]
       scenarios: ["CU-09"]
@@ -650,7 +762,7 @@ differences:
       holds each replay to its original answer.
     owner: "customer, risk and compliance squad (customer)"
     decision: "svc-cus-profile-kyc idempotent credit movements (credit_movement unique customer and idempotency key, V1); replay answers with the recorded position (customer #13 review 5478760715, 75f6ffa, migration V12)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["customer.reserveCredit", "customer.releaseCredit", "customer.get"]
       scenarios: ["CU-14"]
@@ -664,6 +776,38 @@ differences:
         "CU-14/replay-release": {"$.usedCredit": ["3000.00"], "$.availableCredit": ["7000.00"]}
         "CU-14/replay-reserve": {"$.usedCredit": ["4000.00"], "$.availableCredit": ["6000.00"]}
         "CU-14/get": {"$.usedCredit": ["5000.00"], "$.availableCredit": ["5000.00"]}
+
+  - id: INT-EV-CUS-CREDIT-REPLAY-SILENT
+    description: >-
+      The event side of INT-CUS-CREDIT-REPLAY-POSITION: a replayed credit movement moves nothing on the service,
+      so it writes no Customer.Customer.CreditReleased.v1 / CreditReserved.v1 to its outbox, while the monolith,
+      applying the movement again, publishes CustomerCreditReleasedEvent / CustomerCreditReservedEvent once more
+      (live core run 2026-10-17, CR-01: $events.creditReleased and $events.creditReserved MISSING_IN_SERVICE on
+      CU-14/replay-release and CU-14/replay-reserve). Only on the two replays and only the replayed event's name;
+      the first movements must emit on both sides.
+    owner: "customer, risk and compliance squad (customer)"
+    decision: "svc-cus-profile-kyc idempotent credit movements (customer #13 review 5478760715, 75f6ffa, migration V12); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["customer.releaseCredit"]
+      scenarios: ["CU-14"]
+      steps: ["CU-14/replay-release"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$events.creditReleased"]
+
+  - id: INT-EV-CUS-CREDIT-REPLAY-SILENT-RESERVE
+    description: >-
+      As INT-EV-CUS-CREDIT-REPLAY-SILENT for the replayed reserve: no Customer.Customer.CreditReserved.v1 on
+      CU-14/replay-reserve, where the monolith publishes CustomerCreditReservedEvent again.
+    owner: "customer, risk and compliance squad (customer)"
+    decision: "svc-cus-profile-kyc idempotent credit movements (customer #13 review 5478760715, 75f6ffa, migration V12); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["customer.reserveCredit"]
+      scenarios: ["CU-14"]
+      steps: ["CU-14/replay-reserve"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$events.creditReserved"]
 
   - id: INT-RISK-ATTESTED
     description: >-
@@ -707,7 +851,7 @@ differences:
       since risk 7776da9), so a decision can be traced to its policy. Additive. Only v3 is accepted.
     owner: "customer, risk and compliance squad"
     decision: "svc-rsk-decisioning mapping (risk PR #13, 2f94027; rsk-policy-v3 since 7776da9)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["risk.*"]
       scenarios: ["RK-01", "RK-02", "RK-03", "RK-04", "RK-05", "RK-06", "RK-12", "RK-13"]
@@ -727,7 +871,7 @@ differences:
       match the monolith.
     owner: "customer, risk and compliance squad"
     decision: "svc-rsk-decisioning mapping (risk PR #13, 7776da9, rsk-policy-v3; ADR 0001): monolith payment fraud refusals restored in risk"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: ["risk.assess"]
       scenarios: ["RK-03", "RK-04", "RK-13"]
@@ -754,7 +898,7 @@ differences:
       Each ATM gains an additive Currency field.
     owner: open finance squad
     decision: svc-of-atm-directory mapping, section 3 (New field)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.atm.list]
       scenarios: [OF-ATM-01, OF-ATM-02]
@@ -769,7 +913,7 @@ differences:
       monolith answered 400.
     owner: open finance squad
     decision: svc-of-open-products-catalog mapping, section 3 (Authorization header)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.product.list]
       tags: [products-authorization-ignored]
@@ -787,7 +931,7 @@ differences:
     decision: >-
       svc-of-personal-financial-data, svc-of-banking-metadata and svc-of-business-financial-data mappings,
       section 3 (Caller identity)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.ais.accounts, of.meta.parties, of.bfd.accounts]
       tags: [tpp-from-token]
@@ -805,7 +949,7 @@ differences:
     decision: >-
       svc-of-personal-financial-data and svc-of-banking-metadata mappings, section 3 (Caller identity);
       svc-of-business-financial-data mapping, section 3 (Caller identity, Corporate id)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.ais.accounts, of.meta.parties, of.bfd.accounts]
       tags: [customer-id-required]
@@ -820,7 +964,7 @@ differences:
       Data APIs need a DPoP-bound token and a matching proof; a Bearer token gets 401 where the monolith served it.
     owner: open finance squad
     decision: svc-of-personal-financial-data mapping, section 3 (Tokens)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.ais.accounts.bearer]
       tags: [dpop-required]
@@ -836,7 +980,7 @@ differences:
       (it only checked the scheme name).
     owner: open finance squad
     decision: svc-of-consent-authorization mapping, section 3 (DPoP)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.consent.create.bearer]
       tags: [dpop-required]
@@ -866,7 +1010,7 @@ differences:
       Reusing an interaction id for another account returns 409; the monolith had no idempotency.
     owner: open finance squad
     decision: svc-of-payee-verification mapping, section 3 (Idempotency)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.cop.confirm]
       tags: [cop-idempotency]
@@ -889,7 +1033,7 @@ differences:
       (open-products-service.yaml) and svc-of-payee-verification (confirmation-of-payee-service.yaml): the
       header and body fields are required and the error response is 400; the open finance squad's answer to
       the 2026-10-08 run extends it to X-Consent-ID and consent validation (PFD, metadata, BFD, consent)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.atm.list, of.product.list, of.cop.confirm, of.ais.accounts, of.meta.parties, of.bfd.accounts,
                    of.consent.create, of.consent.revoke]
@@ -910,7 +1054,7 @@ differences:
     decision: >-
       svc-of-personal-financial-data mapping, section 3 (Tokens: DPoP proofs must match cnf.jkt), and its
       published OpenAPI (DPoP header required, 401)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.ais.accounts]
       tags: [validation]
@@ -943,7 +1087,7 @@ differences:
       consent (409).
     owner: open finance squad
     decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: [customer-authorizes]
       operations: [of.consent.authorize]
@@ -957,7 +1101,7 @@ differences:
     description: The same rule on a revoked consent (monolith 409).
     owner: open finance squad
     decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       tags: [customer-authorizes]
       operations: [of.consent.authorize]
@@ -973,7 +1117,7 @@ differences:
       reads back PENDING, inactive and without authorizedAt. Pinned to exactly that state.
     owner: open finance squad
     decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.consent.get]
       scenarios: [OF-CON-01]
@@ -988,7 +1132,7 @@ differences:
       accountIds; [] when the TPP named none (as in every scenario here).
     owner: open finance squad
     decision: svc-of-consent-authorization mapping, Intended differences (consent 5f8243d)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.consent.create, of.consent.get, of.consent.revoke, of.consent.list]
       scenarios: [OF-CON-01, OF-CON-02, OF-CON-03, OF-CON-05, OF-CON-08]
@@ -1003,7 +1147,7 @@ differences:
       consent by id.
     owner: Open finance squad
     decision: openfinance/decisions.md (decision 11)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.consent.get]
       tags: [consent-ownership]
@@ -1013,13 +1157,34 @@ differences:
       monolithStatus: "200"
       serviceStatus: "404"
 
+  - id: INT-OF-CONSENT-UNKNOWN-UNIFORM-404-BODY
+    description: >-
+      An unknown consent id stays 404 on get, authorize and revoke, but the consent service now answers its fixed
+      NOT_FOUND body "consent not found" where the monolith sent none (ADR-025 item 5: one 404 with one fixed
+      message per resource type). Round 6 (2026-10-08) saw an empty body; first seen at consent ee83d61 in the
+      round-11 cut-over run. Pinned to that one body.
+    owner: Open finance squad
+    decision: "ADR-025 item 5 (adr-runbooks a7fe0c2); found in the round-11 openfinance context run 2026-10-17"
+    approval: {state: proposed}
+    match:
+      operations: [of.consent.get, of.consent.authorize, of.consent.revoke]
+      tags: [not-found]
+      scenarios: [OF-CON-06]
+      steps: [OF-CON-06/get, OF-CON-06/authorize, OF-CON-06/revoke]
+      kinds: [TYPE]
+      paths: ["$"]
+      monolithStatus: "404"
+      serviceStatus: "404"
+      serviceValues:
+        "$": ["{\"code\":\"NOT_FOUND\",\"message\":\"consent not found\"}"]
+
   - id: INT-OF-CONSENT-ACCOUNT-IDS-ADDITIVE
     description: >-
       Consent responses gain accountIds, the accounts the PSU selects at authorization; the value is [] before
       authorization. Additive, nothing removed or renamed.
     owner: Open finance squad
     decision: openfinance/decisions.md (decision 12)
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       operations: [of.consent.create, of.consent.get, of.consent.authorize, of.consent.revoke, of.consent.list]
       scenarios: [OF-CON-01, OF-CON-02, OF-CON-03, OF-CON-05, OF-CON-08]
@@ -1074,7 +1239,7 @@ differences:
       The TPP comes from the token; an x-fapi-financial-id naming another TPP is refused (the monolith trusted the header).
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D03 (d6049d7); platform security contract"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D03"]
       tags: [authz]
@@ -1091,7 +1256,7 @@ differences:
       regressions until the squad's ADR-025 change lands.
     owner: "lending and payments squad (request-to-pay)"
     decision: "ADR-025 item 5 (adr-runbooks a7fe0c2); svc-pay-request-to-pay REGRESSION_MAPPING.md LP-10-D04"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D04"]
       tags: [authz]
@@ -1108,7 +1273,7 @@ differences:
       Bearer on a TPP path is refused; DPoP is required (the monolith accepted either scheme).
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D05 (d6049d7); platform DPoP contract"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D05"]
       tags: [authz]
@@ -1123,7 +1288,7 @@ differences:
       A blank DPoP proof is 401 with a DPoP challenge; the monolith crashed with 500.
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D05 (d6049d7); platform DPoP contract"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D05"]
       tags: [authz]
@@ -1138,7 +1303,7 @@ differences:
       Reusing an X-Idempotency-Key with another payload is 409 IDEMPOTENCY_KEY_REUSED (the monolith created another pay request).
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D06 (d6049d7); contracts skill, idempotent mutations"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D06"]
       tags: [validation]
@@ -1153,7 +1318,7 @@ differences:
       X-Idempotency-Key is required on create.
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D06 (d6049d7); contracts skill, idempotent mutations"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D06"]
       tags: [validation]
@@ -1183,7 +1348,7 @@ differences:
       X-FAPI-Interaction-ID must be a safe token (it becomes the event correlationId and a log field).
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D08 (d6049d7); event correlation and log safety"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D08"]
       tags: [validation]
@@ -1198,7 +1363,7 @@ differences:
       The amount needs an ISO 4217 currency and no more decimals than its minor unit (AED 500.105 and XYZ are 400).
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D09 (d6049d7); Money value object, ADR-021 data rules"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D09"]
       tags: [money]
@@ -1244,7 +1409,7 @@ differences:
       The old /api/v1 prefix is denied (403) instead of 404 (deny by default).
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D13 (d6049d7); deny-by-default security"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D13"]
       tags: [not-found]
@@ -1260,7 +1425,7 @@ differences:
       Pinned to the first request's id.
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D06 (d6049d7); contracts skill, idempotent mutations"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-D06"]
       kinds: ["VALUE"]
@@ -1276,7 +1441,7 @@ differences:
       accept or reject, so it still answered AwaitingAuthorisation; the deciding replica refreshes at once.
     owner: "lending and payments squad (request-to-pay)"
     decision: "svc-pay-request-to-pay docs/migration/REGRESSION_MAPPING.md LP-10-D13 (d6049d7); ADR-021 own database"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-10-S03", "LP-10-S04"]
       kinds: ["VALUE", "TYPE"]
@@ -1294,7 +1459,7 @@ differences:
       A Bearer token on the VRP API is refused; DPoP is required (the monolith accepted either scheme).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '401 without a valid DPoP-bound token and proof'; Intentional behaviour changes, DPoP (e608975); platform DPoP contract"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D01"]
       tags: [authz]
@@ -1309,7 +1474,7 @@ differences:
       A request without a DPoP proof is 401; the monolith failed on the missing header with 500.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Intentional behaviour changes, DPoP ('a missing ... proof is 401') (e608975); platform DPoP contract"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D01"]
       tags: [authz]
@@ -1347,7 +1512,7 @@ differences:
       ids were already 404 in the monolith (their body change is INT-VRP-UNIFORM-404-UNKNOWN-BODY).
     owner: "lending and payments squad (recurring mandates)"
     decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-recurring-mandates REGRESSION_MAPPING.md Endpoints GET/DELETE payment-consents and GET payments 'Unknown and another TPP's id: the same 404' (46ab41c, in 3fb136b)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D10"]
       tags: [authz, not-found]
@@ -1366,7 +1531,7 @@ differences:
       the service's two bodies.
     owner: "lending and payments squad (recurring mandates)"
     decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-recurring-mandates REGRESSION_MAPPING.md Endpoints GET payment-consents and GET payments (46ab41c, in 3fb136b)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D10"]
       tags: [authz, not-found]
@@ -1391,7 +1556,7 @@ differences:
       participant mismatch" for another TPP's).
     owner: "lending and payments squad (recurring mandates)"
     decision: "ADR-025 item 5 ruling on body ids (adr-runbooks 7401e04); svc-pay-recurring-mandates REGRESSION_MAPPING.md Endpoints POST payments, commit e6426fc 'one 403 on collections' (3fb136b)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-U02"]
       tags: [authz]
@@ -1413,7 +1578,7 @@ differences:
       A second mandate on one consent is 409 (the monolith created another mandate; the mapping names MANDATE_EXISTS, the step compares the status only).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '409 MANDATE_EXISTS for a second mandate on one consent' (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D03"]
       tags: [validation]
@@ -1428,7 +1593,7 @@ differences:
       ExpiryDateTime must be in the future and the limit an ISO 4217 amount with no more decimals than the currency allows (the monolith accepted all three).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents '400 if ExpiryDateTime is not in the future, if the amount has more decimals than the currency allows or the currency is unknown'; Intentional behaviour changes, Expiry at creation and Money (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D04"]
       tags: [validation]
@@ -1445,7 +1610,7 @@ differences:
       A debtor account outside the consent or not usable is 400 (the monolith had no debtor account; the mapping names BUSINESS_RULE_VIOLATION, the steps compare the status only).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents 'the same 400 BUSINESS_RULE_VIOLATION ... for a debtor account outside the consent, unknown to the accounts API, inactive, ...'; Intentional behaviour changes, Debtor account (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D05"]
       tags: [validation]
@@ -1461,7 +1626,7 @@ differences:
       Data.DebtorAccount.Identification is required when the consent covers several accounts (400).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents, field changes 'optional Data.DebtorAccount.Identification (must be a consent account; required when the consent has several)' (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D05"]
       tags: [validation]
@@ -1476,7 +1641,7 @@ differences:
       The TPP is the token's azp; an x-fapi-financial-id naming another TPP is 403 (the monolith trusted the header).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Intentional behaviour changes, TPP identity 'a different x-fapi-financial-id is 403' (e608975); platform security contract"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D06"]
       tags: [authz]
@@ -1491,7 +1656,7 @@ differences:
       If-None-Match is compared with an ETag of the current state, so a revoked mandate answers 200, not the monolith's stale 304.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints GET payment-consents 'If-None-Match 304 is computed from current state, so a revoked mandate no longer returns a stale 304' (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D07"]
       tags: [etag]
@@ -1506,7 +1671,7 @@ differences:
       A collection after the PSU withdrew the consent in consent-authorization-service is 403 (the monolith never re-checked).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payments '403 once the PSU withdrew the consent in the consent service'; Intentional behaviour changes, Mandate authorisation (re-checked before every collection) (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D08"]
       tags: [authz]
@@ -1521,7 +1686,7 @@ differences:
       A collection amount with more decimals than the currency allows is 400.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payments '400 for extra decimals'; Intentional behaviour changes, Money (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D09"]
       tags: [money]
@@ -1536,7 +1701,7 @@ differences:
       A path outside /open-finance/v1/vrp is denied (403 when authenticated) instead of the monolith's 404.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints 'any other path: not served, 401 anonymous, 403 authenticated (denyAll)' (e608975); deny-by-default security"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D11"]
       tags: [authz]
@@ -1551,7 +1716,7 @@ differences:
       A missing required header or an unreadable body is 400; the monolith's catch-all answered 500 (the mapping names INVALID_REQUEST, the steps compare the status only).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints, paragraph 'Missing required headers or a malformed body were 500 INTERNAL_ERROR in the monolith ... now 400 INVALID_REQUEST' (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D12"]
       tags: [validation]
@@ -1567,7 +1732,7 @@ differences:
       Limit.Currency is upper-cased (ISO 4217 code); the monolith echoed the currency as sent. Pinned to AED. The registry pins only the service value; the monolith's "aed" is the step's request echoed back, not pinned.
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Endpoints POST payment-consents, field changes 'Limit.Currency upper-cased' (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D04"]
       kinds: ["VALUE"]
@@ -1581,7 +1746,7 @@ differences:
       The X-OF-Cache response header is gone (the cache is internal).
     owner: "lending and payments squad (recurring mandates)"
     decision: "svc-pay-recurring-mandates docs/migration/REGRESSION_MAPPING.md Intentional behaviour changes, Response headers 'X-OF-Cache: HIT/MISS removed' (e608975)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-08-D13"]
       steps:
@@ -1598,7 +1763,7 @@ differences:
       A Bearer token on the bulk API is refused; DPoP is required (the monolith accepted either scheme).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST '401 for ... a Bearer token'; section 3 item 5 DPoP (97e3f24); platform DPoP contract"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D01"]
       tags: [authz]
@@ -1614,7 +1779,7 @@ differences:
       monolith column says "400 or accepted"; the oracle answers 500).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST '401 for ... a missing/invalid/replayed DPoP proof', GET '401 as above'; section 3 item 5 (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D01"]
       tags: [authz]
@@ -1630,7 +1795,7 @@ differences:
       answer 403 (the monolith because the header's TPP does not own its consent); only the message differs.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST '403 when x-fapi-financial-id differs from the token's azp'; section 3 'The TPP is the token's azp only' (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D02"]
       tags: [authz]
@@ -1651,7 +1816,7 @@ differences:
       same uniform 403 as the TPP's own unusable one.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST '403 with one body, Consent not usable for this request, for every consent the caller may not use (... lacking INITIATEBULKPAYMENTS)'; section 3 item 3 Scope (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D03"]
       tags: [authz]
@@ -1675,7 +1840,7 @@ differences:
       the monolith's seeded consent had no PSU authorisation, so its upload was accepted.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST '403 ... for every consent the caller may not use (... not authorised ...)'; section 3 item 7 'usable is authoritative: false gives 403' (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D03"]
       tags: [authz]
@@ -1709,7 +1874,7 @@ differences:
       Read as covered: a lower-case code ("aed") counts as an unsupported currency.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST '400 for a missing/unsupported Currency, an amount finer than the currency's minor units or beyond 15 integer digits'; section 3 Currency (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D05"]
       tags: [validation]
@@ -1732,7 +1897,7 @@ differences:
       Processing. Pinned per step to the status that file reaches.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 3 item 6 'The status GET is read-only. A scheduler processes items in batches' (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D04", "LP-09-D06", "LP-09-D07", "LP-09-D08"]
       steps:
@@ -1758,7 +1923,7 @@ differences:
       Completed or PartiallyAccepted (status and report).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 GET 'Status values Processing, Validated, Rejected, Stopped (monolith: Processing, Completed, PartiallyAccepted, Rejected)'; section 3 item 1 (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D06", "LP-09-D07", "LP-09-D10"]
       steps:
@@ -1790,7 +1955,7 @@ differences:
       previous read; the monolith's poll changed the file and its ETag (200).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 3 item 6 'the ETag uses processedCount instead of pollCount' (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D06"]
       tags: [etag]
@@ -1808,7 +1973,7 @@ differences:
       counted all 25 accepted).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 3 item 4 'If it is no longer usable the file becomes Stopped'; section 2 GET Status values (97e3f24); status counts of a Stopped file f0be409 (in 9f1cf7f)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D09"]
       steps:
@@ -1827,7 +1992,7 @@ differences:
       reported Completed with every item Accepted and no error message).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 report 'a Stopped file reports every item Rejected, ErrorMessage Consent not usable, AcceptedCount 0'; section 3 item 4 (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D09"]
       steps:
@@ -1847,7 +2012,7 @@ differences:
       Report items gain Currency, the file's currency from the upload request.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 report 'items gain Currency' (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D06", "LP-09-D07", "LP-09-D08", "LP-09-D09", "LP-09-D10"]
       steps:
@@ -1879,7 +2044,7 @@ differences:
       decimals, HALF_UP (1500.00, 1.23).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 report 'Amount at the currency's minor units (monolith: two decimals, HALF_UP)' (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D10"]
       tags: [money]
@@ -1899,7 +2064,7 @@ differences:
       An unreadable body is 400 INVALID_REQUEST; the monolith's catch-all answered 500 INTERNAL_ERROR.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST '400 for malformed JSON (was 500)' (97e3f24)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D11"]
       tags: [validation]
@@ -1914,7 +2079,7 @@ differences:
       A path outside /open-finance/v1/file-payments is denied (403 when authenticated) instead of the monolith's 404.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 'any other paths: denied, 401/403 instead of 404' (97e3f24); deny-by-default security"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D12"]
       tags: [authz]
@@ -1932,7 +2097,7 @@ differences:
       already 404 in the monolith (their body change is INT-BULK-UNIFORM-404-UNKNOWN-BODY).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-bulk-orchestration mapping section 2 GET status and report, section 3 item 14 'Another TPP's file id answers the same 404 as an unknown id' (377d401, in 5faa219)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D14"]
       tags: [authz, not-found]
@@ -1950,7 +2115,7 @@ differences:
       step to the service's body.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "ADR-025 item 5 (adr-runbooks a7fe0c2; path ids only, ruling 7401e04); svc-pay-bulk-orchestration mapping section 2 GET status and report (377d401, in 5faa219)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D14"]
       tags: [authz, not-found]
@@ -1974,7 +2139,7 @@ differences:
       compares the status; the rule pins the service body's message, so any other 403 stays a regression.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 POST 'except a retry of a file already Stopped, which is 403 Consent not usable for this request from local state'; section 3 item 7 (5faa219)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D09"]
       tags: [authz]
@@ -1992,7 +2157,7 @@ differences:
       APPROVAL_LIST: approve).
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping, LP-09-U01 added by lending (2026-10-10); governance APPROVAL_LIST"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-U01"]
       tags: [validation]
@@ -2009,7 +2174,7 @@ differences:
       the monolith said "Consent expired". The status is 403 on both sides; the message is pinned.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration REGRESSION_MAPPING.md:50 (bulk 21bae65); ADR-025 item 5, governance ruling 7401e04"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["LP-09-D13"]
       steps:
@@ -2027,7 +2192,7 @@ differences:
       monolith answered 403. Permission and scope gaps, header and query ids stay 403. Pinned on the body.
     owner: "open finance squad (retail data)"
     decision: "ADR-025 item 5 (governance ruling 7401e04, round-5 relay 2026-10-10); svc-of-personal-financial AccountInformationService ACCOUNT_NOT_FOUND (retail 449409e)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["OF-AIS-04", "OF-AIS-05"]
       steps:
@@ -2045,7 +2210,7 @@ differences:
       NOT_FOUND "Account not found" where the monolith answered 403. Pinned on the body.
     owner: "open finance squad (banking metadata)"
     decision: "ADR-025 item 5 (governance ruling 7401e04, round-5 relay 2026-10-10); svc-of-banking-metadata MetadataService ACCOUNT_NOT_FOUND (metadata 62eaaa5)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["OF-META-04", "OF-META-05"]
       steps:
@@ -2063,7 +2228,7 @@ differences:
       not found" where the monolith answered 403. Pinned on the body.
     owner: "open finance squad (corporate data)"
     decision: "ADR-025 item 5 (governance ruling 7401e04, round-5 relay 2026-10-10); svc-of-business-financial CorporateTreasuryService ACCOUNT_NOT_FOUND (corporate 5f2e763)"
-    approval: {state: proposed}
+    approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
     match:
       scenarios: ["OF-BFD-05"]
       steps:
@@ -2073,3 +2238,582 @@ differences:
       monolithStatus: "403"
       serviceStatus: "404"
       serviceValues: {"$.code": ['"NOT_FOUND"'], "$.message": ['"Account not found"']}
+
+  # ---- migrated rows LP-02 / CR-02 (parity design section 1.2): the legacy rows never stored these values. Each
+  # match-less rule documents one derivation of the runbook data mapping; the migrated scenario names it per
+  # path, the harness records it as used on every migrated read (verdict INTENTIONAL, kind DERIVED), and
+  # --cutover fails until the Architecture Board approves it. A derived value that differs is a regression.
+  - id: INT-LP02-STATUS
+    description: >-
+      Migrated loans carry a status the monolith never stored: FULLY_PAID when loans.is_paid, else DISBURSED
+      (monolith loans were disbursed on creation). migrated/loan-get.sql derives the same value from the
+      legacy rows; the loan service answers the backfilled column.
+    owner: "lending squad"
+    decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (status); 02_transform_into_loan_service.sql"
+    approval: {state: proposed}
+
+  - id: INT-LP02-RATE-BASIS
+    description: >-
+      Migrated loans answer rateBasis FLAT_TOTAL and flatTotalRate = the legacy interest_rate (a flat total
+      over the term, 0.1 to 0.5), where the monolith API never named a basis.
+    owner: "lending squad"
+    decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (rate_basis, legacy_flat_rate)"
+    approval: {state: proposed}
+
+  - id: INT-LP02-ANNUAL-RATE
+    description: >-
+      Migrated loans answer annualInterestRate = interest_rate * 100 * 12 / number_of_installments, rounded to
+      4 decimals (percent per year, display only). The legacy rows hold only the flat total rate.
+    owner: "lending squad"
+    decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (annual_interest_rate)"
+    approval: {state: proposed}
+
+  - id: INT-LP02-DATES
+    description: >-
+      Migrated loans answer approvalDate and disbursementDate equal to the legacy create_date (monolith loans were
+      disbursed on creation; it stored no separate dates) and maturityDate = create_date + number_of_installments
+      months. migrated/loan-get.sql derives the same three values from the legacy rows; the loan service answers
+      the backfilled columns. The monolith stored none of the three, so they can only pass under this rule.
+    owner: "lending squad"
+    decision: "RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (approval_date, disbursement_date, maturity_date); 02_transform_into_loan_service.sql"
+    approval: {state: proposed}
+
+  - id: INT-LP02-CURRENCY
+    description: >-
+      Migrated loans answer the currency the backfill run declared (run-backfill.sh third argument, the harness's
+      --currency); the legacy rows store none. The migrated-read companion of INT-CURRENCY (LP-01 behaviour),
+      kept apart so approving one does not approve the other.
+    owner: "lending squad"
+    decision: "Project decision 2026-10-08 (USD while the monolith currency question is open); RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (currency)"
+    approval: {state: proposed}
+
+  - id: INT-CR02-STEP3A
+    description: >-
+      Migrated customers answer usedCredit, availableCredit and currency that the monolith never stored:
+      customers.used_credit_limit is never written by the live monolith (F6) and is not copied; runbook step
+      3a rebuilds one credit reservation per open legacy loan (its principal) and used_credit as the open sum;
+      the currency is the backfill run's parameter. migrated/customer-get.sql and customer-credit.sql derive
+      the same values from the loans table.
+    owner: "customer, risk and compliance squad"
+    decision: "RUNBOOK-EXTRACT-cus-profile-kyc step 3a; 02_transform_into_customer_service.sql (used_credit, currency)"
+    approval: {state: proposed}
+
+  - id: INT-CR02-KYC-MIGRATED
+    description: >-
+      Migrated customers answer status ACTIVE: the backfill marks them KYC VERIFIED with source MIGRATED (V7,
+      decision pending with the user) and the customer service's status is the constant ACTIVE. The legacy rows
+      hold no status and no KYC state.
+    owner: "customer, risk and compliance squad"
+    decision: "02_transform_into_customer_service.sql (kyc_status, kyc_source); customer V7 (pending decision)"
+    approval: {state: proposed}
+
+  # ---- domain events (ADR-029 section 2.3; parity design section 2.4). The monolith emits no risk or compliance
+  # event: a service outbox row there is ADDED_IN_SERVICE at $events.<name>, accepted only with the count pinned
+  # to 1, which is the "emitted exactly once" check.
+  - id: INT-EV-RISK-ASSESSED
+    description: >-
+      svc-rsk-decisioning writes one Risk.RiskAssessment.Assessed.v1 to its outbox per assessment; the monolith
+      has no risk event class. Exactly one per 201 assess; a replay (RK-05) that emits none is no difference.
+      svc-pay-initiation-settlement fans out to it (stores.yaml), so a payment.create that reaches the risk call
+      leaves one assessment too (live core run 2026-10-17, LP-05): every created payment, and the PM-06 / PM-16
+      payments both sides refuse after the assessment (500 / 422). A validation refusal (PM-03, PM-04, PM-05
+      over-balance; RK-08, RK-09, RK-11, RK-14) and a refusal before the risk call (PM-07, PM-12 officer-creates,
+      PM-13 pays-for-someone-else, PM-15) leave none, so the rule names the assessing steps (the live core run
+      2026-10-17, CR-04 and LP-05, exactly) and no other.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-rsk-decisioning event contract (RiskEventEnvelopeFactory); ADR-029 section 2.3; svc-pay-initiation-settlement RiskDecisioningHttpAdapter (POST /api/v1/risk/assess)"
+    approval: {state: proposed}
+    match:
+      operations: ["risk.assess", "payment.create"]
+      scenarios:
+        - "RK-01"
+        - "RK-02"
+        - "RK-03"
+        - "RK-04"
+        - "RK-05"
+        - "RK-06"
+        - "RK-12"
+        - "RK-13"
+        - "PM-01"
+        - "PM-02"
+        - "PM-05"
+        - "PM-06"
+        - "PM-08"
+        - "PM-09"
+        - "PM-10"
+        - "PM-11"
+        - "PM-12"
+        - "PM-13"
+        - "PM-16"
+      steps:
+        - "RK-01/assess"
+        - "RK-02/at-10000"
+        - "RK-02/above-10000"
+        - "RK-03/v39"
+        - "RK-03/v40"
+        - "RK-03/v69"
+        - "RK-03/v70"
+        - "RK-04/review-by-amount"
+        - "RK-04/review-by-country"
+        - "RK-04/block-boundary"
+        - "RK-04/review-at-70"
+        - "RK-04/block-90"
+        - "RK-04/capped-at-100"
+        - "RK-05/first"
+        - "RK-06/first"
+        - "RK-12/assess"
+        - "RK-13/round-10000"
+        - "RK-13/round-12000"
+        - "RK-13/mobile-5000"
+        - "RK-13/mobile-5000.01"
+        - "PM-01/create"
+        - "PM-02/wire"
+        - "PM-02/ach-rounding"
+        - "PM-05/just-under-balance"
+        - "PM-06/round-amount"
+        - "PM-06/large-mobile"
+        - "PM-08/create"
+        - "PM-09/create"
+        - "PM-10/create"
+        - "PM-10/create-2"
+        - "PM-11/create"
+        - "PM-12/create"
+        - "PM-13/create"
+        - "PM-16/review-band"
+        - "PM-16/above-100000"
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.riskAssessed"]
+      serviceValues:
+        "$events.riskAssessed": ["1"]
+
+  - id: INT-EV-CMP-SCREENED
+    description: >-
+      svc-cmp-evidence writes one Compliance.ComplianceScreening.Screened.v1 to its outbox per screening; the
+      monolith has no compliance event class. Exactly one per 201 screen. svc-pay-initiation-settlement fans
+      out to it after the risk call (stores.yaml), so every created payment leaves one screening too (live core
+      run 2026-10-17, LP-05). A payment refused at the risk step (PM-06, PM-16) or earlier (PM-12 officer-creates,
+      PM-13 pays-for-someone-else) and a screening refused on validation (CP-04) leave none, so the rule names the
+      screening steps (the live core run 2026-10-17, CR-08 and LP-05, exactly) and no other.
+    owner: "customer, risk and compliance squad"
+    decision: "svc-cmp-evidence event contract (ComplianceEventEnvelopeFactory); ADR-029 section 2.3; svc-pay-initiation-settlement ComplianceEvidenceHttpAdapter (POST /api/v1/compliance/screen)"
+    approval: {state: proposed}
+    match:
+      operations: ["compliance.screen", "payment.create"]
+      scenarios:
+        - "CP-01"
+        - "CP-02"
+        - "CP-03"
+        - "CP-05"
+        - "CP-06"
+        - "CP-07"
+        - "CP-10"
+        - "PM-01"
+        - "PM-02"
+        - "PM-05"
+        - "PM-08"
+        - "PM-09"
+        - "PM-10"
+        - "PM-11"
+        - "PM-12"
+        - "PM-13"
+      steps:
+        - "CP-01/screen"
+        - "CP-02/screen"
+        - "CP-03/screen"
+        - "CP-05/at-10000"
+        - "CP-05/above-10000"
+        - "CP-05/not-pep-large"
+        - "CP-06/first"
+        - "CP-07/first"
+        - "CP-10/service-screens"
+        - "PM-01/create"
+        - "PM-02/wire"
+        - "PM-02/ach-rounding"
+        - "PM-05/just-under-balance"
+        - "PM-08/create"
+        - "PM-09/create"
+        - "PM-10/create"
+        - "PM-10/create-2"
+        - "PM-11/create"
+        - "PM-12/create"
+        - "PM-13/create"
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.complianceScreened"]
+      serviceValues:
+        "$events.complianceScreened": ["1"]
+
+  - id: INT-EV-LOAN-CUSTOMER-RESERVATION
+    description: >-
+      The loan service reserves credit on svc-cus-profile-kyc when a loan is disbursed and releases it on full
+      payoff, so a loan step produces one Customer.Customer.CreditReserved.v1 or CreditReleased.v1 in the
+      customer outbox. The monolith moves credit through an in-process mock and publishes no customer event
+      for it. Pinned to exactly one per step; the amounts are compared field by field when both sides emit.
+    owner: "lending squad"
+    decision: "svc-ln-loan-lifecycle mapping (credit reservation through the customer service); ADR-029 section 2.3"
+    approval: {state: proposed}
+    match:
+      operations: ["loan.*"]
+      scenarios: ["LN-06", "LN-07", "LN-10", "LN-11", "LN-12", "LN-14", "LN-15", "LN-18"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$events.creditReserved", "$events.creditReleased"]
+      serviceValues:
+        "$events.creditReserved": ["1"]
+        "$events.creditReleased": ["1"]
+
+  # ===========================================================================================================
+  # Accounts ledger (alignment row AC-01): svc-acc-accounts-ledger (PR #1 head 2db7a04) against the monolith's
+  # AmanahFi accounts context, played by the monolith oracle's accounts adapter (catalog/scenarios/accounts.yaml).
+  # Owner: core banking squad. Decisions: ADR-030 (accounts ledger, ctx acc, service id svc-acc-accounts-ledger)
+  # and the contract summary accounts-ledger.md / docs/CONSUMER_CONTRACT.md of the ledger repo. All proposed.
+  # ===========================================================================================================
+  - id: INT-ACC-VIEW-FIELDS-NOT-CARRIED
+    description: >-
+      The ledger's account view has no balance field (it reports availableBalance and bookedBalance instead, see
+      INT-ACC-VIEW-ADDED), keeps the freeze reason inside the service, and carries no CBDC or stablecoin wallet
+      flags (wallets are deferred). The monolith's Account exposes all of these.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (GET /api/v1/accounts/{accountId} fields) and 'Deferred' (CBDC and stablecoin wallets not carried over); docs/CONSUMER_CONTRACT.md 'Reading an account'"
+    approval: {state: proposed}
+    match:
+      operations: ["account.*"]
+      scenarios: ["AC-01-S01", "AC-01-S02", "AC-01-S03", "AC-01-S04", "AC-01-S05", "AC-01-S06", "AC-01-S07", "AC-01-D01", "AC-01-D02", "AC-01-D03"]
+      kinds: ["MISSING_IN_SERVICE"]
+      paths: ["$.balance", "$.freezeReason", "$.cbdcEnabled", "$.stablecoinEnabled", "$.stablecoinType"]
+
+  - id: INT-ACC-VIEW-ADDED
+    description: >-
+      The ledger's account view adds category (CUSTOMER for every account the scenarios read), openedAt, the two
+      balances and the two posting flags. availableBalance equals bookedBalance until holds exist, and both are
+      pinned step by step to the figure the monolith's balance holds after the same postings, at the currency's
+      scale; debitAllowed and creditAllowed are true only while ACTIVE.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (availableBalance, bookedBalance, debitAllowed, creditAllowed, category, openedAt); docs/CONSUMER_CONTRACT.md 'Reading an account'"
+    approval: {state: proposed}
+    match:
+      operations: ["account.*"]
+      scenarios: ["AC-01-S01", "AC-01-S02", "AC-01-S03", "AC-01-S04", "AC-01-S05", "AC-01-S06", "AC-01-S07", "AC-01-D01", "AC-01-D02", "AC-01-D03"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.category", "$.openedAt", "$.availableBalance", "$.bookedBalance", "$.debitAllowed", "$.creditAllowed"]
+      serviceValues:
+        "$.category": ["\"CUSTOMER\""]
+        "$.openedAt": ["shape:iso-instant"]
+      stepValues:
+        "AC-01-S01/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S01/get": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S01/get-as-service": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S01/get-as-owner": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S02/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S02/get-after-credit": {"$.availableBalance": ["1000.00"], "$.bookedBalance": ["1000.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S02/get-after-debit": {"$.availableBalance": ["749.50"], "$.bookedBalance": ["749.50"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S02/get-emptied": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S03/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S03/get-unchanged": {"$.availableBalance": ["100.00"], "$.bookedBalance": ["100.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S03/get-zero": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S04/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S04/freeze": {"$.availableBalance": ["50.00"], "$.bookedBalance": ["50.00"], "$.debitAllowed": ["false"], "$.creditAllowed": ["false"]}
+        "AC-01-S04/get-frozen": {"$.availableBalance": ["50.00"], "$.bookedBalance": ["50.00"], "$.debitAllowed": ["false"], "$.creditAllowed": ["false"]}
+        "AC-01-S04/unfreeze": {"$.availableBalance": ["50.00"], "$.bookedBalance": ["50.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S04/get-after": {"$.availableBalance": ["75.00"], "$.bookedBalance": ["75.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S05/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S05/get-after-close": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["false"], "$.creditAllowed": ["false"]}
+        "AC-01-S06/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S07/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S07/replay-open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-D01/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-D01/owner-reads": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-D02/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-D02/get": {"$.availableBalance": ["1.00"], "$.bookedBalance": ["1.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-D03/open": {"$.availableBalance": ["0.00"], "$.bookedBalance": ["0.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        # the ledger refused every posting after credit-20 (single-line, zero, negative, three decimals, currency
+        # mismatch, unknown account); the monolith booked the single line (+5.00) and the rounded 10.005 (+10.01)
+        "AC-01-D03/get": {"$.availableBalance": ["20.00"], "$.bookedBalance": ["20.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+
+  - id: INT-ACC-JOURNAL-RESPONSE
+    description: >-
+      A booked journal entry carries an entry id (masked, presence only: the monolith has no journal), bookedAt and
+      replay (false on a first booking; a replay is INT-ACC-JOURNAL-REPLAY-200). The monolith side echoes the
+      reference, currency, narrative and lines it applied through deposit and withdraw.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (POST /api/v1/journal-entries); docs/CONSUMER_CONTRACT.md 'Moving money'"
+    approval: {state: proposed}
+    match:
+      operations: ["journal.post"]
+      scenarios: ["AC-01-S02", "AC-01-S03", "AC-01-S04", "AC-01-S06", "AC-01-D02", "AC-01-D03"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.journalEntryId", "$.bookedAt", "$.replay"]
+      serviceValues:
+        "$.journalEntryId": ["\"<present>\""]
+        "$.bookedAt": ["shape:iso-instant"]
+        "$.replay": ["false"]
+
+  - id: INT-ACC-INSUFFICIENT-FUNDS-422
+    description: >-
+      A debit beyond the balance is 422 INSUFFICIENT_FUNDS on the ledger; the monolith's InsufficientFundsException
+      is unmapped (500). Nothing is booked on either side.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (422 INSUFFICIENT_FUNDS); docs/CONSUMER_CONTRACT.md 'Moving money'"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S03"]
+      steps: ["AC-01-S03/overdraw"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "422"
+      serviceValues: {"$.code": ["\"INSUFFICIENT_FUNDS\""]}
+
+  - id: INT-ACC-NOT-OPERATIONAL-422
+    description: >-
+      A posting on a frozen account is 422 ACCOUNT_NOT_OPERATIONAL on the ledger; the monolith's
+      AccountFrozenException is unmapped (500).
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (422 ACCOUNT_NOT_OPERATIONAL); docs/CONSUMER_CONTRACT.md 'Moving money'"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S04"]
+      steps: ["AC-01-S04/credit-while-frozen", "AC-01-S04/debit-while-frozen"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "422"
+      serviceValues: {"$.code": ["\"ACCOUNT_NOT_OPERATIONAL\""]}
+
+  - id: INT-ACC-INVALID-STATE-409
+    description: >-
+      Unfreezing an account that is not frozen is 409 INVALID_ACCOUNT_STATE on the ledger; the monolith's
+      IllegalStateException is unmapped (500).
+    owner: "core banking squad"
+    decision: "ADR-030; ledger ApiExceptionHandler INVALID_ACCOUNT_STATE (accounts-ledger.yaml error responses)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S04"]
+      steps: ["AC-01-S04/unfreeze-again"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "409"
+      serviceValues: {"$.code": ["\"INVALID_ACCOUNT_STATE\""]}
+
+  - id: INT-ACC-UNIFORM-404
+    description: >-
+      A customer reading another customer's account gets the same 404 ACCOUNT_NOT_FOUND "Account not found" as an
+      unknown id (ADR-025 item 5, path ids), where the monolith's ownership check answers 403. Pinned on the body;
+      AC-01-D01 holds the unknown-id answers to this one with sameAs.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (roles: CUSTOMER own only, fixed 404 otherwise); ADR-025 item 5"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-D01"]
+      steps: ["AC-01-D01/other-reads"]
+      kinds: ["STATUS"]
+      monolithStatus: "403"
+      serviceStatus: "404"
+      serviceValues: {"$.code": ["\"ACCOUNT_NOT_FOUND\""], "$.message": ["\"Account not found\""]}
+
+  - id: INT-ACC-NOT-FOUND-404
+    description: >-
+      An unknown account id, read or named in a journal line, is 404 ACCOUNT_NOT_FOUND on the ledger; the monolith
+      oracle's missing-account error is unmapped (500).
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (unknown id answers 404 ACCOUNT_NOT_FOUND)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-D01", "AC-01-D03"]
+      steps: ["AC-01-D01/unknown-id", "AC-01-D01/other-unknown", "AC-01-D03/unknown-account"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "404"
+      serviceValues: {"$.code": ["\"ACCOUNT_NOT_FOUND\""], "$.message": ["\"Account not found\""]}
+
+  - id: INT-ACC-CLOSE-NOT-IN-MONOLITH
+    description: >-
+      Closing an account is new in the ledger (200, status CLOSED, no postings allowed; idempotent). The monolith's
+      Account has no close transition, so the oracle answers 501 NOT_IN_MONOLITH.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (staff POST /{id}/close); monolith Account.java has no close method"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S05"]
+      steps: ["AC-01-S05/close", "AC-01-S05/close-again"]
+      kinds: ["STATUS"]
+      monolithStatus: "501"
+      serviceStatus: "200"
+      serviceValues: {"$.status": ["\"CLOSED\""], "$.debitAllowed": ["false"], "$.creditAllowed": ["false"]}
+
+  - id: INT-ACC-CLOSED-STATE
+    description: >-
+      After the close the ledger reads the account as CLOSED; the monolith's account, never closed, stays ACTIVE.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (status ACTIVE, FROZEN, CLOSED)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S05"]
+      kinds: ["VALUE"]
+      paths: ["$.status"]
+      stepValues:
+        "AC-01-S05/get-after-close": {"$.status": ["\"CLOSED\""]}
+
+  - id: INT-ACC-CLOSED-REFUSES-POSTINGS-422
+    description: >-
+      A posting on the closed account is 422 ACCOUNT_NOT_OPERATIONAL on the ledger; the monolith's account is still
+      ACTIVE and books it (201).
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (422 ACCOUNT_NOT_OPERATIONAL: frozen or closed)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S05"]
+      steps: ["AC-01-S05/credit-after-close"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "422"
+      serviceValues: {"$.code": ["\"ACCOUNT_NOT_OPERATIONAL\""]}
+
+  - id: INT-ACC-CLOSED-REFUSES-FREEZE-409
+    description: >-
+      Freezing the closed account is 409 INVALID_ACCOUNT_STATE on the ledger; the monolith's account is still
+      ACTIVE and freezes (200).
+    owner: "core banking squad"
+    decision: "ADR-030; ledger ApiExceptionHandler INVALID_ACCOUNT_STATE; monolith Account.freeze refuses only CLOSED"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S05"]
+      steps: ["AC-01-S05/freeze-after-close"]
+      kinds: ["STATUS"]
+      monolithStatus: "200"
+      serviceStatus: "409"
+      serviceValues: {"$.code": ["\"INVALID_ACCOUNT_STATE\""]}
+
+  - id: INT-ACC-JOURNAL-REPLAY-200
+    description: >-
+      Posting the same reference with the same lines again answers 200 with the first booking (replay true) and
+      moves nothing; the monolith has no idempotency and books it again (201).
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (replay 200); docs/CONSUMER_CONTRACT.md 'Moving money'"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S06"]
+      steps: ["AC-01-S06/replay"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "200"
+      serviceValues: {"$.replay": ["true"], "$.reference": ["\"AC-01-S06-credit\""]}
+
+  - id: INT-ACC-JOURNAL-REPLAY-POSITION
+    description: >-
+      After the replay and the refused reuse of the reference, the ledger's balance is the single booking (100.00);
+      the monolith's balance holds every repeated deposit (200.00, then 300.01). Pinned to the ledger's figure.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (replay 200, 409 IDEMPOTENCY_KEY_REUSED)"
+    approval: {state: proposed}
+    match:
+      operations: ["account.get"]
+      scenarios: ["AC-01-S06"]
+      kinds: ["ADDED_IN_SERVICE"]
+      paths: ["$.category", "$.openedAt", "$.availableBalance", "$.bookedBalance", "$.debitAllowed", "$.creditAllowed"]
+      serviceValues:
+        "$.category": ["\"CUSTOMER\""]
+        "$.openedAt": ["shape:iso-instant"]
+      stepValues:
+        "AC-01-S06/get-after-replay": {"$.availableBalance": ["100.00"], "$.bookedBalance": ["100.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+        "AC-01-S06/get-final": {"$.availableBalance": ["100.00"], "$.bookedBalance": ["100.00"], "$.debitAllowed": ["true"], "$.creditAllowed": ["true"]}
+
+  - id: INT-ACC-REFERENCE-REUSED-409
+    description: >-
+      The same journal reference with other lines, and the same opening idempotency key with other content, are 409
+      IDEMPOTENCY_KEY_REUSED on the ledger; the monolith books or opens again (201).
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (409 IDEMPOTENCY_KEY_REUSED); docs/CONSUMER_CONTRACT.md 'Moving money'"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S06", "AC-01-S07"]
+      steps: ["AC-01-S06/replay-other-lines", "AC-01-S07/replay-other-content"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "409"
+      serviceValues: {"$.code": ["\"IDEMPOTENCY_KEY_REUSED\""]}
+
+  - id: INT-ACC-OPEN-REPLAY
+    description: >-
+      Opening again with the same x-idempotency-key and the same content answers the first account (its id); the
+      monolith opens a second account. Only the first account's id is accepted.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (POST /api/v1/accounts with x-idempotency-key)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S07"]
+      kinds: ["VALUE"]
+      paths: ["$.accountId"]
+      stepValues:
+        "AC-01-S07/replay-open": {"$.accountId": ["\"${accountId}\""]}
+
+  - id: INT-ACC-OPEN-IDEMPOTENCY-KEY-400
+    description: >-
+      Opening without x-idempotency-key is 400 INVALID_REQUEST on the ledger; the monolith has no such header.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (POST /api/v1/accounts (x-idempotency-key))"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-S07"]
+      steps: ["AC-01-S07/open-without-key"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+      serviceValues: {"$.code": ["\"INVALID_REQUEST\""]}
+
+  - id: INT-ACC-DOUBLE-ENTRY-422
+    description: >-
+      The ledger is double-entry: an entry whose debits differ from its credits is 422 UNBALANCED_ENTRY. The
+      monolith's deposit needs no counter entry and books the single line (201).
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md contract (422 UNBALANCED_ENTRY); docs/CONSUMER_CONTRACT.md 'Moving money'"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-D03"]
+      steps: ["AC-01-D03/single-line"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "422"
+      serviceValues: {"$.code": ["\"UNBALANCED_ENTRY\""]}
+
+  - id: INT-ACC-POSTING-INPUT-400
+    description: >-
+      A zero amount and an amount with more decimals than the currency has are 400 INVALID_REQUEST on the ledger
+      (refused, not rounded); the monolith books a zero deposit and rounds 10.005 HALF_UP to 10.01 (201).
+    owner: "core banking squad"
+    decision: "ADR-030; ledger PostJournalEntryRequest (amount finer than the minor unit is refused) and Account.requirePostable (positive amounts)"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-D03"]
+      steps: ["AC-01-D03/zero-amount", "AC-01-D03/three-decimals"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+      serviceValues: {"$.code": ["\"INVALID_REQUEST\""]}
+
+  - id: INT-ACC-ERROR-400
+    description: >-
+      Invalid input the monolith's Money and Account refuse with an unmapped IllegalArgumentException (500) is 400
+      INVALID_REQUEST on the ledger: a negative amount, a posting in another currency than the account's, a
+      malformed currency code, a customer account without a holder, an unknown account type.
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.yaml error responses (400 INVALID_REQUEST); ledger ApiExceptionHandler"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-D03", "AC-01-D04"]
+      steps: ["AC-01-D03/negative-amount", "AC-01-D03/currency-mismatch", "AC-01-D04/bad-currency", "AC-01-D04/missing-customer", "AC-01-D04/unknown-type"]
+      kinds: ["STATUS"]
+      monolithStatus: "500"
+      serviceStatus: "400"
+      serviceValues: {"$.code": ["\"INVALID_REQUEST\""]}
+
+  - id: INT-ACC-WALLETS-NOT-CARRIED-OVER
+    description: >-
+      CBDC and stablecoin wallets are not carried over: the ledger's account types are CURRENT, SAVINGS, INVESTMENT,
+      BUSINESS and INTERNAL, so CBDC_WALLET is 400 INVALID_REQUEST; the monolith opens the wallet (201).
+    owner: "core banking squad"
+    decision: "ADR-030; accounts-ledger.md 'Deferred' (CBDC and stablecoin wallets not carried over); docs/CONSUMER_CONTRACT.md accountType"
+    approval: {state: proposed}
+    match:
+      scenarios: ["AC-01-D04"]
+      steps: ["AC-01-D04/wallet-type"]
+      kinds: ["STATUS"]
+      monolithStatus: "201"
+      serviceStatus: "400"
+      serviceValues: {"$.code": ["\"INVALID_REQUEST\""]}

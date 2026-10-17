@@ -1,0 +1,9 @@
+context: loan
+scenarios:
+  - id: LN-M08
+    title: a misspelt sample key
+    migrated:
+      source: monolith-db
+      key: loanId
+      sample: {allUpTo: 200}
+      reads: [{operation: loan.get, actor: banker, projection: migrated/loan-get.sql}]

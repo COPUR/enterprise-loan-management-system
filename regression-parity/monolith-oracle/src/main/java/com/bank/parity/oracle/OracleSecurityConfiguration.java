@@ -32,6 +32,11 @@ import java.util.Set;
  * JwtAuthenticationConverter intended ({@code roles}, falling back to {@code realm_access.roles}) and
  * {@code customer_id} (the platform contract's end-user claim; Keycloak's {@code sub} is a UUID), else
  * {@code sub}, as the principal name that the ownership expressions compare.
+ * <p>{@code /__oracle/**} (the parity event recorder) is {@code permitAll} while {@code oracle.parity-endpoints.enabled}
+ * is true: no token is needed, so the recorded payloads (names, amounts of the lane's synthetic data) are readable
+ * by anyone who reaches the oracle port. That is acceptable for a parity lane and nowhere else; the flag is off by
+ * default. Otherwise the rules are exactly the monolith-shaped ones above and the path is unmapped (401 without a
+ * token, 404 with one).</p>
  */
 @Configuration
 @EnableWebSecurity
@@ -39,13 +44,19 @@ import java.util.Set;
 public class OracleSecurityConfiguration {
 
     @Bean
-    SecurityFilterChain oracleFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain oracleFilterChain(HttpSecurity http,
+                                          @Value("${oracle.parity-endpoints.enabled:false}") boolean parityEndpoints)
+            throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll();
+                    if (parityEndpoints) {
+                        auth.requestMatchers("/__oracle/**").permitAll();
+                    }
+                    auth.anyRequest().authenticated();
+                })
                 .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(authenticationConverter())))
                 .build();
     }

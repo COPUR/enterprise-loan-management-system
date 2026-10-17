@@ -3,7 +3,13 @@ package com.bank.parity.run;
 import com.bank.parity.auth.ActorRegistry;
 import com.bank.parity.classify.DifferenceClassifier;
 import com.bank.parity.classify.Verdict;
+import com.bank.parity.events.EventMapping;
+import com.bank.parity.events.EventSource;
+import com.bank.parity.events.OutboxStores;
+import com.bank.parity.migrated.MigratedScenarioExpander;
 import com.bank.parity.scenario.Scenario;
+import com.bank.parity.scenario.ScenarioCatalog;
+import com.bank.parity.state.ReadBackTable;
 import com.bank.parity.target.RouteTable;
 import com.bank.parity.target.Target;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -24,11 +30,14 @@ public final class ParityRun {
 
     /**
      * The catalog directory: {@code routes/monolith.yaml}, {@code routes/services.yaml}, {@code actors.yaml},
-     * {@code intentional-differences.yaml}, {@code ignore.yaml} and {@code scenarios/*.yaml}.
+     * {@code intentional-differences.yaml}, {@code ignore.yaml} and {@code scenarios/*.yaml}; optionally
+     * {@code events.yaml} (the event mapping, section 2.2), {@code stores.yaml} (outboxes and the monolith tables a
+     * migrated read touches) and {@code state.yaml} (the read-back table, section 3). Each is null when absent.
      */
     public record Catalog(RouteTable monolithRoutes, RouteTable serviceRoutes, ActorRegistry actors,
                           DifferenceClassifier classifier, List<String> ignoredPaths,
-                          List<String> maskedPaths, List<String> unorderedPaths) {
+                          List<String> maskedPaths, List<String> unorderedPaths,
+                          EventMapping events, OutboxStores stores, ReadBackTable readBack) {
 
         @JsonIgnoreProperties(ignoreUnknown = true)
         record IgnoreModel(List<String> ignore, List<String> mask, List<String> unordered) {
@@ -37,6 +46,12 @@ public final class ParityRun {
         public Catalog(RouteTable monolithRoutes, RouteTable serviceRoutes, ActorRegistry actors,
                        DifferenceClassifier classifier, List<String> ignoredPaths, List<String> maskedPaths) {
             this(monolithRoutes, serviceRoutes, actors, classifier, ignoredPaths, maskedPaths, List.of());
+        }
+
+        public Catalog(RouteTable monolithRoutes, RouteTable serviceRoutes, ActorRegistry actors,
+                       DifferenceClassifier classifier, List<String> ignoredPaths, List<String> maskedPaths,
+                       List<String> unorderedPaths) {
+            this(monolithRoutes, serviceRoutes, actors, classifier, ignoredPaths, maskedPaths, unorderedPaths, null, null, null);
         }
 
         public static Catalog load(Path dir) {
@@ -54,31 +69,71 @@ public final class ParityRun {
                     throw new UncheckedIOException(e);
                 }
             }
-            return new Catalog(
-                    RouteTable.load(dir.resolve("routes/monolith.yaml")),
-                    RouteTable.load(dir.resolve("routes/services.yaml")),
-                    ActorRegistry.load(dir.resolve("actors.yaml")),
-                    DifferenceClassifier.load(dir.resolve("intentional-differences.yaml")),
-                    ignored,
-                    masked,
-                    unordered);
+            RouteTable monolith = RouteTable.load(dir.resolve("routes/monolith.yaml"));
+            RouteTable services = RouteTable.load(dir.resolve("routes/services.yaml"));
+            DifferenceClassifier classifier = DifferenceClassifier.load(dir.resolve("intentional-differences.yaml"));
+            Path scenarioDir = dir.resolve("scenarios");
+            EventMapping events = null;
+            if (Files.exists(dir.resolve("events.yaml"))) {
+                events = EventMapping.load(dir.resolve("events.yaml"), ScenarioCatalog.contexts(scenarioDir).keySet());
+            }
+            OutboxStores stores = Files.exists(dir.resolve("stores.yaml")) ? OutboxStores.load(dir.resolve("stores.yaml")) : null;
+            ReadBackTable readBack = null;
+            if (Files.exists(dir.resolve("state.yaml"))) {
+                readBack = ReadBackTable.load(dir.resolve("state.yaml")).withRoutes(monolith, services);
+            }
+            if (Files.isDirectory(scenarioDir)) {
+                // derived rules, projection files and STATUS rules on migrated scenarios: a setup error, found before any run
+                MigratedScenarioExpander.validate(ScenarioCatalog.load(scenarioDir), classifier, dir);
+            }
+            return new Catalog(monolith, services, ActorRegistry.load(dir.resolve("actors.yaml")), classifier,
+                    ignored, masked, unordered, events, stores, readBack);
         }
     }
 
-    private final ScenarioRunner runner;
+    /** A migrated scenario needs the legacy rows: without them it is NOT_RUNNABLE with this note. */
+    static final String NEEDS_MONOLITH_DB = "migrated scenario: the legacy rows need --monolith-db (read through the reviewed projection)";
 
+    private final ScenarioRunner runner;
+    /** The runner for migrated scenarios: the same, with the monolith events taken from the legacy rows (none). */
+    private final ScenarioRunner migratedRunner;
+    private final MigratedScenarioExpander expander;
+
+    /** Applies the catalog's read-back table when it ships one (state.yaml). */
     public ParityRun(Catalog catalog, Map<String, String> runVariables) {
-        this(new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(),
-                catalog.unorderedPaths(), withDefaults(runVariables, java.time.Clock.systemUTC())));
+        this(withCatalog(catalog, new ScenarioRunner(catalog.classifier(), catalog.ignoredPaths(), catalog.maskedPaths(),
+                catalog.unorderedPaths(), withDefaults(runVariables, java.time.Clock.systemUTC()))), null, null);
     }
 
-    private ParityRun(ScenarioRunner runner) {
+    private ParityRun(ScenarioRunner runner, ScenarioRunner migratedRunner, MigratedScenarioExpander expander) {
         this.runner = runner;
+        this.migratedRunner = migratedRunner == null ? runner : migratedRunner;
+        this.expander = expander;
+    }
+
+    private static ScenarioRunner withCatalog(Catalog catalog, ScenarioRunner runner) {
+        return catalog.readBack() == null ? runner : runner.withReadBack(catalog.readBack());
     }
 
     /** For an oracle's self-parity run only: {@code sameAs} holds the services to one answer, not the monolith. */
     public ParityRun selfParity() {
-        return new ParityRun(runner.withoutUniformChecks());
+        return new ParityRun(runner.withoutUniformChecks(), migratedRunner.withoutUniformChecks(), expander);
+    }
+
+    /** The same run comparing domain events per step from both sides' recordings (ADR-029 section 2.3). */
+    public ParityRun withEvents(EventMapping mapping, EventSource monolith, EventSource services, long settleMs) {
+        return new ParityRun(runner.withEvents(mapping, monolith, services, settleMs),
+                migratedRunner.withEvents(mapping, EventSource.empty(MigratedRun.LEGACY_ROWS), services, settleMs), expander);
+    }
+
+    /** The same run reading each side's stored state back after every 2xx money-moving command (section 3). */
+    public ParityRun withReadBack(ReadBackTable table) {
+        return new ParityRun(runner.withReadBack(table), migratedRunner.withReadBack(table), expander);
+    }
+
+    /** The same run playing migrated scenarios against the legacy rows the expander projects (section 1.5). */
+    public ParityRun withMigrated(MigratedScenarioExpander expander) {
+        return new ParityRun(runner, migratedRunner, expander);
     }
 
     /**
@@ -99,7 +154,7 @@ public final class ParityRun {
         for (Scenario scenario : scenarios) {
             ScenarioResult result;
             try {
-                result = runner.run(scenario, monolith, services);
+                result = scenario.isMigrated() ? runMigrated(scenario, services) : runner.run(scenario, monolith, services);
             } catch (RuntimeException e) {
                 // one broken scenario must not lose the report of the others
                 result = new ScenarioResult(scenario.id(), scenario.context(), scenario.title(), scenario.alignmentRow(),
@@ -109,5 +164,23 @@ public final class ParityRun {
             results.add(result);
         }
         return results;
+    }
+
+    private ScenarioResult runMigrated(Scenario scenario, Target services) {
+        if (expander == null) {
+            return new ScenarioResult(scenario.id(), scenario.context(), scenario.title(), scenario.alignmentRow(),
+                    Verdict.NOT_RUNNABLE, List.of(), NEEDS_MONOLITH_DB);
+        }
+        MigratedScenarioExpander.Expanded expanded = expander.expand(scenario);
+        if (expanded.scenario().steps().isEmpty()) {
+            // a projection with no rows (wrong --monolith-db, a snapshot before the load, an empty table) cannot be
+            // "proven" against nothing (review B1): NOT_RUNNABLE, which fails every gate, with the snapshot named
+            return new ScenarioResult(scenario.id(), scenario.context(), scenario.title(), scenario.alignmentRow(),
+                    Verdict.NOT_RUNNABLE, List.of(), "migrated scenario: the projection returned 0 rows at snapshot "
+                    + expanded.info().snapshot() + " (wrong --monolith-db, a snapshot taken before the load, or empty tables);"
+                    + " nothing was compared", new Coverage(Coverage.Facet.notCompared("no step was played"),
+                    Coverage.Facet.notCompared("no step was played"))).withMigrated(expanded.info());
+        }
+        return migratedRunner.run(expanded.scenario(), expanded.monolith(), services).withMigrated(expanded.info());
     }
 }

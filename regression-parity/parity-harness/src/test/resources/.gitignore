@@ -1,0 +1,2 @@
+# Test projections for the migrated-scenario tests, re-included under the repository's *.sql rule.
+!*.sql

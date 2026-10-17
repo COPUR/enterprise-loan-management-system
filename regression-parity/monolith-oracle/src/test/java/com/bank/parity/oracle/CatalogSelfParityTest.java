@@ -39,7 +39,9 @@ class CatalogSelfParityTest {
                 HttpTarget right = new HttpTarget("monolith-copy", catalog.monolithRoutes(),
                         Map.of("monolith", OracleFixture.baseUrl(b)), fixture.issuer);
 
-                List<Scenario> all = ScenarioCatalog.load(OracleFixture.CATALOG.resolve("scenarios"));
+                // migrated scenarios (LN-M01, CU-M01) read legacy rows through --monolith-db, never an oracle
+                List<Scenario> all = ScenarioCatalog.load(OracleFixture.CATALOG.resolve("scenarios")).stream()
+                        .filter(s -> !s.isMigrated()).toList();
                 // a scenario plays wholly against one oracle: one with steps on both would drop out of both
                 // self-parity runs, so it is refused here instead of being skipped silently
                 assertThat(all).filteredOn(s -> monolithSteps(catalog, s) > 0 && monolithSteps(catalog, s) < s.steps().size())

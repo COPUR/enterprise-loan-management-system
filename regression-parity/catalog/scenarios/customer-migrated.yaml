@@ -1,0 +1,22 @@
+# Migrated customers. Alignment row CR-02 (customer data split). As for LP-02, the monolith side is the legacy
+# rows at the backfill snapshot read through migrated/customer-get.sql and migrated/customer-credit.sql
+# (one snapshot for both reads), never the oracle. customer.credit is a services-only route.
+# email, phoneNumber, creditScore and monthlyIncome are legacy-null and must come back null.
+context: customer
+alignmentRow: CR-02
+scenarios:
+  - id: CU-M01
+    title: Migrated customers and their credit position read back exactly
+    tags: [migrated, money, credit]
+    migrated:
+      source: monolith-db
+      key: customerId
+      sample: {all-up-to: 200, size: 20, minMax: true}
+      reads:
+        - {operation: customer.get, actor: banker, projection: migrated/customer-get.sql}
+        - {operation: customer.credit, actor: banker, projection: migrated/customer-credit.sql}
+      derived:
+        "$.currency": INT-CR02-STEP3A
+        "$.usedCredit": INT-CR02-STEP3A
+        "$.availableCredit": INT-CR02-STEP3A
+        "$.status": INT-CR02-KYC-MIGRATED

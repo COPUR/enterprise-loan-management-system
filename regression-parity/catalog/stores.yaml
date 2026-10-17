@@ -1,0 +1,17 @@
+# Where a parity run reads beside HTTP (design section 2.2). Every URL comes from the command line
+# (--service-db ID=JDBC_URL, --monolith-db JDBC_URL); passwords only from PARITY_DB_PASSWORD_<ID> env vars.
+# The harness refuses a role that can INSERT into any table listed here: a parity run is read-only.
+monolith:
+  # tables the migrated projections (migrated/*.sql) read from the backfill snapshot
+  readTables: [customers, loans, loan_installments, payments, payment_installments]
+outboxes:
+  # transactional outbox per service: the watermark is max(created_seq), a window every row above it.
+  # fanOut: the services this one writes through over HTTP, so a step on it can leave rows in their outboxes too;
+  # a run that calls the service must read those outboxes as well (--service-db for each), else its events are
+  # "not compared". Loan reserves and releases credit on the customer service (CustomerProfileHttpAdapter);
+  # payment asks risk and compliance before settling (RiskDecisioningHttpAdapter, ComplianceEvidenceHttpAdapter).
+  svc-ln-loan-lifecycle:         {outbox: sc_ln_loan_lifecycle.outbox_event,         seq: created_seq, fanOut: [svc-cus-profile-kyc]}
+  svc-cus-profile-kyc:           {outbox: sc_cus_profile_kyc.outbox_event,           seq: created_seq}
+  svc-pay-initiation-settlement: {outbox: sc_pay_initiation_settlement.outbox_event, seq: created_seq, fanOut: [svc-rsk-decisioning, svc-cmp-evidence]}
+  svc-rsk-decisioning:           {outbox: sc_rsk_decisioning.outbox_event,           seq: created_seq}
+  svc-cmp-evidence:              {outbox: sc_cmp_evidence.outbox_event,              seq: created_seq}

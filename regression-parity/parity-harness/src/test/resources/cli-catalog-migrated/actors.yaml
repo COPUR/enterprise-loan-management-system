@@ -1,0 +1,4 @@
+actors:
+  banker:
+    roles: [banker]
+    clientId: banker-client

@@ -36,6 +36,27 @@ dependencies {
 
     testImplementation project(':regression-parity:parity-harness')
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    // AmanahFi accounts (row AC-01, com.bank.parity.oracle.accounts): the monolith's Account aggregate and Money are
+    // compiled here from their own sources, unchanged, because amanahfi-platform's modules do not resolve (Boot
+    // starters without versions). Lombok and the JPA annotations are what those sources need to compile.
+    compileOnly 'jakarta.persistence:jakarta.persistence-api'
+    annotationProcessor libs.lombok
+}
+
+// Exactly the AmanahFi sources the adapter needs: Account, the types Account references, and Money. Listed file
+// by file (include patterns apply to every source directory, hence the oracle's own package first) so that a
+// file added beside them later does not compile into the oracle unnoticed and a later dependency on the
+// amanahfi modules cannot duplicate classes. AccountsOracleTest pins the compiled set.
+sourceSets.main.java {
+    srcDirs rootProject.file('amanahfi-platform/accounts-context/src/main/java'),
+            rootProject.file('amanahfi-platform/shared-kernel/src/main/java')
+    include 'com/bank/parity/oracle/**'
+    include 'com/amanahfi/shared/domain/money/Money.java'
+    ['Account', 'AccountCreatedEvent', 'AccountFrozenEvent', 'AccountFrozenException', 'AccountMarkedIslamicCompliantEvent',
+     'AccountStatus', 'AccountType', 'AccountUnfrozenEvent', 'CbdcWalletCreatedEvent', 'InsufficientFundsException',
+     'MoneyDepositedEvent', 'MoneyTransferredEvent', 'MoneyWithdrawnEvent', 'StablecoinWalletCreatedEvent',
+     'Transaction', 'TransactionType'].each { include "com/amanahfi/accounts/domain/account/${it}.java" }
 }
 
 application {

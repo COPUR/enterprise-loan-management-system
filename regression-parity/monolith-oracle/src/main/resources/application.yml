@@ -15,6 +15,11 @@ spring:
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration
 oracle:
+  parity-endpoints:
+    # ORACLE_PARITY_ENDPOINTS=true turns on the event recorder and /__oracle/events (permitAll); off by default,
+    # so the image does not expose them unless the parity lane asks. Off: /__oracle/** stays unmapped (404 behind
+    # the same authentication as every other path).
+    enabled: ${ORACLE_PARITY_ENDPOINTS:false}
   oidc:
     issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8180/realms/fintechbankx}
     jwk-set-uri: ${OIDC_JWK_SET_URI:${oracle.oidc.issuer-uri}/protocol/openid-connect/certs}

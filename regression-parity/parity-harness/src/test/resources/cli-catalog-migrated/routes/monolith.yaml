@@ -1,0 +1,6 @@
+target: monolith
+operations:
+  loan.get:
+    service: monolith
+    method: GET
+    path: /loans/${loanId}

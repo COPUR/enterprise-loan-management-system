@@ -1,0 +1,7 @@
+context: demo
+scenarios:
+  - id: UK-02
+    title: a misspelt scenario key
+    tag: [happy-path]
+    steps:
+      - {id: s1, operation: demo.get, actor: banker}

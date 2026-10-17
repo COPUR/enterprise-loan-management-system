@@ -1,0 +1,206 @@
+# Domain events compared beside the HTTP rows (ADR-029 section 2.3; parity design section 2.3).
+# Per step the harness reads the oracle recorder (GET /__oracle/events) and every service outbox named in
+# stores.yaml, maps both windows to the neutral events below and compares them per name: a count difference
+# at $events.<name> (ADDED_IN_SERVICE when the monolith emits none; a rule accepting it must pin the count),
+# then field by field at $events.<name>[i].<field>. A recorded type missing here is reported at
+# $events.unmapped.<type>, never skipped.
+#
+# monolith.basis (the recorder's view of what the monolith does, design section 2.1):
+#   registered  loan and payment aggregates add the event but the monolith never publishes it
+#   published   customer events go through DomainEventPublisher after save
+#   none        the monolith has no event class for it (risk, compliance)
+# service.type is the public eventType in the outbox envelope; monolith.type the domain event's simple class name.
+# as: decimal compares the BigDecimal plain string with its scale (the monolith's 10000.00 number equals the
+# service's "10000.00" string; "10000.0000" does not).
+compareIn: [loan, customer, payment, risk, compliance]
+events:
+  # --- loan (svc-ln-loan-lifecycle), registered on the monolith ---
+  loanCreated:
+    monolith: {type: LoanCreatedEvent, basis: registered}
+    service:  {type: Lending.Loan.Created.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId:      {monolith: $.customerId.value,         service: $.data.customerId}
+      principalAmount: {monolith: $.principalAmount.amount,   service: $.data.principalAmount.amount, as: decimal}
+      currency:        {monolith: $.principalAmount.currency, service: $.data.principalAmount.currency}
+  loanApproved:
+    monolith: {type: LoanApprovedEvent, basis: registered}
+    service:  {type: Lending.Loan.Approved.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId:      {monolith: $.customerId.value,         service: $.data.customerId}
+      principalAmount: {monolith: $.principalAmount.amount,   service: $.data.principalAmount.amount, as: decimal}
+      currency:        {monolith: $.principalAmount.currency, service: $.data.principalAmount.currency}
+  loanRejected:
+    monolith: {type: LoanRejectedEvent, basis: registered}
+    service:  {type: Lending.Loan.Rejected.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+      reason:     {monolith: $.reason,           service: $.data.reason}
+  loanDisbursed:
+    monolith: {type: LoanDisbursedEvent, basis: registered}
+    service:  {type: Lending.Loan.Disbursed.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId:       {monolith: $.customerId.value,         service: $.data.customerId}
+      principalAmount:  {monolith: $.principalAmount.amount,   service: $.data.principalAmount.amount, as: decimal}
+      currency:         {monolith: $.principalAmount.currency, service: $.data.principalAmount.currency}
+      disbursementDate: {monolith: $.disbursementDate,         service: $.data.disbursementDate}
+  loanCancelled:
+    monolith: {type: LoanCancelledEvent, basis: registered}
+    service:  {type: Lending.Loan.Cancelled.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+      reason:     {monolith: $.reason,           service: $.data.reason}
+  # paymentId is service-only (the monolith event has none): not mapped, so it is never a difference
+  loanPaymentMade:
+    monolith: {type: LoanPaymentMadeEvent, basis: registered}
+    service:  {type: Lending.Loan.PaymentMade.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId:      {monolith: $.customerId.value,         service: $.data.customerId}
+      paymentAmount:   {monolith: $.paymentAmount.amount,     service: $.data.paymentAmount.amount, as: decimal}
+      currency:        {monolith: $.paymentAmount.currency,   service: $.data.paymentAmount.currency}
+      previousBalance: {monolith: $.previousBalance.amount,   service: $.data.previousBalance.amount, as: decimal}
+      newBalance:      {monolith: $.newBalance.amount,        service: $.data.newBalance.amount, as: decimal}
+  loanFullyPaid:
+    monolith: {type: LoanFullyPaidEvent, basis: registered}
+    service:  {type: Lending.Loan.FullyPaid.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+
+  # --- customer (svc-cus-profile-kyc), published on the monolith ---
+  customerCreated:
+    monolith: {type: CustomerCreatedEvent, basis: published}
+    service:  {type: Customer.Customer.Created.v1}
+    key:      {monolith: $.customerId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+  customerContactUpdated:
+    monolith: {type: CustomerContactUpdatedEvent, basis: published}
+    service:  {type: Customer.Customer.ContactUpdated.v1}
+    key:      {monolith: $.customerId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+  creditLimitUpdated:
+    monolith: {type: CustomerCreditLimitUpdatedEvent, basis: published}
+    service:  {type: Customer.Customer.CreditLimitUpdated.v1}
+    key:      {monolith: $.customerId.value, service: $.aggregateId}
+    fields:
+      oldCreditLimit: {monolith: $.oldCreditLimit.amount,   service: $.data.oldCreditLimit.amount, as: decimal}
+      newCreditLimit: {monolith: $.newCreditLimit.amount,   service: $.data.newCreditLimit.amount, as: decimal}
+      currency:       {monolith: $.newCreditLimit.currency, service: $.data.newCreditLimit.currency}
+  # reference is service-only (the idempotent reservation key): not mapped
+  creditReserved:
+    monolith: {type: CustomerCreditReservedEvent, basis: published}
+    service:  {type: Customer.Customer.CreditReserved.v1}
+    key:      {monolith: $.customerId.value, service: $.aggregateId}
+    fields:
+      reservedAmount: {monolith: $.reservedAmount.amount,   service: $.data.reservedAmount.amount, as: decimal}
+      currency:       {monolith: $.reservedAmount.currency, service: $.data.reservedAmount.currency}
+  creditReleased:
+    monolith: {type: CustomerCreditReleasedEvent, basis: published}
+    service:  {type: Customer.Customer.CreditReleased.v1}
+    key:      {monolith: $.customerId.value, service: $.aggregateId}
+    fields:
+      releasedAmount: {monolith: $.releasedAmount.amount,   service: $.data.releasedAmount.amount, as: decimal}
+      currency:       {monolith: $.releasedAmount.currency, service: $.data.releasedAmount.currency}
+  creditScoreUpdated:
+    monolith: {type: CustomerCreditScoreUpdatedEvent, basis: published}
+    service:  {type: Customer.Customer.CreditScoreUpdated.v1}
+    key:      {monolith: $.customerId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+  # the monolith has no KYC event class: a KycStatusChanged in an outbox is ADDED_IN_SERVICE until a rule pins it
+  kycStatusChanged:
+    monolith: none
+    service:  {type: Customer.Customer.KycStatusChanged.v1}
+    key:      {service: $.aggregateId}
+
+  # --- payment (svc-pay-initiation-settlement), registered on the monolith ---
+  paymentCreated:
+    monolith: {type: PaymentCreatedEvent, basis: registered}
+    service:  {type: Payments.Payment.Created.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId:  {monolith: $.customerId.value, service: $.data.customerId}
+      amount:      {monolith: $.amount.amount,    service: $.data.amount.amount, as: decimal}
+      currency:    {monolith: $.amount.currency,  service: $.data.amount.currency}
+      paymentType: {monolith: $.paymentType,      service: $.data.paymentType}
+  paymentProcessingStarted:
+    monolith: {type: PaymentProcessingEvent, basis: registered}
+    service:  {type: Payments.Payment.ProcessingStarted.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+  paymentCompleted:
+    monolith: {type: PaymentCompletedEvent, basis: registered}
+    service:  {type: Payments.Payment.Completed.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId: {monolith: $.customerId.value, service: $.data.customerId}
+      amount:     {monolith: $.amount.amount,    service: $.data.amount.amount, as: decimal}
+      currency:   {monolith: $.amount.currency,  service: $.data.amount.currency}
+  paymentFailed:
+    monolith: {type: PaymentFailedEvent, basis: registered}
+    service:  {type: Payments.Payment.Failed.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId:    {monolith: $.customerId.value, service: $.data.customerId}
+      failureReason: {monolith: $.failureReason,    service: $.data.failureReason}
+  paymentCancelled:
+    monolith: {type: PaymentCancelledEvent, basis: registered}
+    service:  {type: Payments.Payment.Cancelled.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId:         {monolith: $.customerId.value,   service: $.data.customerId}
+      cancellationReason: {monolith: $.cancellationReason, service: $.data.cancellationReason}
+  paymentRefunded:
+    monolith: {type: PaymentRefundedEvent, basis: registered}
+    service:  {type: Payments.Payment.Refunded.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId:   {monolith: $.customerId.value,     service: $.data.customerId}
+      refundAmount: {monolith: $.refundAmount.amount,   service: $.data.refundAmount.amount, as: decimal}
+      currency:     {monolith: $.refundAmount.currency, service: $.data.refundAmount.currency}
+  loanPaymentCreated:
+    monolith: {type: LoanPaymentCreatedEvent, basis: registered}
+    service:  {type: Payments.Payment.LoanPaymentCreated.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId:      {monolith: $.customerId.value,        service: $.data.customerId}
+      loanId:          {monolith: $.loanId.value,            service: $.data.loanId}
+      scheduledAmount: {monolith: $.scheduledAmount.amount,   service: $.data.scheduledAmount.amount, as: decimal}
+      currency:        {monolith: $.scheduledAmount.currency, service: $.data.scheduledAmount.currency}
+  # completedAt and transactionReference are service-only: not mapped
+  loanPaymentCompleted:
+    monolith: {type: LoanPaymentCompletedEvent, basis: registered}
+    service:  {type: Payments.Payment.LoanPaymentCompleted.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId:   {monolith: $.customerId.value,     service: $.data.customerId}
+      loanId:       {monolith: $.loanId.value,         service: $.data.loanId}
+      actualAmount: {monolith: $.actualAmount.amount,   service: $.data.actualAmount.amount, as: decimal}
+      currency:     {monolith: $.actualAmount.currency, service: $.data.actualAmount.currency}
+  loanPaymentFailed:
+    monolith: {type: LoanPaymentFailedEvent, basis: registered}
+    service:  {type: Payments.Payment.LoanPaymentFailed.v1}
+    key:      {monolith: $.paymentId.value, service: $.aggregateId}
+    fields:
+      customerId:    {monolith: $.customerId.value, service: $.data.customerId}
+      loanId:        {monolith: $.loanId.value,     service: $.data.loanId}
+      failureReason: {monolith: $.failureReason,    service: $.data.failureReason}
+
+  # --- risk and compliance: the monolith emits nothing; the rows report "events: compared (monolith emits none)"
+  # and pass only through INT-EV-RISK-ASSESSED / INT-EV-CMP-SCREENED, which pin the count to 1 ---
+  riskAssessed:
+    monolith: none
+    service:  {type: Risk.RiskAssessment.Assessed.v1}
+    key:      {service: $.aggregateId}
+  complianceScreened:
+    monolith: none
+    service:  {type: Compliance.ComplianceScreening.Screened.v1}
+    key:      {service: $.aggregateId}

@@ -1,0 +1,36 @@
+# Stored state as the API shows it (design section 3). After a money-moving command answered 2xx on both sides,
+# the harness plays `read` on EACH side and compares it with that side's own command response on the paths both
+# bodies share (after normalisation and the global ignores). A mismatch is STATE_NOT_PERSISTED at $state.<path>,
+# a REGRESSION on the services side and ORACLE_MISMATCH on the monolith side; no registry rule can accept it.
+# `key` reads the read's path variable from the command response (each side's own id); without it the read uses
+# the scenario's captured variables (${loanId}, ${customerId}, ${paymentId}).
+# Which operations move state is decided by the HTTP method in routes/*.yaml (POST, PUT, PATCH, DELETE) unless a
+# route marks `effect`. A write without an entry here makes the row's stored state "not compared (no read-back for
+# <operation>)", never "not applicable": today journal.post (no GET for a journal entry) and the open-finance
+# commands (played by a TPP actor whose identity a fixed read-back actor cannot express); ShippedCatalogTest lists them.
+readBack:
+  loan.create:                {read: loan.get,       actor: banker, key: {loanId: $.loanId}}
+  loan.approve:               {read: loan.get,       actor: banker}
+  loan.reject:                {read: loan.get,       actor: banker}
+  loan.disburse:              {read: loan.get,       actor: banker}
+  loan.pay:                   {read: loan.get,       actor: banker}
+  loan.cancel:                {read: loan.get,       actor: banker}
+  customer.create:            {read: customer.get,   actor: banker, key: {customerId: $.customerId}}
+  customer.updateCreditLimit: {read: customer.get,   actor: banker}
+  customer.reserveCredit:     {read: customer.get,   actor: banker}
+  customer.releaseCredit:     {read: customer.get,   actor: banker}
+  payment.create:             {read: payment.get,    actor: banker, key: {paymentId: $.paymentId}}
+  payment.confirm:            {read: payment.get,    actor: banker}
+  payment.fail:               {read: payment.get,    actor: banker}
+  payment.cancel:             {read: payment.get,    actor: banker}
+  payment.refund:             {read: payment.get,    actor: banker}
+  risk.assess:                {read: risk.get,       actor: svc_payment, key: {transactionId: $.transactionId}}
+  compliance.screen:          {read: compliance.get, actor: svc_payment, key: {transactionId: $.transactionId}}
+  # accounts ledger (AC-01): the account as the banker reads it; account.close answers 501 on the monolith, so its
+  # read-back is only played where both sides accept the close. account.open has no read-back: the clearing
+  # counterparty the scenarios open (accountType INTERNAL) is not a monolith account and the oracle's account.get
+  # answers 500 for it, and a read-back cannot be conditional on the response; AC-01's stored state therefore stays
+  # "not compared (no read-back for account.open, journal.post)" until the table can say which opens are readable
+  account.freeze:             {read: account.get,    actor: banker}
+  account.unfreeze:           {read: account.get,    actor: banker}
+  account.close:              {read: account.get,    actor: banker}

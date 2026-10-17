@@ -1,0 +1,11 @@
+{
+  "loanId": {
+    "value": "LOAN-00000001"
+  },
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "principalAmount": {"amount": 10000.00, "currency": "USD"},
+  "disbursementDate": "2026-10-17",
+  "version": 1
+}

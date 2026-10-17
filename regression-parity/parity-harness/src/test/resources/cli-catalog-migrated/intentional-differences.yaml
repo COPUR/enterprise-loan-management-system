@@ -1,0 +1,6 @@
+differences:
+  - id: INT-LP02-STATUS
+    description: the service derives a status the legacy rows never stored
+    owner: lending squad
+    decision: "alignment row LP-02"
+    approval: {state: proposed}

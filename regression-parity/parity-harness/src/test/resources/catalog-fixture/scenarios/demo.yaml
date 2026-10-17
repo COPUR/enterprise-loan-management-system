@@ -12,6 +12,7 @@ scenarios:
           amount: 10.50
         capture:
           thingId: $.id
+        expectEvents: [thingCreated]
       - operation: demo.get
         actor: banker
         pathParams:

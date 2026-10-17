@@ -1,0 +1,10 @@
+differences:
+  - id: INT-EV-RISK-ASSESSED
+    description: an ADDED event rule without a pinned count would accept any number of events
+    owner: risk squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [RK-01]
+      kinds: [ADDED_IN_SERVICE]
+      paths: ["$events.riskAssessed"]

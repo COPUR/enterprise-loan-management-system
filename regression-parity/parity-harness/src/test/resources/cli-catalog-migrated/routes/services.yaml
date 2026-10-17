@@ -1,0 +1,6 @@
+target: services
+operations:
+  loan.get:
+    service: svc-loan
+    method: GET
+    path: /api/v1/loans/${loanId}

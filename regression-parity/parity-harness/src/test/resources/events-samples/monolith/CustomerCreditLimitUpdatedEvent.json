@@ -1,0 +1,8 @@
+{
+  "customerId": {
+    "value": "CUST-00000001"
+  },
+  "oldCreditLimit": {"amount": 5000.00, "currency": "AED"},
+  "newCreditLimit": {"amount": 10000.00, "currency": "AED"},
+  "version": 1
+}

@@ -1,0 +1,7 @@
+# expectEvent (singular) is a typo of expectEvents: the loader must refuse it, not ignore it
+context: demo
+scenarios:
+  - id: UK-01
+    title: a misspelt step key
+    steps:
+      - {id: s1, operation: demo.get, actor: banker, expectEvent: [thingCreated]}

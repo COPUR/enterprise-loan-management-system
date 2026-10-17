@@ -16,6 +16,7 @@ dependencies {
     implementation libs.jackson.databind
     implementation "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:${libs.versions.jackson.get()}"
     implementation libs.nimbus.jose.jwt
+    implementation libs.postgresql.driver
 
     testImplementation libs.junit.jupiter
     testImplementation libs.assertj.core
@@ -23,6 +24,8 @@ dependencies {
 
 // ShippedCatalogTest and CompareMonolithScriptTest read the catalog and the scripts: a change to either must re-run the tests, not reuse a cached result.
 tasks.named('test') {
+    // *DbTest classes need a database: they run under parityDbTest, never under test.
+    exclude '**/*DbTest*'
     inputs.dir(rootProject.file('regression-parity/catalog'))
             .withPathSensitivity(PathSensitivity.RELATIVE)
             .withPropertyName('parityCatalog')
@@ -44,4 +47,17 @@ tasks.register('parityRun', JavaExec) {
     workingDir = rootProject.projectDir
     def raw = (project.findProperty('parityArgs') ?: '').toString().trim()
     args = raw ? raw.split(/\s+/).toList() : []
+}
+
+// JDBC adapters against a real PostgreSQL: ./gradlew :regression-parity:parity-harness:parityDbTest
+// with PARITY_TEST_PG_URL set (a superuser URL; the tests create and drop only databases and roles
+// prefixed parity_test_). Fails, never skips, when the database is unreachable. Not part of check.
+tasks.register('parityDbTest', Test) {
+    group = 'verification'
+    description = 'Run the parity JDBC adapter tests against PARITY_TEST_PG_URL'
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    include '**/*DbTest*'
+    outputs.upToDateWhen { false }
 }

@@ -1,0 +1,22 @@
+# Test fixture: a subset of the shipped mapping
+compareIn: [loan, customer, risk]
+events:
+  loanDisbursed:
+    monolith: {type: LoanDisbursedEvent, basis: registered}
+    service:  {type: Lending.Loan.Disbursed.v1}
+    key:      {monolith: $.loanId.value, service: $.aggregateId}
+    fields:
+      customerId:       {monolith: $.customerId.value,         service: $.data.customerId}
+      principalAmount:  {monolith: $.principalAmount.amount,   service: $.data.principalAmount.amount, as: decimal}
+      currency:         {monolith: $.principalAmount.currency, service: $.data.principalAmount.currency}
+      disbursementDate: {monolith: $.disbursementDate,         service: $.data.disbursementDate}
+  creditReserved:
+    monolith: {type: CustomerCreditReservedEvent, basis: published}
+    service:  {type: Customer.Customer.CreditReserved.v1}
+    key:      {monolith: $.customerId.value, service: $.aggregateId}
+    fields:
+      reservedAmount: {monolith: $.reservedAmount.amount, service: $.data.reservedAmount.amount, as: decimal}
+  riskAssessed:
+    monolith: none
+    service:  {type: Risk.RiskAssessment.Assessed.v1}
+    key:      {service: $.aggregateId}
