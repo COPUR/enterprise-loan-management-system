@@ -16,7 +16,7 @@ env:
 jobs:
   publish:
     name: Publish Release Assets
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - name: Checkout

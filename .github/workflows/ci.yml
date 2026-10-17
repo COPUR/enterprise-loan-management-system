@@ -28,7 +28,7 @@ env:
 jobs:
   repository-governance:
     name: Repository Governance
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -61,7 +61,7 @@ jobs:
 
   anonymity-security-baseline:
     name: Anonymity and Secret Hygiene Baseline
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     needs: repository-governance
     steps:
@@ -76,7 +76,7 @@ jobs:
 
   cell-a-policy-baseline:
     name: Cell A Zero-Trust Policy Baseline
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     needs: repository-governance
     steps:
@@ -88,7 +88,7 @@ jobs:
 
   st039-drill-pack:
     name: ST-039 Drill Artifact Pack
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     needs: repository-governance
     steps:
@@ -100,7 +100,7 @@ jobs:
 
   validation-node-tests:
     name: Validation Node Tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     needs: repository-governance
     steps:
@@ -122,7 +122,7 @@ jobs:
 
   openapi-semver-compat:
     name: OpenAPI SemVer Compatibility
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     needs: repository-governance
     steps:
@@ -158,7 +158,7 @@ jobs:
 
   api-catalog-governance:
     name: API Catalog and Route Governance
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     needs: repository-governance
     steps:
@@ -210,7 +210,7 @@ jobs:
 
   coverage-gates:
     name: Coverage Gates (${{ matrix.group }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     needs: repository-governance
     strategy:
@@ -291,7 +291,7 @@ jobs:
 
   supply-chain-baseline:
     name: Supply Chain Baseline (SBOM + Signing + Provenance)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     needs: repository-governance
     steps:
@@ -345,7 +345,7 @@ jobs:
 
   openapi-runtime-contract:
     name: OpenAPI Runtime Contract Drift
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     needs: repository-governance
     steps:
@@ -376,7 +376,7 @@ jobs:
 
   schema-contract-data-model:
     name: Schema Contract Data Model
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     needs: repository-governance
     steps:
@@ -401,7 +401,7 @@ jobs:
 
   openapi-runtime-contract-services:
     name: OpenAPI Runtime Contract Drift (Service Modules)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     needs: repository-governance
     steps:
@@ -432,7 +432,7 @@ jobs:
 
   build-and-test:
     name: Build and Test
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     needs:
       - repository-governance
@@ -497,7 +497,7 @@ jobs:
 
   architecture-scorecard:
     name: Architecture Scorecard
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     needs: build-and-test
     steps:
@@ -530,7 +530,7 @@ jobs:
   dependency-review:
     name: Dependency Review
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       pull-requests: write
