@@ -1,0 +1,31 @@
+differences:
+  - id: INT-SCALE-TOO-BIG
+    description: no currency has more than four minor-unit digits
+    owner: lending and payments squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-08-S04]
+      kinds: [VALUE]
+      paths: ["$.Data.InstructedAmount.Amount"]
+      amountAtScale: 5
+  - id: INT-SCALE-NEGATIVE
+    description: a negative scale is not a minor unit
+    owner: lending and payments squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-08-S04]
+      kinds: [VALUE]
+      paths: ["$.Data.InstructedAmount.Amount"]
+      amountAtScale: -1
+  - id: INT-SCALE-KINDS
+    description: an amount-at-scale pin says nothing about a TYPE or ADDED difference
+    owner: lending and payments squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-08-S04]
+      kinds: [VALUE, TYPE]
+      paths: ["$.Data.InstructedAmount.Amount"]
+      amountAtScale: 2

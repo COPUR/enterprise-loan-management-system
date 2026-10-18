@@ -66,7 +66,13 @@ mappings are listed step by step (`INT-ERROR-400`, `-404`, `-409`, `-422`), and 
 fixed the rule pins it (`serviceValues`, or `stepValues` per step; instead of an exact value a rule may
 name a shape, `shape:currency`, `shape:iso-date`, `shape:iso-instant` or `shape:uuid`; free `re:` patterns are refused; on a rule that accepts a status change the pins also hold on the service's body, `$` or `$.field`, so `200 -> 422` can be accepted only with the ruled error code), and the loader refuses VALUE, TYPE and ADDED_IN_SERVICE rules
 unless every listed path is pinned, so for example RK-12 must answer REVIEW / UNSUPPORTED_CURRENCY and the
-loan schedule total of each step must be that loan's amortised amount. An `approved` rule needs `approvedBy`
+loan schedule total of each step must be that loan's amortised amount. A `serviceValues` pin reads the service's
+side only; where the accepted change is an amount re-answered at the currency's minor unit the rule carries
+`amountAtScale: <0..4>` instead (or as well), which holds both sides: the difference passes only when the
+monolith's and the service's values are plain decimals (JSON strings or numbers), numerically equal, and the
+service's has exactly that many decimal places (`"25" -> "25.00"` at 2; `"26" -> "25.00"`, `"250" -> "25.00"`,
+`"25" -> "25.01"` and `"25" -> "25.0"` stay regressions). The loader allows `amountAtScale` on rules whose
+`kinds` are `VALUE` only. An `approved` rule needs `approvedBy`
 and `approvedOn` (a real date, YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting
 on the user) or `approved`; only approved rules count for cut-over: a `--cutover` run fails on any other.
 A rule that accepts an interim difference (waiting on a service fix or a pending decision) carries `expires`

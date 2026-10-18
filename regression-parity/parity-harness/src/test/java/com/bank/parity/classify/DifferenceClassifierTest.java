@@ -267,6 +267,76 @@ class DifferenceClassifierTest {
     }
 
     @Test
+    void anAmountAtScalePinHoldsBothSidesEqualAndTheServiceAtThatScale() {
+        // round-13 DevSecOps finding: a serviceValues pin never reads the monolith side, so "26" or "250" against
+        // "25.00" would pass it; amountAtScale compares the figures and checks the service's decimal places
+        IntentionalDifference rule = new IntentionalDifference("INT-SCALE", "collection answered at AED scale", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LP-08-S04"), List.of(),
+                        Set.of(DifferenceKind.VALUE), List.of("$.Data.InstructedAmount.Amount"), null, null,
+                        Map.of(), Map.of(), 2));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        DifferenceContext collect = new DifferenceContext("LP-08-S04", Set.of(), "vrp.payment.create", "collect");
+        String amount = "$.Data.InstructedAmount.Amount";
+
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", "\"25.00\"")).ruleId())
+                .isEqualTo("INT-SCALE");
+        // JSON numbers and a longer monolith scale are the same figure
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "25", "25.00")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25.000\"", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        // a different monolith figure
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"26\"", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"250\"", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        // a different service figure
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", "\"25.01\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", "\"250\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        // the wrong scale on the service side, either way
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", "\"25.0\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", "\"25.000\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        // not a decimal on either side, or no monolith value at all
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"twenty-five\"", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", "\"2.5E1\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, null, "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        // another kind of difference at the path is never held by the pin, even on an unvalidated in-code rule
+        DifferenceClassifier typed = new DifferenceClassifier(List.of(new IntentionalDifference("INT-SCALE-TYPE", "x",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LP-08-S04"), List.of(),
+                        Set.of(DifferenceKind.VALUE, DifferenceKind.TYPE), List.of(amount), null, null, Map.of(), Map.of(), 2))));
+        assertThat(typed.classify(collect, new Difference(amount, DifferenceKind.TYPE, "25", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(typed.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+    }
+
+    @Test
+    void anAmountAtScalePinLoadsWithoutAServiceValuesPinAndIsBoundedToValueRulesAndMinorUnits() {
+        DifferenceClassifier c = DifferenceClassifier.load(Path.of("src/test/resources/amount-at-scale.yaml"));
+        assertThat(c.rule("INT-SCALE").match().amountAtScale()).isEqualTo(2);
+        assertThat(c.classify(new DifferenceContext("LP-08-S04", Set.of(), "vrp.payment.create", "collect"),
+                new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(new DifferenceContext("LP-08-S04", Set.of(), "vrp.payment.create", "collect"),
+                new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"26\"", "\"25.00\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/amount-at-scale.yaml")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INT-SCALE-TOO-BIG: amountAtScale must be 0..4")
+                .hasMessageContaining("INT-SCALE-NEGATIVE: amountAtScale must be 0..4")
+                .hasMessageContaining("INT-SCALE-KINDS: amountAtScale holds a VALUE difference only; kinds must be [VALUE]");
+    }
+
+    @Test
     void aStatusRuleWithPinnedValuesAlsoChecksTheServiceBody() {
         // CU-09: 200 -> 422 is accepted only when the service names the refusal it was ruled to give
         IntentionalDifference rule = new IntentionalDifference("INT-RELEASE", "release refused", "o", "d",

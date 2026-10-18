@@ -37,6 +37,10 @@ public final class DifferenceClassifier {
     private static final Set<DifferenceKind> VALUE_KINDS =
             Set.of(DifferenceKind.VALUE, DifferenceKind.TYPE, DifferenceKind.ADDED_IN_SERVICE);
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    /** The largest minor unit an amountAtScale pin may name (ISO 4217 stops at 4, e.g. CLF). */
+    private static final int MAX_AMOUNT_SCALE = 4;
+    /** A plain decimal as an amount is written: digits with an optional fraction, no exponent, no sign noise. */
+    private static final Pattern PLAIN_DECIMAL = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
     private static final String FREE_PATTERN_PREFIX = "re:";
     private static final String SHAPE_PREFIX = "shape:";
     /**
@@ -142,7 +146,18 @@ public final class DifferenceClassifier {
         if (m.kinds().stream().anyMatch(k -> k != DifferenceKind.STATUS) && m.paths().isEmpty()) {
             problems.add(id + ": paths are required");
         }
-        if (m.kinds().stream().anyMatch(VALUE_KINDS::contains) && !m.paths().isEmpty()) {
+        if (m.amountAtScale() != null) {
+            // an amount-at-scale pin holds both sides of a VALUE difference (equal figures, the service's at the
+            // currency's minor unit); it says nothing about a TYPE, MISSING or ADDED difference, so those kinds
+            // cannot ride on it (round-13 DevSecOps finding: a serviceValues pin alone never reads the monolith side)
+            if (m.amountAtScale() < 0 || m.amountAtScale() > MAX_AMOUNT_SCALE) {
+                problems.add(id + ": amountAtScale must be 0.." + MAX_AMOUNT_SCALE + " (a currency's minor unit), not " + m.amountAtScale());
+            }
+            if (!m.kinds().equals(Set.of(DifferenceKind.VALUE))) {
+                problems.add(id + ": amountAtScale holds a VALUE difference only; kinds must be [VALUE]");
+            }
+        }
+        if (m.kinds().stream().anyMatch(VALUE_KINDS::contains) && !m.paths().isEmpty() && m.amountAtScale() == null) {
             if (m.serviceValues().isEmpty() && m.stepValues().isEmpty()) {
                 problems.add(id + ": VALUE, TYPE and ADDED_IN_SERVICE rules must pin serviceValues or stepValues");
             } else {
@@ -279,6 +294,9 @@ public final class DifferenceClassifier {
         if (!m.paths().isEmpty() && m.paths().stream().noneMatch(p -> PathPattern.of(p).matchesOrIsAncestorOf(diff.path()))) {
             return false;
         }
+        if (m.amountAtScale() != null && !amountAtScale(m.amountAtScale(), diff)) {
+            return false;
+        }
         Map<String, List<String>> forStep = ctx.stepId() == null ? null : m.stepValues().get(ctx.scenarioId() + "/" + ctx.stepId());
         if (diff.kind() == DifferenceKind.ADDED_IN_SERVICE && isEventLeafPath(diff.path())
                 && !pinsLeaf(m.serviceValues(), diff.path()) && (forStep == null || !pinsLeaf(forStep, diff.path()))) {
@@ -301,6 +319,31 @@ public final class DifferenceClassifier {
                     : pins(m.serviceValues(), diff.path()) || pins(forStep, diff.path());
         }
         return true;
+    }
+
+    /**
+     * An amount-at-scale pin reads both sides of a VALUE difference: the monolith's and the service's values must be
+     * plain decimals (a JSON string or number), numerically equal, and the service's must carry exactly {@code scale}
+     * decimal places. So "25" -> "25.00" passes at scale 2; "26" -> "25.00", "250" -> "25.00", "25" -> "25.01",
+     * "25" -> "250" and "25" -> "25.0" do not. Any other kind of difference is never held by it.
+     */
+    private static boolean amountAtScale(int scale, Difference diff) {
+        if (diff.kind() != DifferenceKind.VALUE) {
+            return false;
+        }
+        java.math.BigDecimal monolith = plainDecimal(diff.monolithValue());
+        java.math.BigDecimal service = plainDecimal(diff.serviceValue());
+        return monolith != null && service != null && monolith.compareTo(service) == 0 && service.scale() == scale;
+    }
+
+    /** @return the compact JSON value (a quoted string or a bare number) as a decimal, or null when it is neither */
+    private static java.math.BigDecimal plainDecimal(String compactJson) {
+        if (compactJson == null) {
+            return null;
+        }
+        String text = compactJson.length() >= 2 && compactJson.startsWith("\"") && compactJson.endsWith("\"")
+                ? compactJson.substring(1, compactJson.length() - 1) : compactJson;
+        return PLAIN_DECIMAL.matcher(text).matches() ? new java.math.BigDecimal(text) : null;
     }
 
     private static boolean pins(Map<String, List<String>> pinned, String path) {

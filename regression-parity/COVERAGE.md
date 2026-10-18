@@ -24,7 +24,7 @@ and what keeps `--cutover` from passing. The run evidence lives outside the repo
 | OF-05 | metadata 116378d | `openfinance.yaml` | 3/5/0 | compared (none: no outbox) | not applicable |
 | OF-06 | products 2dfd3b8 | `openfinance.yaml` | 4/2/0 | compared (none: no outbox) | not applicable |
 | OF-07 | ATM c984a5d | `openfinance.yaml` | 2/3/0 | compared (none: no outbox) | not applicable |
-| LP-08 | mandates 5d6c850 (+ consent 942336d) | `recurring-mandates.yaml` | 0/18/1, FAILED: LP-08-S04 `collect~state` STATE_NOT_PERSISTED, the service answers the collection amount "25" and stores "25.00" | compared (monolith emits none), mandate and consent outboxes | compared, except `vrp.mandate.revoke` (204, no body) |
+| LP-08 | mandates afb17b5 (+ consent 942336d) | `recurring-mandates.yaml` | 0/18/1 on afb17b5 before INT-VRP-COLLECTION-AMOUNT-AT-SCALE (run 2026-10-18-r13-LP-08): the service now answers and stores "25.00", so `collect~state` agrees; the remaining difference is the monolith echoing "25" on the 201, which that rule (proposed; `amountAtScale: 2`, so only an equal figure answered at AED's two decimals passes) accepts | compared (monolith emits none), mandate and consent outboxes | compared, except `vrp.mandate.revoke` (204, no body) |
 | LP-09 | bulk 2788078 (+ consent 942336d) | `bulk-payments.yaml` | 0/18/0 | compared (monolith emits none), bulk and consent outboxes; D13's Expired seen in `read-expired` | not compared (bulk.file.upload*: the monolith's status GET advances the file on every poll) |
 | LP-10 | request-to-pay 7eafdf2 | `request-to-pay.yaml` | 1/14/0 | compared (monolith emits none), request-to-pay outbox | compared for rtp.create; not for rtp.accept/reject (the monolith's 60 s status cache) |
 | AC-01 | accounts ledger 091e814 | `accounts.yaml` | 0/1/10, FAILED: ledger timestamp precision (below) | compared (registered) | compared; `journal.post` on the ledger side only |
@@ -91,10 +91,11 @@ on that step, never as a hidden pass.
 
 ## Registry
 
-168 rules: 103 approved, 64 proposed, 1 pending_decision (the eight `INT-EV-ACC-*` rules, the thirteen open
+169 rules: 103 approved, 65 proposed, 1 pending_decision (the eight `INT-EV-ACC-*` rules, the thirteen open
 finance and payment-capability event rules of round 12, the review-time INT-OF-CONSENT-FULL-BALANCES-GRANT-FLAG
 and the round-13 INT-LN-PAYOFF-REFUSAL-STATUS, LN-11's 409 INVALID_LOAN_STATE after a payoff where the monolith
-answers 500, start proposed). The repository owner's round-11 answer
+answers 500, and INT-VRP-COLLECTION-AMOUNT-AT-SCALE, LP-08-S04's collection answered at the stored
+currency scale, start proposed). The repository owner's round-11 answer
 ("tüm önerileri kabul", 2026-10-17 19:14Z) approved 13 rules (approvedBy COPUR, approvedOn 2026-10-17) and
 rejected the five loan schedule-balance rules (INT-LOAN-SCHEDULE-BALANCE, INT-LOAN-PRINCIPAL-PAYOFF,
 INT-EV-LOAN-SCHEDULE-BALANCE, INT-EV-LOAN-PRINCIPAL-PAYOFF, INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT), which are

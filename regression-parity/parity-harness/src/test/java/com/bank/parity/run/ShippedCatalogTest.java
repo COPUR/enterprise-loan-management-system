@@ -457,6 +457,25 @@ class ShippedCatalogTest {
                         new Difference("$.status", DifferenceKind.VALUE, "\"FULLY_PAID\"", "\"DISBURSED\""), Verdict.REGRESSION),
                 new Probe("LN-11", "pay-after-payoff", "loan.pay",
                         new Difference("status", DifferenceKind.STATUS, "500", "200"), Verdict.REGRESSION),
+                // INT-VRP-COLLECTION-AMOUNT-AT-SCALE (proposed, mandates afb17b5): the service answers a whole
+                // collection at the currency scale it stores ("25.00"); the monolith echoes the request ("25") but
+                // stores and reads back "25.00". The rule holds both sides (amountAtScale 2: equal figures, the
+                // service's at AED scale), so a different monolith figure, a different service figure, the wrong
+                // scale and any other step stay regressions (round-13 DevSecOps finding on a service-only pin)
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.00\""), Verdict.INTENTIONAL),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"26\"", "\"25.00\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"250\"", "\"25.00\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.01\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"250\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.0\""), Verdict.REGRESSION),
+                new Probe("LP-08-S03", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.00\""), Verdict.REGRESSION),
                 // INT-LN-PAYOFF-REFUSAL-STATUS (proposed, loan 7429afa): on a fully paid loan the service refuses a
                 // further payment with 409 INVALID_LOAN_STATE where the monolith crashes with 500; any other code,
                 // and an accepted payment (500 -> 200 above), stay regressions

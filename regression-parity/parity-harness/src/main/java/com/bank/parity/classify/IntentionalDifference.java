@@ -45,12 +45,22 @@ public record IntentionalDifference(String id, String description, String owner,
      * JSON values the service may answer there; a difference at that path with any other value is not accepted.
      * A value starting with {@code re:} is a regular expression the whole compact value must match.
      * {@code stepValues} pins values per step ("SCENARIO/stepId" -> path -> values); when present, the rule
-     * accepts only the listed steps.
+     * accepts only the listed steps. {@code amountAtScale} (0..4, the currency's minor unit) holds both sides of a
+     * VALUE difference: it is accepted only when the monolith's and the service's values are plain decimals (JSON
+     * strings or numbers) that are numerically equal and the service's carries exactly that many decimal places;
+     * the loader allows it on rules whose kinds are VALUE only, and with it the paths need no serviceValues pin.
      */
     public record Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
                         Set<DifferenceKind> kinds, List<String> paths,
                         String monolithStatus, String serviceStatus, Map<String, List<String>> serviceValues,
-                        Map<String, Map<String, List<String>>> stepValues) {
+                        Map<String, Map<String, List<String>>> stepValues, Integer amountAtScale) {
+
+        /** A match without an amount-at-scale pin. */
+        public Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
+                     Set<DifferenceKind> kinds, List<String> paths, String monolithStatus, String serviceStatus,
+                     Map<String, List<String>> serviceValues, Map<String, Map<String, List<String>>> stepValues) {
+            this(operations, tags, scenarios, steps, kinds, paths, monolithStatus, serviceStatus, serviceValues, stepValues, null);
+        }
 
         public Match {
             operations = operations == null ? List.of() : List.copyOf(operations);

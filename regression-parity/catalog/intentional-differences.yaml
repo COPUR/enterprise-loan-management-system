@@ -31,7 +31,12 @@
 # monolithStatus / serviceStatus (exact codes; required for STATUS; 401, 403 and 429 only with tags),
 # serviceValues (path glob -> the compact JSON values the service may answer there; shape:currency, shape:iso-date,
 # shape:iso-instant or shape:uuid instead of an exact value; free re: patterns are refused; on a rule that accepts
-# a status change they also pin fields of the service's body, $ or $.field, e.g. {"$.code": ['"RESERVATION_NOT_FOUND"']}).
+# a status change they also pin fields of the service's body, $ or $.field, e.g. {"$.code": ['"RESERVATION_NOT_FOUND"']}),
+# amountAtScale (0..4, the currency's minor unit; on rules whose kinds are VALUE only): the difference is accepted
+# only when the monolith's and the service's values are plain decimals (JSON strings or numbers) that are
+# numerically equal and the service's carries exactly that many decimal places, so "25" -> "25.00" passes at 2 and
+# "26" -> "25.00", "250" -> "25.00", "25" -> "25.01" and "25" -> "25.0" do not; it holds both sides, so the paths
+# need no serviceValues pin, and a serviceValues pin given as well is a further constraint on the service's answer).
 differences:
   - id: INT-CURRENCY
     description: >-
@@ -174,6 +179,29 @@ differences:
       monolithStatus: "500"
       serviceStatus: "409"
       serviceValues: {"$.code": ['"INVALID_LOAN_STATE"']}
+
+  - id: INT-VRP-COLLECTION-AMOUNT-AT-SCALE
+    description: >-
+      A whole collection amount is answered at the currency scale. The recurring-mandates service answers the
+      201 to LP-08-S04's collection with the amount it stores ("25.00", AED scale), so its answer and its stored
+      state agree; the monolith echoes the request as sent ("25") although it stores and reads back "25.00"
+      (the monolith finding of round 12). Pinned to that step, and held on both sides by amountAtScale 2 (the
+      figures must be equal and the service's at AED's two decimals) with the service's answer also pinned to
+      "25.00", so a different monolith figure ("26", "250"), a different service figure ("25.01", "250"), the
+      wrong scale ("25.0") or another step stays a regression (round-13 DevSecOps finding: a serviceValues pin
+      alone never reads the monolith side). Seen on the 2026-10-18 run against mandates afb17b5.
+    owner: "lending and payments squad (recurring mandates)"
+    decision: "svc-pay-recurring-mandates REGRESSION_MAPPING.md, Money section (answer the stored currency scale); mandates afb17b5"
+    approval: {state: proposed}
+    match:
+      operations: ["vrp.payment.create"]
+      scenarios: ["LP-08-S04"]
+      steps: ["LP-08-S04/collect"]
+      kinds: ["VALUE"]
+      paths: ["$.Data.InstructedAmount.Amount"]
+      amountAtScale: 2
+      serviceValues:
+        "$.Data.InstructedAmount.Amount": ['"25.00"']
 
   - id: INT-ERROR-422
     description: >-

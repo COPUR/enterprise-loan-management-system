@@ -1,0 +1,12 @@
+differences:
+  - id: INT-SCALE
+    description: an amount re-answered at the currency's minor unit, held on both sides, no serviceValues pin
+    owner: lending and payments squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-08-S04]
+      steps: ["LP-08-S04/collect"]
+      kinds: [VALUE]
+      paths: ["$.Data.InstructedAmount.Amount"]
+      amountAtScale: 2
