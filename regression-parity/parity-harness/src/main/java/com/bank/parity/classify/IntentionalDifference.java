@@ -49,11 +49,27 @@ public record IntentionalDifference(String id, String description, String owner,
      * VALUE difference: it is accepted only when the monolith's and the service's values are plain decimals (JSON
      * strings or numbers) that are numerically equal and the service's carries exactly that many decimal places;
      * the loader allows it on rules whose kinds are VALUE only, and with it the paths need no serviceValues pin.
+     * {@code monolithValues} (path -> values) and {@code monolithStepValues} ("SCENARIO/stepId" -> path -> values)
+     * pin the monolith's side of a paired difference with the same exact-or-shape semantics as the service pins:
+     * where a pin covers the path, the monolith's value must be one listed, and with monolithStepValues the rule
+     * accepts only the listed steps, each at the paths its own entry (or monolithValues) pins. The loader allows
+     * them on paired kinds only (VALUE, TYPE, MISSING_IN_SERVICE), at the rule's own paths and steps.
      */
     public record Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
                         Set<DifferenceKind> kinds, List<String> paths,
                         String monolithStatus, String serviceStatus, Map<String, List<String>> serviceValues,
-                        Map<String, Map<String, List<String>>> stepValues, Integer amountAtScale) {
+                        Map<String, Map<String, List<String>>> stepValues, Integer amountAtScale,
+                        Map<String, List<String>> monolithValues,
+                        Map<String, Map<String, List<String>>> monolithStepValues) {
+
+        /** A match without a monolith-side pin. */
+        public Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
+                     Set<DifferenceKind> kinds, List<String> paths, String monolithStatus, String serviceStatus,
+                     Map<String, List<String>> serviceValues, Map<String, Map<String, List<String>>> stepValues,
+                     Integer amountAtScale) {
+            this(operations, tags, scenarios, steps, kinds, paths, monolithStatus, serviceStatus, serviceValues, stepValues,
+                    amountAtScale, Map.of(), Map.of());
+        }
 
         /** A match without an amount-at-scale pin. */
         public Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,
@@ -71,6 +87,8 @@ public record IntentionalDifference(String id, String description, String owner,
             paths = paths == null ? List.of() : List.copyOf(paths);
             serviceValues = serviceValues == null ? Map.of() : Map.copyOf(serviceValues);
             stepValues = stepValues == null ? Map.of() : Map.copyOf(stepValues);
+            monolithValues = monolithValues == null ? Map.of() : Map.copyOf(monolithValues);
+            monolithStepValues = monolithStepValues == null ? Map.of() : Map.copyOf(monolithStepValues);
         }
 
         public Match(List<String> operations, List<String> tags, List<String> scenarios, List<String> steps,

@@ -333,7 +333,144 @@ class DifferenceClassifierTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("INT-SCALE-TOO-BIG: amountAtScale must be 0..4")
                 .hasMessageContaining("INT-SCALE-NEGATIVE: amountAtScale must be 0..4")
-                .hasMessageContaining("INT-SCALE-KINDS: amountAtScale holds a VALUE difference only; kinds must be [VALUE]");
+                .hasMessageContaining("INT-SCALE-KINDS: amountAtScale holds a VALUE difference only; kinds must be [VALUE]")
+                .hasMessageContaining("INT-SCALE-NO-STEPS: an amountAtScale rule must list steps (SCENARIO/stepId)");
+    }
+
+    @Test
+    void anAmountAtScalePinReadsNoSignedOrTrailingTextOnEitherSide() {
+        // round-13 DevSecOps should-fix: a leading plus or trailing text is not a plain decimal on either side; a
+        // leading minus is a figure, so it is equal only to the same negative figure at the scale
+        IntentionalDifference rule = new IntentionalDifference("INT-SCALE", "x",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LP-08-S04"), List.of(),
+                        Set.of(DifferenceKind.VALUE), List.of("$.Data.InstructedAmount.Amount"), null, null,
+                        Map.of(), Map.of(), 2));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        DifferenceContext collect = new DifferenceContext("LP-08-S04", Set.of(), "vrp.payment.create", "collect");
+        String amount = "$.Data.InstructedAmount.Amount";
+
+        for (String monolith : List.of("\"-25\"", "\"+25\"", "\"25abc\"", "\" 25\"", "\"25 \"")) {
+            assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, monolith, "\"25.00\"")).verdict())
+                    .as("monolith " + monolith).isEqualTo(Verdict.REGRESSION);
+        }
+        for (String service : List.of("\"-25.00\"", "\"+25.00\"", "\"25.00abc\"", "\" 25.00\"", "\"25.00 \"")) {
+            assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"25\"", service)).verdict())
+                    .as("service " + service).isEqualTo(Verdict.REGRESSION);
+        }
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"+25\"", "\"+25.00\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(collect, new Difference(amount, DifferenceKind.VALUE, "\"-25\"", "\"-25.00\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+    }
+
+    @Test
+    void monolithStepValuesPinTheMonolithSidePerStepWithExactSemantics() {
+        // round-13 DevSecOps finding on INT-BULK-REPORT-AMOUNT-MINOR-UNITS: a stepValues pin never reads the monolith
+        // side, so "1499.00" or "15000.00" against the pinned "1500" would pass it; monolithStepValues pins the
+        // monolith figure the run showed on each step, with the same exact-value semantics as the service pin
+        String amount = "$.Data.Items[*].Amount";
+        IntentionalDifference rule = new IntentionalDifference("INT-MINOR-UNITS", "report amounts at minor units", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("LP-09-D10"),
+                        List.of("LP-09-D10/report-jpy", "LP-09-D10/report-kwd"),
+                        Set.of(DifferenceKind.VALUE), List.of(amount), null, null, Map.of(),
+                        Map.of("LP-09-D10/report-jpy", Map.of(amount, List.of("\"1500\"")),
+                                "LP-09-D10/report-kwd", Map.of(amount, List.of("\"1.234\""))),
+                        null, Map.of(),
+                        Map.of("LP-09-D10/report-jpy", Map.of(amount, List.of("\"1500.00\"")),
+                                "LP-09-D10/report-kwd", Map.of(amount, List.of("\"1.23\"")))));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        DifferenceContext jpy = new DifferenceContext("LP-09-D10", Set.of("money"), "bulk.file.report", "report-jpy");
+        DifferenceContext kwd = new DifferenceContext("LP-09-D10", Set.of("money"), "bulk.file.report", "report-kwd");
+        String item = "$.Data.Items[0].Amount";
+
+        assertThat(c.classify(jpy, new Difference(item, DifferenceKind.VALUE, "\"1500.00\"", "\"1500\"")).ruleId())
+                .isEqualTo("INT-MINOR-UNITS");
+        assertThat(c.classify(kwd, new Difference(item, DifferenceKind.VALUE, "\"1.23\"", "\"1.234\"")).ruleId())
+                .isEqualTo("INT-MINOR-UNITS");
+        // a different monolith figure on the same step
+        assertThat(c.classify(jpy, new Difference(item, DifferenceKind.VALUE, "\"1499.00\"", "\"1500\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(jpy, new Difference(item, DifferenceKind.VALUE, "\"15000.00\"", "\"1500\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(kwd, new Difference(item, DifferenceKind.VALUE, "\"1.24\"", "\"1.234\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(kwd, new Difference(item, DifferenceKind.VALUE, "\"12.30\"", "\"1.234\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        // exact semantics: a bare JSON number, a longer scale or a missing monolith value is not the pinned string
+        assertThat(c.classify(jpy, new Difference(item, DifferenceKind.VALUE, "1500.00", "\"1500\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(jpy, new Difference(item, DifferenceKind.VALUE, "\"1500.000\"", "\"1500\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(jpy, new Difference(item, DifferenceKind.VALUE, null, "\"1500\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        // one step's pair on the other step, and a step the rule does not pin
+        assertThat(c.classify(jpy, new Difference(item, DifferenceKind.VALUE, "\"1.23\"", "\"1.234\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(kwd, new Difference(item, DifferenceKind.VALUE, "\"1500.00\"", "\"1500\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(new DifferenceContext("LP-09-D10", Set.of("money"), "bulk.file.status", "upload-jpy"),
+                new Difference(item, DifferenceKind.VALUE, "\"1500.00\"", "\"1500\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void monolithValuesPinTheMonolithSideRuleWideAndAcceptNamedShapes() {
+        IntentionalDifference rule = new IntentionalDifference("INT-CCY", "currency upper-cased, date re-answered", "o", "d",
+                new IntentionalDifference.Approval(IntentionalDifference.Approval.State.PROPOSED, null, null),
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("OF-ATM-01"), List.of(),
+                        Set.of(DifferenceKind.VALUE), List.of("$.ccy", "$.on"), null, null,
+                        Map.of("$.ccy", List.of("\"AED\""), "$.on", List.of("shape:iso-date")), Map.of(), null,
+                        Map.of("$.ccy", List.of("\"aed\""), "$.on", List.of("shape:iso-date")), Map.of()));
+        DifferenceClassifier c = new DifferenceClassifier(List.of(rule));
+        DifferenceContext atm = new DifferenceContext("OF-ATM-01", Set.of(), "of.atm.list", "all");
+
+        assertThat(c.classify(atm, new Difference("$.ccy", DifferenceKind.VALUE, "\"aed\"", "\"AED\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(atm, new Difference("$.ccy", DifferenceKind.VALUE, "\"usd\"", "\"AED\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        assertThat(c.classify(atm, new Difference("$.on", DifferenceKind.VALUE, "\"2026-10-10\"", "\"2026-10-11\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(c.classify(atm, new Difference("$.on", DifferenceKind.VALUE, "\"10/10/2026\"", "\"2026-10-11\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+        // a pin on an ancestor path covers the leaf beneath it
+        IntentionalDifference parent = new IntentionalDifference("INT-PARENT", "x",
+                new IntentionalDifference.Match(List.of(), List.of(), List.of("OF-ATM-01"), List.of(),
+                        Set.of(DifferenceKind.VALUE), List.of("$.data"), null, null,
+                        Map.of("$.data", List.of("\"b\"")), Map.of(), null, Map.of("$.data", List.of("\"a\"")), Map.of()));
+        DifferenceClassifier p = new DifferenceClassifier(List.of(parent));
+        assertThat(p.classify(atm, new Difference("$.data.x", DifferenceKind.VALUE, "\"a\"", "\"b\"")).verdict())
+                .isEqualTo(Verdict.INTENTIONAL);
+        assertThat(p.classify(atm, new Difference("$.data.x", DifferenceKind.VALUE, "\"c\"", "\"b\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+    }
+
+    @Test
+    void monolithPinsLoadAtTheRulesOwnPathsAndStepsAndAreRefusedAnywhereElse() {
+        DifferenceClassifier c = DifferenceClassifier.load(Path.of("src/test/resources/monolith-values.yaml"));
+        assertThat(c.rule("INT-MONO-STEP").match().monolithStepValues())
+                .containsOnlyKeys("LP-09-D10/report-jpy", "LP-09-D10/report-kwd");
+        assertThat(c.rule("INT-MONO-RULE").match().monolithValues()).containsOnlyKeys("$.ccy", "$.on");
+        DifferenceContext kwd = new DifferenceContext("LP-09-D10", Set.of("money"), "bulk.file.report", "report-kwd");
+        assertThat(c.classify(kwd, new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1.23\"", "\"1.234\"")).ruleId())
+                .isEqualTo("INT-MONO-STEP");
+        assertThat(c.classify(kwd, new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1.24\"", "\"1.234\"")).verdict())
+                .isEqualTo(Verdict.REGRESSION);
+
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/monolith-values.yaml")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("INT-MONO-PATH: monolithValues path $.Data.Items[*].Currency is not in paths")
+                .hasMessageContaining("INT-MONO-STEP: monolithStepValues key LP-09-D10/report-kwd is not in steps")
+                .hasMessageContaining("INT-MONO-STEP: monolithStepValues path $.Data.Items[*].Currency on LP-09-D10/report-jpy is not in paths")
+                .hasMessageContaining("INT-MONO-NO-STEPS: monolithStepValues key LP-09-D10/report-jpy is not in steps")
+                .hasMessageContaining("INT-MONO-KEY: monolithStepValues key LP-09-D10 must be SCENARIO/stepId")
+                .hasMessageContaining("INT-MONO-REGEX: monolithValues value re:.* is a free pattern; use a named shape")
+                .hasMessageContaining("INT-MONO-SHAPE: monolithValues value shape:money is not a known shape")
+                .hasMessageContaining("INT-MONO-EMPTY: monolithValues path $.Data.Items[*].Amount pins no value")
+                .hasMessageContaining("INT-MONO-KINDS: monolithValues and monolithStepValues hold paired differences only");
+        // a typo in the key is refused like any other unknown key
+        assertThatThrownBy(() -> DifferenceClassifier.load(Path.of("src/test/resources/registry-invalid/monolith-values-typo.yaml")))
+                .hasMessageContaining("monolithStepValue");
     }
 
     @Test

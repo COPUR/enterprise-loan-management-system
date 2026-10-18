@@ -36,7 +36,16 @@
 # only when the monolith's and the service's values are plain decimals (JSON strings or numbers) that are
 # numerically equal and the service's carries exactly that many decimal places, so "25" -> "25.00" passes at 2 and
 # "26" -> "25.00", "250" -> "25.00", "25" -> "25.01" and "25" -> "25.0" do not; it holds both sides, so the paths
-# need no serviceValues pin, and a serviceValues pin given as well is a further constraint on the service's answer).
+# need no serviceValues pin, and a serviceValues pin given as well is a further constraint on the service's answer),
+# monolithValues (path -> the compact JSON values the monolith answered there; an exact value or one of the named
+# shapes above, free re: patterns refused) and monolithStepValues ("SCENARIO/stepId" -> path -> values): the monolith
+# side of a paired difference (VALUE, TYPE, MISSING_IN_SERVICE; never STATUS, whose monolith side is monolithStatus,
+# or ADDED_IN_SERVICE, where the monolith has no value). Where a pin covers the path the monolith's value must be one
+# listed; with monolithStepValues only the listed steps are accepted, each at the paths its own entry (or
+# monolithValues) pins. Every pinned path must be one of the rule's paths and every step one of the rule's steps; an
+# empty pin is refused. A serviceValues or stepValues pin alone never reads the monolith side (round-13 DevSecOps),
+# so e.g. INT-BULK-REPORT-AMOUNT-MINOR-UNITS pins "1500.00" -> "1500" on report-jpy and "1.23" -> "1.234" on
+# report-kwd, and "1499.00" -> "1500" or "1.23" -> "1.234" on report-jpy stays a regression.
 differences:
   - id: INT-CURRENCY
     description: >-
@@ -1112,6 +1121,11 @@ differences:
       Corporate entitlement is derived from the consent's scopes (ReadBalances gives FULL) instead of being
       stored, so the monolith's RESTRICTED consent, which grants ReadBalances, now reads unmasked balances with
       X-OF-Entitlement FULL. Masked balances are not reachable until consent-auth issues a restricting scope.
+      Monolith side pinned per step on 2026-10-18 (round-13 DevSecOps review): the monolith masks each balance
+      amount to "****" and answers X-OF-Entitlement RESTRICTED on OF-BFD-02/balances-restricted (monolith
+      CorporateBalancesResponse and CorporateTreasuryController, served by the open-finance oracle; the 2026-10-17
+      OF-03 run showed the step as MATCH, the service still masking), so an unmasked or differently masked monolith
+      figure, or another entitlement, stays a regression. Decision state and expiry unchanged.
     owner: Open finance squad
     decision: >-
       openfinance/decisions.md (decision 4, still open; default: derived from scopes);
@@ -1127,6 +1141,10 @@ differences:
       serviceValues:
         "$.Data.Balance[*].Amount.Amount": ['"15000.00"', '"14250.35"']
         "$headers.X-OF-Entitlement": ["FULL"]
+      monolithStepValues:
+        "OF-BFD-02/balances-restricted":
+          "$.Data.Balance[*].Amount.Amount": ['"****"']
+          "$headers.X-OF-Entitlement": ["RESTRICTED"]
 
   # ---------------------------------------------------------------- request to pay (LP-10), proposed by the owning squad
 
@@ -1984,7 +2002,11 @@ differences:
   - id: INT-BULK-REPORT-AMOUNT-MINOR-UNITS
     description: >-
       Report item amounts are written at the currency's minor units (JPY 1500, KWD 1.234); the monolith wrote two
-      decimals, HALF_UP (1500.00, 1.23).
+      decimals, HALF_UP (1500.00, 1.23); narrowed on 2026-10-18 after DevSecOps review: monolith value pinned per
+      step; no widening. The monolith figures are the ones the 2026-10-17 LP-09 run showed on report-jpy
+      ("1500.00" against the service's "1500") and report-kwd ("1.23" against "1.234"); any other monolith figure
+      on either step, or one step's pair on the other, stays a regression. Re-approval requested from the lending
+      squad after the 2026-10-18 narrowing.
     owner: "lending and payments squad (bulk orchestration)"
     decision: "svc-pay-bulk-orchestration mapping section 2 report 'Amount at the currency's minor units (monolith: two decimals, HALF_UP)' (97e3f24)"
     approval: {state: approved, approvedBy: "COPUR", approvedOn: "2026-10-17"}
@@ -2001,6 +2023,11 @@ differences:
           "$.Data.Items[*].Amount": ["\"1500\""]
         "LP-09-D10/report-kwd":
           "$.Data.Items[*].Amount": ["\"1.234\""]
+      monolithStepValues:
+        "LP-09-D10/report-jpy":
+          "$.Data.Items[*].Amount": ["\"1500.00\""]
+        "LP-09-D10/report-kwd":
+          "$.Data.Items[*].Amount": ["\"1.23\""]
 
   - id: INT-BULK-MALFORMED-JSON-400
     description: >-

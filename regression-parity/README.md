@@ -72,7 +72,18 @@ side only; where the accepted change is an amount re-answered at the currency's 
 monolith's and the service's values are plain decimals (JSON strings or numbers), numerically equal, and the
 service's has exactly that many decimal places (`"25" -> "25.00"` at 2; `"26" -> "25.00"`, `"250" -> "25.00"`,
 `"25" -> "25.01"` and `"25" -> "25.0"` stay regressions). The loader allows `amountAtScale` on rules whose
-`kinds` are `VALUE` only. An `approved` rule needs `approvedBy`
+`kinds` are `VALUE` only. Where the accepted monolith figure is a fixed value rather than an equal figure at
+another scale, the rule pins the monolith side too, `monolithValues` (path -> values) rule-wide or
+`monolithStepValues` ("SCENARIO/stepId" -> path -> values) per step, with the same exact-or-shape semantics
+as the service pins: where a pin covers the path the monolith's value must be one listed, and with
+`monolithStepValues` only the listed steps are accepted, each at the paths its own entry (or `monolithValues`)
+pins. The loader allows them on paired kinds only (`VALUE`, `TYPE`, `MISSING_IN_SERVICE`), at the rule's own
+`paths` and `steps`, with at least one exact value or named shape per pin (no free `re:` patterns). So
+`INT-BULK-REPORT-AMOUNT-MINOR-UNITS` accepts `"1500.00" -> "1500"` on LP-09-D10's report-jpy and
+`"1.23" -> "1.234"` on report-kwd, and `"1499.00" -> "1500"`, `"15000.00" -> "1500"`, `"1.24" -> "1.234"` or
+one step's pair on the other step stay regressions; `INT-OF-BFD-ENTITLEMENT-FROM-SCOPES` accepts the monolith's
+masked `"****"` and `RESTRICTED` only. An `amountAtScale` rule must list its `steps`, and reads no sign or
+trailing text (`"+25"`, `"25abc"`; a leading minus is a figure). An `approved` rule needs `approvedBy`
 and `approvedOn` (a real date, YYYY-MM-DD). `approval.state` is `proposed`, `pending_decision` (waiting
 on the user) or `approved`; only approved rules count for cut-over: a `--cutover` run fails on any other.
 A rule that accepts an interim difference (waiting on a service fix or a pending decision) carries `expires`

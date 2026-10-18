@@ -59,6 +59,8 @@ class ShippedCatalogTest {
             }
             rule.match().stepValues().keySet().stream().filter(unknown)
                     .forEach(id -> dangling.add(rule.id() + " stepValues " + id));
+            rule.match().monolithStepValues().keySet().stream().filter(unknown)
+                    .forEach(id -> dangling.add(rule.id() + " monolithStepValues " + id));
         }
 
         assertThat(scenarios).isNotEmpty();
@@ -476,6 +478,59 @@ class ShippedCatalogTest {
                         new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.0\""), Verdict.REGRESSION),
                 new Probe("LP-08-S03", "collect", "vrp.payment.create",
                         new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.00\""), Verdict.REGRESSION),
+                // round-13 DevSecOps should-fix: a sign or trailing text on either side is not the figure; a leading
+                // plus is refused outright (no side writes an amount that way)
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"-25\"", "\"25.00\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"+25\"", "\"25.00\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25abc\"", "\"25.00\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"-25.00\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"+25.00\""), Verdict.REGRESSION),
+                new Probe("LP-08-S04", "collect", "vrp.payment.create",
+                        new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.00abc\""), Verdict.REGRESSION),
+                // INT-OF-BFD-ENTITLEMENT-FROM-SCOPES (pending_decision, expires 2026-11-08): the monolith masks the
+                // RESTRICTED consent's balances to "****" and answers X-OF-Entitlement RESTRICTED (monolith
+                // CorporateBalancesResponse and CorporateTreasuryController, which the open-finance oracle serves);
+                // the rule pins that monolith side per step, so an unmasked or differently masked monolith figure and
+                // another entitlement stay regressions
+                new Probe("OF-BFD-02", "balances-restricted", "of.bfd.balances",
+                        new Difference("$.Data.Balance[0].Amount.Amount", DifferenceKind.VALUE, "\"****\"", "\"15000.00\""), Verdict.INTENTIONAL),
+                new Probe("OF-BFD-02", "balances-restricted", "of.bfd.balances",
+                        new Difference("$.Data.Balance[1].Amount.Amount", DifferenceKind.VALUE, "\"****\"", "\"14250.35\""), Verdict.INTENTIONAL),
+                new Probe("OF-BFD-02", "balances-restricted", "of.bfd.balances",
+                        new Difference("$headers.X-OF-Entitlement", DifferenceKind.VALUE, "RESTRICTED", "FULL"), Verdict.INTENTIONAL),
+                new Probe("OF-BFD-02", "balances-restricted", "of.bfd.balances",
+                        new Difference("$.Data.Balance[0].Amount.Amount", DifferenceKind.VALUE, "\"14250.35\"", "\"15000.00\""), Verdict.REGRESSION),
+                new Probe("OF-BFD-02", "balances-restricted", "of.bfd.balances",
+                        new Difference("$.Data.Balance[0].Amount.Amount", DifferenceKind.VALUE, "\"***\"", "\"15000.00\""), Verdict.REGRESSION),
+                new Probe("OF-BFD-02", "balances-restricted", "of.bfd.balances",
+                        new Difference("$headers.X-OF-Entitlement", DifferenceKind.VALUE, "PARTIAL", "FULL"), Verdict.REGRESSION),
+                new Probe("OF-BFD-02", "balances-restricted", "of.bfd.balances",
+                        new Difference("$.Data.Balance[0].Amount.Amount", DifferenceKind.VALUE, "\"****\"", "\"15000.01\""), Verdict.REGRESSION),
+                // INT-BULK-REPORT-AMOUNT-MINOR-UNITS (approved COPUR 2026-10-17, narrowed 2026-10-18): the report
+                // item amount at the currency's minor units, held on both sides per step. The 2026-10-17 LP-09 run
+                // showed the monolith's "1500.00" against the service's "1500" (JPY) and "1.23" against "1.234"
+                // (KWD); monolithStepValues pins those monolith figures, so a different monolith figure on the same
+                // step, or one step's pair on the other step, stays a regression (round-13 DevSecOps finding: a
+                // stepValues pin alone never reads the monolith side)
+                new Probe("LP-09-D10", "report-jpy", "bulk.file.report",
+                        new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1500.00\"", "\"1500\""), Verdict.INTENTIONAL),
+                new Probe("LP-09-D10", "report-jpy", "bulk.file.report",
+                        new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1499.00\"", "\"1500\""), Verdict.REGRESSION),
+                new Probe("LP-09-D10", "report-jpy", "bulk.file.report",
+                        new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"15000.00\"", "\"1500\""), Verdict.REGRESSION),
+                new Probe("LP-09-D10", "report-kwd", "bulk.file.report",
+                        new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1.23\"", "\"1.234\""), Verdict.INTENTIONAL),
+                new Probe("LP-09-D10", "report-kwd", "bulk.file.report",
+                        new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1.24\"", "\"1.234\""), Verdict.REGRESSION),
+                new Probe("LP-09-D10", "report-kwd", "bulk.file.report",
+                        new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"12.30\"", "\"1.234\""), Verdict.REGRESSION),
+                new Probe("LP-09-D10", "report-jpy", "bulk.file.report",
+                        new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1.23\"", "\"1.234\""), Verdict.REGRESSION),
                 // INT-LN-PAYOFF-REFUSAL-STATUS (proposed, loan 7429afa): on a fully paid loan the service refuses a
                 // further payment with 409 INVALID_LOAN_STATE where the monolith crashes with 500; any other code,
                 // and an accepted payment (500 -> 200 above), stay regressions

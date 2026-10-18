@@ -6,6 +6,7 @@ differences:
     approval: {state: proposed}
     match:
       scenarios: [LP-08-S04]
+      steps: ["LP-08-S04/collect"]
       kinds: [VALUE]
       paths: ["$.Data.InstructedAmount.Amount"]
       amountAtScale: 5
@@ -16,6 +17,7 @@ differences:
     approval: {state: proposed}
     match:
       scenarios: [LP-08-S04]
+      steps: ["LP-08-S04/collect"]
       kinds: [VALUE]
       paths: ["$.Data.InstructedAmount.Amount"]
       amountAtScale: -1
@@ -26,6 +28,17 @@ differences:
     approval: {state: proposed}
     match:
       scenarios: [LP-08-S04]
+      steps: ["LP-08-S04/collect"]
       kinds: [VALUE, TYPE]
+      paths: ["$.Data.InstructedAmount.Amount"]
+      amountAtScale: 2
+  - id: INT-SCALE-NO-STEPS
+    description: an amount-at-scale pin on a whole scenario, not the steps it was seen on
+    owner: lending and payments squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-08-S04]
+      kinds: [VALUE]
       paths: ["$.Data.InstructedAmount.Amount"]
       amountAtScale: 2

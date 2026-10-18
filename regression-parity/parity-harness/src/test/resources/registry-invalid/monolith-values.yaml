@@ -1,0 +1,96 @@
+differences:
+  - id: INT-MONO-PATH
+    description: a monolith pin on a path the rule does not list
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithValues: {"$.Data.Items[*].Currency": ['"JPY"']}
+  - id: INT-MONO-STEP
+    description: a per-step monolith pin on a step the rule does not list, and on a path it does not list
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      steps: ["LP-09-D10/report-jpy"]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      stepValues:
+        "LP-09-D10/report-jpy": {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithStepValues:
+        "LP-09-D10/report-kwd": {"$.Data.Items[*].Amount": ['"1.23"']}
+        "LP-09-D10/report-jpy": {"$.Data.Items[*].Currency": ['"JPY"']}
+  - id: INT-MONO-NO-STEPS
+    description: a per-step monolith pin on a rule that lists no steps at all
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithStepValues:
+        "LP-09-D10/report-jpy": {"$.Data.Items[*].Amount": ['"1500.00"']}
+  - id: INT-MONO-KEY
+    description: a per-step monolith pin whose key is not SCENARIO/stepId
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      steps: ["LP-09-D10/report-jpy"]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithStepValues:
+        "LP-09-D10": {"$.Data.Items[*].Amount": ['"1500.00"']}
+  - id: INT-MONO-REGEX
+    description: a free pattern on the monolith side
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithValues: {"$.Data.Items[*].Amount": ["re:.*"]}
+  - id: INT-MONO-SHAPE
+    description: a shape the harness does not know on the monolith side
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithValues: {"$.Data.Items[*].Amount": ["shape:money"]}
+  - id: INT-MONO-EMPTY
+    description: a monolith pin that lists no value
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithValues: {"$.Data.Items[*].Amount": []}
+  - id: INT-MONO-KINDS
+    description: a monolith pin on a rule that also accepts a service-only field or a status change
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      kinds: [VALUE, ADDED_IN_SERVICE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithValues: {"$.Data.Items[*].Amount": ['"1500.00"']}

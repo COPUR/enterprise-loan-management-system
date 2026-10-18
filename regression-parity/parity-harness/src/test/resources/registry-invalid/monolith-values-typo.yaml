@@ -1,0 +1,14 @@
+differences:
+  - id: INT-MONO-TYPO
+    description: a mistyped key must not silently drop the monolith pin
+    owner: o
+    decision: d
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      steps: ["LP-09-D10/report-jpy"]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      serviceValues: {"$.Data.Items[*].Amount": ['"1500"']}
+      monolithStepValue:
+        "LP-09-D10/report-jpy": {"$.Data.Items[*].Amount": ['"1500.00"']}

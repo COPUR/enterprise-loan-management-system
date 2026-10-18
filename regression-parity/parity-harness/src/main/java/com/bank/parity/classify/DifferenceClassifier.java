@@ -39,7 +39,11 @@ public final class DifferenceClassifier {
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     /** The largest minor unit an amountAtScale pin may name (ISO 4217 stops at 4, e.g. CLF). */
     private static final int MAX_AMOUNT_SCALE = 4;
-    /** A plain decimal as an amount is written: digits with an optional fraction, no exponent, no sign noise. */
+    /**
+     * A plain decimal as an amount is written: digits with an optional fraction, no exponent, no trailing text.
+     * A leading minus is a figure (a debit); a leading plus is refused (round-13 DevSecOps should-fix: "+25" is
+     * not how any side writes an amount, so it is not read as 25).
+     */
     private static final Pattern PLAIN_DECIMAL = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
     private static final String FREE_PATTERN_PREFIX = "re:";
     private static final String SHAPE_PREFIX = "shape:";
@@ -156,6 +160,12 @@ public final class DifferenceClassifier {
             if (!m.kinds().equals(Set.of(DifferenceKind.VALUE))) {
                 problems.add(id + ": amountAtScale holds a VALUE difference only; kinds must be [VALUE]");
             }
+            // every rule with a match already names its scenarios; an amount-at-scale pin is further held to the
+            // steps it was seen on, so a scale change elsewhere in the scenario stays a regression (round-13
+            // DevSecOps should-fix)
+            if (m.steps().isEmpty()) {
+                problems.add(id + ": an amountAtScale rule must list steps (SCENARIO/stepId)");
+            }
         }
         if (m.kinds().stream().anyMatch(VALUE_KINDS::contains) && !m.paths().isEmpty() && m.amountAtScale() == null) {
             if (m.serviceValues().isEmpty() && m.stepValues().isEmpty()) {
@@ -182,6 +192,7 @@ public final class DifferenceClassifier {
             values.values().forEach(list -> checkPatterns(id, "stepValues", list, problems));
         });
         m.serviceValues().values().forEach(list -> checkPatterns(id, "serviceValues", list, problems));
+        validateMonolithPins(id, m, problems);
         if (acceptsStatus(m)) {
             java.util.stream.Stream.concat(m.serviceValues().keySet().stream(),
                             m.stepValues().values().stream().flatMap(v -> v.keySet().stream()))
@@ -189,6 +200,51 @@ public final class DifferenceClassifier {
                     .distinct()
                     .forEach(path -> problems.add(id + ": a STATUS rule pins the service body only at $ or $.field paths, not " + path));
         }
+    }
+
+    /**
+     * A monolith-side pin ({@code monolithValues}, {@code monolithStepValues}) is held to the rule's own shape: it
+     * reads the monolith's value of a paired difference, so it cannot ride on a STATUS rule (whose monolith side is
+     * monolithStatus) or an ADDED_IN_SERVICE one (the monolith has no value there); every path it pins must be one
+     * of the rule's paths, every step one of the rule's steps, and every pin lists at least one exact value or named
+     * shape (round-13 DevSecOps finding: a service-side pin alone never reads the monolith side).
+     */
+    private static void validateMonolithPins(String id, IntentionalDifference.Match m, List<String> problems) {
+        if (m.monolithValues().isEmpty() && m.monolithStepValues().isEmpty()) {
+            return;
+        }
+        if (m.kinds().contains(DifferenceKind.STATUS) || m.kinds().contains(DifferenceKind.ADDED_IN_SERVICE)) {
+            problems.add(id + ": monolithValues and monolithStepValues hold paired differences only"
+                    + " (VALUE, TYPE, MISSING_IN_SERVICE); kinds must not include STATUS or ADDED_IN_SERVICE");
+        }
+        m.monolithValues().forEach((path, values) -> {
+            if (!m.paths().contains(path)) {
+                problems.add(id + ": monolithValues path " + path + " is not in paths");
+            }
+            checkMonolithPin(id, "monolithValues", path, values, problems);
+        });
+        m.monolithStepValues().forEach((key, byPath) -> {
+            int slash = key.indexOf('/');
+            if (slash <= 0 || slash == key.length() - 1) {
+                problems.add(id + ": monolithStepValues key " + key + " must be SCENARIO/stepId");
+            } else if (!m.steps().contains(key)) {
+                problems.add(id + ": monolithStepValues key " + key + " is not in steps");
+            }
+            byPath.forEach((path, values) -> {
+                if (!m.paths().contains(path)) {
+                    problems.add(id + ": monolithStepValues path " + path + " on " + key + " is not in paths");
+                }
+                checkMonolithPin(id, "monolithStepValues", path, values, problems);
+            });
+        });
+    }
+
+    private static void checkMonolithPin(String id, String field, String path, List<String> values, List<String> problems) {
+        if (values == null || values.isEmpty()) {
+            problems.add(id + ": " + field + " path " + path + " pins no value");
+            return;
+        }
+        checkPatterns(id, field, values, problems);
     }
 
     private static void validateExpiry(IntentionalDifference rule, java.time.LocalDate today, List<String> problems) {
@@ -306,6 +362,19 @@ public final class DifferenceClassifier {
         }
         if (!pinnedValuesAllow(m.serviceValues(), diff)) {
             return false;
+        }
+        if (!monolithPinnedValuesAllow(m.monolithValues(), diff)) {
+            return false;
+        }
+        if (!m.monolithStepValues().isEmpty()) {
+            // the monolith side per step, mirroring stepValues: only a listed step is accepted, and on it only a path
+            // its own entry (or monolithValues) pins, at a monolith value that entry lists
+            Map<String, List<String>> monolithForStep = ctx.stepId() == null ? null
+                    : m.monolithStepValues().get(ctx.scenarioId() + "/" + ctx.stepId());
+            if (monolithForStep == null || !monolithPinnedValuesAllow(monolithForStep, diff)
+                    || !(pins(m.monolithValues(), diff.path()) || pins(monolithForStep, diff.path()))) {
+                return false;
+            }
         }
         if (!m.stepValues().isEmpty()) {
             // a step accepts only what its own entry (or serviceValues) pins: an entry pinning one event name does
@@ -434,6 +503,22 @@ public final class DifferenceClassifier {
                     ? entry.getKey().equals(diff.path())
                     : PathPattern.of(entry.getKey()).matchesOrIsAncestorOf(diff.path());
             if (constrains && entry.getValue().stream().noneMatch(v -> allows(v, actual))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Each monolith-side pin whose path is the difference's or an ancestor of it must allow the monolith's value,
+     * with the same exact-or-shape semantics as a service pin ({@link #allows}). A difference the monolith has no
+     * value for is never allowed by a pin that covers its path.
+     */
+    private static boolean monolithPinnedValuesAllow(Map<String, List<String>> pinned, Difference diff) {
+        String actual = diff.monolithValue();
+        for (Map.Entry<String, List<String>> entry : pinned.entrySet()) {
+            if (PathPattern.of(entry.getKey()).matchesOrIsAncestorOf(diff.path())
+                    && (actual == null || entry.getValue().stream().noneMatch(v -> allows(v, actual)))) {
                 return false;
             }
         }

@@ -1,0 +1,28 @@
+differences:
+  - id: INT-MONO-STEP
+    description: an amount at the currency's minor units, both sides pinned per step
+    owner: lending and payments squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [LP-09-D10]
+      steps: ["LP-09-D10/report-jpy", "LP-09-D10/report-kwd"]
+      kinds: [VALUE]
+      paths: ["$.Data.Items[*].Amount"]
+      stepValues:
+        "LP-09-D10/report-jpy": {"$.Data.Items[*].Amount": ['"1500"']}
+        "LP-09-D10/report-kwd": {"$.Data.Items[*].Amount": ['"1.234"']}
+      monolithStepValues:
+        "LP-09-D10/report-jpy": {"$.Data.Items[*].Amount": ['"1500.00"']}
+        "LP-09-D10/report-kwd": {"$.Data.Items[*].Amount": ['"1.23"']}
+  - id: INT-MONO-RULE
+    description: a rule-wide monolith pin, exact on one path and a named shape on another
+    owner: lending and payments squad
+    decision: x
+    approval: {state: proposed}
+    match:
+      scenarios: [OF-ATM-01]
+      kinds: [VALUE]
+      paths: ["$.ccy", "$.on"]
+      serviceValues: {"$.ccy": ['"AED"'], "$.on": ["shape:iso-date"]}
+      monolithValues: {"$.ccy": ['"aed"'], "$.on": ["shape:iso-date"]}
