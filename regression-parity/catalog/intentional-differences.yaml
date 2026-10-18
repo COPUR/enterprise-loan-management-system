@@ -985,18 +985,20 @@ differences:
       monolithStatus: "500"
       serviceStatus: "401"
 
-  - id: INT-OF-CONSENT-MAX-VALIDITY-90D
+  - id: INT-OF-CONSENT-MAX-VALIDITY-365D
     description: >-
-      A consent may be valid for at most 90 days after creation; a later expiresAt is 400 in the consent service.
-      The monolith accepted any future expiry. The other consent scenarios use ${consentExpiry} (30 days ahead),
-      so only this step tests the cap.
+      A consent may be valid for at most 365 days after creation; a later expiresAt is 400 in the consent service.
+      The monolith accepted any future expiry. The other consent scenarios use ${consentExpiry} (30 days ahead);
+      OF-CON-04/expiry-within-365-days (${consentExpiryLong}, 200 days ahead) must be 201 on both sides, so a
+      service still enforcing the earlier 90-day cap is a regression there, and only expiry-beyond-365-days tests
+      the cap. Replaces INT-OF-CONSENT-MAX-VALIDITY-90D (the user chose 365 days on 2026-10-18).
     owner: open finance squad
-    decision: svc-of-consent-authorization mapping (consent 5f8243d, Consent.MAX_VALIDITY)
+    decision: "User decision 2026-10-18: 365-day consent validity cap (was 90; Consent.MAX_VALIDITY in svc-of-consent-authorization, open finance changing it)"
     approval: {state: proposed}
     match:
       operations: [of.consent.create]
       scenarios: [OF-CON-04]
-      steps: [OF-CON-04/expiry-beyond-90-days]
+      steps: [OF-CON-04/expiry-beyond-365-days]
       kinds: [STATUS]
       monolithStatus: "201"
       serviceStatus: "400"
@@ -2273,11 +2275,10 @@ differences:
       over 9 x 1333.33, none paid), f1 13200.00 -> 12000.00 (12000.00 at 0.100 over 12, none paid) and
       f2 13200.00 -> 12000.00 (12000.00 at 0.100 over 6, none paid). Any other figure on either side, one loan's
       pair on another loan's step, a balance difference on the fully paid loans a1 and e1 (0.00 on both sides in
-      that run) and every other legacy field stay regressions. Proposed pending the user's card: if the user keeps
-      the schedule (principal plus interest) instead, Lending changes the backfill, the service answers the legacy
-      figure, and this rule is deleted.
+      that run) and every other legacy field stay regressions. The user chose principal only (2026-10-18); the rule
+      stays proposed until the lending squad approves it.
     owner: "lending squad"
-    decision: "Lending option (a) principal-only backfill for migrated flat-rate loans (loan 778f176 / d1ae91e); user card pending"
+    decision: "Lending option (a) principal-only backfill for migrated flat-rate loans (loan ac2e0d2); the user chose principal only, Lending approval pending"
     approval: {state: proposed}
     match:
       operations: ["loan.get"]
@@ -3047,8 +3048,8 @@ differences:
       svc-of-consent-authorization writes one OpenFinance.Consent.Created.v1 to its outbox per 201 create
       (ConsentManagementService.createConsent, ConsentEventEnvelopeFactory); the monolith's consent capability has
       no event class. Exactly one per accepted create, in OF-01 and in the PSU consents the LP-08 and LP-09
-      scenarios create first. A refused create (OF-CON-04 unknown-scope, expiry-in-past and no-customer; expiry-
-      beyond-90-days, which the service refuses under INT-OF-CONSENT-MAX-VALIDITY-90D; OF-CON-07 bearer) leaves
+      scenarios create first, and OF-CON-04/expiry-within-365-days (200 days ahead, inside the 365-day cap). A refused create (OF-CON-04 unknown-scope, expiry-in-past and no-customer; expiry-
+      beyond-365-days, which the service refuses under INT-OF-CONSENT-MAX-VALIDITY-365D; OF-CON-07 bearer) leaves
       none. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
     owner: "open finance squad"
     decision: "svc-of-consent-authorization event contract (api/asyncapi/svc-of-consent-authorization.yaml, ConsentEventEnvelopeFactory); ADR-029 section 2.3"
@@ -3091,12 +3092,14 @@ differences:
         - "OF-CON-01"
         - "OF-CON-02"
         - "OF-CON-03"
+        - "OF-CON-04"
         - "OF-CON-05"
         - "OF-CON-08"
       steps:
         - "OF-CON-01/create"
         - "OF-CON-02/create"
         - "OF-CON-03/create"
+        - "OF-CON-04/expiry-within-365-days"
         - "OF-CON-05/create"
         - "OF-CON-08/create"
         - "LP-08-S01/consent"

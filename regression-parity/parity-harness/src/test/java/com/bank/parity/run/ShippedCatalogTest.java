@@ -40,25 +40,7 @@ class ShippedCatalogTest {
                 stepIds.add(s.id() + "/" + st.id());
             }
         }
-        // a migrated scenario loads with no steps: MigratedScenarioExpander writes one per (read, sampled key) as
-        // <operation suffix>@<key>, so a rule may name such a step only for a read the scenario declares and a key
-        // the lane's deterministic seed holds (a key outside the seed is never played, so never checked)
-        Map<String, Scenario> migratedScenarios = scenarios.stream().filter(Scenario::isMigrated)
-                .collect(Collectors.toMap(Scenario::id, Function.identity()));
-        String seed = java.nio.file.Files.readString(CATALOG.resolve("migrated/seed/monolith-data.sql"));
-        java.util.function.Predicate<String> expandedMigratedStep = id -> {
-            int slash = id.indexOf('/');
-            int at = id.indexOf('@');
-            if (slash <= 0 || at <= slash + 1 || at == id.length() - 1
-                    || !migratedScenarios.containsKey(id.substring(0, slash))) {
-                return false;
-            }
-            String suffix = id.substring(slash + 1, at);
-            String key = id.substring(at + 1);
-            return migratedScenarios.get(id.substring(0, slash)).migrated().reads().stream()
-                    .anyMatch(read -> read.operation().endsWith("." + suffix))
-                    && seed.contains("'" + key + "'");
-        };
+        java.util.function.Predicate<String> expandedMigratedStep = migratedStepNamer(scenarios);
 
         List<String> dangling = new ArrayList<>();
         for (IntentionalDifference rule : catalog.classifier().rules()) {
@@ -86,6 +68,66 @@ class ShippedCatalogTest {
         assertThat(scenarios).isNotEmpty();
         assertThat(catalog.classifier().rules()).isNotEmpty();
         assertThat(dangling).isEmpty();
+    }
+
+    /**
+     * A migrated scenario loads with no steps: MigratedScenarioExpander writes one per (read, sampled key) as
+     * {@code <operation suffix>@<key>}, so a rule may name such a step only for a read the scenario declares and a key
+     * of that read's key table in the lane's deterministic seed (a key outside the seed is never played, so never
+     * checked). The key table is the projection's {@code SELECT <alias>.id ... AS key ... FROM <table> <alias>}; its keys
+     * are the first column of the seed's {@code INSERT INTO <table> (id, ...) VALUES} rows.
+     */
+    static java.util.function.Predicate<String> migratedStepNamer(List<Scenario> scenarios) throws java.io.IOException {
+        String seed = java.nio.file.Files.readString(CATALOG.resolve("migrated/seed/monolith-data.sql"));
+        Map<String, Set<String>> keysByStepPrefix = new java.util.HashMap<>();
+        for (Scenario s : scenarios) {
+            if (!s.isMigrated()) {
+                continue;
+            }
+            for (var read : s.migrated().reads()) {
+                String sql = java.nio.file.Files.readString(CATALOG.resolve(read.projection()));
+                java.util.regex.Matcher alias = java.util.regex.Pattern
+                        .compile("(?i)\\bSELECT\\s+(\\w+)\\.id(?:::text)?\\s+AS\\s+key\\b").matcher(sql);
+                assertThat(alias.find()).as(read.projection() + " selects <alias>.id AS key").isTrue();
+                java.util.regex.Matcher from = java.util.regex.Pattern
+                        .compile("(?i)\\bFROM\\s+(\\w+)\\s+" + alias.group(1) + "\\b").matcher(sql);
+                assertThat(from.find()).as(read.projection() + " reads FROM <table> " + alias.group(1)).isTrue();
+                Set<String> keys = seedKeys(seed, from.group(1));
+                assertThat(keys).as("seed keys of " + from.group(1)).isNotEmpty();
+                String suffix = read.operation().substring(read.operation().lastIndexOf('.') + 1);
+                keysByStepPrefix.computeIfAbsent(s.id() + "/" + suffix, k -> new HashSet<>()).addAll(keys);
+            }
+        }
+        return id -> {
+            int at = id.indexOf('@');
+            return at > 0 && keysByStepPrefix.getOrDefault(id.substring(0, at), Set.of()).contains(id.substring(at + 1));
+        };
+    }
+
+    /** The first column of each row of the seed's {@code INSERT INTO <table> (id, ...) VALUES (...), ...;} statements. */
+    private static Set<String> seedKeys(String seed, String table) {
+        Set<String> keys = new HashSet<>();
+        java.util.regex.Matcher insert = java.util.regex.Pattern
+                .compile("(?is)INSERT\\s+INTO\\s+" + table + "\\s*\\(\\s*id\\s*,[^)]*\\)\\s*VALUES(.*?);").matcher(seed);
+        while (insert.find()) {
+            java.util.regex.Matcher row = java.util.regex.Pattern.compile("(?m)^\\s*\\(\\s*'?([^,']+)'?\\s*,").matcher(insert.group(1));
+            while (row.find()) {
+                keys.add(row.group(1).trim());
+            }
+        }
+        return keys;
+    }
+
+    /** A migrated step id names a key of the read's own key table in the seed, never any other quoted literal. */
+    @Test
+    void aMigratedStepIdNamesOnlyAKeyOfItsReadsKeyTable() throws java.io.IOException {
+        java.util.function.Predicate<String> namer = migratedStepNamer(ScenarioCatalog.load(CATALOG.resolve("scenarios")));
+
+        assertThat(namer).accepts("LN-M01/get@bbbbbbbb-0000-4000-8000-0000000000b1", "LN-M01/get@ffffffff-0000-4000-8000-0000000000f2",
+                "CU-M01/get@1", "CU-M01/credit@6");
+        // a customer name, a loan id under the customer scenario, a customer id under the loan scenario, a key not seeded
+        assertThat(namer).rejects("LN-M01/get@Ada", "CU-M01/get@bbbbbbbb-0000-4000-8000-0000000000b1", "LN-M01/get@1",
+                "CU-M01/get@7", "LN-M01/get@bbbbbbbb-0000-4000-8000-0000000000b9", "LN-M01/credit@bbbbbbbb-0000-4000-8000-0000000000b1");
     }
 
     /**
@@ -604,8 +646,11 @@ class ShippedCatalogTest {
                 new Probe("OF-ATM-01", "all", "of.atm.list",
                         new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
                                 "\"http://evil.example/x\""), Verdict.REGRESSION),
-                new Probe("OF-CON-04", "expiry-beyond-90-days", "of.consent.create",
+                new Probe("OF-CON-04", "expiry-beyond-365-days", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.INTENTIONAL),
+                // the earlier 90-day cap refusing 200 days ahead is no longer intentional
+                new Probe("OF-CON-04", "expiry-within-365-days", "of.consent.create",
+                        new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.REGRESSION),
                 new Probe("LN-01", "create", "loan.create",
                         new Difference("$.currency", DifferenceKind.ADDED_IN_SERVICE, null, "\"AED\""), Verdict.ADDITIVE),
                 new Probe("LN-01", "create", "loan.create",

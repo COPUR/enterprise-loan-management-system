@@ -142,12 +142,16 @@ public final class ParityRun {
 
     /**
      * Run variables every catalog may use. {@code consentExpiry}: midnight UTC 30 days ahead, inside the open
-     * finance consent service's 90-day maximum validity and in the future for the monolith, so a consent
+     * finance consent service's 365-day maximum validity and in the future for the monolith, so a consent
      * scenario tests what it names rather than the expiry cap (OF-CON-04 tests the cap itself).
+     * {@code consentExpiryLong}: midnight UTC 200 days ahead, past the cap the service had before (90 days) and inside
+     * the current one, so OF-CON-04/expiry-within-365-days shows a service still refusing at 90 days as a regression.
      */
     static Map<String, String> withDefaults(Map<String, String> runVariables, java.time.Clock clock) {
         Map<String, String> vars = new java.util.LinkedHashMap<>(runVariables);
         vars.putIfAbsent("consentExpiry", java.time.LocalDate.now(clock).plusDays(30)
+                .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString());
+        vars.putIfAbsent("consentExpiryLong", java.time.LocalDate.now(clock).plusDays(200)
                 .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString());
         return vars;
     }

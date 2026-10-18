@@ -418,7 +418,10 @@ scenarios:
     steps:
       - {id: unknown-scope, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadEverything], purpose: parity, expiresAt: "${consentExpiry}"}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: expiry-in-past, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2020-01-01T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
-      - {id: expiry-beyond-90-days, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 201}
+      # the consent service caps validity at 365 days (user decision 2026-10-18, was 90): 200 days ahead is accepted on
+      # both sides, 2099 only by the monolith (INT-OF-CONSENT-MAX-VALIDITY-365D)
+      - {id: expiry-within-365-days, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "${consentExpiryLong}"}, compare: STATUS_ONLY, expectStatus: 201, capture: {consentId: $.consentId}, expectServiceEvents: {consentCreated: 1}}
+      - {id: expiry-beyond-365-days, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 201}
       - {id: no-customer, operation: of.consent.create, actor: of_tpp_psu, body: {participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "${consentExpiry}"}, compare: STATUS_ONLY, expectStatus: 500}
 
   - id: OF-CON-05

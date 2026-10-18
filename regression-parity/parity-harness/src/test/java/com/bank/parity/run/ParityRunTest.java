@@ -21,6 +21,12 @@ class ParityRunTest {
     }
 
     @Test
+    void consentExpiryLongDefaultsToMidnightTwoHundredDaysAheadInsideTheServiceCapAndBeyondTheOldOne() {
+        // OF-CON-04/expiry-within-365-days: past the old 90-day cap, inside the 365-day cap both sides accept
+        assertThat(ParityRun.withDefaults(Map.of(), CLOCK)).containsEntry("consentExpiryLong", "2027-04-26T00:00:00Z");
+    }
+
+    @Test
     void anExplicitConsentExpiryWins() {
         assertThat(ParityRun.withDefaults(Map.of("consentExpiry", "2027-01-01T00:00:00Z"), CLOCK))
                 .containsEntry("consentExpiry", "2027-01-01T00:00:00Z");
