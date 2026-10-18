@@ -15,6 +15,9 @@ scenarios:
       sample: {all-up-to: 200, size: 20, minMax: true}
       reads:
         - {operation: loan.get, actor: banker, projection: migrated/loan-get.sql}
+      # $.outstandingBalance is a stored legacy field, compared exactly; while the backfill is principal-only
+      # (Lending option (a), user card pending) the five open seed loans differ and INT-LN-MIGRATED-PRINCIPAL-ONLY
+      # pins both figures per loan step. It is a match rule, not a derived entry: the monolith has the value.
       # values the legacy rows never stored: each cites the match-less rule that documents the derivation;
       # the run records the rule as used, so --cutover fails until it is approved
       derived:

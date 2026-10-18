@@ -5,8 +5,9 @@
 -- one parameter (the run's currency). createdAt / lastModifiedAt are never compared (ignore.yaml), so omitted.
 --
 -- legacy fields (compared exactly, scale included): principalAmount, flatTotalRate, termInMonths,
---   monthlyPayment (the first installment), outstandingBalance (what is still due on unpaid installments),
---   applicationDate (create_date)
+--   monthlyPayment (the first installment), outstandingBalance (what is still due on unpaid installments,
+--   principal plus flat interest; while the backfill is principal-only the open seed loans differ and
+--   INT-LN-MIGRATED-PRINCIPAL-ONLY pins both figures per loan), applicationDate (create_date)
 -- derived fields (the scenario names the rule that documents each): status, rateBasis, annualInterestRate, currency,
 --   approvalDate and disbursementDate (= create_date: loans were disbursed on creation), maturityDate
 --   (create_date + number_of_installments months); the monolith stored none of the three (INT-LP02-DATES)

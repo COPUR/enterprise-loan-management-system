@@ -11,7 +11,7 @@ and what keeps `--cutover` from passing. The run evidence lives outside the repo
 | Row | Service(s) and head | Scenarios | Responses (M/I/R, shipped registry) | Domain events | Stored state |
 |---|---|---|---|---|---|
 | LP-01 | loan 550e886 (+ customer 51d4270 outbox) | LN-01..LN-20 | 1/3/16, FAILED: the loan's amortised balance (the owner rejected the schedule-balance rules) | compared (registered) | compared |
-| LP-02 | loan 550e886, backfill + legacy rows | LN-M01 | INTENTIONAL in the lane run (`--monolith-db`); derived fields ruled | compared (monolith emits none) | not applicable (read-only) |
+| LP-02 | loan 550e886, backfill + legacy rows | LN-M01 | INTENTIONAL in the lane run (`--monolith-db`); derived fields ruled. Run 2026-10-18-r13-LP-02 (loan 0066431, principal-only backfill, Lending option (a)): 0/2/5 per loan step, REGRESSION on `$.outstandingBalance`, the legacy rows carrying principal plus interest on the open installments (b1 10800.00, c1 32400.00, d1 11999.97, f1 and f2 13200.00) against the service's unpaid principal (9000.00, 21600.00, 10000.00, 12000.00, 12000.00); the fully paid a1 and e1 match. That difference is pinned on both sides per loan step by INT-LN-MIGRATED-PRINCIPAL-ONLY (proposed) pending the user's card; if the user keeps the schedule, Lending changes the backfill and the rule is deleted | compared (monolith emits none) | not applicable (read-only) |
 | LP-05 | payments a0e08be (+ risk 2c3e02a, compliance 8af246d outboxes) | PM-01..PM-16 | 0/16/0; `--cutover` PASSED | compared (registered) | compared |
 | CR-01 | customer 51d4270 | CU-01..CU-14 | 4/10/0 | compared (published) | compared |
 | CR-02 | customer 51d4270, backfill + step 3a + legacy rows | CU-M01 | INTENTIONAL in the lane run (`--monolith-db`); derived fields ruled | compared (monolith emits none) | not applicable (read-only) |
@@ -91,11 +91,12 @@ on that step, never as a hidden pass.
 
 ## Registry
 
-169 rules: 103 approved, 65 proposed, 1 pending_decision (the eight `INT-EV-ACC-*` rules, the thirteen open
+170 rules: 103 approved, 66 proposed, 1 pending_decision (the eight `INT-EV-ACC-*` rules, the thirteen open
 finance and payment-capability event rules of round 12, the review-time INT-OF-CONSENT-FULL-BALANCES-GRANT-FLAG
 and the round-13 INT-LN-PAYOFF-REFUSAL-STATUS, LN-11's 409 INVALID_LOAN_STATE after a payoff where the monolith
-answers 500, and INT-VRP-COLLECTION-AMOUNT-AT-SCALE, LP-08-S04's collection answered at the stored
-currency scale, start proposed). The repository owner's round-11 answer
+answers 500, INT-VRP-COLLECTION-AMOUNT-AT-SCALE, LP-08-S04's collection answered at the stored
+currency scale, and INT-LN-MIGRATED-PRINCIPAL-ONLY, LN-M01's five open flat-rate loans answered principal-only
+where the legacy rows carry principal plus interest, pinned on both sides per loan step, start proposed). The repository owner's round-11 answer
 ("tüm önerileri kabul", 2026-10-17 19:14Z) approved 13 rules (approvedBy COPUR, approvedOn 2026-10-17) and
 rejected the five loan schedule-balance rules (INT-LOAN-SCHEDULE-BALANCE, INT-LOAN-PRINCIPAL-PAYOFF,
 INT-EV-LOAN-SCHEDULE-BALANCE, INT-EV-LOAN-PRINCIPAL-PAYOFF, INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT), which are

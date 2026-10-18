@@ -29,7 +29,7 @@ class ShippedCatalogTest {
     private static final Path CATALOG = Path.of("../catalog");
 
     @Test
-    void theShippedCatalogLoadsAndEveryRuleNamesExistingScenariosAndSteps() {
+    void theShippedCatalogLoadsAndEveryRuleNamesExistingScenariosAndSteps() throws java.io.IOException {
         ParityRun.Catalog catalog = ParityRun.Catalog.load(CATALOG);
         List<Scenario> scenarios = ScenarioCatalog.load(CATALOG.resolve("scenarios"));
         Set<String> scenarioIds = new HashSet<>();
@@ -40,6 +40,25 @@ class ShippedCatalogTest {
                 stepIds.add(s.id() + "/" + st.id());
             }
         }
+        // a migrated scenario loads with no steps: MigratedScenarioExpander writes one per (read, sampled key) as
+        // <operation suffix>@<key>, so a rule may name such a step only for a read the scenario declares and a key
+        // the lane's deterministic seed holds (a key outside the seed is never played, so never checked)
+        Map<String, Scenario> migratedScenarios = scenarios.stream().filter(Scenario::isMigrated)
+                .collect(Collectors.toMap(Scenario::id, Function.identity()));
+        String seed = java.nio.file.Files.readString(CATALOG.resolve("migrated/seed/monolith-data.sql"));
+        java.util.function.Predicate<String> expandedMigratedStep = id -> {
+            int slash = id.indexOf('/');
+            int at = id.indexOf('@');
+            if (slash <= 0 || at <= slash + 1 || at == id.length() - 1
+                    || !migratedScenarios.containsKey(id.substring(0, slash))) {
+                return false;
+            }
+            String suffix = id.substring(slash + 1, at);
+            String key = id.substring(at + 1);
+            return migratedScenarios.get(id.substring(0, slash)).migrated().reads().stream()
+                    .anyMatch(read -> read.operation().endsWith("." + suffix))
+                    && seed.contains("'" + key + "'");
+        };
 
         List<String> dangling = new ArrayList<>();
         for (IntentionalDifference rule : catalog.classifier().rules()) {
@@ -52,7 +71,8 @@ class ShippedCatalogTest {
             }
             // SCENARIO/~end is the settled scenario-end window every played scenario reports (ScenarioRunner.END_STEP)
             java.util.function.Predicate<String> unknown = id -> !stepIds.contains(id)
-                    && !(id.endsWith("/" + ScenarioRunner.END_STEP) && scenarioIds.contains(id.substring(0, id.indexOf('/'))));
+                    && !(id.endsWith("/" + ScenarioRunner.END_STEP) && scenarioIds.contains(id.substring(0, id.indexOf('/'))))
+                    && !expandedMigratedStep.test(id);
             if (rule.match().steps() != null) {
                 rule.match().steps().stream().filter(unknown)
                         .forEach(id -> dangling.add(rule.id() + " step " + id));
@@ -479,7 +499,10 @@ class ShippedCatalogTest {
                 new Probe("LP-08-S03", "collect", "vrp.payment.create",
                         new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"25\"", "\"25.00\""), Verdict.REGRESSION),
                 // round-13 DevSecOps should-fix: a sign or trailing text on either side is not the figure; a leading
-                // plus is refused outright (no side writes an amount that way)
+                // plus is refused outright (no side writes an amount that way). Through the shipped registry these
+                // six probes exercise only the rule's serviceValues pin, and they were REGRESSION before 250363e
+                // (correction to that commit's message, which counted them among its red probes); the two-sided
+                // amountAtScale parser check lives in DifferenceClassifierTest
                 new Probe("LP-08-S04", "collect", "vrp.payment.create",
                         new Difference("$.Data.InstructedAmount.Amount", DifferenceKind.VALUE, "\"-25\"", "\"25.00\""), Verdict.REGRESSION),
                 new Probe("LP-08-S04", "collect", "vrp.payment.create",
@@ -531,6 +554,44 @@ class ShippedCatalogTest {
                         new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"12.30\"", "\"1.234\""), Verdict.REGRESSION),
                 new Probe("LP-09-D10", "report-jpy", "bulk.file.report",
                         new Difference("$.Data.Items[0].Amount", DifferenceKind.VALUE, "\"1.23\"", "\"1.234\""), Verdict.REGRESSION),
+                // INT-LN-MIGRATED-PRINCIPAL-ONLY (proposed, Lending option (a), user card pending): on LN-M01's five
+                // open flat-rate loans the legacy rows carry principal plus interest on the unpaid installments and
+                // the principal-only backfill answers the unpaid principal; both sides are pinned per loan step to
+                // the figures the 2026-10-18 LP-02 run showed. A different figure on either side, one loan's pair on
+                // another loan's step, any balance difference on the fully paid a1 and e1 (0.00 on both sides in
+                // that run) and any other field stay regressions
+                new Probe("LN-M01", "get@bbbbbbbb-0000-4000-8000-0000000000b1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10800.00", "9000.00"), Verdict.INTENTIONAL),
+                new Probe("LN-M01", "get@cccccccc-0000-4000-8000-0000000000c1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "32400.00", "21600.00"), Verdict.INTENTIONAL),
+                new Probe("LN-M01", "get@dddddddd-0000-4000-8000-0000000000d1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "11999.97", "10000.00"), Verdict.INTENTIONAL),
+                new Probe("LN-M01", "get@ffffffff-0000-4000-8000-0000000000f1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "13200.00", "12000.00"), Verdict.INTENTIONAL),
+                new Probe("LN-M01", "get@ffffffff-0000-4000-8000-0000000000f2", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "13200.00", "12000.00"), Verdict.INTENTIONAL),
+                // a wrong monolith figure (one installment short), a wrong service figure (one cent over)
+                new Probe("LN-M01", "get@bbbbbbbb-0000-4000-8000-0000000000b1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "9600.00", "9000.00"), Verdict.REGRESSION),
+                new Probe("LN-M01", "get@bbbbbbbb-0000-4000-8000-0000000000b1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10800.00", "9000.01"), Verdict.REGRESSION),
+                // swapped loans: b1's monolith figure with c1's service figure, on either loan's step
+                new Probe("LN-M01", "get@bbbbbbbb-0000-4000-8000-0000000000b1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10800.00", "21600.00"), Verdict.REGRESSION),
+                new Probe("LN-M01", "get@cccccccc-0000-4000-8000-0000000000c1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "10800.00", "21600.00"), Verdict.REGRESSION),
+                // the fully paid loans are not listed: any balance difference there is a regression
+                new Probe("LN-M01", "get@aaaaaaaa-0000-4000-8000-0000000000a1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "6600.00", "0.00"), Verdict.REGRESSION),
+                new Probe("LN-M01", "get@aaaaaaaa-0000-4000-8000-0000000000a1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "0.00", "6000.00"), Verdict.REGRESSION),
+                new Probe("LN-M01", "get@eeeeeeee-0000-4000-8000-0000000000e1", "loan.get",
+                        new Difference("$.outstandingBalance", DifferenceKind.VALUE, "3300.00", "0.00"), Verdict.REGRESSION),
+                // the other legacy money stays compared exactly on a listed step
+                new Probe("LN-M01", "get@bbbbbbbb-0000-4000-8000-0000000000b1", "loan.get",
+                        new Difference("$.principalAmount", DifferenceKind.VALUE, "12000.00", "9000.00"), Verdict.REGRESSION),
+                new Probe("LN-M01", "get@bbbbbbbb-0000-4000-8000-0000000000b1", "loan.get",
+                        new Difference("$.monthlyPayment", DifferenceKind.VALUE, "1200.00", "1000.00"), Verdict.REGRESSION),
                 // INT-LN-PAYOFF-REFUSAL-STATUS (proposed, loan 7429afa): on a fully paid loan the service refuses a
                 // further payment with 409 INVALID_LOAN_STATE where the monolith crashes with 500; any other code,
                 // and an accepted payment (500 -> 200 above), stay regressions

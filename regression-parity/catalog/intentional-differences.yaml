@@ -2261,6 +2261,49 @@ differences:
     decision: "Project decision 2026-10-08 (USD while the monolith currency question is open); RUNBOOK-EXTRACT-ln-loan-lifecycle data mapping (currency)"
     approval: {state: proposed}
 
+  - id: INT-LN-MIGRATED-PRINCIPAL-ONLY
+    description: >-
+      A migrated flat-rate loan's outstandingBalance. The legacy rows carry what is still due on the unpaid
+      installments, principal plus flat interest (migrated/loan-get.sql sums amount - paid_amount over the open
+      installments); the loan service, backfilled principal-only (Lending option (a)), answers the unpaid principal.
+      Not a derived field: the monolith stored this value, so it is a paired VALUE difference pinned on both sides,
+      per loan step, to the figures the 2026-10-18 LP-02 run (r13-b-run, loan 0066431 against the lane seed) showed
+      on LN-M01's five open loans: b1 10800.00 -> 9000.00 (12000.00 at 0.200 over 12, 3 of 12 x 1200.00 paid),
+      c1 32400.00 -> 21600.00 (21600.00 at 0.500 over 24, none paid), d1 11999.97 -> 10000.00 (10000.00 at 0.200
+      over 9 x 1333.33, none paid), f1 13200.00 -> 12000.00 (12000.00 at 0.100 over 12, none paid) and
+      f2 13200.00 -> 12000.00 (12000.00 at 0.100 over 6, none paid). Any other figure on either side, one loan's
+      pair on another loan's step, a balance difference on the fully paid loans a1 and e1 (0.00 on both sides in
+      that run) and every other legacy field stay regressions. Proposed pending the user's card: if the user keeps
+      the schedule (principal plus interest) instead, Lending changes the backfill, the service answers the legacy
+      figure, and this rule is deleted.
+    owner: "lending squad"
+    decision: "Lending option (a) principal-only backfill for migrated flat-rate loans (loan 778f176 / d1ae91e); user card pending"
+    approval: {state: proposed}
+    match:
+      operations: ["loan.get"]
+      scenarios: ["LN-M01"]
+      tags: [money]
+      steps:
+        - "LN-M01/get@bbbbbbbb-0000-4000-8000-0000000000b1"
+        - "LN-M01/get@cccccccc-0000-4000-8000-0000000000c1"
+        - "LN-M01/get@dddddddd-0000-4000-8000-0000000000d1"
+        - "LN-M01/get@ffffffff-0000-4000-8000-0000000000f1"
+        - "LN-M01/get@ffffffff-0000-4000-8000-0000000000f2"
+      kinds: ["VALUE"]
+      paths: ["$.outstandingBalance"]
+      stepValues:
+        "LN-M01/get@bbbbbbbb-0000-4000-8000-0000000000b1": {"$.outstandingBalance": ["9000.00"]}
+        "LN-M01/get@cccccccc-0000-4000-8000-0000000000c1": {"$.outstandingBalance": ["21600.00"]}
+        "LN-M01/get@dddddddd-0000-4000-8000-0000000000d1": {"$.outstandingBalance": ["10000.00"]}
+        "LN-M01/get@ffffffff-0000-4000-8000-0000000000f1": {"$.outstandingBalance": ["12000.00"]}
+        "LN-M01/get@ffffffff-0000-4000-8000-0000000000f2": {"$.outstandingBalance": ["12000.00"]}
+      monolithStepValues:
+        "LN-M01/get@bbbbbbbb-0000-4000-8000-0000000000b1": {"$.outstandingBalance": ["10800.00"]}
+        "LN-M01/get@cccccccc-0000-4000-8000-0000000000c1": {"$.outstandingBalance": ["32400.00"]}
+        "LN-M01/get@dddddddd-0000-4000-8000-0000000000d1": {"$.outstandingBalance": ["11999.97"]}
+        "LN-M01/get@ffffffff-0000-4000-8000-0000000000f1": {"$.outstandingBalance": ["13200.00"]}
+        "LN-M01/get@ffffffff-0000-4000-8000-0000000000f2": {"$.outstandingBalance": ["13200.00"]}
+
   - id: INT-CR02-STEP3A
     description: >-
       Migrated customers answer usedCredit, availableCredit and currency that the monolith never stored:
