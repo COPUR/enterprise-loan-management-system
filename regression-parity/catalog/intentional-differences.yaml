@@ -11,8 +11,8 @@
 #             Record of the first bulk approval: the repository owner (COPUR) answered "Evet" to decision K3
 #             ("approve the 90 'approve' rules of APPROVAL_LIST.md") on 2026-10-17 12:08Z in the project chat;
 #             those 90 rules carry approvedBy "COPUR", approvedOn 2026-10-17. Rules added later start proposed.
-#             Record of the second decision: the repository owner answered "tüm önerileri kabul" ("accept all
-#             recommendations", APPROVAL_LIST round 11) on 2026-10-17 19:14Z in the project chat, approving 13 more
+#             Record of the second decision: the repository owner answered "accept all recommendations"
+#             (APPROVAL_LIST round 11) on 2026-10-17 19:14Z in the project chat, approving 13 more
 #             rules (approvedBy "COPUR", approvedOn 2026-10-17: INT-EV-LOAN-DISBURSE-GUARD-CREATED, INT-LP02-STATUS,
 #             INT-LP02-RATE-BASIS, INT-LP02-ANNUAL-RATE, INT-LP02-DATES, INT-EV-LOAN-CUSTOMER-RESERVATION,
 #             INT-EV-SERVICE-CREDIT-CALLS, INT-EV-CUS-CREDIT-REPLAY-SILENT, INT-EV-CUS-CREDIT-REPLAY-SILENT-RESERVE,

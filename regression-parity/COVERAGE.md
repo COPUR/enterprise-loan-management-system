@@ -98,7 +98,7 @@ and the round-13 INT-LN-PAYOFF-REFUSAL-STATUS, LN-11's 409 INVALID_LOAN_STATE af
 answers 500, INT-VRP-COLLECTION-AMOUNT-AT-SCALE, LP-08-S04's collection answered at the stored
 currency scale, and INT-LN-MIGRATED-PRINCIPAL-ONLY, LN-M01's five open flat-rate loans answered principal-only
 where the legacy rows carry principal plus interest, pinned on both sides per loan step, start proposed). The repository owner's round-11 answer
-("tüm önerileri kabul", 2026-10-17 19:14Z) approved 13 rules (approvedBy COPUR, approvedOn 2026-10-17) and
+("accept all recommendations", 2026-10-17 19:14Z) approved 13 rules (approvedBy COPUR, approvedOn 2026-10-17) and
 rejected the five loan schedule-balance rules (INT-LOAN-SCHEDULE-BALANCE, INT-LOAN-PRINCIPAL-PAYOFF,
 INT-EV-LOAN-SCHEDULE-BALANCE, INT-EV-LOAN-PRINCIPAL-PAYOFF, INT-EV-LOAN-PRINCIPAL-PAYOFF-PAYMENT), which are
 removed: the loan service must keep the monolith's principal-only balance, and until it does those differences

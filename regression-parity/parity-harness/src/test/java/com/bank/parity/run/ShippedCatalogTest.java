@@ -988,7 +988,7 @@ class ShippedCatalogTest {
     }
 
     /**
-     * The repository owner's round-11 answer ("tüm önerileri kabul", 2026-10-17 19:14Z): thirteen rules are approved
+     * The repository owner's round-11 answer ("accept all recommendations", 2026-10-17 19:14Z): thirteen rules are approved
      * by COPUR on 2026-10-17, the five loan schedule-balance rules are rejected and gone (the loan service keeps the
      * monolith's principal-only balance), and the rules the answer did not reach keep their state.
      */
