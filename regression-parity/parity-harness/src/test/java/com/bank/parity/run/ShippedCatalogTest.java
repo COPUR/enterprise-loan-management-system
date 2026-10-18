@@ -71,6 +71,30 @@ class ShippedCatalogTest {
     }
 
     /**
+     * OF-CON-04 tests the consent service's 365-day cap from both sides: 200 days ahead is accepted and writes one
+     * Created, 366 days ahead and 2099 are refused and write none. The services-side counts are what catch a service
+     * with no cap at all (its 201 would MATCH the monolith's); no rule can accept a missed count.
+     */
+    @Test
+    void theConsentCapStepsSitEitherSideOfThreeHundredSixtyFiveDaysAndPinTheServiceEvents() throws java.io.IOException {
+        Scenario con04 = ScenarioCatalog.load(CATALOG.resolve("scenarios")).stream().filter(s -> s.id().equals("OF-CON-04"))
+                .findFirst().orElseThrow();
+        Map<String, Step> steps = con04.steps().stream().collect(Collectors.toMap(Step::id, Function.identity()));
+
+        assertThat(steps.get("expiry-within-365-days").body().path("expiresAt").asText()).isEqualTo("${consentExpiryLong}");
+        assertThat(steps.get("expiry-within-365-days").expectServiceEvents()).containsExactly(Map.entry("consentCreated", 1));
+        assertThat(steps.get("expiry-366-days").body().path("expiresAt").asText()).isEqualTo("${consentExpiryBeyondCap}");
+        assertThat(steps.get("expiry-366-days").expectServiceEvents()).containsExactly(Map.entry("consentCreated", 0));
+        assertThat(steps.get("expiry-beyond-365-days").body().path("expiresAt").asText()).isEqualTo("2099-12-31T00:00:00Z");
+        assertThat(steps.get("expiry-beyond-365-days").expectServiceEvents()).containsExactly(Map.entry("consentCreated", 0));
+        // the accepted step captures the consent id; a refusal has none and would stop the scenario before the cap steps
+        assertThat(con04.steps().getLast().id()).isEqualTo("expiry-within-365-days");
+        for (String id : List.of("expiry-within-365-days", "expiry-366-days", "expiry-beyond-365-days")) {
+            assertThat(steps.get(id).expectStatus()).as(id + " monolith").isEqualTo(201);
+        }
+    }
+
+    /**
      * A migrated scenario loads with no steps: MigratedScenarioExpander writes one per (read, sampled key) as
      * {@code <operation suffix>@<key>}, so a rule may name such a step only for a read the scenario declares and a key
      * of that read's key table in the lane's deterministic seed (a key outside the seed is never played, so never
@@ -647,6 +671,8 @@ class ShippedCatalogTest {
                         new Difference("$.Links.Self", DifferenceKind.VALUE, "\"/open-finance/v1/atms\"",
                                 "\"http://evil.example/x\""), Verdict.REGRESSION),
                 new Probe("OF-CON-04", "expiry-beyond-365-days", "of.consent.create",
+                        new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.INTENTIONAL),
+                new Probe("OF-CON-04", "expiry-366-days", "of.consent.create",
                         new Difference("status", DifferenceKind.STATUS, "201", "400"), Verdict.INTENTIONAL),
                 // the earlier 90-day cap refusing 200 days ahead is no longer intentional
                 new Probe("OF-CON-04", "expiry-within-365-days", "of.consent.create",

@@ -1,10 +1,11 @@
 # Parity coverage manifest
 
-Round 12, 2026-10-17. Every row below was run on 2026-10-17 on the frozen harness and catalog of branch commit 3f4261f0
-(round-12 review and re-check fixes included; this file is the only later change), against the service heads named in each row, with
-`--service-db` for every declared outbox. This manifest says, per alignment row, what a parity run compares today
-and what keeps `--cutover` from passing. The run evidence lives outside the repository (run folders named
-`2026-10-17-r12-<row>`; earlier passes of the same round sit in their `superseded-*` subfolders).
+Rounds 12 and 13. Rows LP-01, LP-02, LP-08 and AC-01 were last run on 2026-10-18 on the frozen harness and catalog of
+branch commit 6e44118 (run folders `2026-10-18-r13b-<row>`); every other row was last run on 2026-10-17 on 3f4261f0
+(run folders `2026-10-17-r12-<row>`). Each run is against the service heads named in its row, with `--service-db` for every
+declared outbox. The 365-day consent cap steps on OF-01 came later; see the OF-01 row. This manifest says, per
+alignment row, what a parity run compares today and what keeps `--cutover` from passing. The run evidence lives outside the repository (the run folders above; earlier
+passes of round 12 sit in their `superseded-*` subfolders).
 
 ## Rows
 
@@ -17,7 +18,7 @@ and what keeps `--cutover` from passing. The run evidence lives outside the repo
 | CR-02 | customer 51d4270, backfill + step 3a + legacy rows | CU-M01 | INTENTIONAL in the lane run (`--monolith-db`); derived fields ruled | compared (monolith emits none) | not applicable (read-only) |
 | CR-04 | risk 2c3e02a | RK-01..RK-14 | 1/13/0 | compared (monolith emits none) | compared |
 | CR-08 | compliance 8af246d | CP-01..CP-10 | 1/9/0 | compared (monolith emits none) | compared |
-| OF-01 | consent 942336d | OF-CON-* | 1/8/0 | compared (monolith emits none), consent outbox | compared |
+| OF-01 | consent 942336d | OF-CON-* | 1/8/0 on 2026-10-17, before the 365-day cap; against 942336d (90-day cap) OF-CON-04/expiry-within-365-days is now a REGRESSION until the 365-day consent build (13c7cf4, pending rework) deploys | compared (monolith emits none), consent outbox | compared |
 | OF-02 | retail e911632 | `openfinance.yaml` | 3/6/0 | compared (none: no outbox) | not applicable |
 | OF-03 | corporate f159b1c | `openfinance.yaml` | 5/4/0; also 5/4/0 without INT-OF-BFD-ENTITLEMENT-FROM-SCOPES (the explicit grant restores the monolith's masking) | compared (none: no outbox) | not applicable |
 | OF-04 | payee 46c0f8c | `openfinance.yaml` | 1/4/0 | compared (monolith emits none), payee outbox | not compared (of.cop.confirm has no GET) |
@@ -115,16 +116,17 @@ date the registry refuses to load until it is decided.
    pending_decision rule (INT-CURRENCY and INT-LP02-CURRENCY on the loan rows, INT-CURRENCY-CUSTOMER and
    INT-CR02-KYC-MIGRATED on the customer rows, the INT-ACC-* and INT-EV-ACC-* rules on AC-01, the INT-EV-OF-*,
    INT-EV-VRP-*, INT-EV-BULK-* and INT-EV-RTP-* rules on OF-01, OF-04 and LP-08/09/10,
-   INT-OF-BFD-ENTITLEMENT-FROM-SCOPES on OF-03), and LP-01 fails on the loan service's amortised balance until the
-   service keeps the principal-only one. Loans created under the schedule model hold the schedule total in
-   `outstanding_balance` and need a backfill decision before cut-over (lending).
+   INT-OF-BFD-ENTITLEMENT-FROM-SCOPES on OF-03, INT-LN-PAYOFF-REFUSAL-STATUS on LP-01 and
+   INT-LN-MIGRATED-PRINCIPAL-ONLY on LP-02). Loan ac2e0d2 answers the principal-only balance, so LP-01 has no
+   regression left; migrated flat-rate loans are backfilled principal-only (the user's choice), which the LP-02 rule
+   records until the lending squad approves it.
 2. Events are mapped for every row since round 12 (AC-01 through the ledger outbox; the open-finance contexts and
-   LP-08/09/10 under `monolithEmitsNone`), but every round-12 event rule is proposed, and the review fixes
-   (expectations, the end window, the leaf pins) have not been run yet.
+   LP-08/09/10 under `monolithEmitsNone`), and the review fixes (expectations, the end window, the leaf pins) ran in
+   the final round-12 runs on 3f4261f0, but every round-12 event rule is still proposed.
 3. Stored state is not compared where a write has no read-back in `state.yaml`: `of.cop.confirm` (no GET),
    `bulk.file.upload*` (the monolith's status GET advances processing), `vrp.mandate.revoke` (204, no body),
-   `rtp.accept` and `rtp.reject` (the monolith's cached status read). AC-01's state is compared and currently
-   reports the timestamp-precision finding above as regressions.
+   `rtp.accept` and `rtp.reject` (the monolith's cached status read). AC-01's state is compared and agrees on
+   ledger bb0728b (the timestamp-precision finding above is closed).
 4. No run has used a fresh ephemeral environment yet.
 
 ## Open items from round 12

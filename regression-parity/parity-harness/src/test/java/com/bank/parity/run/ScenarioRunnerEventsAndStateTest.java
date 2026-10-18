@@ -337,6 +337,42 @@ class ScenarioRunnerEventsAndStateTest {
         }
     }
 
+    /**
+     * OF-CON-04's cap steps: a service with no cap answers 201 like the monolith (the status MATCHes), so only the
+     * services-side expectation of no Created shows it, as a REGRESSION; a capped service answers 400 and writes none.
+     */
+    @Test
+    void anExpectationOfNoEventCatchesAServiceThatAcceptsWhatItShouldRefuse() {
+        EventMapping none = EventMapping.load(Path.of("src/test/resources/events-fixture/monolith-none.yaml"));
+        Step beyondCap = new Step("expiry-366-days", "of.consent.create", "of_tpp_psu", Map.of(), null, Map.of(),
+                CompareMode.STATUS_ONLY, List.of(), null).withExpectServiceEvents(Map.of("consentCreated", 0));
+        FakeTarget monolith = new FakeTarget("monolith").on("of.consent.create", 201, "{\"consentId\":\"C-M\"}");
+        for (boolean capped : List.of(false, true)) {
+            FakeEventSource sEvents = new FakeEventSource("outbox");
+            FakeTarget services = new FakeTarget("services").on("of.consent.create", c -> {
+                if (capped) {
+                    return Exchange.of(400, FakeTarget.json("{\"error\":\"expiresAt beyond the maximum validity\"}"));
+                }
+                sEvents.record("outbox", "OpenFinance.Consent.Created.v1", "Consent", "C-S", "{\"aggregateId\":\"C-S\",\"data\":{\"status\":\"PENDING\"}}");
+                return Exchange.of(201, FakeTarget.json("{\"consentId\":\"C-S\"}"));
+            });
+            ScenarioResult r = new ScenarioRunner(new DifferenceClassifier(List.of()), List.of(), List.of(), List.of(), Map.of())
+                    .withPause(ms -> pauses.incrementAndGet())
+                    .withEvents(none, FakeEventSource.unavailable("oracle recorder off"), sEvents, 0L)
+                    .run(new Scenario("OF-CON-04", "openfinance", "cap", Set.of(), List.of(beyondCap)), monolith, services);
+            List<String> differences = r.steps().getFirst().differences().stream()
+                    .map(c -> c.difference().kind() + " " + c.difference().path() + " " + c.difference().monolithValue() + "/"
+                            + c.difference().serviceValue()).toList();
+            if (capped) {
+                assertThat(differences).as("capped: the status difference only").containsExactly("STATUS status 201/400");
+            } else {
+                assertThat(differences).as("no cap: the status matches, the expectation does not")
+                        .contains("SERVICE_EVENT_EXPECTED $events.consentCreated 0/1").noneMatch(d -> d.startsWith("STATUS"));
+                assertThat(r.verdict()).isEqualTo(Verdict.REGRESSION);
+            }
+        }
+    }
+
     /** A name events.yaml does not map cannot be expected: the scenario is an ERROR, not a silent pass. */
     @Test
     void anExpectedEventTheMappingDoesNotKnowIsAnError() {
