@@ -146,8 +146,9 @@ public final class ParityRun {
      * scenario tests what it names rather than the expiry cap (OF-CON-04 tests the cap itself).
      * {@code consentExpiryLong}: midnight UTC 200 days ahead, past the cap the service had before (90 days) and inside
      * the current one, so OF-CON-04/expiry-within-365-days shows a service still refusing at 90 days as a regression.
-     * {@code consentExpiryBeyondCap}: midnight UTC 366 days ahead, the first midnight past the 365-day cap whenever the
-     * run starts, so OF-CON-04/expiry-366-days shows a service with no cap (it writes a Created) as a regression.
+     * {@code consentExpiryBeyondCap}: midnight UTC 367 days ahead, past the 365-day cap for a step played on the day the
+     * run starts or the next (366 days would fall inside the cap once the run crosses midnight UTC), so
+     * OF-CON-04/expiry-367-days shows a service with no cap (it writes a Created) as a regression.
      */
     static Map<String, String> withDefaults(Map<String, String> runVariables, java.time.Clock clock) {
         Map<String, String> vars = new java.util.LinkedHashMap<>(runVariables);
@@ -155,7 +156,7 @@ public final class ParityRun {
                 .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString());
         vars.putIfAbsent("consentExpiryLong", java.time.LocalDate.now(clock).plusDays(200)
                 .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString());
-        vars.putIfAbsent("consentExpiryBeyondCap", java.time.LocalDate.now(clock).plusDays(366)
+        vars.putIfAbsent("consentExpiryBeyondCap", java.time.LocalDate.now(clock).plusDays(367)
                 .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString());
         return vars;
     }

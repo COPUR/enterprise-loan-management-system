@@ -990,8 +990,8 @@ differences:
       A consent may be valid for at most 365 days after creation; a later expiresAt is 400 in the consent service.
       The monolith accepted any future expiry. The other consent scenarios use ${consentExpiry} (30 days ahead);
       OF-CON-04/expiry-within-365-days (${consentExpiryLong}, 200 days ahead) must be 201 on both sides, so a
-      service still enforcing the earlier 90-day cap is a regression there. expiry-366-days (${consentExpiryBeyondCap},
-      the first midnight past the cap) and expiry-beyond-365-days (2099) test the cap; both expect no consentCreated
+      service still enforcing the earlier 90-day cap is a regression there. expiry-367-days (${consentExpiryBeyondCap},
+      midnight UTC 367 days ahead, beyond the cap even when the run crosses midnight UTC before the step) and expiry-beyond-365-days (2099) test the cap; both expect no consentCreated
       on the services side, so a service with no cap (201, as the monolith) is a regression too. Replaces
       INT-OF-CONSENT-MAX-VALIDITY-90D (the user chose 365 days on 2026-10-18). Until the 365-day consent build is
       deployed, OF-01 against consent 942336d (90-day cap) is red on expiry-within-365-days.
@@ -1001,7 +1001,7 @@ differences:
     match:
       operations: [of.consent.create]
       scenarios: [OF-CON-04]
-      steps: [OF-CON-04/expiry-366-days, OF-CON-04/expiry-beyond-365-days]
+      steps: [OF-CON-04/expiry-367-days, OF-CON-04/expiry-beyond-365-days]
       kinds: [STATUS]
       monolithStatus: "201"
       serviceStatus: "400"
@@ -3052,7 +3052,7 @@ differences:
       (ConsentManagementService.createConsent, ConsentEventEnvelopeFactory); the monolith's consent capability has
       no event class. Exactly one per accepted create, in OF-01 and in the PSU consents the LP-08 and LP-09
       scenarios create first, and OF-CON-04/expiry-within-365-days (200 days ahead, inside the 365-day cap). A refused create (OF-CON-04 unknown-scope, expiry-in-past and no-customer; expiry-
-      366-days and expiry-beyond-365-days, which the service refuses under INT-OF-CONSENT-MAX-VALIDITY-365D; OF-CON-07 bearer) leaves
+      367-days and expiry-beyond-365-days, which the service refuses under INT-OF-CONSENT-MAX-VALIDITY-365D; OF-CON-07 bearer) leaves
       none. Pinned from the service code; seen as pinned on the 2026-10-17 round-12 run.
     owner: "open finance squad"
     decision: "svc-of-consent-authorization event contract (api/asyncapi/svc-of-consent-authorization.yaml, ConsentEventEnvelopeFactory); ADR-029 section 2.3"

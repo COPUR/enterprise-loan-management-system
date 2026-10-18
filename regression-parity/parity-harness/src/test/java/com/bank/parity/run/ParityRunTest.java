@@ -27,9 +27,15 @@ class ParityRunTest {
     }
 
     @Test
-    void consentExpiryBeyondCapDefaultsToMidnightThreeHundredSixtySixDaysAheadPastTheServiceCap() {
-        // OF-CON-04/expiry-366-days: the first midnight past the 365-day cap, accepted by the monolith only
-        assertThat(ParityRun.withDefaults(Map.of(), CLOCK)).containsEntry("consentExpiryBeyondCap", "2027-10-09T00:00:00Z");
+    void consentExpiryBeyondCapDefaultsToMidnightThreeHundredSixtySevenDaysAheadPastTheServiceCap() {
+        // OF-CON-04/expiry-367-days: past the 365-day cap on the day the run starts and on the next day too, so a run
+        // that crosses midnight UTC before the step still sends an expiry beyond the cap (366 would then be inside it)
+        assertThat(ParityRun.withDefaults(Map.of(), CLOCK)).containsEntry("consentExpiryBeyondCap", "2027-10-10T00:00:00Z");
+        Clock justBeforeMidnight = Clock.fixed(Instant.parse("2026-10-08T23:59:59Z"), ZoneOffset.UTC);
+        Instant expiry = Instant.parse(ParityRun.withDefaults(Map.of(), justBeforeMidnight).get("consentExpiryBeyondCap"));
+        Instant stepAfterMidnight = Instant.parse("2026-10-09T23:59:59Z");
+        assertThat(expiry).as("beyond the cap for a step played up to a day later")
+                .isAfter(stepAfterMidnight.plus(java.time.Duration.ofDays(365)));
     }
 
     @Test

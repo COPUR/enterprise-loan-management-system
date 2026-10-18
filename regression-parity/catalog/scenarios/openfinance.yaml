@@ -419,10 +419,10 @@ scenarios:
       - {id: unknown-scope, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadEverything], purpose: parity, expiresAt: "${consentExpiry}"}, compare: STATUS_ONLY, expectStatus: 400}
       - {id: expiry-in-past, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2020-01-01T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 400}
       # the consent service caps validity at 365 days (user decision 2026-10-18, was 90): 200 days ahead is accepted on
-      # both sides; 366 days ahead and 2099 only by the monolith (INT-OF-CONSENT-MAX-VALIDITY-365D). The services-side
+      # both sides; 367 days ahead (beyond the cap even if the run crosses midnight UTC) and 2099 only by the monolith (INT-OF-CONSENT-MAX-VALIDITY-365D). The services-side
       # event counts catch what the status cannot: a service with no cap answers 201 like the monolith (MATCH), but
       # writes a Created where none is expected
-      - {id: expiry-366-days, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "${consentExpiryBeyondCap}"}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {consentCreated: 0}}
+      - {id: expiry-367-days, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "${consentExpiryBeyondCap}"}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {consentCreated: 0}}
       - {id: expiry-beyond-365-days, operation: of.consent.create, actor: of_tpp_psu, body: {customerId: PSU-001, participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "2099-12-31T00:00:00Z"}, compare: STATUS_ONLY, expectStatus: 201, expectServiceEvents: {consentCreated: 0}}
       - {id: no-customer, operation: of.consent.create, actor: of_tpp_psu, body: {participantId: TPP-001, scopes: [ReadAccounts], purpose: parity, expiresAt: "${consentExpiry}"}, compare: STATUS_ONLY, expectStatus: 500}
       # last: it captures the consent id, and a capture missing from a refusal stops the scenario

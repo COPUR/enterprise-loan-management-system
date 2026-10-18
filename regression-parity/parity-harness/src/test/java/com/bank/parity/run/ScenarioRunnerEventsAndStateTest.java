@@ -344,7 +344,7 @@ class ScenarioRunnerEventsAndStateTest {
     @Test
     void anExpectationOfNoEventCatchesAServiceThatAcceptsWhatItShouldRefuse() {
         EventMapping none = EventMapping.load(Path.of("src/test/resources/events-fixture/monolith-none.yaml"));
-        Step beyondCap = new Step("expiry-366-days", "of.consent.create", "of_tpp_psu", Map.of(), null, Map.of(),
+        Step beyondCap = new Step("expiry-367-days", "of.consent.create", "of_tpp_psu", Map.of(), null, Map.of(),
                 CompareMode.STATUS_ONLY, List.of(), null).withExpectServiceEvents(Map.of("consentCreated", 0));
         FakeTarget monolith = new FakeTarget("monolith").on("of.consent.create", 201, "{\"consentId\":\"C-M\"}");
         for (boolean capped : List.of(false, true)) {
