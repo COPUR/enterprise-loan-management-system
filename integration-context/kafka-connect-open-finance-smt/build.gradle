@@ -12,7 +12,7 @@ tasks.withType(JavaCompile).configureEach {
 dependencies {
     compileOnly 'org.apache.kafka:connect-api:4.3.1'
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.21.4'
-    implementation('com.networknt:json-schema-validator:2.0.4') {
+    implementation('com.networknt:json-schema-validator:3.0.9') {
         exclude group: 'com.fasterxml.jackson.dataformat', module: 'jackson-dataformat-yaml'
     }
 
