@@ -42,7 +42,7 @@ repositories {
 }
 
 ext {
-    springBootVersion = '4.1.0'
+    springBootVersion = '4.2.0'
     springCloudVersion = '2025.1.2'
     mapstructVersion = '1.6.3'
     testcontainersVersion = '2.0.5'
@@ -65,7 +65,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     
     // Event Sourcing & CQRS
-    implementation 'org.axonframework:axon-spring-boot-starter:4.13.0'
+    implementation 'org.axonframework:axon-spring-boot-starter:4.13.2'
     implementation 'org.axonframework:axon-messaging:4.13.0'
     
     // Business Rules Engine
@@ -75,7 +75,7 @@ dependencies {
     
     // Blockchain & Cryptocurrency Integration
     implementation 'org.web3j:core:4.10.3'
-    implementation 'org.bitcoinj:bitcoinj-core:0.17'
+    implementation 'org.bitcoinj:bitcoinj-core:0.17.1'
     
     // Security & JWT
     implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
@@ -91,7 +91,7 @@ dependencies {
     implementation 'io.micrometer:micrometer-tracing-bridge-brave'
     
     // API Documentation
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
     
     // Financial Standards
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml'
@@ -102,8 +102,8 @@ dependencies {
     annotationProcessor 'org.mapstruct:mapstruct-processor:1.6.3'
     
     // Configuration
-    compileOnly 'org.projectlombok:lombok:1.18.46'
-    annotationProcessor 'org.projectlombok:lombok:1.18.46'
+    compileOnly 'org.projectlombok:lombok:1.18.48'
+    annotationProcessor 'org.projectlombok:lombok:1.18.48'
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor:${springBootVersion}"
     
     // Testing
@@ -111,7 +111,7 @@ dependencies {
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter:2.0.5'
     testImplementation 'org.testcontainers:testcontainers-postgresql:2.0.5'
-    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.2'
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
     testImplementation 'org.mockito:mockito-core'
     testImplementation 'org.awaitility:awaitility'
     testImplementation 'io.rest-assured:rest-assured'
