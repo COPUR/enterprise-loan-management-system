@@ -650,3 +650,7 @@ node_modules/
 .env.*
 !.env.example
 # <<< COMPILE & RUNTIME ARTIFACTS GUARDRAILS <<<
+build [0-9]*/
+**/build [0-9]*/
+target [0-9]*/
+**/target [0-9]*/
