@@ -155,7 +155,7 @@ dependencies {
     implementation 'io.netty:netty-resolver-dns-native-macos:4.1.104.Final:osx-aarch_64'
     
     // JSON processing
-    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.21'
+    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.23.0'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
     
