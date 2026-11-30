@@ -75,7 +75,7 @@ dependencies {
     
     // Blockchain & Cryptocurrency Integration
     implementation 'org.web3j:core:4.10.3'
-    implementation 'org.bitcoinj:bitcoinj-core:0.17'
+    implementation 'org.bitcoinj:bitcoinj-core:0.17.1'
     
     // Security & JWT
     implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
