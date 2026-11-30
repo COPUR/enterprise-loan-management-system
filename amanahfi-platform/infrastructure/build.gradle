@@ -29,7 +29,7 @@ dependencies {
     implementation 'org.springframework.kafka:spring-kafka'
     
     // Corda
-    implementation 'net.corda:corda-core:4.9'
+    implementation 'net.corda:corda-core:4.14.4'
     implementation 'net.corda:corda-jackson:4.9'
     implementation 'net.corda:corda-rpc:4.9'
     
