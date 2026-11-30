@@ -1,0 +1,62 @@
+@startuml container-diagram
+!include <C4/C4_Container>
+
+LAYOUT_TOP_DOWN()
+title Open Finance Provider Platform - C4 Level 2: Governed Containers
+
+Person(customer, "Customer", "Retail or business data owner")
+Person(tpp, "Licensed TPP or Partner", "FAPI client")
+Person(operator, "Operations and Compliance", "Operates controls and reviews evidence")
+
+System_Ext(provider_networks, "Banking, Insurance, FX, and Payment Providers", "Authoritative external systems reached through context-owned ACL adapters")
+System_Ext(trust_services, "Trust, Registry, and Decision Services", "Participant directory, KYC/AML, sanctions, fraud, credit, and reporting")
+System_Ext(audit_archive, "Immutable Audit Archive and SIEM", "Long-term regulated evidence and security analytics")
+
+System_Boundary(opf, "Open Finance Provider Platform") {
+    Container(gateway, "API Gateway", "Spring Cloud Gateway / Ingress / OpenShift Route", "External edge: FAPI policy, DPoP, mTLS, rate limits, routing, and trace ingress")
+    Container(identity, "Identity and Trust", "Keycloak / PKI", "OAuth 2.1, FAPI 2.0, DPoP, SCA, client, certificate, and workload identity")
+    Container(consent, "Consent Authorization Service", "Java 26 / Spring Boot 4.1", "Consent, purpose, scope, TPP binding, authorization grant, revocation, and audit authority")
+
+    Container(core_contexts, "Core Bounded Contexts", "Java 26 / Spring Boot 4.1", "Current modular Customer, Loan, Payment, Risk, Compliance, and Open Finance contexts")
+    Container(provider_capabilities, "Provider Capability Services", "Java 26 / Spring Boot 4.1", "Target independently deployable financial-data, payment-execution, insurance, FX, DLT, and related provider services")
+
+    ContainerDb(service_databases, "Service-owned Databases", "PostgreSQL 15+", "Separate aggregate, idempotency, inbox, audit, and transactional outbox schemas per bounded context")
+    ContainerDb(cache, "Derived Read Cache", "Redis 7", "Cache-aside projections only; never transaction or authorization authority")
+    Container(connect, "CDC and Messaging ACL", "Debezium 3.6 / Kafka Connect", "Reads committed outbox WAL, validates contracts, promotes trace headers, and masks or hashes PII")
+    Container(kafka, "Event Streaming Platform", "Apache Kafka", "Versioned provider facts, commands, retries, compacted state, and dead-letter topics")
+    Container(dlt_operations, "DLT Management API", "Spring Boot", "Authorizes inspection, replay, and discard decisions with immutable operational evidence")
+    Container(observability, "Observability Platform", "OpenTelemetry / Prometheus / Grafana / Tempo / Central Logs", "Sanitized metrics, traces, logs, SLOs, alerting, and transaction correlation")
+}
+
+Rel(customer, gateway, "Uses regulated journeys", "HTTPS")
+Rel(tpp, gateway, "Calls provider APIs", "FAPI 2.0 / REST")
+Rel(operator, dlt_operations, "Triages approved recovery", "HTTPS / RBAC")
+Rel(operator, observability, "Monitors health and transaction paths", "HTTPS")
+
+Rel(gateway, identity, "Validates client, token, proof, and certificate", "OAuth 2.1 / DPoP / mTLS")
+Rel(gateway, consent, "Routes consent and authorization", "mTLS / HTTP")
+Rel(gateway, core_contexts, "Routes context APIs", "mTLS / HTTP")
+Rel(gateway, provider_capabilities, "Routes provider APIs", "mTLS / HTTP")
+
+Rel(consent, service_databases, "Commits consent and outbox", "JDBC / TLS")
+Rel(core_contexts, service_databases, "Commits aggregate, inbox, audit, and outbox", "JDBC / TLS")
+Rel(provider_capabilities, service_databases, "Commits service authority and outbox", "JDBC / TLS")
+Rel(provider_capabilities, cache, "Uses bounded cache-aside reads", "Redis / TLS")
+Rel(service_databases, connect, "Captures committed event_outbox WAL", "Logical replication / TLS")
+Rel(connect, kafka, "Publishes sanitized external contracts", "Kafka / mTLS / ACLs")
+Rel(kafka, core_contexts, "Delivers approved facts and commands", "At least once")
+Rel(kafka, provider_capabilities, "Delivers facts, commands, retries, and DLT", "At least once")
+Rel(dlt_operations, kafka, "Reads DLT and replays through governed paths", "Kafka / mTLS / ACLs")
+
+Rel(core_contexts, provider_networks, "Uses context-owned ACLs", "mTLS APIs / Events")
+Rel(provider_capabilities, provider_networks, "Uses context-owned ACLs", "mTLS APIs / Events")
+Rel(consent, trust_services, "Validates participant and directory status", "mTLS APIs")
+Rel(core_contexts, trust_services, "Obtains minimized decision evidence", "mTLS APIs")
+Rel(core_contexts, observability, "Exports sanitized telemetry", "OTLP / Prometheus")
+Rel(provider_capabilities, observability, "Exports sanitized telemetry", "OTLP / Prometheus")
+Rel(connect, observability, "Exports source-lag and task metrics", "JMX / Prometheus")
+Rel(observability, audit_archive, "Exports governed audit and security evidence", "TLS")
+Rel(dlt_operations, audit_archive, "Records replay and discard decisions", "Append-only / TLS")
+
+SHOW_LEGEND()
+@enduml

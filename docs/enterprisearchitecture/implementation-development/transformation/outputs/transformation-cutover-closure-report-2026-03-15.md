@@ -1,5 +1,7 @@
 # Transformation Cutover Closure Report (2026-03-15)
 
+> Historical execution report, not current GitHub-state evidence. Discovery on 2026-08-03 found no organization membership and only `COPUR/enterprise-loan-management-system`. Use `governance/github/organization-topology.yaml` for the current target and re-run remote audits after provisioning.
+
 ## Executive summary
 The Wave 3 and Wave 4 guardrail transformation is closed for the targeted runtime, contracts, and governance repositories. CI guardrails are enforced, branch protections are active, backlog tracking issues are closed, and stale bootstrap pull requests were retired.
 

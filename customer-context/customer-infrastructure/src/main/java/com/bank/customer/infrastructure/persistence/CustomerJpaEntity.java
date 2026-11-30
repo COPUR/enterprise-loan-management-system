@@ -16,7 +16,7 @@ import java.util.Currency;
  * Maps between domain objects and database representation
  */
 @Entity
-@Table(name = "customers")
+@Table(name = "customers", schema = "customer_service")
 public class CustomerJpaEntity {
     
     @Id

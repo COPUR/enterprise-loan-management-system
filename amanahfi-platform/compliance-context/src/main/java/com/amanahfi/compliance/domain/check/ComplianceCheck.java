@@ -1,9 +1,6 @@
 package com.amanahfi.compliance.domain.check;
 
 import com.amanahfi.shared.domain.money.Money;
-import jakarta.persistence.*;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -23,8 +20,6 @@ import java.util.UUID;
  * - Transaction monitoring and risk assessment
  * - KYC (Know Your Customer) validation
  */
-@Entity
-@Table(name = "compliance_checks")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ComplianceCheck {
@@ -33,34 +28,25 @@ public class ComplianceCheck {
     private static final BigDecimal HIGH_VALUE_THRESHOLD = new BigDecimal("10000.00"); // 10K AED
     private static final BigDecimal ENHANCED_DUE_DILIGENCE_THRESHOLD = new BigDecimal("50000.00"); // 50K AED
     
-    @Id
     private String checkId;
 
-    @NotBlank
     private String entityId; // Customer ID, Contract ID, Transaction ID, etc.
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
     private CheckType checkType;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
     private ComplianceType complianceType;
 
-    @NotBlank
     private String reason;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
     private CheckStatus status;
 
-    @NotNull
     private LocalDateTime createdAt;
 
     private LocalDateTime completedAt;
     private LocalDateTime rejectedAt;
     private LocalDateTime assignedAt;
     private LocalDateTime screeningCompletedAt;
+    private String screeningFailureReason;
     private LocalDateTime archivedAt;
 
     // Assignment and Processing
@@ -76,31 +62,74 @@ public class ComplianceCheck {
     private boolean requiresShariahBoardReview;
 
     // Risk Assessment
-    @Enumerated(EnumType.STRING)
     private RiskScore finalRiskScore;
 
     // Transaction-specific fields
-    @Embedded
-    @AttributeOverrides({
-        @AttributeOverride(name = "amount", column = @Column(name = "transaction_amount")),
-        @AttributeOverride(name = "currency", column = @Column(name = "transaction_currency"))
-    })
     private Money transactionAmount;
 
     // AML Screening
-    @Embedded
     private AmlScreeningResult amlScreeningResult;
 
     // Violations
-    @OneToMany(mappedBy = "complianceCheck", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<ComplianceViolation> violations = new ArrayList<>();
 
     // Archive status
     private boolean archived = false;
 
     // Domain Events
-    @Transient
     private List<Object> domainEvents = new ArrayList<>();
+
+    public static ComplianceCheck rehydrate(ComplianceCheckSnapshot snapshot) {
+        ComplianceCheck check = new ComplianceCheck();
+        check.checkId = snapshot.checkId();
+        check.entityId = snapshot.entityId();
+        check.checkType = snapshot.checkType();
+        check.complianceType = snapshot.complianceType();
+        check.reason = snapshot.reason();
+        check.status = snapshot.status();
+        check.createdAt = snapshot.createdAt();
+        check.completedAt = snapshot.completedAt();
+        check.rejectedAt = snapshot.rejectedAt();
+        check.assignedAt = snapshot.assignedAt();
+        check.screeningCompletedAt = snapshot.screeningCompletedAt();
+        check.screeningFailureReason = snapshot.screeningFailureReason();
+        check.archivedAt = snapshot.archivedAt();
+        check.assignedOfficerId = snapshot.assignedOfficerId();
+        check.assignmentNotes = snapshot.assignmentNotes();
+        check.completionNotes = snapshot.completionNotes();
+        check.rejectionReason = snapshot.rejectionReason();
+        check.archiveReason = snapshot.archiveReason();
+        check.automated = snapshot.automated();
+        check.requiresManualReview = snapshot.requiresManualReview();
+        check.requiresShariahBoardReview = snapshot.requiresShariahBoardReview();
+        check.finalRiskScore = snapshot.finalRiskScore();
+        check.transactionAmount = snapshot.transactionAmount();
+        check.amlScreeningResult = snapshot.amlScreeningResult();
+        check.archived = snapshot.archived();
+        snapshot.violations().forEach(check::addRehydratedViolation);
+        check.domainEvents.clear();
+        return check;
+    }
+
+    private void addRehydratedViolation(ComplianceViolation violation) {
+        violation.assignToCheck(this);
+        violations.add(violation);
+    }
+
+    public record ComplianceCheckSnapshot(
+        String checkId, String entityId, CheckType checkType, ComplianceType complianceType,
+        String reason, CheckStatus status, LocalDateTime createdAt, LocalDateTime completedAt,
+        LocalDateTime rejectedAt, LocalDateTime assignedAt, LocalDateTime screeningCompletedAt,
+        String screeningFailureReason, LocalDateTime archivedAt, String assignedOfficerId,
+        String assignmentNotes, String completionNotes, String rejectionReason, String archiveReason,
+        boolean automated, boolean requiresManualReview, boolean requiresShariahBoardReview,
+        RiskScore finalRiskScore, Money transactionAmount, AmlScreeningResult amlScreeningResult,
+        boolean archived, List<ComplianceViolation> violations
+    ) {
+        public ComplianceCheckSnapshot {
+            violations = List.copyOf(violations);
+        }
+    }
 
     /**
      * Creates an AML compliance check
@@ -185,6 +214,15 @@ public class ComplianceCheck {
         }
         
         addDomainEvent(new AmlScreeningCompletedEvent(checkId, screeningResult.getRiskScore()));
+    }
+
+    public void requireManualReviewAfterScreeningFailure(String failureReason) {
+        if (status != CheckStatus.PENDING && status != CheckStatus.IN_PROGRESS) {
+            throw new IllegalStateException("Only an active check can be routed to manual review");
+        }
+        this.status = CheckStatus.REQUIRES_REVIEW;
+        this.requiresManualReview = true;
+        this.screeningFailureReason = failureReason;
     }
 
     /**

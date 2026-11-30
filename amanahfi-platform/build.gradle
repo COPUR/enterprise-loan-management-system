@@ -15,22 +15,16 @@ subprojects {
     version = '0.9.0-SNAPSHOT'
 
     java {
-        sourceCompatibility = JavaVersion.VERSION_23
-        targetCompatibility = JavaVersion.VERSION_23
+        sourceCompatibility = JavaVersion.VERSION_26
+        targetCompatibility = JavaVersion.VERSION_26
     }
 
     repositories {
         mavenCentral()
-        maven { url = 'https://repo.spring.io/milestone' }
     }
 
     ext {
-        springBootVersion = '3.3.6'
-        springCloudVersion = '2023.0.6'
-        kafkaVersion = '3.8.0'
-        cordaVersion = '5.0.0'
-        keycloakVersion = '26.0.0'
-        testcontainersVersion = '1.19.3'
+        testcontainersVersion = '2.0.5'
     }
 
     dependencies {
@@ -43,10 +37,10 @@ subprojects {
         implementation 'org.springframework.boot:spring-boot-starter-actuator'
         
         // Islamic Finance & Compliance
-        implementation 'org.springframework.boot:spring-boot-starter-aop'
+        implementation 'org.springframework:spring-aspects'
         
         // Event Driven Architecture (only for contexts that need it)
-        // implementation "org.springframework.kafka:spring-kafka:${kafkaVersion}"
+        // implementation 'org.springframework.kafka:spring-kafka'
         
         // Database
         runtimeOnly 'org.postgresql:postgresql'
@@ -64,15 +58,15 @@ subprojects {
         implementation 'io.opentelemetry:opentelemetry-api'
         
         // Utilities
-        compileOnly 'org.projectlombok:lombok:1.18.42'
-        annotationProcessor 'org.projectlombok:lombok:1.18.42'
+        compileOnly 'org.projectlombok:lombok:1.18.46'
+        annotationProcessor 'org.projectlombok:lombok:1.18.46'
         
         // Testing - TDD Approach
         testImplementation 'org.springframework.boot:spring-boot-starter-test'
         testImplementation 'org.springframework.kafka:spring-kafka-test'
-        testImplementation "org.testcontainers:junit-jupiter:${testcontainersVersion}"
-        testImplementation "org.testcontainers:postgresql:${testcontainersVersion}"
-        testImplementation "org.testcontainers:kafka:${testcontainersVersion}"
+        testImplementation "org.testcontainers:testcontainers-junit-jupiter:${testcontainersVersion}"
+        testImplementation "org.testcontainers:testcontainers-postgresql:${testcontainersVersion}"
+        testImplementation "org.testcontainers:testcontainers-kafka:${testcontainersVersion}"
         testImplementation 'org.awaitility:awaitility'
         testImplementation 'org.mockito:mockito-core'
         testImplementation 'org.assertj:assertj-core'
@@ -87,7 +81,7 @@ subprojects {
             events "passed", "skipped", "failed"
             exceptionFormat = "full"
         }
-        // Enable Loom virtual threads for testing (available in Java 23 without preview)
+        // Enable virtual threads for testing on the Java 26 baseline.
     }
 
     tasks.withType(JavaCompile) {

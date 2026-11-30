@@ -5,7 +5,7 @@ import com.loanmanagement.security.keycloak.dpop.DPoPClientLibrary;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.*;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -24,10 +24,10 @@ import static org.mockito.Mockito.*;
 @DisplayName("DPoP Validator - Comprehensive Validation Tests")
 class DPoPValidatorComprehensiveTest {
 
-    @MockBean
+    @MockitoBean
     private RedisTemplate<String, String> redisTemplate;
     
-    @MockBean
+    @MockitoBean
     private ValueOperations<String, String> valueOperations;
     
     private DPoPValidator validator;

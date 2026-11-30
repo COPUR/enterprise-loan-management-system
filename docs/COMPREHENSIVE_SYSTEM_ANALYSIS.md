@@ -1,5 +1,7 @@
 # Enterprise Loan Management System - Comprehensive Analysis Report
 
+> Historical system snapshot. The current baseline is Java 26, Gradle 9.6.1 and Spring Boot 4.1.0; see the current architecture catalogue and project status.
+
 ## 📋 Executive Summary
 
 This document provides a comprehensive analysis of the Enterprise Loan Management System after reviewing all Java sources, configuration files, and properties/yml files throughout the entire project structure. The system represents a sophisticated enterprise banking platform with complete FAPI 2.0 + DPoP implementation, achieving banking-grade security compliance.
@@ -9,7 +11,7 @@ This document provides a comprehensive analysis of the Enterprise Loan Managemen
 **Project**: Enterprise Loan Management System with FAPI 2.0 + DPoP Security  
 **Security Profile**: FAPI 2.0 Security Profile with DPoP (RFC 9449)  
 **Architecture**: Hexagonal Architecture with Clean Architecture principles  
-**Technology Stack**: Spring Boot 3.3.6, Java 23, PostgreSQL, Redis, Kafka, Keycloak  
+**Technology Stack**: Spring Boot 4.1.0, Java 26, PostgreSQL, Redis, Kafka, Debezium, Keycloak
 **Deployment**: Kubernetes-ready with Istio Service Mesh support  
 
 ---
@@ -264,14 +266,14 @@ spring:
 
 ### Build Configuration (`build.gradle`)
 
-**Java Version**: Java 23  
-**Spring Boot Version**: 3.3.6  
+**Java Version**: Java 26
+**Spring Boot Version**: 4.1.0
 **Architecture**: Multi-module Gradle project
 
 #### Key Dependencies Analysis
 
 **Core Dependencies**:
-- ✅ Spring Boot 3.3.6 complete stack
+- ✅ Spring Boot 4.1.0 complete stack
 - ✅ Spring Security OAuth2 Resource Server
 - ✅ Spring Data Redis for DPoP storage
 - ✅ PostgreSQL for production database
@@ -280,7 +282,7 @@ spring:
 **FAPI 2.0 + DPoP Dependencies**:
 - ✅ Nimbus JOSE + JWT 9.40 (DPoP implementation)
 - ✅ OAuth2 OIDC SDK 11.19.1 (FAPI compliance)
-- ✅ Jakarta EE APIs (Java 23 compatibility)
+- ✅ Jakarta EE APIs (Java 26 compatibility)
 
 **Testing Dependencies**:
 - ✅ Spring Boot Starter Test
@@ -316,7 +318,7 @@ include 'payment-service'
 ## 🚀 Infrastructure & Deployment Analysis
 
 ### Containerization
-- ✅ Multi-stage Docker builds optimized for Java 23
+- ✅ Multi-stage Docker builds aligned to Java 26
 - ✅ Production-ready container configurations
 - ✅ Security-hardened base images
 

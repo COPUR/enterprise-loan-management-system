@@ -19,7 +19,7 @@ jar {
     enabled = true
 }
 
-ext['testcontainers.version'] = '1.21.4'
+ext['testcontainers.version'] = '2.0.5'
 
 configurations.configureEach {
     resolutionStrategy.force(
@@ -40,7 +40,7 @@ configurations.configureEach {
         if (details.requested.group == 'org.springframework.security' &&
                 details.requested.name != 'spring-security-rsa') {
             details.useVersion '7.0.6'
-            details.because 'Keep Spring Security aligned with the Spring Boot 4.0.7 dependency set'
+            details.because 'Keep Spring Security aligned with the Spring Boot 4.1.0 dependency set'
         }
     }
 }
@@ -107,12 +107,12 @@ sourceSets {
 
 dependencyManagement {
     imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.0.7'
+        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.0'
     }
 }
 
 dependencies {
-    implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:4.0.7')
+    implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:4.1.0')
 
     // Internal dependencies
     api project(':open-finance-context:open-finance-application')
@@ -169,7 +169,7 @@ dependencies {
     
     // OpenAPI documentation
     implementation libs.springdoc.openapi.starter.webmvc.ui
-    implementation 'org.springdoc:springdoc-openapi-starter-common:2.3.0'
+    implementation 'org.springdoc:springdoc-openapi-starter-common:3.0.3'
     
     // Lombok
     compileOnly libs.lombok
@@ -186,29 +186,29 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.springframework.kafka:spring-kafka-test'
-    testImplementation 'org.testcontainers:mongodb:1.21.4'
-    testImplementation 'org.testcontainers:vault:1.21.4'
-    testImplementation 'org.testcontainers:nginx:1.21.4'
+    testImplementation 'org.testcontainers:testcontainers-mongodb:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-vault:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-nginx:2.0.5'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-web'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-jpa:4.0.7'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-mongodb:4.0.7'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis:4.0.7'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway:4.0.7'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server:4.0.7'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security:4.0.7'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test:4.0.7'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test:4.0.7'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-jpa:4.1.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-mongodb:4.1.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis:4.1.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway:4.1.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server:4.1.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security:4.1.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test:4.1.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test:4.1.0'
     integrationTestImplementation 'org.springframework:spring-web'
     integrationTestImplementation 'org.springframework:spring-jdbc'
     integrationTestImplementation 'com.zaxxer:HikariCP'
     integrationTestImplementation 'org.flywaydb:flyway-core'
     integrationTestImplementation 'org.flywaydb:flyway-database-postgresql'
     integrationTestImplementation 'org.postgresql:postgresql'
-    integrationTestImplementation('org.testcontainers:junit-jupiter') {
-        version { strictly '1.21.4' }
+    integrationTestImplementation('org.testcontainers:testcontainers-junit-jupiter') {
+        version { strictly '2.0.5' }
     }
-    integrationTestImplementation('org.testcontainers:postgresql') {
-        version { strictly '1.21.4' }
+    integrationTestImplementation('org.testcontainers:testcontainers-postgresql') {
+        version { strictly '2.0.5' }
     }
     functionalTestImplementation 'org.springframework.boot:spring-boot-starter-test'
     functionalTestImplementation 'org.springframework.boot:spring-boot-starter-web'
@@ -268,6 +268,8 @@ integrationTest {
 // Configure functional testing (task created by banking-testing-conventions)
 functionalTest {
     systemProperty 'spring.profiles.active', 'functional-test'
+    systemProperty 'management.otlp.metrics.export.enabled', 'false'
+    systemProperty 'management.opentelemetry.tracing.export.otlp.enabled', 'false'
 }
 
 // Configure performance testing (task created by banking-testing-conventions) 

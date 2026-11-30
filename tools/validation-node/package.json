@@ -8,7 +8,9 @@
   },
   "scripts": {
     "test": "node --test --test-reporter=spec \"test/**/*.test.mjs\"",
-    "test:governance:coverage": "node --test --experimental-test-coverage --test-reporter=spec \"test/**/*.test.mjs\""
+    "test:governance:coverage": "node --test --experimental-test-coverage --test-reporter=spec \"test/**/*.test.mjs\"",
+    "topology:validate": "node src/bin/github-ddd-topology.mjs validate",
+    "topology:plan": "node src/bin/github-ddd-topology.mjs plan"
   },
   "dependencies": {
     "yaml": "^2.8.3"

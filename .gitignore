@@ -171,6 +171,9 @@ test-data.*
 *-data.sql
 *-sample-data.*
 *-financial-data.*
+!**/src/main/resources/db/migration/**/*.sql
+!infrastructure/kafka-connect/connectors/customer-outbox-postgres.json
+!integration-context/kafka-connect-open-finance-smt/src/main/resources/open-finance/schemas/customer-event-v1.json
 !open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V1__create_outbox.sql
 !open-finance-context/open-finance-infrastructure/src/main/resources/db/migration/openfinance/V2__create_payment_eventing_support.sql
 !services/openfinance-consent-authorization-service/src/main/resources/application-production.yml
@@ -620,3 +623,34 @@ jspm_packages/
 # =================================================================
 # END OF ENTERPRISE BANKING SYSTEM GITIGNORE CONFIGURATION
 # =================================================================
+
+# >>> COMPILE & RUNTIME ARTIFACTS GUARDRAILS >>>
+*.class
+**/bin/main/
+**/bin/test/
+**/bin/default/
+build/
+**/build/
+target/
+**/target/
+.gradle/
+**/.gradle/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+.DS_Store
+.classpath
+.project
+.settings/
+.env
+.env.*
+!.env.example
+# <<< COMPILE & RUNTIME ARTIFACTS GUARDRAILS <<<
+build [0-9]*/
+**/build [0-9]*/
+target [0-9]*/
+**/target [0-9]*/

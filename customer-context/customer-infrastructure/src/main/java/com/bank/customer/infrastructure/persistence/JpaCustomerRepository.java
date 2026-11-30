@@ -3,11 +3,13 @@ package com.bank.customer.infrastructure.persistence;
 import com.bank.customer.domain.Customer;
 import com.bank.customer.domain.CustomerRepository;
 import com.bank.shared.kernel.domain.CustomerId;
-import com.bank.shared.kernel.event.DomainEventPublisher;
+import com.bank.shared.kernel.domain.DomainEvent;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -16,41 +18,48 @@ import java.util.Optional;
  * JPA implementation of CustomerRepository
  * 
  * Implements Hexagonal Architecture - Infrastructure adapter for persistence
- * Publishes domain events after persistence operations (EDA)
+ * Persists aggregates and their outbox events in the caller's transaction.
  */
 @Repository
 public class JpaCustomerRepository implements CustomerRepository {
     
     private final SpringDataCustomerRepository springDataRepository;
-    private final DomainEventPublisher eventPublisher;
+    private final TransactionalCustomerOutboxWriter outboxWriter;
     
     public JpaCustomerRepository(SpringDataCustomerRepository springDataRepository, 
-                                DomainEventPublisher eventPublisher) {
+                                 TransactionalCustomerOutboxWriter outboxWriter) {
         this.springDataRepository = springDataRepository;
-        this.eventPublisher = eventPublisher;
+        this.outboxWriter = outboxWriter;
     }
     
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public Customer save(Customer customer) {
-        Customer savedCustomer = springDataRepository.save(customer);
-        
-        // Publish domain events after successful persistence (EDA)
-        if (savedCustomer.hasUnpublishedEvents()) {
-            eventPublisher.publishAll(savedCustomer.getDomainEvents());
-            savedCustomer.clearDomainEvents();
+        List<DomainEvent> pendingEvents = List.copyOf(customer.getDomainEvents());
+        CustomerJpaEntity entity = springDataRepository.findByCustomerId(customer.getId().getValue())
+            .map(existing -> {
+                existing.updateFromDomain(customer);
+                return existing;
+            })
+            .orElseGet(() -> CustomerJpaEntity.fromDomain(customer));
+
+        springDataRepository.saveAndFlush(entity);
+        if (!pendingEvents.isEmpty()) {
+            outboxWriter.append(customer.getId(), pendingEvents);
+            customer.clearDomainEvents();
         }
-        
-        return savedCustomer;
+
+        return customer;
     }
     
     @Override
     public Optional<Customer> findById(CustomerId customerId) {
-        return springDataRepository.findByCustomerId(customerId.getValue());
+        return springDataRepository.findByCustomerId(customerId.getValue()).map(CustomerJpaEntity::toDomain);
     }
     
     @Override
     public Optional<Customer> findByEmail(String email) {
-        return springDataRepository.findByEmail(email);
+        return springDataRepository.findByEmail(email).map(CustomerJpaEntity::toDomain);
     }
     
     @Override
@@ -64,11 +73,12 @@ public class JpaCustomerRepository implements CustomerRepository {
     }
     
     public List<Customer> findByStatus(String status) {
-        return springDataRepository.findByStatus(status);
+        return springDataRepository.findByStatus(status).stream().map(CustomerJpaEntity::toDomain).toList();
     }
     
     public void delete(Customer customer) {
-        springDataRepository.delete(customer);
+        springDataRepository.findByCustomerId(customer.getId().getValue())
+            .ifPresent(springDataRepository::delete);
     }
 
     @Override
@@ -78,28 +88,27 @@ public class JpaCustomerRepository implements CustomerRepository {
     }
 
     public List<Customer> findHighValueCustomers(java.math.BigDecimal minimumCreditLimit) {
-        return springDataRepository.findHighValueCustomers(minimumCreditLimit);
+        return springDataRepository.findHighValueCustomers(minimumCreditLimit).stream()
+            .map(CustomerJpaEntity::toDomain)
+            .toList();
     }
     
     /**
      * Spring Data JPA Repository interface
      */
-    interface SpringDataCustomerRepository extends JpaRepository<Customer, Long> {
+    interface SpringDataCustomerRepository extends JpaRepository<CustomerJpaEntity, Long> {
         
-        @Query("SELECT c FROM Customer c WHERE c.customerId.value = :customerId")
-        Optional<Customer> findByCustomerId(@Param("customerId") String customerId);
+        Optional<CustomerJpaEntity> findByCustomerId(String customerId);
         
-        Optional<Customer> findByEmail(String email);
+        Optional<CustomerJpaEntity> findByEmail(String email);
         
         boolean existsByEmail(String email);
 
-        @Query("SELECT COUNT(c) > 0 FROM Customer c WHERE c.customerId.value = :customerId")
-        boolean existsByCustomerId(@Param("customerId") String customerId);
+        boolean existsByCustomerId(String customerId);
         
-        @Query("SELECT c FROM Customer c WHERE c.status = :status")
-        List<Customer> findByStatus(@Param("status") String status);
+        List<CustomerJpaEntity> findByStatus(String status);
         
-        @Query("SELECT c FROM Customer c WHERE c.creditProfile.creditLimit.amount >= :minimumLimit")
-        List<Customer> findHighValueCustomers(@Param("minimumLimit") java.math.BigDecimal minimumLimit);
+        @Query("SELECT c FROM CustomerJpaEntity c WHERE c.creditLimit >= :minimumLimit")
+        List<CustomerJpaEntity> findHighValueCustomers(@Param("minimumLimit") java.math.BigDecimal minimumLimit);
     }
 }

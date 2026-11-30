@@ -17,9 +17,9 @@ openfinance:
 spring:
   application:
     name: ${OPENFINANCE_PFD_SERVICE_NAME:openfinance-personal-financial-data-service}
+  mongodb:
+    uri: ${OPENFINANCE_PFD_MONGODB_URI:mongodb://localhost:27017/open_finance_personal_financial_data}
   data:
-    mongodb:
-      uri: ${OPENFINANCE_PFD_MONGODB_URI:mongodb://localhost:27017/open_finance_personal_financial_data}
     redis:
       url: ${OPENFINANCE_PFD_REDIS_URL:redis://localhost:6379}
 

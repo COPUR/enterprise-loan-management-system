@@ -26,20 +26,20 @@ repository_governance:
 
 validate_workspace:
   stage: validate
-  image: eclipse-temurin:23-jdk
+  image: eclipse-temurin:26-jdk
   script:
     - test -f "${SERVICE_DIR}/build.gradle"
     - test -x ./gradlew
 
 quality_gate:
   stage: quality
-  image: eclipse-temurin:23-jdk
+  image: eclipse-temurin:26-jdk
   script:
     - ./gradlew -p "${SERVICE_DIR}" --no-daemon clean check
 
 dependency_report:
   stage: security
-  image: eclipse-temurin:23-jdk
+  image: eclipse-temurin:26-jdk
   script:
     - mkdir -p "${SERVICE_DIR}/build/reports/security"
     - ./gradlew -p "${SERVICE_DIR}" --no-daemon dependencies > "${SERVICE_DIR}/build/reports/security/dependencies.txt"

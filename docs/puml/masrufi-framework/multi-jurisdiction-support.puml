@@ -3,6 +3,11 @@
 
 title MasruFi Framework - Multi-Jurisdiction Islamic Banking Support
 
+legend top
+Reference capability model. Jurisdictional rules, service levels, and provider
+integrations must be approved per market rather than inferred from this diagram.
+endlegend
+
 ' Global Islamic Banking Jurisdictions
 package "Global Islamic Banking Jurisdictions" #lightgoldenrodyellow {
   

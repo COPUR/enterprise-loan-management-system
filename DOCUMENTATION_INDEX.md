@@ -3,8 +3,9 @@
 ## 📋 Overview
 This project contains comprehensive documentation for the Enterprise Loan Management System, organized according to industry best practices and TOGAF Enterprise Architecture standards.
 
-## 🔄 Recent Updates (February 2026)
-- Upgraded build/runtime baseline documentation to **Gradle 9.3.1** and **OpenJDK 23.0.2**.
+## 🔄 Recent Updates (August 2026)
+- Upgraded the governed baseline to **Gradle 9.6.1**, **OpenJDK 26**, **Spring Boot 4.1.0**, and **Spring Cloud 2025.1.2**.
+- Added `docs/migration/COMPONENT_BASELINE_2026.md` as the authoritative component compatibility matrix.
 - Added MongoDB analytics normalization guidance:
   - `docs/architecture/MONGODB_BCNF_DKNF_BASELINE.md`
 - Added MongoDB migration and validation tooling documentation:
@@ -112,7 +113,9 @@ Documents organized under **docs/enterprisearchitecture/migration-upgrade/**:
 - `GRADLE_8.14.13_UPGRADE_ANALYSIS.md` - Gradle upgrade analysis
 - `JAVA_MIGRATION_ANALYSIS.md` - Consolidated Java migration analysis (17→21→24)
 - `MIGRATION_BACKUP_CHECKLIST.md` - Migration checklist
-- **Current baseline**: Gradle 9.3.1 + OpenJDK 23.0.2
+- `../../migration/JAVA_26_RUNTIME_BASELINE.md` - Current Java runtime decision and controls
+- `../../migration/COMPONENT_BASELINE_2026.md` - Current framework, data, integration, and container matrix
+- **Current baseline**: Gradle 9.6.1 + OpenJDK 26 + Spring Boot 4.1.0
 
 ### Project Management
 Documents organized under **docs/enterprisearchitecture/project-management/**:
@@ -137,7 +140,7 @@ Documents organized under **docs/enterprisearchitecture/project-management/**:
 
 ### 🔧 For DevOps/SRE
 - [Technology Radar](docs/enterprisearchitecture/technology-radar/current-stack.md) - Technology stack
-- [Deployment Guide](docs/DEPLOYMENT_GUIDE_COMPREHENSIVE.md) - Infrastructure deployment
+- [Kubernetes/OpenShift Deployment](docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md) - Infrastructure deployment target and evidence gates
 - [Knowledge Transfer](docs/KNOWLEDGE_TRANSFER.md) - System overview and operations
 
 ### 🛡️ For Security/Compliance
@@ -160,7 +163,7 @@ Documents organized under **docs/enterprisearchitecture/project-management/**:
 | Diagram | Description | PlantUML Source |
 |---------|-------------|-----------------|
 | [System Architecture](docs/images/security/system-architecture-overview.svg) | Complete system with all 11 bounded contexts | [Source](docs/puml/system-overview/system-architecture-overview.puml) |
-| [Technology Stack](docs/images/security/technology-stack-diagram.svg) | Complete technology stack from Java 23 to Kubernetes | [Source](docs/puml/system-overview/technology-stack-diagram.puml) |
+| [Technology Stack](docs/images/security/technology-stack-diagram.svg) | Complete technology stack from Java 26 to Kubernetes | [Source](docs/puml/system-overview/technology-stack-diagram.puml) |
 | [Bounded Context Map](docs/images/security/bounded-context-map.svg) | Domain-driven design context relationships | [Source](docs/puml/system-overview/bounded-context-map.puml) |
 | [Deployment Architecture](docs/images/security/deployment-architecture.svg) | Multi-environment deployment topology | [Source](docs/puml/system-overview/deployment-architecture.puml) |
 
@@ -237,9 +240,9 @@ Documents organized under **docs/enterprisearchitecture/project-management/**:
 - **Analytics Platform**: MongoDB-based silver copy analytics
 
 ### Technology Stack
-- **Java 23**: Modern language with virtual threads
-- **Spring Boot 3.3.6**: Latest framework with native compilation
-- **PostgreSQL 16.9**: Primary database with ACID compliance
+- **Java 26**: Current runtime with virtual threads
+- **Spring Boot 4.1.0**: Current application framework and dependency BOM
+- **PostgreSQL 15.18 / 17.10**: Transactional and eventing database baselines
 - **Apache Kafka**: Event streaming and messaging
 - **Redis**: Distributed caching and session management
 - **Kubernetes**: Container orchestration with auto-scaling
@@ -291,9 +294,9 @@ The system is designed for continuous evolution with:
 
 ---
 
-**Project Status**: ✅ **PRODUCTION READY**  
-**Documentation Status**: ✅ **COMPLETE**  
-**Last Updated**: February 2026  
-**Next Review**: April 2026
+**Project Status**: Productionization and bounded-context extraction in progress.
+**Documentation Status**: Current sources are indexed; historical sources are retained as evidence.
+**Last Updated**: August 2026
+**Next Review**: On the next architecture or baseline change.
 
 For detailed information, start with the [TOGAF Enterprise Architecture README](docs/enterprisearchitecture/README.md).

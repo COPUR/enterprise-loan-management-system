@@ -113,7 +113,7 @@ Detailed AAA implementation contract: `keycloak-aaa-blueprint.md`.
 ## Definition of Refactor Completion
 
 - No direct unencrypted east-west service traffic.
-- Centralized IdP and LDAP federation are production-ready and monitored.
+- Centralized IdP and LDAP federation pass production-readiness and monitoring gates.
 - DPoP-protected routes reject missing/invalid/replayed proofs.
 - All in-scope services managed by mesh policies.
 - No duplicated transport retries/circuit breakers in service code unless explicitly justified.

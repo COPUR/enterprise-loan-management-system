@@ -40,7 +40,7 @@ The provisioned Grafana dashboard is **Open Finance / Open Finance Unified Obser
 1. Spring MVC creates or resumes a W3C trace and places `traceId` and `spanId` in logging context.
 2. `MdcOutboxEventMetadataProvider` serializes the active span as W3C `traceparent` in the same database transaction as the payment aggregate and outbox row.
 3. Debezium EventRouter promotes the outbox `traceparent` column to a native Kafka record header.
-4. Spring Kafka listener observations extract that header and create the consumer span on a Java 21 virtual thread.
+4. Spring Kafka listener observations extract that header and create the consumer span on a Java 26 virtual thread.
 5. Boot exports spans over OTLP to the Collector. The Collector deletes forbidden identity attributes before sending traces to Tempo.
 
 Debezium capture delay and Kafka queue delay are metrics, not synthetic spans. Do not infer a CDC span where none exists.

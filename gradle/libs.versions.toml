@@ -1,86 +1,85 @@
 # Version catalog for enterprise banking system
-# Gradle 8.14.3 with Java 24 migration support
+# Gradle 9.6.1 with Java 26 runtime support
 
 [versions]
 # Core platform versions
-java = "17"
-spring-boot = "3.3.6"
-spring-cloud = "2023.0.6"
+java = "26"
+spring-boot = "4.1.0"
+spring-cloud = "2025.1.2"
 spring-dependency-management = "1.1.7"
 
 # Core Spring Framework
-spring-framework = "6.1.0"
-spring-security = "6.2.0"
-spring-data = "3.3.6"
-spring-integration = "6.2.0"
-spring-cloud-gateway = "4.3.3"
-spring-cloud-openfeign = "4.1.5"
-spring-cloud-circuit-breaker = "3.1.5"
-spring-cloud-config = "4.1.7"
-spring-cloud-sleuth = "3.1.11"
-spring-cloud-stream = "4.1.6"
-spring-cloud-contract = "4.1.6"
+spring-framework = "7.0.8"
+spring-security = "7.1.0"
+spring-data = "4.1.0"
+spring-integration = "7.1.0"
+spring-cloud-gateway = "5.0.2"
+spring-cloud-openfeign = "5.0.2"
+spring-cloud-circuit-breaker = "5.0.2"
+spring-cloud-config = "5.0.4"
+spring-cloud-stream = "5.0.2"
+spring-cloud-contract = "5.0.3"
 
 # Database & Persistence
-postgresql = "42.7.10"
+postgresql = "42.7.11"
 h2 = "2.4.240"
-flyway = "10.4.1"
-liquibase = "4.25.1"
-hibernate = "6.4.0.Final"
-redis = "7.2.3"
-jedis = "5.1.0"
-lettuce = "6.3.0.RELEASE"
+flyway = "12.4.0"
+liquibase = "5.0.3"
+hibernate = "7.4.1.Final"
+redis = "7.4.9"
+jedis = "7.4.1"
+lettuce = "7.5.2.RELEASE"
 
 # Message Queue & Streaming
-kafka = "3.6.1"
-apache-kafka = "3.6.1"
-spring-kafka = "3.1.0"
+kafka = "4.3.1"
+apache-kafka = "4.3.1"
+spring-kafka = "4.1.0"
 rabbitmq = "3.12.10"
 activemq = "6.0.1"
 
 # Security & Authentication
-oauth2-resource-server = "6.2.0"
-oauth2-jose = "6.2.0"
+oauth2-resource-server = "7.1.0"
+oauth2-jose = "7.1.0"
 nimbus-jose-jwt = "9.37.3"
 oauth2-oidc-sdk = "11.34"
 bouncycastle-provider = "1.83"
 bouncycastle-pkix = "1.83"
-keycloak = "23.0.3"
+keycloak = "26.0.11"
 okta-spring-boot = "3.0.5"
 
 # Monitoring & Observability
-micrometer = "1.16.3"
-micrometer-tracing = "1.6.3"
+micrometer = "1.17.0"
+micrometer-tracing = "1.7.0"
 zipkin = "2.24.0"
 sleuth = "3.1.5"
 prometheus = "1.12.0"
-grafana = "10.2.2"
+grafana = "13.1.0"
 jaeger = "1.52.0"
-opentelemetry = "1.33.0"
-actuator = "3.3.6"
+opentelemetry = "1.62.0"
+actuator = "4.1.0"
 
 # Testing Framework
-junit = "5.10.5"
-junit-platform = "1.10.5"
-mockito = "5.22.0"
+junit = "6.0.3"
+junit-platform = "6.0.3"
+mockito = "5.23.0"
 assertj = "3.27.7"
-testcontainers = "1.19.3"
-archunit = "1.4.1"
-rest-assured = "5.4.0"
+testcontainers = "2.0.5"
+archunit = "1.4.2"
+rest-assured = "6.0.0"
 wiremock = "2.35.1"
 awaitility = "4.3.0"
 jqwik = "1.9.3"
 
 # Code Quality & Analysis
-spotbugs = "6.4.8"
+spotbugs = "6.5.9"
 checkstyle = "10.12.7"
 pmd = "7.21.0"
 jacoco = "0.8.14"
-sonarqube = "4.4.1.3373"
-owasp-dependency-check = "9.0.7"
+sonarqube = "7.3.1.8318"
+owasp-dependency-check = "12.2.2"
 
 # Build & Deployment
-gradle = "8.14.3"
+gradle = "9.6.1"
 docker-compose = "2.23.3"
 kubernetes = "1.29.0"
 helm = "3.13.3"
@@ -88,9 +87,10 @@ istio = "1.20.0"
 envoy = "1.28.0"
 
 # Serialization & Data Processing
-jackson = "2.17.3"
+jackson = "2.21.4"
+jackson-annotations = "2.21"
 gson = "2.13.2"
-protobuf = "3.25.1"
+protobuf = "4.34.2"
 avro = "1.12.1"
 json-schema-validator = "1.0.87"
 
@@ -113,17 +113,17 @@ currency-converter = "3.0.0"
 
 # Performance & Benchmarking
 jmh = "1.37"
-caffeine = "3.2.3"
+caffeine = "3.2.4"
 ehcache = "3.11.1"
 hazelcast = "5.6.0"
 
 # Development & Documentation
-lombok = "1.18.42"
+lombok = "1.18.46"
 mapstruct-processor = "1.6.3"
 swagger-annotations = "2.2.44"
-springdoc-openapi = "2.3.0"
+springdoc-openapi = "3.0.3"
 openapi-generator = "7.20.0"
-springdoc-openapi-starter-webmvc-ui = "2.3.0"
+springdoc-openapi-starter-webmvc-ui = "3.0.3"
 
 # Cloud & Infrastructure
 aws-java-sdk = "2.42.8"
@@ -132,21 +132,21 @@ azure-sdk = "1.2.18"
 docker-java = "3.7.0"
 
 # Template & View
-thymeleaf = "3.1.2.RELEASE"
-freemarker = "2.3.32"
+thymeleaf = "3.1.5.RELEASE"
+freemarker = "2.3.34"
 
 # Validation
-hibernate-validator = "8.0.1.Final"
+hibernate-validator = "9.1.0.Final"
 javax-validation = "2.0.1.Final"
 
 # Resilience & Circuit Breaker
-resilience4j = "2.2.0"
+resilience4j = "2.4.0"
 
 # Logging
-slf4j = "2.0.17"
-logback = "1.5.32"
-log4j2 = "2.22.0"
-logstash-logback-encoder = "7.4"
+slf4j = "2.0.18"
+logback = "1.5.34"
+log4j2 = "2.25.4"
+logstash-logback-encoder = "9.0"
 
 # Cache
 redis-embedded = "0.7.3"
@@ -176,21 +176,20 @@ spring-boot-starter-actuator = { group = "org.springframework.boot", name = "spr
 spring-boot-starter-test = { group = "org.springframework.boot", name = "spring-boot-starter-test", version.ref = "spring-boot" }
 spring-boot-starter-validation = { group = "org.springframework.boot", name = "spring-boot-starter-validation", version.ref = "spring-boot" }
 spring-boot-starter-cache = { group = "org.springframework.boot", name = "spring-boot-starter-cache", version.ref = "spring-boot" }
-spring-boot-starter-aop = { group = "org.springframework.boot", name = "spring-boot-starter-aop", version.ref = "spring-boot" }
+spring-aspects = { group = "org.springframework", name = "spring-aspects", version.ref = "spring-framework" }
 spring-boot-starter-kafka = { group = "org.springframework.kafka", name = "spring-kafka", version.ref = "spring-kafka" }
 
 # Spring Cloud
-spring-cloud-starter-gateway = { group = "org.springframework.cloud", name = "spring-cloud-starter-gateway", version.ref = "spring-cloud-gateway" }
+spring-cloud-starter-gateway = { group = "org.springframework.cloud", name = "spring-cloud-starter-gateway-server-webflux", version.ref = "spring-cloud-gateway" }
 spring-cloud-starter-openfeign = { group = "org.springframework.cloud", name = "spring-cloud-starter-openfeign", version.ref = "spring-cloud-openfeign" }
 spring-cloud-starter-circuitbreaker-resilience4j = { group = "org.springframework.cloud", name = "spring-cloud-starter-circuitbreaker-resilience4j", version.ref = "spring-cloud-circuit-breaker" }
 spring-cloud-starter-config = { group = "org.springframework.cloud", name = "spring-cloud-starter-config", version.ref = "spring-cloud-config" }
-spring-cloud-starter-sleuth = { group = "org.springframework.cloud", name = "spring-cloud-starter-sleuth", version.ref = "spring-cloud-sleuth" }
 spring-cloud-starter-stream-kafka = { group = "org.springframework.cloud", name = "spring-cloud-starter-stream-kafka", version.ref = "spring-cloud-stream" }
 spring-cloud-contract-verifier = { group = "org.springframework.cloud", name = "spring-cloud-contract-verifier", version.ref = "spring-cloud-contract" }
 spring-cloud-starter-contract-stub-runner = { group = "org.springframework.cloud", name = "spring-cloud-starter-contract-stub-runner", version.ref = "spring-cloud-contract" }
 
 # Resilience4j Dependencies
-resilience4j-spring-boot3 = { group = "io.github.resilience4j", name = "resilience4j-spring-boot3", version.ref = "resilience4j" }
+resilience4j-spring-boot4 = { group = "io.github.resilience4j", name = "resilience4j-spring-boot4", version.ref = "resilience4j" }
 resilience4j-circuitbreaker = { group = "io.github.resilience4j", name = "resilience4j-circuitbreaker", version.ref = "resilience4j" }
 resilience4j-retry = { group = "io.github.resilience4j", name = "resilience4j-retry", version.ref = "resilience4j" }
 
@@ -236,9 +235,9 @@ junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform
 mockito-core = { group = "org.mockito", name = "mockito-core", version.ref = "mockito" }
 mockito-junit-jupiter = { group = "org.mockito", name = "mockito-junit-jupiter", version.ref = "mockito" }
 assertj-core = { group = "org.assertj", name = "assertj-core", version.ref = "assertj" }
-testcontainers-junit-jupiter = { group = "org.testcontainers", name = "junit-jupiter", version.ref = "testcontainers" }
-testcontainers-postgresql = { group = "org.testcontainers", name = "postgresql", version.ref = "testcontainers" }
-testcontainers-kafka = { group = "org.testcontainers", name = "kafka", version.ref = "testcontainers" }
+testcontainers-junit-jupiter = { group = "org.testcontainers", name = "testcontainers-junit-jupiter", version.ref = "testcontainers" }
+testcontainers-postgresql = { group = "org.testcontainers", name = "testcontainers-postgresql", version.ref = "testcontainers" }
+testcontainers-kafka = { group = "org.testcontainers", name = "testcontainers-kafka", version.ref = "testcontainers" }
 testcontainers-redis = { group = "org.testcontainers", name = "redis", version.ref = "testcontainers" }
 archunit-junit5 = { group = "com.tngtech.archunit", name = "archunit-junit5", version.ref = "archunit" }
 rest-assured = { group = "io.rest-assured", name = "rest-assured", version.ref = "rest-assured" }
@@ -254,7 +253,7 @@ jqwik-web = { group = "net.jqwik", name = "jqwik-web", version.ref = "jqwik" }
 # Serialization & Data Processing
 jackson-core = { group = "com.fasterxml.jackson.core", name = "jackson-core", version.ref = "jackson" }
 jackson-databind = { group = "com.fasterxml.jackson.core", name = "jackson-databind", version.ref = "jackson" }
-jackson-annotations = { group = "com.fasterxml.jackson.core", name = "jackson-annotations", version.ref = "jackson" }
+jackson-annotations = { group = "com.fasterxml.jackson.core", name = "jackson-annotations", version.ref = "jackson-annotations" }
 jackson-datatype-jsr310 = { group = "com.fasterxml.jackson.datatype", name = "jackson-datatype-jsr310", version.ref = "jackson" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 protobuf-java = { group = "com.google.protobuf", name = "protobuf-java", version.ref = "protobuf" }
@@ -415,7 +414,7 @@ gradle-build-scan = { id = "com.gradle.build-scan", version.ref = "gradle-build-
 
 # Docker Plugins
 docker-compose = { id = "com.avast.gradle.docker-compose", version = "0.17.21" }
-docker = { id = "com.bmuschko.docker-java-application", version = "9.4.0" }
+docker = { id = "com.bmuschko.docker-java-application", version = "10.0.0" }
 
 # Protobuf Plugin
 protobuf = { id = "com.google.protobuf", version = "0.9.6" }

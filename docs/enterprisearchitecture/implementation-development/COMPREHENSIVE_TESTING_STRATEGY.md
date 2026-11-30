@@ -214,7 +214,7 @@ class DatabaseIntegrationTest extends StandardTestBase {
             .withInitScript("db/test-schema.sql");
     
     @Container
-    static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine")
+    static GenericContainer<?> redis = new GenericContainer<>("redis:7.4.9-alpine")
             .withExposedPorts(6379)
             .withCommand("redis-server", "--maxmemory", "128mb");
     
@@ -701,10 +701,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 21
+      - name: Set up JDK 26
         uses: actions/setup-java@v3
         with:
-          java-version: '21'
+          java-version: '26'
           distribution: 'temurin'
       - name: Run unit tests
         run: ./gradlew unitTests
@@ -719,10 +719,10 @@ jobs:
     needs: unit-tests
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 21
+      - name: Set up JDK 26
         uses: actions/setup-java@v3
         with:
-          java-version: '21'
+          java-version: '26'
           distribution: 'temurin'
       - name: Run integration tests
         run: ./gradlew integrationTests
@@ -737,10 +737,10 @@ jobs:
     needs: integration-tests
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 21
+      - name: Set up JDK 26
         uses: actions/setup-java@v3
         with:
-          java-version: '21'
+          java-version: '26'
           distribution: 'temurin'
       - name: Run contract tests
         run: ./gradlew contractTests
@@ -756,10 +756,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 21
+      - name: Set up JDK 26
         uses: actions/setup-java@v3
         with:
-          java-version: '21'
+          java-version: '26'
           distribution: 'temurin'
       - name: Run performance tests
         run: ./gradlew performanceTests
@@ -775,10 +775,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 21
+      - name: Set up JDK 26
         uses: actions/setup-java@v3
         with:
-          java-version: '21'
+          java-version: '26'
           distribution: 'temurin'
       - name: Run E2E tests
         run: ./gradlew e2eTests

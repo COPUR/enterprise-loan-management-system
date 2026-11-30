@@ -1,9 +1,6 @@
 package com.amanahfi.payments.domain.payment;
 
 import com.amanahfi.shared.domain.money.Money;
-import jakarta.persistence.*;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,8 +22,6 @@ import java.util.UUID;
  * - Stablecoin payments
  * - Comprehensive fee management
  */
-@Entity
-@Table(name = "payments")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Payment {
@@ -35,35 +30,20 @@ public class Payment {
     private static final BigDecimal DAILY_LIMIT_AED = new BigDecimal("500000.00"); // 500K AED daily limit
     private static final int CBDC_MAX_SETTLEMENT_SECONDS = 5;
     
-    @Id
     private String paymentId;
 
-    @NotBlank
     private String fromAccountId;
 
-    @NotBlank
     private String toAccountId;
 
-    @NotNull
-    @Embedded
-    @AttributeOverrides({
-        @AttributeOverride(name = "amount", column = @Column(name = "payment_amount")),
-        @AttributeOverride(name = "currency", column = @Column(name = "payment_currency"))
-    })
     private Money amount;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
     private PaymentType paymentType;
 
-    @NotBlank
     private String reference;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
     private PaymentStatus status;
 
-    @NotNull
     private LocalDateTime createdAt;
 
     private LocalDateTime processedAt;
@@ -97,11 +77,9 @@ public class Payment {
     private Long settlementTimeSeconds;
 
     // Fees
-    @OneToMany(mappedBy = "payment", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<PaymentFee> fees = new ArrayList<>();
 
     // Domain Events
-    @Transient
     private List<Object> domainEvents = new ArrayList<>();
 
     /**

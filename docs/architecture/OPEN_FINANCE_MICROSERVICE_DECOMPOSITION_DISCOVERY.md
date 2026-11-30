@@ -20,13 +20,13 @@ Seven standalone Gradle builds also exist under `services/`. They overlap the pr
 
 | Standalone candidate | Current maturity | Framework | Gate result |
 |---|---|---|---|
-| Banking Metadata | Substantive read service, 63 main Java files | Spring Boot 4.0.4, Java 21, MongoDB, Redis | Tests pass; 85.2% line coverage |
-| Business Financial Data | Substantive read service, 56 main Java files | Spring Boot 4.0.4, Java 21, MongoDB, Redis | Tests pass; 88.7% line coverage |
-| Consent Authorization | Durable write service with transactional outbox | Spring Boot 4.0.4, Java 21, PostgreSQL/Flyway; H2 local default | Tests pass; 91.5% line coverage |
-| Personal Financial Data | Substantive read service, 55 main Java files | Spring Boot 4.0.4, Java 21, MongoDB, Redis | Tests pass; 92.6% line coverage |
-| ATM Directory | Launcher shell, one main Java file | Spring Boot 4.0.4, Java 21 | Launcher test passes; no functional coverage |
-| Confirmation of Payee | Launcher shell, one main Java file | Spring Boot 4.0.4, Java 21 | Launcher test passes; no functional coverage |
-| Open Products | Launcher shell, one main Java file | Spring Boot 4.0.4, Java 21 | Launcher test passes; no functional coverage |
+| Banking Metadata | Substantive read service, 63 main Java files | Spring Boot 4.1.0, Java 26, MongoDB, Redis | Governed service gate required |
+| Business Financial Data | Substantive read service, 56 main Java files | Spring Boot 4.1.0, Java 26, MongoDB, Redis | Governed service gate required |
+| Consent Authorization | Durable write service with transactional outbox | Spring Boot 4.1.0, Java 26, PostgreSQL/Flyway; H2 local default | Governed service gate required |
+| Personal Financial Data | Substantive read service, 55 main Java files | Spring Boot 4.1.0, Java 26, MongoDB, Redis | Governed service gate required |
+| ATM Directory | Launcher shell, one main Java file | Spring Boot 4.1.0, Java 26 | Governed service gate required |
+| Confirmation of Payee | Launcher shell, one main Java file | Spring Boot 4.1.0, Java 26 | Governed service gate required |
+| Open Products | Launcher shell, one main Java file | Spring Boot 4.1.0, Java 26 | Governed service gate required |
 
 The service baseline now provides unique build identities and executable jars for all seven candidates. Banking Metadata, Business Financial Data, Personal Financial Data, and Consent Authorization have verified OCI inputs and independently renderable Kubernetes/OpenShift releases using `services/helm/open-finance-service`. Consent Authorization now persists consent aggregates, authorization codes, token sessions, and internal-secret metadata in PostgreSQL through Flyway-owned tables. Consent lifecycle mutations append versioned facts to its local outbox in the same transaction. ATM Directory, Confirmation of Payee, and Open Products remain launcher shells and have no production deployment values.
 
@@ -124,7 +124,7 @@ Migration uses a strangler approach. Database replication can bootstrap a read p
 
 ## 8. Production Exit Gate Per Service
 
-A candidate is independently deployable only when it has a Boot 4/Java 21 executable, private persistence migrations, outbox/inbox as applicable, versioned API and event contracts, contract and privacy tests, at least 85% line coverage with meaningful branch tests, Testcontainers atomicity/idempotency tests, OCI build, Kubernetes and OpenShift renders, security scans, SLO telemetry, failure drills, data migration/reconciliation evidence, and an owned rollback runbook.
+A candidate is independently deployable only when it has a Boot 4/Java 26 executable, private persistence migrations, outbox/inbox as applicable, versioned API and event contracts, contract and privacy tests, at least 85% line coverage with meaningful branch tests, Testcontainers atomicity/idempotency tests, OCI build, Kubernetes and OpenShift renders, security scans, SLO telemetry, failure drills, data migration/reconciliation evidence, and an owned rollback runbook.
 
 Related architecture:
 

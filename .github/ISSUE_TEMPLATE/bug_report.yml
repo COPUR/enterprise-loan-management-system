@@ -52,7 +52,6 @@ body:
     attributes:
       label: Environment
       description: OS, Java version, module path, branch/commit
-      placeholder: macOS 14.6, Java 23, open-finance-context, commit abc123
+      placeholder: macOS 26.6, Java 26, open-finance-context, commit abc123
     validations:
       required: true
-

@@ -6,13 +6,20 @@ CHART="${ROOT_DIR}/open-finance-context/open-finance-infrastructure/helm/open-fi
 WORK_DIR="$(mktemp -d)"
 K8S_RENDER="${WORK_DIR}/kubernetes.yaml"
 OCP_RENDER="${WORK_DIR}/openshift.yaml"
+SECURITY_MANIFESTS=(
+  "${ROOT_DIR}/k8s/istio/security/service-accounts.yaml"
+  "${ROOT_DIR}/k8s/istio/security/security-certificates.yaml"
+  "${ROOT_DIR}/k8s/envoy/envoy-security-policies.yaml"
+  "${ROOT_DIR}/k8s/envoy/envoy-gateway-deployment.yaml"
+  "${ROOT_DIR}/k8s/sidecar/sidecar-injection-webhook.yaml"
+)
 
 cleanup() {
   rm -rf "${WORK_DIR}"
 }
 trap cleanup EXIT
 
-for command in helm ruby; do
+for command in helm ruby jq; do
   command -v "${command}" >/dev/null || {
     echo "Required command is missing: ${command}" >&2
     exit 1
@@ -38,6 +45,40 @@ ruby -e '
     end
   end
 ' "${K8S_RENDER}" "${OCP_RENDER}"
+
+ruby -e '
+  require "yaml"
+  permitted_token_accounts = %w[audit-service compliance-service banking-sidecar-injector]
+  ARGV.each do |path|
+    YAML.load_stream(File.read(path)).compact.each do |document|
+      kind = document["kind"]
+      name = document.dig("metadata", "name")
+      abort "#{path}: deployable literal Secret #{name} is forbidden" if kind == "Secret"
+      if kind == "ServiceAccount" && !permitted_token_accounts.include?(name)
+        abort "#{path}: #{name} must disable token automount" unless document["automountServiceAccountToken"] == false
+      end
+      next unless %w[Role ClusterRole].include?(kind)
+      Array(document["rules"]).each do |rule|
+        next unless Array(rule["resources"]).include?("secrets")
+        names = Array(rule["resourceNames"])
+        verbs = Array(rule["verbs"])
+        abort "#{path}: #{name} has namespace-wide Secret access" if names.empty?
+        abort "#{path}: #{name} Secret access must be get-only" unless verbs == ["get"]
+      end
+    end
+  end
+' "${SECURITY_MANIFESTS[@]}"
+
+if grep -REiq 'change-me-in-production|BEGIN (RSA |EC )?PRIVATE KEY|^[[:space:]]*stringData:' \
+  "${ROOT_DIR}/k8s/istio/security" "${ROOT_DIR}/k8s/envoy"; then
+  echo "Security manifests contain a placeholder credential or private key." >&2
+  exit 1
+fi
+
+grep -q '^kind: ExternalSecret$' "${ROOT_DIR}/k8s/istio/security/service-accounts.yaml"
+jq empty "${ROOT_DIR}/infrastructure/kafka-connect/connectors/customer-outbox-postgres.json"
+grep -q 'customer_service.event_outbox' \
+  "${ROOT_DIR}/infrastructure/kafka-connect/connectors/customer-outbox-postgres.json"
 
 grep -q 'kind: Deployment' "${K8S_RENDER}"
 grep -q 'kind: NetworkPolicy' "${K8S_RENDER}"

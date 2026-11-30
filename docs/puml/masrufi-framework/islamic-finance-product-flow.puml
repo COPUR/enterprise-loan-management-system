@@ -3,6 +3,11 @@
 
 title MasruFi Framework - Islamic Finance Product Selection Flow
 
+legend top
+Reference product flow. Product availability, approval, and settlement controls
+are context-owned and require their own evidence before release.
+endlegend
+
 actor Customer
 participant "Product Selector" as ProductSelector
 participant "Sharia Engine" as ShariaEngine

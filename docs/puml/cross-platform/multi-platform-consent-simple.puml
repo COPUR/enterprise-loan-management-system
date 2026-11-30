@@ -1,69 +1,41 @@
 @startuml multi-platform-consent-simple
+!theme aws-orange
 
-title Multi-Platform Consent Management Flow
+title Cross-Platform Consent - Summary Flow
 
-actor Customer
-participant "Third Party\nApp" as TPP
-participant "Open Finance\nHub" as Hub  
-participant "Consent\nService" as Consent
-participant "Enterprise\nLoans" as Loans
-participant "AmanahFi\nPlatform" as Islamic
-participant "Masrufi\nFramework" as Expense
+actor "Customer" as customer
+participant "Licensed TPP" as tpp
+participant "API Gateway" as gateway
+participant "Consent Authority" as consent
+database "Consent aggregate + audit + outbox" as postgres
+participant "Debezium Connect\nPII/contract SMT" as connect
+queue "Kafka provider facts" as kafka
+participant "Data and payment services" as services
+database "Service-local inbox" as inbox
 
-== Consent Initiation ==
-TPP -> Hub: Request cross-platform\ndata access
-Hub -> Consent: Validate scope for\nall 3 platforms
-Consent -> Hub: Consent request created
-
-== Customer Authorization ==
-Hub -> Customer: Display consent form\n(Loans + Islamic + Expense)
-Customer -> Hub: Approve access to\nall platforms
-Hub -> Consent: Create multi-platform consent
-
-== Platform Activation ==
-Consent -> Loans: Activate loan data consent
-Consent -> Islamic: Activate Islamic finance consent  
-Consent -> Expense: Activate expense data consent
-
-Loans --> Consent: ✅ Loan consent active
-Islamic --> Consent: ✅ Islamic consent active
-Expense --> Consent: ✅ Expense consent active
-
-== Token Generation ==
-Consent -> Hub: Generate access token\nwith multi-platform scope
-Hub --> TPP: Access token with\ncross-platform permissions
-
-== Data Access ==
-TPP -> Hub: Request customer data\n(all platforms)
-
-par
-  Hub -> Loans: Get loan data
-  Loans --> Hub: Loan information
-else
-  Hub -> Islamic: Get Islamic finance data
-  Islamic --> Hub: Sharia-compliant data
-else  
-  Hub -> Expense: Get expense data
-  Expense --> Hub: Budget and spending data
+tpp -> gateway : authorization request with scopes and purpose
+gateway -> consent : create consent proposal
+consent -> postgres : proposal + audit + outbox in one transaction
+customer -> gateway : approve or deny requested scope
+gateway -> consent : record decision
+alt approved
+  consent -> postgres : grant + audit + outbox in one transaction
+  postgres -> connect : committed ConsentGranted.v1
+  connect -> kafka : sanitized provider fact
+  kafka -> services : at-least-once delivery
+  services -> inbox : insert event_id + consumer_group
+  inbox --> services : first delivery or successful duplicate no-op
+  gateway --> tpp : DPoP-bound authorization result
+else denied or expired
+  consent -> postgres : terminal decision + audit + outbox
+  postgres -> connect : committed terminal fact
+  connect -> kafka : ConsentDenied.v1 or ConsentExpired.v1
+  gateway --> tpp : denied
 end
-
-Hub -> Hub: Aggregate data from\nall platforms
-Hub --> TPP: Unified financial overview
-
-== Consent Revocation ==
-Customer -> Hub: Revoke consent
-
-par
-  Hub -> Loans: Disable loan data access
-  Loans --> Hub: ✅ Access revoked
-else
-  Hub -> Islamic: Disable Islamic data access  
-  Islamic --> Hub: ✅ Access revoked
-else
-  Hub -> Expense: Disable expense data access
-  Expense --> Hub: ✅ Access revoked
-end
-
-Hub --> Customer: Consent revoked across\nall platforms
+customer -> gateway : revoke consent
+gateway -> consent : revoke
+consent -> postgres : revocation + audit + outbox in one transaction
+postgres -> connect : committed ConsentRevoked.v1
+connect -> kafka : revoked policy fact
 
 @enduml

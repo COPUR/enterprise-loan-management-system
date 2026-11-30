@@ -1,7 +1,9 @@
 # ADR-007: Docker Multi-Stage Architecture for Banking Microservices
 
 ## Status
-**Accepted** - December 2024
+**Accepted** - December 2024; Java 26 baseline amendment - August 2026
+
+Technology baseline note: the multi-stage decision remains accepted, but its JDK/Gradle image examples are historical and are superseded by [ADR-016](ADR-016-spring-boot-4-platform-contract.md) and the current Java 26/Gradle 9.6.1 build configuration.
 
 ## Context
 
@@ -9,17 +11,17 @@ The Enterprise Loan Management System requires a containerization strategy that 
 
 ## Decision
 
-We will implement a **multi-stage Docker architecture** with specialized stages for different environments and purposes, using Eclipse Temurin JDK 21 as the base runtime with G1 garbage collector optimization.
+We will implement a **multi-stage Docker architecture** with specialized stages for different environments and purposes, using Eclipse Temurin Java 26 images with G1 garbage collector optimization.
 
 ### Core Architecture Decision
 
 ```dockerfile
 # Multi-stage Docker build with banking security hardening
-FROM openjdk:23.0.2-jdk-alpine AS builder
-FROM openjdk:23.0.2-jdk-alpine AS testing  
-FROM openjdk:23.0.2-jdk-alpine AS development
-FROM openjdk:23.0.2-jdk-alpine AS e2e-testing
-FROM openjdk:23.0.2-jre-alpine AS kubernetes
+FROM eclipse-temurin:26-jdk-alpine AS builder
+FROM eclipse-temurin:26-jdk-alpine AS testing
+FROM eclipse-temurin:26-jdk-alpine AS development
+FROM eclipse-temurin:26-jdk-alpine AS e2e-testing
+FROM eclipse-temurin:26-jre-alpine AS kubernetes
 ```
 
 ## Technical Implementation
@@ -118,7 +120,7 @@ ENV JAVA_OPTS="-XX:+UseG1GC \
 ### Multi-Architecture Support
 ```dockerfile
 # Support for AMD64 and ARM64 for cost optimization
-FROM --platform=$BUILDPLATFORM openjdk:23.0.2-jdk-alpine AS builder
+FROM --platform=$BUILDPLATFORM eclipse-temurin:26-jdk-alpine AS builder
 ```
 
 ### Vulnerability Scanning

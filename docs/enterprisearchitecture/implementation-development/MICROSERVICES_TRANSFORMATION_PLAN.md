@@ -8,7 +8,7 @@ Transform the current monorepo implementation into **separate, deployable micros
 - CI/CD pipelines must support **Jenkins** and **GitLab** in addition to existing workflows.
 - Terraform modules will be **provider-backed** (no output-only stubs) for each service.
 - Each phase produces a **delivery artifact** committed to this repo.
-- Java toolchain baseline is **Java 23** for all extracted services.
+- Java toolchain baseline is **Java 26** for all extracted services.
 - **DPoP is mandatory** for all protected Open Finance endpoints (AIS, PIS, CoP, Metadata). Open Data services can remain tokenless or bearer-only if approved by security architecture.
 
 ## Scope

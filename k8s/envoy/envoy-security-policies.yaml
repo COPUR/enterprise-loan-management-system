@@ -322,7 +322,7 @@ spec:
       protocol: HTTPS
     tls:
       mode: SIMPLE
-      credentialName: banking-tls-secret
+      credentialName: banking-gateway-tls
     hosts:
     - api.enterprisebank.com
     - openbanking.enterprisebank.com
@@ -361,50 +361,6 @@ spec:
   location: MESH_EXTERNAL
   resolution: DNS
 
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: banking-tls-secret
-  namespace: istio-system
-  labels:
-    app: banking-envoy
-    compliance: fapi-2.0
-type: kubernetes.io/tls
-data:
-  tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0=  # Base64 encoded certificate
-  tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCi0tLS0tRU5EIFBSSVZBVEUgS0VZLS0tLS0=  # Base64 encoded private key
-
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: banking-tls-certs
-  namespace: banking
-  labels:
-    app: banking-envoy
-    compliance: fapi-2.0
-type: Opaque
-data:
-  banking-gateway.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0=  # Base64 encoded gateway certificate
-  banking-api.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0=  # Base64 encoded API certificate
-  ca-certificates.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0=  # Base64 encoded CA bundle
-
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: banking-tls-private-key
-  namespace: banking
-  labels:
-    app: banking-envoy
-    compliance: fapi-2.0
-type: Opaque
-data:
-  banking-gateway.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCi0tLS0tRU5EIFBSSVZBVEUgS0VZLS0tLS0=  # Base64 encoded gateway private key
-  banking-api.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCi0tLS0tRU5EIFBSSVZBVEUgS0VZLS0tLS0=  # Base64 encoded API private key
-
----
 apiVersion: networking.istio.io/v1alpha3
 kind: EnvoyFilter
 metadata:

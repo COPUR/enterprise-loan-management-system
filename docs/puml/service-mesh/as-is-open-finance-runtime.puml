@@ -2,6 +2,11 @@
 !theme spacelab
 title As-Is Architecture (Before Service Mesh)
 
+legend top
+Historical as-is reference. It records the pre-mesh comparison point and is not
+a statement of the current deployed runtime.
+endlegend
+
 skinparam packageStyle rectangle
 skinparam linetype ortho
 
@@ -80,4 +85,3 @@ note bottom of Cluster
 end note
 
 @enduml
-

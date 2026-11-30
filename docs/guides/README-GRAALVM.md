@@ -3,7 +3,7 @@
 
 ## Overview
 
-This document provides comprehensive instructions for setting up, building, and running the Enterprise Loan Management System using GraalVM native image compilation. Native compilation provides significant performance improvements and reduced resource consumption for production deployments.
+This document is a native-image evaluation guide for the Enterprise Loan Management System. Native compilation may improve startup and resource use, but each service requires compatibility, performance, security, and operational evidence before it is selected for a controlled deployment.
 
 ## Benefits of Native Compilation
 
@@ -28,9 +28,9 @@ This document provides comprehensive instructions for setting up, building, and 
 - **OS**: Linux, macOS, or Windows (with WSL2)
 
 ### Required Software
-- **Java**: OpenJDK 23.0.2 or later
+- **Java**: OpenJDK 26
 - **GraalVM**: Version 21.0.2 or later
-- **Gradle**: 9.3.1 or later
+- **Gradle**: 9.6.1 or later
 - **Git**: For version control
 
 ## Quick Start
@@ -320,8 +320,8 @@ buildArgs.addAll([
 - name: Setup GraalVM
   uses: graalvm/setup-graalvm@v1
   with:
-    version: '21.0.2'
-    java-version: '21'
+    version: 'latest'
+    java-version: '26'
 
 - name: Build Native Image
   run: ./scripts/graalvm-build.sh
@@ -367,7 +367,7 @@ time ./build/native/enterprise-loan-management-native --version
 ### Documentation
 - [GraalVM Documentation](https://www.graalvm.org/docs/)
 - [Spring Native Guide](https://docs.spring.io/spring-native/docs/current/reference/htmlsingle/)
-- [Project Wiki](./docs/enterprise-governance/documentation/)
+- [Documentation Catalogue](../README.md)
 
 ### Getting Help
 1. Check the troubleshooting section above
@@ -383,16 +383,14 @@ time ./build/native/enterprise-loan-management-native --version
 - **70% Container Size Reduction**: 300MB → 90MB
 - **99% Response Time Improvement**: 5s → 50ms (first request)
 
-### Production Readiness
-- Banking-grade security compliance
-- Complete API functionality
-- Database integration
-- Monitoring and observability
-- Automated testing suite
+### Evaluation Gate
+- Service-specific security, API, database, and observability evidence
+- Native-image compatibility and performance tests against the target workload
+- Container, vulnerability, and admission-policy verification
+- Architecture and operations approval before controlled deployment
 
 ---
 
-**Status**: Production Ready  
-**Last Updated**: December 2024  
-**Version**: 1.0.0  
-**Compatibility**: GraalVM 21.0.2+, Spring Boot 3.3.6+
+**Status**: Reference evaluation guide; not a production-readiness declaration.
+**Historical content date**: December 2024
+**Compatibility target**: validate per service against the current Java 26 and Spring Boot 4.1 baseline.

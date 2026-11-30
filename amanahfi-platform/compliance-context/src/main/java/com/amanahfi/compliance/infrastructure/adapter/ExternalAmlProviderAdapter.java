@@ -4,8 +4,15 @@ import com.amanahfi.compliance.domain.check.AmlScreeningResult;
 import com.amanahfi.compliance.domain.check.CheckType;
 import com.amanahfi.compliance.domain.check.RiskScore;
 import com.amanahfi.compliance.port.out.ExternalAmlProvider;
+import com.amanahfi.compliance.port.out.AmlProviderUnavailableException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
@@ -23,18 +30,21 @@ import java.util.stream.Collectors;
 public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
 
     private final RestTemplate restTemplate;
-    
-    @Value("${compliance.aml.provider.url:https://api.aml-provider.com}")
-    private String amlProviderUrl;
-    
-    @Value("${compliance.aml.provider.api-key:demo-key}")
-    private String apiKey;
-    
-    @Value("${compliance.aml.provider.enabled:true}")
-    private boolean enabled;
+    private final String amlProviderUrl;
+    private final String apiKey;
+    private final boolean enabled;
 
-    public ExternalAmlProviderAdapter(RestTemplate restTemplate) {
-        this.restTemplate = restTemplate;
+    public ExternalAmlProviderAdapter(
+            RestTemplateBuilder restTemplateBuilder,
+            @Value("${compliance.aml.provider.url:}") String amlProviderUrl,
+            @Value("${compliance.aml.provider.api-key:}") String apiKey,
+            @Value("${compliance.aml.provider.enabled:false}") boolean enabled
+    ) {
+        this.restTemplate = restTemplateBuilder.build();
+        this.amlProviderUrl = amlProviderUrl == null ? "" : amlProviderUrl.strip();
+        this.apiKey = apiKey == null ? "" : apiKey.strip();
+        this.enabled = enabled;
+        validateConfiguration();
     }
 
     @Override
@@ -42,7 +52,7 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
         log.info("Performing AML screening for entity: {} with check type: {}", entityId, checkType);
         
         if (!enabled) {
-            return createMockScreeningResult(entityId, false);
+            throw unavailable("AML provider is disabled");
         }
         
         try {
@@ -50,7 +60,6 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
             Map<String, Object> request = Map.of(
                 "entityId", entityId,
                 "checkType", checkType.toString(),
-                "apiKey", apiKey,
                 "timestamp", LocalDateTime.now()
             );
             
@@ -60,8 +69,8 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
             return mapToAmlScreeningResult(response);
             
         } catch (Exception e) {
-            log.error("Error performing AML screening for entity: {}: {}", entityId, e.getMessage());
-            return createMockScreeningResult(entityId, true);
+            log.error("AML screening failed for entity {}; routing to mandatory review", entityId, e);
+            throw unavailable("AML provider screening failed", e);
         }
     }
 
@@ -70,7 +79,7 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
         log.info("Performing enhanced due diligence for entity: {}", entityId);
         
         if (!enabled) {
-            return createMockScreeningResult(entityId, false);
+            throw unavailable("AML provider is disabled");
         }
         
         try {
@@ -79,7 +88,6 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
                 "entityId", entityId,
                 "checkType", "ENHANCED_DUE_DILIGENCE",
                 "additionalContext", additionalContext,
-                "apiKey", apiKey,
                 "timestamp", LocalDateTime.now()
             );
             
@@ -88,8 +96,8 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
             return mapToAmlScreeningResult(response);
             
         } catch (Exception e) {
-            log.error("Error performing enhanced due diligence for entity: {}: {}", entityId, e.getMessage());
-            return createMockScreeningResult(entityId, true);
+            log.error("Enhanced AML due diligence failed for entity {}; routing to mandatory review", entityId, e);
+            throw unavailable("AML enhanced due diligence failed", e);
         }
     }
 
@@ -118,29 +126,27 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
     // Private helper methods
 
     private Map<String, Object> performExternalCall(Map<String, Object> request) {
-        // In real implementation, this would make REST call to external AML provider
-        // For now, simulate the response based on entity characteristics
-        
-        String entityId = (String) request.get("entityId");
-        String checkType = (String) request.get("checkType");
-        
-        // Simulate risk assessment logic
-        int riskScore = calculateMockRiskScore(entityId);
-        boolean isHighRisk = riskScore > 75;
-        
-        return Map.of(
-            "entityId", entityId,
-            "riskScore", riskScore,
-            "riskLevel", isHighRisk ? "HIGH" : "LOW",
-            "matches", isHighRisk ? List.of("Watchlist match found") : List.of(),
-            "recommendations", isHighRisk ? List.of("Manual review required") : List.of("Approved"),
-            "timestamp", LocalDateTime.now(),
-            "providerId", "AML-PROVIDER-001"
-        );
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-API-Key", apiKey);
+        Map<String, Object> response = restTemplate.exchange(
+            amlProviderUrl + "/v1/screenings",
+            HttpMethod.POST,
+            new HttpEntity<>(request, headers),
+            new ParameterizedTypeReference<Map<String, Object>>() { }
+        ).getBody();
+        if (response == null) {
+            throw new IllegalStateException("AML provider returned an empty response");
+        }
+        return response;
     }
 
     private AmlScreeningResult mapToAmlScreeningResult(Map<String, Object> response) {
-        Integer riskScore = (Integer) response.get("riskScore");
+        Object rawRiskScore = response.get("riskScore");
+        if (!(rawRiskScore instanceof Number riskNumber)) {
+            throw new IllegalArgumentException("AML response requires numeric riskScore");
+        }
+        int riskScore = riskNumber.intValue();
         String riskLevel = (String) response.get("riskLevel");
         List<String> matches = getStringList(response, "matches");
         List<String> recommendations = getStringList(response, "recommendations");
@@ -167,47 +173,25 @@ public class ExternalAmlProviderAdapter implements ExternalAmlProvider {
         return List.of();
     }
 
-    private AmlScreeningResult createMockScreeningResult(String entityId, boolean hasError) {
-        if (hasError) {
-            return AmlScreeningResult.builder()
-                .entityId(entityId)
-                .riskScore(RiskScore.MEDIUM)
-                .highRisk(false)
-                .watchlistMatches(List.of())
-                .recommendations(List.of("Screening failed - manual review required"))
-                .screeningDate(LocalDateTime.now())
-                .providerId("MOCK-PROVIDER")
-                .build();
+    private void validateConfiguration() {
+        if (!enabled) {
+            return;
         }
-        
-        // Create low-risk mock result
-        return AmlScreeningResult.builder()
-            .entityId(entityId)
-            .riskScore(RiskScore.LOW)
-            .highRisk(false)
-            .watchlistMatches(List.of())
-            .recommendations(List.of("Approved for processing"))
-            .screeningDate(LocalDateTime.now())
-            .providerId("MOCK-PROVIDER")
-            .build();
+        if (!amlProviderUrl.startsWith("https://")) {
+            throw new IllegalStateException("Enabled AML provider requires an HTTPS URL");
+        }
+        if (apiKey.isBlank() || apiKey.equalsIgnoreCase("demo-key") || apiKey.contains("change-me")) {
+            throw new IllegalStateException("Enabled AML provider requires an externally injected API key");
+        }
     }
 
-    private int calculateMockRiskScore(String entityId) {
-        // Simple mock risk calculation based on entity ID characteristics
-        int score = 30; // Base score
-        
-        if (entityId.contains("HIGH_RISK")) {
-            score += 50;
-        }
-        
-        if (entityId.contains("WATCHLIST")) {
-            score += 40;
-        }
-        
-        if (entityId.length() > 20) {
-            score += 10; // Longer IDs might indicate complex entities
-        }
-        
-        return Math.min(100, score);
+    private static AmlProviderUnavailableException unavailable(String message) {
+        return new AmlProviderUnavailableException(message);
+    }
+
+    private static AmlProviderUnavailableException unavailable(String message, Exception cause) {
+        return cause instanceof AmlProviderUnavailableException unavailable
+            ? unavailable
+            : new AmlProviderUnavailableException(message, cause);
     }
 }

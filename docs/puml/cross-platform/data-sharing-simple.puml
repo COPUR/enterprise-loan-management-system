@@ -1,75 +1,36 @@
 @startuml data-sharing-simple
+!theme aws-orange
 
-title Cross-Platform Data Sharing Architecture
+title Consented Data Sharing - Summary Flow
 
-actor "Customer" as Customer
-participant "Fintech App" as Fintech
-participant "Open Finance\nGateway" as Gateway  
-participant "Data\nAggregator" as Aggregator
-participant "Enterprise\nLoans" as Loans
-participant "AmanahFi\nPlatform" as Islamic
-participant "Masrufi\nFramework" as Expense
+actor "Licensed TPP" as tpp
+participant "API Gateway" as gateway
+participant "Consent Authority" as consent
+participant "Financial Data Service" as data
+database "Redis\ncache-aside" as redis
+participant "Provider ACL" as acl
+participant "Provider systems" as provider
+database "Access audit + outbox" as postgres
+participant "Debezium Connect\nPII/contract SMT" as connect
+queue "Kafka" as kafka
 
-== Cross-Platform Data Request ==
-Fintech -> Gateway: Request financial overview\n(with access token)
-Gateway -> Gateway: Validate token scope\nfor all platforms
-
-Gateway -> Aggregator: Get comprehensive\nfinancial data
-
-== Parallel Data Retrieval ==
-par
-  Aggregator -> Loans: Get loan data
-  note right: Credit history, balances,\npayment schedules
-  Loans --> Aggregator: Loan information
-else
-  Aggregator -> Islamic: Get Islamic finance data  
-  note right: Sharia-compliant investments,\nZakat obligations
-  Islamic --> Aggregator: Islamic portfolio data
-else
-  Aggregator -> Expense: Get expense data
-  note right: Spending patterns,\nbudget adherence
-  Expense --> Aggregator: Financial wellness data
+tpp -> gateway : FAPI data request + DPoP
+gateway -> consent : validate scope and purpose
+consent --> gateway : approved policy
+gateway -> data : consented query
+data -> redis : read scoped projection
+alt cache miss or Redis unavailable
+  data -> acl : minimized provider request
+  acl -> provider : context-owned API call
+  provider --> acl : classified response
+  acl --> data : canonical response
+  data -> redis : best-effort refresh
 end
-
-== Data Integration ==
-Aggregator -> Aggregator: Integrate data from\nall 3 platforms
-note right: - Calculate unified metrics\n- Apply cross-platform insights\n- Ensure data consistency
-
-== Unified Response ==
-Aggregator --> Gateway: Comprehensive\nfinancial overview
-note right: Combined response:\n- Total assets & liabilities\n- Islamic compliance status\n- Financial wellness score\n- Predictive insights
-
-Gateway --> Fintech: Unified customer\nfinancial profile
-
-== Real-Time Updates ==
-note over Customer, Expense: Real-time updates via WebSocket
-
-alt Loan Payment
-  Loans -> Gateway: Loan payment processed
-  Gateway -> Fintech: Update: Loan balance changed
-else Islamic Investment
-  Islamic -> Gateway: Investment value updated  
-  Gateway -> Fintech: Update: Portfolio value changed
-else Expense Alert
-  Expense -> Gateway: Budget threshold exceeded
-  Gateway -> Fintech: Alert: Budget limit reached
-end
-
-== Customer Data Export ==
-Customer -> Gateway: Request complete\ndata export (GDPR)
-
-par
-  Gateway -> Loans: Export loan data
-  Loans --> Gateway: Encrypted loan data
-else
-  Gateway -> Islamic: Export Islamic data
-  Islamic --> Gateway: Encrypted Islamic data  
-else
-  Gateway -> Expense: Export expense data
-  Expense --> Gateway: Encrypted expense data
-end
-
-Gateway -> Gateway: Consolidate all\nplatform data
-Gateway --> Customer: Secure download link\nfor complete data export
+data -> data : apply field filtering and response contract
+data -> postgres : write access audit + outbox atomically
+postgres -> connect : committed WAL change
+connect -> kafka : sanitized FinancialDataAccessed.v1
+data --> gateway : minimized response
+gateway --> tpp : response + interaction id
 
 @enduml

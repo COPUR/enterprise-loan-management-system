@@ -3,6 +3,7 @@ package com.bank.payment.infrastructure.persistence;
 import com.bank.payment.domain.AccountId;
 import com.bank.payment.domain.Payment;
 import com.bank.payment.domain.PaymentId;
+import com.bank.payment.domain.PaymentRepository;
 import com.bank.payment.domain.PaymentStatus;
 import com.bank.payment.domain.PaymentType;
 import com.bank.shared.kernel.domain.CustomerId;
@@ -80,6 +81,26 @@ class InMemoryPaymentRepositoryAdapterTest {
         assertThatThrownBy(() -> repository.findPendingPaymentsOlderThan(-1))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining(">= 0");
+    }
+
+    @Test
+    void searchShouldApplyAllPredicatesBeforeBoundedPaging() {
+        Payment included = payment("PAY-REP-007", "CUST-REP-007", "ACC-F-007", "ACC-T-007", "250.00");
+        Payment excluded = payment("PAY-REP-008", "CUST-REP-008", "ACC-F-008", "ACC-T-008", "25.00");
+        repository.save(included);
+        repository.save(excluded);
+        PaymentRepository.PaymentSearchCriteria criteria = new PaymentRepository.PaymentSearchCriteria(
+            "CUST-REP-007", PaymentStatus.PENDING, "ACC-F-007", "ACC-T-007",
+            new BigDecimal("200.00"), new BigDecimal("300.00"),
+            included.getCreatedAt().minusSeconds(1), included.getCreatedAt().plusSeconds(1)
+        );
+
+        PaymentRepository.PaymentSearchResult result = repository.search(
+            criteria, new PaymentRepository.PaymentPageRequest(0, 1)
+        );
+
+        assertThat(result.content()).containsExactly(included);
+        assertThat(result.total()).isEqualTo(1);
     }
 
     private static Payment payment(

@@ -32,6 +32,7 @@ spec:
         prometheus.io/path: "/stats/prometheus"
     spec:
       serviceAccountName: banking-envoy-gateway
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65534
@@ -231,12 +232,20 @@ spec:
           defaultMode: 0644
       - name: envoy-certs
         secret:
-          secretName: banking-tls-certs
+          secretName: banking-envoy-gateway-tls
           defaultMode: 0644
+          items:
+          - key: tls.crt
+            path: banking-gateway.crt
+          - key: ca.crt
+            path: ca-certificates.crt
       - name: envoy-private-key
         secret:
-          secretName: banking-tls-private-key
+          secretName: banking-envoy-gateway-tls
           defaultMode: 0600
+          items:
+          - key: tls.key
+            path: banking-gateway.key
       - name: tmp-volume
         emptyDir:
           sizeLimit: 100Mi
@@ -330,46 +339,7 @@ metadata:
   labels:
     app: banking-envoy-gateway
     compliance: fapi-2.0
-automountServiceAccountToken: true
-
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: banking-envoy-gateway
-  labels:
-    app: banking-envoy-gateway
-    compliance: fapi-2.0
-rules:
-- apiGroups: [""]
-  resources: ["endpoints", "services", "pods"]
-  verbs: ["get", "list", "watch"]
-- apiGroups: ["extensions", "networking.k8s.io"]
-  resources: ["ingresses"]
-  verbs: ["get", "list", "watch"]
-- apiGroups: [""]
-  resources: ["configmaps"]
-  verbs: ["get", "list", "watch"]
-- apiGroups: [""]
-  resources: ["secrets"]
-  verbs: ["get", "list", "watch"]
-
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: banking-envoy-gateway
-  labels:
-    app: banking-envoy-gateway
-    compliance: fapi-2.0
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: banking-envoy-gateway
-subjects:
-- kind: ServiceAccount
-  name: banking-envoy-gateway
-  namespace: banking
+automountServiceAccountToken: false
 
 ---
 apiVersion: v1

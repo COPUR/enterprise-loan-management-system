@@ -87,7 +87,7 @@ tasks.withType(org.gradle.api.plugins.quality.Pmd).configureEach {
 
 // Checkstyle configuration  
 checkstyle {
-    toolVersion = '10.12.4'
+    toolVersion = '13.9.0'
     configFile = file("${rootProject.projectDir}/config/checkstyle/banking-checkstyle.xml")
     ignoreFailures = false
     maxWarnings = 0
@@ -98,7 +98,7 @@ checkstyle {
 spotbugs {
     toolVersion = '4.9.8'
     effort = com.github.spotbugs.snom.Effort.valueOf('MAX')
-    // Use HIGH confidence as the enforceable gate during migration to Java 23 toolchain.
+    // Use HIGH confidence as the enforceable gate on the Java 26 toolchain.
     reportLevel = com.github.spotbugs.snom.Confidence.valueOf('HIGH')
     ignoreFailures = false
 }

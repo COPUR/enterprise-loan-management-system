@@ -44,6 +44,11 @@ This backlog consolidates enterprise-level work required to move from current-st
   `<repo-root>/docs/enterprisearchitecture/architecture-design/ST-039_CELL_BOUNDARY_MAP.md`
 - ST-039 execution tracker:
   `<repo-root>/docs/enterprisearchitecture/project-management/ST-039_PILOT_EXECUTION_TRACKER.md`
+- Open Finance ADM transition backlog and closure pack:
+  `<repo-root>/docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md`
+  `<repo-root>/docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_CYCLE_CLOSURE_2026-08-03.md`
+- GitHub organization project portfolio and execution assignment:
+  `<repo-root>/docs/enterprisearchitecture/project-management/GITHUB_ORGANIZATION_PROJECT_PORTFOLIO_2026-08-03.md`
 - ST-039 drill runbooks and evidence template:
   `<repo-root>/docs/operations/`
 
@@ -72,6 +77,7 @@ This backlog consolidates enterprise-level work required to move from current-st
 | EP-012 | P1 | API Runtime Governance | API catalog integrity, contract compatibility, and standards conformance enforcement | 21 | API Governance + DevEx |
 | EP-013 | P0 | Compliance and Data Contract Hardening | Tiered compliance execution and contract-aligned schema enforcement | 21 | Compliance Platform + Data Platform |
 | EP-014 | P0 | Blast Radius and Cell Architecture | Critical-service blast radius governance, cell-based architecture pilot, and multi-AZ fault isolation rollout | 21 | Enterprise Architecture + SRE + Platform |
+| EP-015 | P0/P1 | Open Finance Event Integration Industrialization | Service-isolated Debezium, Kafka governance, canonical CDC bridges, operational recovery and boundary ADRs | 98 | Architecture Governance + Platform Runtime |
 
 ## Story-Level Backlog (Initial Cut)
 
@@ -119,6 +125,18 @@ This backlog consolidates enterprise-level work required to move from current-st
 | ST-040 | EP-014 | P1 | Implement cell-aware traffic routing and enforce no synchronous cross-cell business calls | 8 | ST-039 |
 | ST-041 | EP-014 | P1 | Run controlled failure drills (IdP degradation, Kafka lag, AZ loss) with containment evidence | 5 | ST-040 |
 | ST-042 | EP-014 | P1 | Publish target-state control-plane/data-plane ADR and incremental migration plan for additional cells | 5 | ST-041 |
+| ST-043 | EP-015 | P0 | Define and generate one Debezium connector contract per service database/schema | 8 | None |
+| ST-044 | EP-015 | P0 | Generate Kafka topics, ACLs, quotas, retention, retry and DLT resources through GitOps | 8 | ST-043 |
+| ST-045 | EP-015 | P0 | Enforce route-value, contract-version, classification and schema allow-lists before Kafka | 5 | None |
+| ST-046 | EP-015 | P0 | Prove Payment and Consent outbox CDC atomicity, outage and duplicate recovery with Testcontainers | 8 | ST-043, ST-045 |
+| ST-047 | EP-015 | P1 | Roll out outbox connectors and inbox/retry flows to command-owning services | 13 | ST-043, ST-044, ST-045, ST-046 |
+| ST-048 | EP-015 | P1 | Implement Kafka-fed compacted projections for data, metadata, insurance, product and ATM services | 13 | ST-043, ST-044, ST-045 |
+| ST-049 | EP-015 | P1 | Implement the restricted legacy CDC bridge and stateful canonical ACL service | 13 | ST-043, ST-044, ST-045, ST-053 |
+| ST-050 | EP-015 | P1 | Add connector, consumer-lag, outbox latency and WAL-budget observability | 8 | ST-043 |
+| ST-051 | EP-015 | P1 | Implement the privileged DLT Management API with audited replay/discard | 8 | ST-044, ST-047 |
+| ST-052 | EP-015 | P1 | Execute Kafka, Connect, slot/offset and duplicate-recovery disaster drills | 8 | ST-047, ST-048, ST-049, ST-050, ST-051 |
+| ST-053 | EP-015 | P0 | Approve the FX versus Remittance bounded-context ADR | 3 | None |
+| ST-054 | EP-015 | P0 | Approve the Product Catalogue versus Product Lead bounded-context ADR | 3 | None |
 
 ## Sprint Proposal (First 3 Sprints)
 
@@ -157,6 +175,16 @@ This backlog consolidates enterprise-level work required to move from current-st
 ## Sprint 9
 
 - ST-040, ST-041, ST-042
+
+## Open Finance ADM Transition Sequence
+
+- TI-0: ST-043, ST-045, ST-053, ST-054
+- TI-1: ST-044, ST-046, ST-050
+- TI-2: ST-047, ST-051
+- TI-3: ST-048, ST-049
+- TI-4: ST-052
+
+These are dependency-ordered transition increments, not sprint commitments. Teams must confirm capacity and formal approvers before scheduling.
 
 ## Definition of Ready
 

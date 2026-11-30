@@ -153,7 +153,7 @@ private Money amount;
 ### External Dependencies and Integrations
 
 #### Technology Stack
-- **Framework**: Spring Boot 3.3.6, Java 23
+- **Framework**: Spring Boot 4.1.0, Java 26
 - **Database**: PostgreSQL with JPA/Hibernate
 - **Cache**: Redis for session management
 - **Messaging**: Kafka for event streaming

@@ -3,6 +3,11 @@
 
 title Cell-Based Multi-AZ Reference Architecture
 
+legend top
+Reference target topology. Cell boundaries, replication, and recovery objectives
+require platform design approval and evidence before implementation.
+endlegend
+
 rectangle "Global Edge" as Edge {
   [Global Traffic Manager]
   [API Gateway]

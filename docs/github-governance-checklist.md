@@ -1,6 +1,42 @@
 # GitHub Governance Checklist (Aligned with GitHub Docs)
 
-This repository now contains standards files and workflows, but some controls must still be set in GitHub repository settings.
+This repository contains standards files and workflows, but repository files do
+not enforce GitHub-side controls by themselves. The settings in this document
+must be configured and periodically verified against the live repository.
+
+## Current enforcement audit (2026-08-03)
+
+Audit target: commit
+`ffe83796de33eef144894bbf3466d6f571173899` on `master`.
+
+| Control | Expected rule | Observed evidence | Result |
+|---|---|---|---|
+| Topic branch and PR | Changes use `codex/*`; protected branches accept PR merges only | Commit was pushed directly to `master`; no PR or review gate was used | Fail |
+| GitHub branch enforcement | `master` is protected during migration | GitHub branch-protection API returned `Branch not protected`; repository rulesets API returned an empty list | Fail |
+| Scoped, atomic change | Commits remain independently reviewable | 266 files changed with 12,845 insertions and 679 deletions | Fail |
+| Commit message | Conventional Commit | `feat(open-finance): productionize event-driven provider services` | Pass |
+| Local governance hook | `core.hooksPath=.githooks` | `core.hooksPath` was unset; only the Git LFS pre-push hook was active | Fail |
+| Signed commit (regulated mode) | Commit has a verifiable signature | `git log --show-signature` reported no signature and no signing key was configured | Fail |
+| Required quality gates | Local `check`, CI, dependency review, and CodeQL succeed before merge | The post-push local `check` could not resolve versionless Testcontainers and Rest Assured dependencies; the push-triggered CI run failed; `Dependency Review`, `Build and Test`, and `Architecture Scorecard` were skipped | Fail |
+| Secret and PII hygiene | No secrets or PII enter source control | `Anonymity and Secret Hygiene Baseline` and repository governance checks passed | Pass |
+
+The failed CI run is
+<https://github.com/COPUR/enterprise-loan-management-system/actions/runs/30786210777>.
+Its failing jobs were `ST-039 Drill Artifact Pack`, `OpenAPI Runtime Contract
+Drift (Service Modules)`, `Cell A Zero-Trust Policy Baseline`, and `Supply Chain
+Baseline (SBOM + Signing + Provenance)`. CodeQL run
+<https://github.com/COPUR/enterprise-loan-management-system/actions/runs/30786210693>
+was still in progress when this audit evidence was captured.
+
+The required local command `./gradlew --no-daemon check` was also run after the
+push and failed before test execution because `shared-infrastructure` declared
+Testcontainers and Rest Assured test dependencies without resolvable versions.
+This after-the-fact execution is evidence of the failed gate; it does not satisfy
+the requirement to pass the gate before commit and PR review.
+
+Do not rewrite or force-push `master` to conceal this exception. Preserve the
+commit as audit evidence, remediate the failed checks through a reviewed topic
+branch, and activate the controls below before the next protected-branch merge.
 
 ## Repository files now in place
 
@@ -44,7 +80,7 @@ This repository now contains standards files and workflows, but some controls mu
    - Push protection for secrets
    - Private vulnerability reporting
 6. Recommended default branch is `main` (allow `master` only as an explicit transition alias).
-7. Enforce signed commits (optional but recommended for regulated environments).
+7. Enforce signed commits for regulated-mode branches and release tags.
 
 ## Required status checks to add in branch protection/rulesets
 
@@ -90,6 +126,25 @@ These checks must be required on all protected matrix branches:
    - Tag format `v<major>.<minor>.<patch>`
    - `build.gradle` version must equal tag version (without `v`)
    - `CHANGELOG.md` must contain the corresponding release heading.
+
+## Enforcement activation and verification
+
+1. Create an active ruleset for `master` immediately; retain the equivalent
+   `main` rule when the default-branch migration occurs.
+2. Require PRs, CODEOWNERS review, resolved conversations, signed commits,
+   linear history, and the status checks listed above.
+3. Disable force-pushes and branch deletion. Limit emergency bypass to named
+   administrators and require an incident or change record for every bypass.
+4. Install and verify local governance hooks in each clone:
+   - `bash tools/validation/install-git-hooks.sh`
+   - `test "$(git config --get core.hooksPath)" = ".githooks"`
+5. Validate live enforcement after every settings change:
+   - `gh api repos/COPUR/enterprise-loan-management-system/branches/master/protection`
+   - `gh api repos/COPUR/enterprise-loan-management-system/rulesets`
+6. Treat a missing protection response, an empty ruleset list, skipped required
+   check, unsigned commit, or direct protected-branch push as a control failure.
+7. Capture the PR, approvals, commit signature, and successful workflow URLs in
+   the release or change record for regulated deployments.
 
 ## Recommended labels to create
 

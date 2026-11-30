@@ -20,7 +20,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.MongoDBContainer;
+import org.testcontainers.mongodb.MongoDBContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -47,12 +47,12 @@ class RealAdapterContainerIntegrationTest {
     static final MongoDBContainer MONGO = new MongoDBContainer("mongo:7.0");
 
     @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.2-alpine")
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4.9-alpine")
             .withExposedPorts(6379);
 
     @DynamicPropertySource
     static void registerContainerProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.data.mongodb.uri", MONGO::getReplicaSetUrl);
+        registry.add("spring.mongodb.uri", MONGO::getReplicaSetUrl);
         registry.add("spring.data.redis.url",
                 () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
     }
@@ -115,4 +115,3 @@ class RealAdapterContainerIntegrationTest {
         assertThat(keys).isNotEmpty();
     }
 }
-

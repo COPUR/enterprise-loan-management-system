@@ -1,5 +1,7 @@
 # AmanahFi Islamic Banking Platform
 
+> **Maturity:** AmanahFi contains implemented, reference, and planned capabilities. It is not declared production-ready. Production use requires current module tests, regulatory-provider integration, security review, deployment evidence, rollback validation, and explicit approval.
+
 ## Executive Summary
 
 **Alex Sample** presents AmanahFi Platform, an enterprise-grade Islamic banking architecture that strategically addresses the convergence of traditional Sharia-compliant finance with next-generation digital currency infrastructure. This modular platform demonstrates sophisticated technical leadership in Islamic finance technology, delivering a comprehensive solution that bridges regulatory compliance with innovative CBDC integration across MENAT jurisdictions.
@@ -25,16 +27,16 @@ The platform implements enterprise-grade architectural patterns ensuring scalabi
 #### Core Islamic Banking Architecture
 | Diagram | Description | Source |
 |---------|-------------|--------|
-| **[Islamic Banking Architecture](../docs/images/islamic-banking-architecture.svg)** | Complete AmanahFi platform architecture with Sharia compliance | [PlantUML Source](../docs/puml/amanahfi-platform/islamic-banking-architecture.puml) |
-| **[Bounded Context Integration](../docs/images/bounded-context-integration.svg)** | Inter-context communication and integration patterns | [PlantUML Source](../docs/puml/amanahfi-platform/bounded-context-integration.puml) |
+| **[Islamic Banking Architecture](../docs/images/security/islamic-banking-architecture.svg)** | Complete AmanahFi platform architecture with Sharia compliance | [PlantUML Source](../docs/puml/amanahfi-platform/islamic-banking-architecture.puml) |
+| **[Bounded Context Integration](../docs/images/security/bounded-context-integration.svg)** | Inter-context communication and integration patterns | [PlantUML Source](../docs/puml/amanahfi-platform/bounded-context-integration.puml) |
 
 #### Islamic Banking Process Flows
 | Diagram | Description | Source |
 |---------|-------------|--------|
-| **[Sharia Compliance Flow](../docs/images/sharia-compliance-flow.svg)** | End-to-end Sharia compliance validation process | [PlantUML Source](../docs/puml/amanahfi-platform/sharia-compliance-flow.puml) |
-| **[CBDC Payment Flow](../docs/images/cbdc-payment-flow.svg)** | UAE Digital Dirham payment processing workflow | [PlantUML Source](../docs/puml/amanahfi-platform/cbdc-payment-flow.puml) |
+| **[Sharia Compliance Flow](../docs/images/security/sharia-compliance-flow.svg)** | End-to-end Sharia compliance validation process | [PlantUML Source](../docs/puml/amanahfi-platform/sharia-compliance-flow.puml) |
+| **[CBDC Payment Flow](../docs/images/security/cbdc-payment-flow.svg)** | UAE Digital Dirham payment processing workflow | [PlantUML Source](../docs/puml/amanahfi-platform/cbdc-payment-flow.puml) |
 
-### Production-Ready Core Modules
+### Current Capability Modules
 
 #### 1. Enhanced Enterprise Integration (UPDATED)
 - **200+ Tests Passing** - Complete TDD implementation with enterprise banking integration
@@ -219,8 +221,8 @@ Infrastructure (Technical)
 - **BR-07**: Gig-worker customers - Individual customer type supported
 
 #### Technology Requirements Covered
-- **Java 23** with modern features
-- **Spring Boot 3.2** framework
+- **Java 26** with modern features
+- **Spring Boot 4.1** framework
 - **Hexagonal Architecture** with DDD
 - **Event-Driven Architecture** foundation
 - **Test-First Development** approach
@@ -307,7 +309,7 @@ void shouldPerformAMLCheck() {
 ### Development Environment Configuration
 
 #### Prerequisites
-- Java 23.0.2
+- Java 26
 - Gradle 8.14+
 - Docker & Docker Compose
 - PostgreSQL 15+

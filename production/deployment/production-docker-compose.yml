@@ -1,8 +1,6 @@
 # Enterprise Banking Production Docker Compose
 # Production-ready banking system with proper security and monitoring
 
-version: '3.8'
-
 networks:
   banking-frontend:
     driver: bridge
@@ -115,7 +113,7 @@ services:
 
   # PostgreSQL Database with encryption
   postgres:
-    image: postgres:15.4-alpine
+    image: postgres:15.18-alpine
     container_name: banking-postgres
     hostname: postgres
     restart: unless-stopped
@@ -149,7 +147,7 @@ services:
 
   # Redis with encryption and authentication
   redis:
-    image: redis:7.2-alpine
+    image: redis:7.4.9-alpine
     container_name: banking-redis
     hostname: redis
     restart: unless-stopped
@@ -173,7 +171,7 @@ services:
 
   # Kafka with SASL/SSL
   zookeeper:
-    image: confluentinc/cp-zookeeper:7.4.0
+    image: confluentinc/cp-zookeeper:7.9.8
     container_name: banking-zookeeper
     hostname: zookeeper
     restart: unless-stopped
@@ -198,7 +196,7 @@ services:
       start_period: 30s
 
   kafka:
-    image: confluentinc/cp-kafka:7.4.0
+    image: confluentinc/cp-kafka:7.9.8
     container_name: banking-kafka
     hostname: kafka
     restart: unless-stopped
@@ -561,7 +559,7 @@ services:
 
   # Prometheus with high availability
   prometheus:
-    image: prom/prometheus:v2.47.0
+    image: prom/prometheus:v3.12.0
     container_name: banking-prometheus
     hostname: prometheus
     restart: unless-stopped
@@ -596,7 +594,7 @@ services:
 
   # Grafana with security hardening
   grafana:
-    image: grafana/grafana:10.1.0
+    image: grafana/grafana:13.1.0
     container_name: banking-grafana
     hostname: grafana
     restart: unless-stopped
@@ -646,7 +644,7 @@ services:
 
   # Nginx Load Balancer with security
   nginx:
-    image: nginx:1.25-alpine
+    image: nginx:1.30-alpine
     container_name: banking-nginx
     hostname: nginx
     restart: unless-stopped

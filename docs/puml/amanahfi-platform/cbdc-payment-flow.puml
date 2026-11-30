@@ -3,6 +3,11 @@
 
 title AmanahFi Platform - UAE Digital Dirham (CBDC) Payment Flow
 
+legend top
+Reference integration flow. External rail availability, scheme certification,
+and operating controls require separate provider and regulatory approval.
+endlegend
+
 actor "Customer" as Customer
 participant "AmanahFi Mobile App" as MobileApp
 participant "Islamic API Gateway" as Gateway

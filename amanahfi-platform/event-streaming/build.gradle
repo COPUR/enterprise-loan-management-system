@@ -26,7 +26,7 @@ dependencies {
     
     // Avro for schema registry (Islamic finance compliance)
     implementation 'org.apache.avro:avro:1.12.1'
-    implementation 'io.confluent:kafka-avro-serializer:7.5.0'
+    implementation 'io.confluent:kafka-avro-serializer:7.9.8'
     
     // Jackson for JSON serialization
     implementation 'com.fasterxml.jackson.core:jackson-databind'
@@ -42,8 +42,8 @@ dependencies {
     // Testing
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.kafka:spring-kafka-test'
-    testImplementation 'org.testcontainers:kafka:1.19.3'
-    testImplementation 'org.testcontainers:junit-jupiter:1.19.3'
+    testImplementation 'org.testcontainers:testcontainers-kafka:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter:2.0.5'
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-engine'

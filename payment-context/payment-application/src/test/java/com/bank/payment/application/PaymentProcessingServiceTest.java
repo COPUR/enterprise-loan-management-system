@@ -2,6 +2,7 @@ package com.bank.payment.application;
 
 import com.bank.payment.application.dto.CreatePaymentRequest;
 import com.bank.payment.application.dto.PaymentResponse;
+import com.bank.payment.application.dto.PaymentSearchPage;
 import com.bank.payment.domain.AccountId;
 import com.bank.payment.domain.LoanId;
 import com.bank.payment.domain.Payment;
@@ -17,8 +18,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -204,7 +203,7 @@ class PaymentProcessingServiceTest {
 
     @Test
     void searchPaymentsShouldHandleInvalidStatusAndPaging() {
-        Page<PaymentResponse> invalid = service.searchPayments(
+        PaymentSearchPage invalid = service.searchPayments(
             null,
             "not-a-status",
             null,
@@ -213,11 +212,12 @@ class PaymentProcessingServiceTest {
             null,
             null,
             null,
-            PageRequest.of(0, 10)
+            0,
+            10
         );
 
-        assertThat(invalid.getTotalElements()).isZero();
-        verify(paymentRepository, never()).findAll();
+        assertThat(invalid.totalElements()).isZero();
+        verify(paymentRepository, never()).search(any(), any());
     }
 
     @Test
@@ -227,35 +227,37 @@ class PaymentProcessingServiceTest {
         p2.markAsProcessing();
         p2.confirm();
 
-        when(paymentRepository.findByCustomerId(CustomerId.of("CUST-SVC-009"))).thenReturn(List.of(p1, p2));
-        when(paymentRepository.findByStatus(PaymentStatus.COMPLETED)).thenReturn(List.of(p2));
-        when(paymentRepository.findByFromAccountId(AccountId.of("ACC-FROM-SVC-010"))).thenReturn(List.of(p2));
-        when(paymentRepository.findByToAccountId(AccountId.of("ACC-TO-SVC-010"))).thenReturn(List.of(p2));
-        when(paymentRepository.findByDateRange(any(LocalDate.class), any(LocalDate.class))).thenReturn(List.of(p1, p2));
-        when(paymentRepository.findAll()).thenReturn(List.of(p1, p2));
+        when(paymentRepository.search(any(), any())).thenAnswer(invocation -> {
+            PaymentRepository.PaymentSearchCriteria criteria = invocation.getArgument(0);
+            PaymentRepository.PaymentPageRequest page = invocation.getArgument(1);
+            List<Payment> content = criteria.status() == PaymentStatus.COMPLETED
+                || criteria.fromAccountId() != null || criteria.toAccountId() != null
+                || criteria.minAmount() != null ? List.of(p2) : List.of(p1, p2);
+            return new PaymentRepository.PaymentSearchResult(content, content.size(), page.page(), page.size());
+        });
 
-        Page<PaymentResponse> byCustomer = service.searchPayments(
-            "CUST-SVC-009", null, null, null, null, null, null, null, PageRequest.of(0, 10)
+        PaymentSearchPage byCustomer = service.searchPayments(
+            "CUST-SVC-009", null, null, null, null, null, null, null, 0, 10
         );
-        assertThat(byCustomer.getTotalElements()).isEqualTo(1);
+        assertThat(byCustomer.totalElements()).isEqualTo(2);
 
-        Page<PaymentResponse> byStatus = service.searchPayments(
-            null, "completed", null, null, null, null, null, null, PageRequest.of(0, 10)
+        PaymentSearchPage byStatus = service.searchPayments(
+            null, "completed", null, null, null, null, null, null, 0, 10
         );
-        assertThat(byStatus.getTotalElements()).isEqualTo(1);
-        assertThat(byStatus.getContent().get(0).status()).isEqualTo("COMPLETED");
+        assertThat(byStatus.totalElements()).isEqualTo(1);
+        assertThat(byStatus.content().get(0).status()).isEqualTo("COMPLETED");
 
-        Page<PaymentResponse> byFrom = service.searchPayments(
-            null, null, "ACC-FROM-SVC-010", null, null, null, null, null, PageRequest.of(0, 10)
+        PaymentSearchPage byFrom = service.searchPayments(
+            null, null, "ACC-FROM-SVC-010", null, null, null, null, null, 0, 10
         );
-        assertThat(byFrom.getTotalElements()).isEqualTo(1);
+        assertThat(byFrom.totalElements()).isEqualTo(1);
 
-        Page<PaymentResponse> byTo = service.searchPayments(
-            null, null, null, "ACC-TO-SVC-010", null, null, null, null, PageRequest.of(0, 10)
+        PaymentSearchPage byTo = service.searchPayments(
+            null, null, null, "ACC-TO-SVC-010", null, null, null, null, 0, 10
         );
-        assertThat(byTo.getTotalElements()).isEqualTo(1);
+        assertThat(byTo.totalElements()).isEqualTo(1);
 
-        Page<PaymentResponse> byDate = service.searchPayments(
+        PaymentSearchPage byDate = service.searchPayments(
             null,
             null,
             null,
@@ -264,11 +266,12 @@ class PaymentProcessingServiceTest {
             null,
             LocalDateTime.now().minusDays(1),
             LocalDateTime.now().plusDays(1),
-            PageRequest.of(0, 10)
+            0,
+            10
         );
-        assertThat(byDate.getTotalElements()).isEqualTo(2);
+        assertThat(byDate.totalElements()).isEqualTo(2);
 
-        Page<PaymentResponse> filteredAndPaged = service.searchPayments(
+        PaymentSearchPage filteredAndPaged = service.searchPayments(
             null,
             null,
             null,
@@ -277,10 +280,11 @@ class PaymentProcessingServiceTest {
             new BigDecimal("600.00"),
             null,
             null,
-            PageRequest.of(0, 1)
+            0,
+            1
         );
-        assertThat(filteredAndPaged.getTotalElements()).isEqualTo(1);
-        assertThat(filteredAndPaged.getContent()).hasSize(1);
+        assertThat(filteredAndPaged.totalElements()).isEqualTo(1);
+        assertThat(filteredAndPaged.content()).hasSize(1);
     }
 
     private static CreatePaymentRequest request(String customerId, String from, String to, String amount) {

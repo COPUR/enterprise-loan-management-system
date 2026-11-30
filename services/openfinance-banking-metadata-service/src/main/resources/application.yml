@@ -17,9 +17,9 @@ openfinance:
 spring:
   application:
     name: ${OPENFINANCE_BM_SERVICE_NAME:openfinance-banking-metadata-service}
+  mongodb:
+    uri: ${OPENFINANCE_BM_MONGODB_URI:mongodb://localhost:27017/open_finance_banking_metadata}
   data:
-    mongodb:
-      uri: ${OPENFINANCE_BM_MONGODB_URI:mongodb://localhost:27017/open_finance_banking_metadata}
     redis:
       url: ${OPENFINANCE_BM_REDIS_URL:redis://localhost:6379}
 

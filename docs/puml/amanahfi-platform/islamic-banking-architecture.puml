@@ -3,6 +3,11 @@
 
 title AmanahFi Platform - Islamic Banking Architecture
 
+legend top
+Target capability model for AmanahFi modules. Current implementation authority
+is the module source, tests, migrations, and deployment configuration.
+endlegend
+
 ' External Islamic Finance Ecosystem
 package "Islamic Finance Ecosystem" #lightgoldenrodyellow {
   rectangle "Central Bank of UAE" as CBUAE #lightgoldenrodyellow

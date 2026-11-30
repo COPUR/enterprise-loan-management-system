@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "organization": "fintechbankx",
+  "portfolioProjectNumber": 1,
+  "sourceBacklog": "docs/GENERAL_BACKLOG.md",
+  "projects": [
+    {
+      "key": "security-identity-compliance",
+      "title": "Security, Identity and Compliance Delivery",
+      "description": "Execution backlog for identity, DPoP, zero trust, authorization, compliance and data-contract controls.",
+      "readme": "# Security, Identity and Compliance Delivery\n\nExecution authority for EP-001, EP-002, EP-003, EP-004 and EP-013 across identity, DPoP, zero trust, authorization, compliance, privacy, and contract controls.\n\n## Exit Criteria\n\nDelivery requires fail-closed authentication and authorization, external secret injection, least-privilege Kubernetes/OpenShift identities, PII minimization, immutable audit evidence, threat-model review, security scan evidence, and approved rollback procedures. Mock or unavailable regulatory providers must block or route to manual review.\n\n## Status Policy\n\nStatus is evidence-derived and conservative. A backlog item, merged change, or passing CI run is not production authorization. `Delivery Gate` remains `Not Started` until acceptance evidence and accountable human approvals are recorded in the canonical backlog.",
+      "epics": ["EP-001", "EP-002", "EP-003", "EP-004", "EP-013"]
+    },
+    {
+      "key": "platform-observability-api-governance",
+      "title": "Platform, Observability and API Governance Delivery",
+      "description": "Execution backlog for observability, delivery gates, repository hygiene, contracts, IaC, GitOps and API governance.",
+      "readme": "# Platform, Observability and API Governance Delivery\n\nExecution authority for EP-005, EP-006, EP-007, EP-008, EP-009, EP-011 and EP-012 across observability, delivery gates, repository hygiene, contracts, infrastructure, GitOps, and API governance.\n\n## Exit Criteria\n\nJava 26 and Spring Boot 4.1 builds must pass architecture, contract, security, dependency, and coverage gates. Deployable workloads require Kubernetes/OpenShift manifests, external secrets, least privilege, health and resource controls, structured logs, metrics, traces, dashboards, alerts, and rollback evidence. OpenAPI, AsyncAPI, and event schemas remain versioned authorities.\n\n## Status Policy\n\nHistorical completion claims are evidence inputs, not automatic closure. `Delivery Gate` remains `Not Started` until current controls and human approvals are verified against the canonical backlog.",
+      "epics": ["EP-005", "EP-006", "EP-007", "EP-008", "EP-009", "EP-011", "EP-012"]
+    },
+    {
+      "key": "resilience-cell-architecture",
+      "title": "Resilience and Cell Architecture Delivery",
+      "description": "Execution backlog for degraded modes, rollout safety, blast-radius governance, cells and disaster drills.",
+      "readme": "# Resilience and Cell Architecture Delivery\n\nExecution authority for EP-010 and EP-014 across degraded modes, rollout safety, blast-radius governance, cell architecture, backup/restore, and disaster recovery.\n\n## Exit Criteria\n\nServices must demonstrate bounded failure domains, tested retries and DLT recovery, database and Kafka recovery, replication-slot protection, cache-loss tolerance, capacity evidence, controlled rollback, and staging plus production-DR drills. Recovery objectives require measured evidence and accountable approval.\n\n## Current Decision\n\nST-039 remains `In Progress` because its tracker records unfinished staging/production-DR drills and approvals. No local drill, document, or passing test alone advances a production gate.",
+      "epics": ["EP-010", "EP-014"]
+    },
+    {
+      "key": "open-finance-event-integration",
+      "title": "Open Finance Event Integration Delivery",
+      "description": "Execution backlog for EP-015 outbox, Debezium, Kafka, ACL, projection, DLT and recovery delivery.",
+      "readme": "# Open Finance Event Integration Delivery\n\nExecution authority for ADM transition epic EP-015 and ST-043 through ST-054 covering transactional outbox, Debezium CDC, Kafka facts and commands, anti-corruption transforms, Redis projections, inbox deduplication, delayed retries, DLT operations, trace continuity, and reconciliation.\n\n## Architecture Contract\n\nAggregate and outbox rows commit in one PostgreSQL transaction. Kafka availability is outside the request transaction. Debezium and Kafka Connect publish versioned external contracts; PII masking and access-control transforms fail closed before broker persistence. Consumers provide at-least-once processing with durable inbox uniqueness, bounded retries, poison-message handling, and operational replay controls.\n\n## Status Policy\n\n`Ready` means architecture-ready for planning only. Formal planning acceptance, security review, migration evidence, rollback validation, and accountable production approval remain required.",
+      "epics": ["EP-015"]
+    }
+  ],
+  "statusOverrides": {
+    "ST-039": {
+      "status": "In Progress",
+      "evidence": "docs/enterprisearchitecture/project-management/ST-039_PILOT_EXECUTION_TRACKER.md"
+    },
+    "ST-043": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    },
+    "ST-045": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    },
+    "ST-053": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    },
+    "ST-054": {
+      "status": "Ready",
+      "evidence": "docs/enterprisearchitecture/project-management/OPEN_FINANCE_ADM_TRANSITION_BACKLOG_2026-08-03.md"
+    }
+  }
+}

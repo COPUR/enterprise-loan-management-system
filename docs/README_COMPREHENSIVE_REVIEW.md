@@ -1,5 +1,7 @@
 # Comprehensive System Review & Documentation Summary
 
+> Historical review snapshot. Production-readiness claims below are not the current repository disposition; see `docs/enterprisearchitecture/project-management/PROJECT_STATUS.md`.
+
 ## 📋 Review Overview
 
 This document summarizes the comprehensive review and documentation refactoring of the Enterprise Loan Management System, completed January 2025.

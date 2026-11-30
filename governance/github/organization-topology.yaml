@@ -1,0 +1,636 @@
+schemaVersion: 1
+organization:
+  login: fintechbankx
+  displayName: FintechBankX
+  packageNamespace: com.fintechbankx
+  repositoryVisibility: private
+  defaultBranch: main
+  minimumPlan: team
+  bootstrapMaintainers: [COPUR]
+  settings:
+    defaultRepositoryPermission: none
+    membersCanCreateRepositories: false
+    membersCanCreatePublicRepositories: false
+    membersCanCreatePrivateRepositories: false
+    membersCanCreateInternalRepositories: false
+    membersCanForkPrivateRepositories: false
+    webCommitSignoffRequired: true
+  repositoryDefaults:
+    governanceReviewTeam: architecture-governance
+    allowSquashMerge: true
+    allowMergeCommit: false
+    allowRebaseMerge: false
+    deleteBranchOnMerge: true
+    hasWiki: false
+    hasProjects: false
+    vulnerabilityAlerts: true
+    automatedSecurityFixes: true
+  project:
+    title: Open Finance DDD Microservices Transformation
+    description: Portfolio delivery, extraction, and production-readiness tracking for independently deployable bounded contexts.
+    readme: |
+      # Open Finance DDD Microservices Transformation
+
+      Portfolio authority for extracting 34 governed bounded-context, platform, contract, library, plugin, and governance repositories from `COPUR/enterprise-loan-management-system`.
+
+      ## Operating Rules
+
+      - The monorepo remains source authority until each repository completes extraction, shadow operation, reconciliation, rollback validation, security review, and explicit cutover approval.
+      - Repository bootstrap, source extraction, and passing CI do not authorize production use.
+      - Status is evidence-derived. `Done` requires accepted exit criteria; `Cutover Gate` remains `Not Started` unless a recorded human decision advances it.
+      - One service owns one bounded context and private data authority. Cross-context database access and repositories split by hexagonal layer are forbidden.
+      - Versioned APIs and canonical events cross boundaries through explicit anti-corruption layers.
+
+      ## Delivery Architecture
+
+      PostgreSQL is authoritative for transactional state. Aggregate and outbox writes commit atomically; Debezium publishes to Kafka; consumers use inbox deduplication, bounded retries, and DLT recovery. Redis is cache-aside acceleration only. Provider APIs, PII controls, externally injected secrets, audit trails, and Kubernetes/OpenShift deployment evidence fail closed.
+
+      ## Project Views
+
+      Use the roadmap for migration sequencing, the extraction board for service work, regulatory readiness for control evidence, team workload for ownership, and the cutover dashboard for explicit migration decisions. Execution detail is split across the linked security/compliance, platform/API governance, resilience, and event-integration projects.
+    statusOptions:
+      - {name: Backlog, color: GRAY, description: Accepted work not yet ready for execution}
+      - {name: Ready, color: BLUE, description: Dependencies and entry criteria are satisfied}
+      - {name: In Progress, color: YELLOW, description: Work is actively being implemented}
+      - {name: Review, color: PURPLE, description: Technical or regulatory review is in progress}
+      - {name: Gate, color: ORANGE, description: Waiting for an explicit cutover or control decision}
+      - {name: Done, color: GREEN, description: Exit criteria and evidence are accepted}
+    views:
+      - {name: Portfolio Roadmap, layout: roadmap, filter: ""}
+      - {name: Service Extraction Board, layout: board, filter: "repository-type:Service"}
+      - {name: Regulatory Readiness, layout: table, filter: "risk:High,Regulatory"}
+      - {name: Team Workload, layout: table, filter: ""}
+      - {name: Cutover Dashboard, layout: table, filter: "cutover-gate:Shadow,Reconciled,Approved"}
+    fields:
+      - name: Wave
+        type: SINGLE_SELECT
+        options: [Wave 0, Wave 1, Wave 2, Wave 3, Wave 4, Wave 5]
+      - name: Bounded Context
+        type: TEXT
+      - name: Repository Type
+        type: SINGLE_SELECT
+        options: [Service, Platform, Plugin, Contract, Library, Governance]
+      - name: Owning Team
+        type: TEXT
+      - name: Cutover Gate
+        type: SINGLE_SELECT
+        options: [Not Started, Shadow, Reconciled, Approved, Rolled Back]
+      - name: Risk
+        type: SINGLE_SELECT
+        options: [Low, Medium, High, Regulatory]
+      - name: Target
+        type: SINGLE_SELECT
+        options: [Local, Kubernetes, OpenShift, Production]
+
+teams:
+  - slug: open-finance-consent
+    name: Open Finance Consent
+  - slug: open-finance-payments
+    name: Open Finance Payments
+  - slug: open-finance-data
+    name: Open Finance Data
+  - slug: open-finance-open-data
+    name: Open Finance Open Data
+  - slug: open-finance-insurance
+    name: Open Finance Insurance
+  - slug: open-finance-onboarding
+    name: Open Finance Onboarding
+  - slug: risk-and-compliance
+    name: Risk and Compliance
+  - slug: core-banking
+    name: Core Banking
+  - slug: platform-runtime
+    name: Platform Runtime
+  - slug: platform-devsecops
+    name: Platform DevSecOps
+  - slug: architecture-governance
+    name: Architecture Governance
+
+repositories:
+  - name: openfinance-consent-authorization-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Consent Authorization
+    standardsUseCases: []
+    packageRoot: com.fintechbankx.openfinance.consent
+    owningTeam: open-finance-consent
+    wave: 1
+    deployable: true
+    dataAuthority: postgresql:of_consent_authorization
+    eventNamespace: openfinance.provider.consent
+    description: Consent, authorization grant, purpose, scope, SCA, TPP binding, and revocation authority.
+    migration:
+      mode: extract
+      sourcePaths: [services/openfinance-consent-authorization-service]
+
+  - name: openfinance-payment-initiation-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Payment Initiation
+    standardsUseCases: [UC006]
+    packageRoot: com.fintechbankx.openfinance.paymentinitiation
+    owningTeam: open-finance-payments
+    wave: 1
+    deployable: true
+    dataAuthority: postgresql:of_payment_initiation
+    eventNamespace: openfinance.provider.payment
+    description: Payment instruction, consent validation, idempotency, and initiation lifecycle authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-payment-execution-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Payment Execution
+    standardsUseCases: []
+    packageRoot: com.fintechbankx.openfinance.paymentexecution
+    owningTeam: open-finance-payments
+    wave: 1
+    deployable: true
+    dataAuthority: postgresql:of_payment_execution
+    eventNamespace: openfinance.provider.payment-execution
+    description: Payment execution workflow, inbox deduplication, core-banking ACL, retry, and DLT authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-personal-financial-data-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Personal Financial Data
+    standardsUseCases: [UC001]
+    packageRoot: com.fintechbankx.openfinance.personaldata
+    owningTeam: open-finance-data
+    wave: 2
+    deployable: true
+    dataAuthority: postgresql:of_personal_data_control+mongodb:of_personal_data_projection
+    eventNamespace: openfinance.provider.personal-data
+    description: Consented personal account, balance, and transaction projections.
+    migration:
+      mode: extract
+      sourcePaths: [services/openfinance-personal-financial-data-service]
+
+  - name: openfinance-business-financial-data-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Business Financial Data
+    standardsUseCases: [UC002, UC005]
+    packageRoot: com.fintechbankx.openfinance.businessdata
+    owningTeam: open-finance-data
+    wave: 2
+    deployable: true
+    dataAuthority: postgresql:of_business_data_control+mongodb:of_business_data_projection
+    eventNamespace: openfinance.provider.business-data
+    description: Corporate accounts, liquidity, transaction, and treasury projections.
+    migration:
+      mode: extract
+      sourcePaths: [services/openfinance-business-financial-data-service]
+
+  - name: openfinance-confirmation-of-payee-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Confirmation of Payee
+    standardsUseCases: [UC003]
+    packageRoot: com.fintechbankx.openfinance.confirmationofpayee
+    owningTeam: open-finance-payments
+    wave: 1
+    deployable: true
+    dataAuthority: postgresql:of_confirmation_of_payee
+    eventNamespace: openfinance.provider.payee-verification
+    description: Payee directory matching, verification decisions, and audit evidence.
+    migration:
+      mode: extract
+      sourcePaths: [services/openfinance-confirmation-of-payee-service]
+
+  - name: openfinance-banking-metadata-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Banking Metadata
+    standardsUseCases: [UC004]
+    packageRoot: com.fintechbankx.openfinance.bankingmetadata
+    owningTeam: open-finance-data
+    wave: 2
+    deployable: true
+    dataAuthority: postgresql:of_metadata_control+mongodb:of_metadata_projection
+    eventNamespace: openfinance.provider.banking-metadata
+    description: Account-party, standing-order, and transaction metadata projections.
+    migration:
+      mode: extract
+      sourcePaths: [services/openfinance-banking-metadata-service]
+
+  - name: openfinance-atm-directory-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: ATM Directory
+    standardsUseCases: [UC015]
+    packageRoot: com.fintechbankx.openfinance.atmdirectory
+    owningTeam: open-finance-open-data
+    wave: 3
+    deployable: true
+    dataAuthority: postgresql:of_atm_directory
+    eventNamespace: openfinance.provider.atm
+    description: ATM locations, capabilities, status, and compacted directory facts.
+    migration:
+      mode: extract
+      sourcePaths: [services/openfinance-atm-directory-service]
+
+  - name: openfinance-open-products-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Open Products
+    standardsUseCases: [UC014]
+    packageRoot: com.fintechbankx.openfinance.openproducts
+    owningTeam: open-finance-open-data
+    wave: 3
+    deployable: true
+    dataAuthority: postgresql:of_open_products
+    eventNamespace: openfinance.provider.products
+    description: Public banking, credit, wealth, and insurance product catalogue.
+    migration:
+      mode: extract
+      sourcePaths: [services/openfinance-open-products-service]
+
+  - name: openfinance-bulk-payments-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Bulk Payments
+    standardsUseCases: [UC008]
+    packageRoot: com.fintechbankx.openfinance.bulkpayments
+    owningTeam: open-finance-payments
+    wave: 3
+    deployable: true
+    dataAuthority: postgresql:of_bulk_payments
+    eventNamespace: openfinance.provider.bulk-payment
+    description: Batch aggregate, item validation, execution partitioning, and batch lifecycle authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-recurring-payments-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Recurring Payments
+    standardsUseCases: [UC007]
+    packageRoot: com.fintechbankx.openfinance.recurringpayments
+    owningTeam: open-finance-payments
+    wave: 3
+    deployable: true
+    dataAuthority: postgresql:of_recurring_payments
+    eventNamespace: openfinance.provider.recurring-payment
+    description: Mandates, schedules, limits, and variable recurring payment authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-request-to-pay-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Request to Pay
+    standardsUseCases: [UC013]
+    packageRoot: com.fintechbankx.openfinance.requesttopay
+    owningTeam: open-finance-payments
+    wave: 3
+    deployable: true
+    dataAuthority: postgresql:of_request_to_pay
+    eventNamespace: openfinance.provider.request-to-pay
+    description: Payment request, response, expiry, and settlement-intent authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-foreign-exchange-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Foreign Exchange
+    standardsUseCases: [UC011]
+    packageRoot: com.fintechbankx.openfinance.foreignexchange
+    owningTeam: open-finance-payments
+    wave: 4
+    deployable: true
+    dataAuthority: postgresql:of_foreign_exchange
+    eventNamespace: openfinance.provider.foreign-exchange
+    description: Quote, rate lock, expiry, deal, and conversion-instruction authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-insurance-data-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Insurance Data
+    standardsUseCases: [UC009]
+    packageRoot: com.fintechbankx.openfinance.insurancedata
+    owningTeam: open-finance-insurance
+    wave: 4
+    deployable: true
+    dataAuthority: postgresql:of_insurance_data_control+mongodb:of_insurance_data_projection
+    eventNamespace: openfinance.provider.insurance-data
+    description: Consented policy, coverage, premium, and claim projections.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-insurance-quotes-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Insurance Quotes
+    standardsUseCases: [UC010]
+    packageRoot: com.fintechbankx.openfinance.insurancequotes
+    owningTeam: open-finance-insurance
+    wave: 4
+    deployable: true
+    dataAuthority: postgresql:of_insurance_quotes
+    eventNamespace: openfinance.provider.insurance-quote
+    description: Quote, underwriting decision, premium, offer, acceptance, and policy-issuance authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-dynamic-onboarding-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Dynamic Onboarding
+    standardsUseCases: [UC012]
+    packageRoot: com.fintechbankx.openfinance.onboarding
+    owningTeam: open-finance-onboarding
+    wave: 4
+    deployable: true
+    dataAuthority: postgresql:of_dynamic_onboarding
+    eventNamespace: openfinance.provider.onboarding
+    description: Applicant journey, evidence, verification, and account-opening workflow authority.
+    migration:
+      mode: slice
+      sourcePaths: [open-finance-context/open-finance-domain, open-finance-context/open-finance-application, open-finance-context/open-finance-infrastructure]
+
+  - name: openfinance-risk-decisioning-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Risk Decisioning
+    standardsUseCases: []
+    packageRoot: com.fintechbankx.openfinance.risk
+    owningTeam: risk-and-compliance
+    wave: 2
+    deployable: true
+    dataAuthority: postgresql:of_risk_decisioning
+    eventNamespace: openfinance.provider.risk-decision
+    description: Fraud, affordability, credit, and transaction-risk decision authority.
+    migration:
+      mode: extract
+      sourcePaths: [risk-context]
+
+  - name: openfinance-compliance-screening-service
+    kind: service
+    portfolio: open-finance
+    boundedContext: Compliance Screening
+    standardsUseCases: []
+    packageRoot: com.fintechbankx.openfinance.compliance
+    owningTeam: risk-and-compliance
+    wave: 2
+    deployable: true
+    dataAuthority: postgresql:of_compliance_screening
+    eventNamespace: openfinance.provider.compliance-decision
+    description: KYC, AML, sanctions, policy decision, and regulatory-evidence authority.
+    migration:
+      mode: extract
+      sourcePaths: [compliance-context]
+
+  - name: customer-profile-service
+    kind: service
+    portfolio: core-banking
+    boundedContext: Customer Profile
+    packageRoot: com.fintechbankx.customer
+    owningTeam: core-banking
+    wave: 5
+    deployable: true
+    dataAuthority: postgresql:customer_profile
+    eventNamespace: core.provider.customer
+    description: Customer identity, contact, credit profile, and customer lifecycle authority.
+    migration:
+      mode: extract
+      sourcePaths: [customer-context]
+
+  - name: lending-loan-lifecycle-service
+    kind: service
+    portfolio: core-banking
+    boundedContext: Loan Lifecycle
+    packageRoot: com.fintechbankx.lending.loan
+    owningTeam: core-banking
+    wave: 5
+    deployable: true
+    dataAuthority: postgresql:loan_lifecycle
+    eventNamespace: lending.provider.loan
+    description: Loan origination, underwriting state, servicing, schedules, and repayment authority.
+    migration:
+      mode: extract
+      sourcePaths: [loan-context]
+
+  - name: payments-core-processing-service
+    kind: service
+    portfolio: core-banking
+    boundedContext: Core Payment Processing
+    packageRoot: com.fintechbankx.payments.processing
+    owningTeam: core-banking
+    wave: 5
+    deployable: true
+    dataAuthority: postgresql:core_payment_processing
+    eventNamespace: payments.provider.processing
+    description: Internal payment processing, fraud/compliance ports, and settlement-state authority.
+    migration:
+      mode: extract
+      sourcePaths: [payment-context]
+
+  - name: platform-api-gateway
+    kind: platform
+    portfolio: platform
+    boundedContext: API Edge
+    packageRoot: com.fintechbankx.platform.gateway
+    owningTeam: platform-runtime
+    wave: 0
+    deployable: true
+    dataAuthority: none
+    eventNamespace: null
+    description: External FAPI edge, routing, policy enforcement, rate limits, and trace ingress.
+    migration:
+      mode: extract
+      sourcePaths: [amanahfi-platform/api-gateway]
+
+  - name: platform-identity
+    kind: platform
+    portfolio: platform
+    boundedContext: Identity Platform
+    packageRoot: null
+    owningTeam: platform-runtime
+    wave: 0
+    deployable: true
+    dataAuthority: postgresql:identity_platform
+    eventNamespace: platform.provider.identity
+    description: Keycloak, workload identity, FAPI client policy, DPoP, and certificate trust configuration.
+    migration:
+      mode: bootstrap
+      sourcePaths: [docs/architecture/KEYCLOAK_FAPI_DISTRIBUTED_CONSENT_ARCHITECTURE.md, docs/puml/service-mesh/keycloak-aaa-blueprint.md]
+
+  - name: platform-event-streaming
+    kind: platform
+    portfolio: platform
+    boundedContext: Event Platform
+    packageRoot: com.fintechbankx.platform.eventing
+    owningTeam: platform-runtime
+    wave: 0
+    deployable: true
+    dataAuthority: none
+    eventNamespace: platform.provider.eventing
+    description: Kafka, Kafka Connect, Debezium, topic policy, ACLs, retries, and DLT operations.
+    migration:
+      mode: extract
+      sourcePaths: [amanahfi-platform/event-streaming, infrastructure/kafka-connect]
+
+  - name: platform-observability
+    kind: platform
+    portfolio: platform
+    boundedContext: Observability Platform
+    packageRoot: null
+    owningTeam: platform-runtime
+    wave: 0
+    deployable: true
+    dataAuthority: none
+    eventNamespace: null
+    description: OpenTelemetry, Prometheus, Grafana, Tempo, logging, SLOs, and alert policy.
+    migration:
+      mode: extract
+      sourcePaths: [k8s/observability, monitoring, scripts/observability, docs/observability]
+
+  - name: platform-deployment-gitops
+    kind: platform
+    portfolio: platform
+    boundedContext: Deployment Platform
+    packageRoot: null
+    owningTeam: platform-devsecops
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: Kubernetes, OpenShift, Helm library charts, environment overlays, and GitOps promotion.
+    migration:
+      mode: extract
+      sourcePaths: [services/helm, k8s]
+
+  - name: platform-infrastructure
+    kind: platform
+    portfolio: platform
+    boundedContext: Infrastructure Platform
+    packageRoot: null
+    owningTeam: platform-devsecops
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: Terraform modules, network, managed data services, secrets, and disaster recovery foundations.
+    migration:
+      mode: extract
+      sourcePaths: [infra/terraform, infrastructure/aws/terraform]
+
+  - name: platform-java-build-conventions
+    kind: platform
+    portfolio: platform
+    boundedContext: Java Delivery Platform
+    packageRoot: com.fintechbankx.build
+    owningTeam: platform-devsecops
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: Java 26, Spring Boot 4.1, quality, test, security, and publication convention plugins.
+    migration:
+      mode: extract
+      sourcePaths: [buildSrc, gradle]
+
+  - name: integration-kafka-connect-open-finance-acl
+    kind: plugin
+    portfolio: platform
+    boundedContext: Open Finance Messaging ACL
+    packageRoot: com.fintechbankx.integration.openfinance.connect
+    owningTeam: platform-runtime
+    wave: 0
+    deployable: true
+    dataAuthority: none
+    eventNamespace: null
+    description: Fail-closed Kafka Connect contract, trace-header, access-control, and PII masking SMTs.
+    migration:
+      mode: extract
+      sourcePaths: [integration-context/kafka-connect-open-finance-smt]
+
+  - name: contracts-openapi
+    kind: contracts
+    portfolio: contracts
+    boundedContext: HTTP Contract Catalogue
+    packageRoot: null
+    owningTeam: architecture-governance
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: Versioned OpenAPI provider contracts, linting, compatibility policy, and generated clients.
+    migration:
+      mode: extract
+      sourcePaths: [api/openapi]
+
+  - name: contracts-asyncapi
+    kind: contracts
+    portfolio: contracts
+    boundedContext: Event Contract Catalogue
+    packageRoot: null
+    owningTeam: architecture-governance
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: Versioned AsyncAPI fact, command, retry, DLT, ownership, and retention contracts.
+    migration:
+      mode: bootstrap
+      sourcePaths: [docs/architecture/OPEN_FINANCE_PROVIDER_OUTBOX_ACL_HLD.md]
+
+  - name: contracts-event-schemas
+    kind: contracts
+    portfolio: contracts
+    boundedContext: Event Schema Registry
+    packageRoot: null
+    owningTeam: architecture-governance
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: Canonical JSON and Avro schemas with compatibility and data-classification metadata.
+    migration:
+      mode: extract
+      sourcePaths: [integration-context/kafka-connect-open-finance-smt/src/main/resources]
+
+  - name: shared-java-kernel
+    kind: library
+    portfolio: platform
+    boundedContext: Shared Technical Kernel
+    packageRoot: com.fintechbankx.shared
+    owningTeam: architecture-governance
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: Minimal immutable identifiers, money, event metadata, and technical primitives without domain policy.
+    migration:
+      mode: extract
+      sourcePaths: [shared-kernel]
+
+  - name: governance-architecture
+    kind: governance
+    portfolio: governance
+    boundedContext: Architecture Governance
+    packageRoot: null
+    owningTeam: architecture-governance
+    wave: 0
+    deployable: false
+    dataAuthority: none
+    eventNamespace: null
+    description: ADRs, principles, repository policy, threat models, operational controls, and compliance evidence templates.
+    migration:
+      mode: extract
+      sourcePaths: [docs/architecture, docs/operations, governance]

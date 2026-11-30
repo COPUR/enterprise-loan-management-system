@@ -5,20 +5,20 @@
 This is a comprehensive enterprise banking system implementing all modern architectural patterns and compliance requirements for financial services.
 
 [![Build Status](https://img.shields.io/badge/build-passing-green)](https://github.com/banking/enterprise-loan-management-system)
-[![Test Coverage](https://img.shields.io/badge/coverage-90%25%20validated-green)](docs/testing/test-coverage-report.md)
-[![TDD Compliance](https://img.shields.io/badge/TDD-83%25%20compliant-green)](docs/testing/tdd-coverage-report.md)
-[![Architecture Validation](https://img.shields.io/badge/architecture-hexagonal%20validated-blue)](docs/architecture/validation-report.md)
+[![Test Coverage](https://img.shields.io/badge/coverage-gated-yellow)](../enterprisearchitecture/implementation-development/README-TESTING.md)
+[![TDD](https://img.shields.io/badge/TDD-required-blue)](../enterprisearchitecture/implementation-development/TDD_IMPLEMENTATION_GUIDE.md)
+[![Architecture](https://img.shields.io/badge/architecture-hexagonal-blue)](../architecture/README.md)
 
 ## System Architecture
 
 ### Security Architecture
-![Enhanced Enterprise Banking Security Architecture](docs/images/Enhanced%20Enterprise%20Banking%20Security%20Architecture.svg)
+![Enhanced Enterprise Banking Security Architecture](../images/security/system-architecture-overview.svg)
 
 ### Hexagonal Architecture with DDD
-![Enhanced Enterprise Banking Hexagonal Architecture](docs/images/Enhanced%20Enterprise%20Banking%20-%20Hexagonal%20Architecture.svg)
+![Enhanced Enterprise Banking Hexagonal Architecture](../images/c4/hexagonal-architecture.svg)
 
 ### Service Mesh Architecture
-![Enhanced Enterprise Banking Service Mesh Architecture](docs/images/Enhanced%20Enterprise%20Banking%20-%20Service%20Mesh%20Architecture.svg)
+![Enhanced Enterprise Banking Service Mesh Architecture](../puml/service-mesh/to-be-open-finance-service-mesh.svg)
 
 ## Enhanced Features
 
@@ -102,8 +102,8 @@ This is a comprehensive enterprise banking system implementing all modern archit
 ## Technology Stack
 
 ### Core Platform
-- **Java 23** with Virtual Threads for massive concurrency
-- **Spring Boot 3.3.6** with comprehensive enterprise features
+- **Java 26** with virtual threads for massive concurrency
+- **Spring Boot 4.1.0** with comprehensive enterprise features
 - **Spring AI** for LLM integration and RAG implementation
 - **Spring Security** with OAuth2.1 and FAPI compliance
 - **Hexagonal Architecture** with Domain-Driven Design
@@ -383,12 +383,12 @@ export SPRING_PROFILES_ACTIVE=dev,ai-enabled,debug
 
 ## Documentation
 
-- [Architecture Decision Records](docs/adr/)
-- [API Documentation](docs/api/)
-- [Security Architecture](docs/architecture/security-architecture.puml)
-- [AI Integration Guide](docs/ai/)
-- [Service Mesh Configuration](docs/service-mesh/)
-- [Compliance Documentation](docs/compliance/)
+- [Architecture Decision Records](../architecture/adr/)
+- [API Documentation](../API_DOCUMENTATION_GUIDE.md)
+- [Security Architecture](../architecture/security-architecture.puml)
+- [AI Integration Guide](../architecture/AI_ML_ARCHITECTURE_GUIDE.md)
+- [Service Mesh Configuration](../puml/service-mesh/README.md)
+- [Compliance Documentation](../enterprisearchitecture/compliance-security/)
 
 ## Production Deployment
 

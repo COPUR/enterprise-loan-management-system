@@ -7,6 +7,7 @@ import com.bank.payment.domain.PaymentRepository;
 import com.bank.payment.domain.PaymentStatus;
 import com.bank.shared.kernel.domain.CustomerId;
 import org.springframework.stereotype.Repository;
+import org.springframework.context.annotation.Profile;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -21,6 +22,7 @@ import java.util.concurrent.ConcurrentMap;
  * In-memory adapter for the payment domain repository port.
  */
 @Repository
+@Profile({"test", "local-in-memory"})
 public class InMemoryPaymentRepositoryAdapter implements PaymentRepository {
 
     private final ConcurrentMap<String, Payment> payments = new ConcurrentHashMap<>();
@@ -129,6 +131,31 @@ public class InMemoryPaymentRepositoryAdapter implements PaymentRepository {
             .filter(payment -> payment.getCreatedAt() != null && payment.getCreatedAt().isBefore(threshold))
             .sorted(byNewestFirst())
             .toList();
+    }
+
+    @Override
+    public PaymentSearchResult search(PaymentSearchCriteria criteria, PaymentPageRequest pageRequest) {
+        List<Payment> matches = payments.values().stream()
+            .filter(payment -> criteria.customerId() == null
+                || criteria.customerId().equals(payment.getCustomerId().getValue()))
+            .filter(payment -> criteria.status() == null || criteria.status() == payment.getStatus())
+            .filter(payment -> criteria.fromAccountId() == null || payment.getFromAccountId() != null
+                && criteria.fromAccountId().equals(payment.getFromAccountId().getValue()))
+            .filter(payment -> criteria.toAccountId() == null || payment.getToAccountId() != null
+                && criteria.toAccountId().equals(payment.getToAccountId().getValue()))
+            .filter(payment -> criteria.minAmount() == null
+                || payment.getAmount().getAmount().compareTo(criteria.minAmount()) >= 0)
+            .filter(payment -> criteria.maxAmount() == null
+                || payment.getAmount().getAmount().compareTo(criteria.maxAmount()) <= 0)
+            .filter(payment -> criteria.startDate() == null
+                || !payment.getCreatedAt().isBefore(criteria.startDate()))
+            .filter(payment -> criteria.endDate() == null
+                || !payment.getCreatedAt().isAfter(criteria.endDate()))
+            .sorted(byNewestFirst())
+            .toList();
+        int start = Math.toIntExact(Math.min(pageRequest.offset(), matches.size()));
+        int end = Math.min(start + pageRequest.size(), matches.size());
+        return new PaymentSearchResult(matches.subList(start, end), matches.size(), pageRequest.page(), pageRequest.size());
     }
 
     private List<Payment> snapshot() {

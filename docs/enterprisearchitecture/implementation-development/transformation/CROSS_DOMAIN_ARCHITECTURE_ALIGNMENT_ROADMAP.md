@@ -181,7 +181,7 @@ Exit criteria:
 - Run full regression + e2e certification.
 
 Exit criteria:
-- Extracted repositories production-ready with consistent standards.
+- Extracted repositories pass consistent production-readiness standards and service-specific gates.
 
 ## Delivery Artifacts Per Wave
 

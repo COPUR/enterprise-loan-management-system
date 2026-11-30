@@ -1,5 +1,7 @@
 # 🕌 MasruFi Framework - Islamic Finance Extension Module
 
+> **Maturity:** this framework is an active reference implementation and is not declared production-ready. Release and production use require current tests, Sharia and regulatory review, security evidence, deployment validation, and explicit approval.
+
 [![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://example.com/repo)
 [![Sharia Compliant](https://img.shields.io/badge/Sharia-Compliant-green.svg)](https://masrufi.com/compliance)
 [![UAE Ready](https://img.shields.io/badge/UAE-Ready-gold.svg)](https://masrufi.com/uae)
@@ -51,7 +53,7 @@ The **MasruFi Framework** is a high-cohesion, loosely-coupled extension module t
 - **Hot-Swappable**: Business rules can be updated without downtime
 - **Multi-Tenant**: Supports multiple jurisdictions and currencies
 - **Enterprise Security**: OAuth 2.1 with DPoP, MFA, and comprehensive audit trails
-- **Production Ready**: Blue-green deployment with health checks and monitoring
+- **Deployment Assets**: Blue-green deployment patterns with health checks and monitoring; production approval remains gated
 - **Database Optimized**: Multi-level caching with partitioning and indexing
 - **Compliance First**: Built-in PCI DSS v4.0 and regulatory compliance
 
@@ -60,19 +62,19 @@ The **MasruFi Framework** is a high-cohesion, loosely-coupled extension module t
 ### Integration Architecture
 | Diagram | Description | Source |
 |---------|-------------|--------|
-| **[Framework Integration Architecture](../docs/images/framework-integration-architecture.svg)** | Complete integration model showing how MasruFi extends host systems | [PlantUML Source](../docs/puml/masrufi-framework/framework-integration-architecture.puml) |
-| **[Multi-Jurisdiction Support](../docs/images/multi-jurisdiction-support.svg)** | Global Islamic banking jurisdiction support and compliance | [PlantUML Source](../docs/puml/masrufi-framework/multi-jurisdiction-support.puml) |
+| **[Framework Integration Architecture](../docs/images/security/framework-integration-architecture.svg)** | Complete integration model showing how MasruFi extends host systems | [PlantUML Source](../docs/puml/masrufi-framework/framework-integration-architecture.puml) |
+| **[Multi-Jurisdiction Support](../docs/images/security/multi-jurisdiction-support.svg)** | Global Islamic banking jurisdiction support and compliance | [PlantUML Source](../docs/puml/masrufi-framework/multi-jurisdiction-support.puml) |
 
 ### Islamic Finance Process Flows
 | Diagram | Description | Source |
 |---------|-------------|--------|
-| **[Islamic Finance Product Flow](../docs/images/islamic-finance-product-flow.svg)** | End-to-end Islamic finance product selection and lifecycle | [PlantUML Source](../docs/puml/masrufi-framework/islamic-finance-product-flow.puml) |
+| **[Islamic Finance Product Flow](../docs/images/security/islamic-finance-product-flow.svg)** | End-to-end Islamic finance product selection and lifecycle | [PlantUML Source](../docs/puml/masrufi-framework/islamic-finance-product-flow.puml) |
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Java 23.0.2+
-- Spring Boot 3.2.0+
+- Java 26
+- Spring Boot 4.1.x
 - Existing Enterprise Loan Management System
 
 ### 1. Add Dependency
@@ -475,7 +477,7 @@ Copyright © 2024 Ali&Co. All rights reserved.
 
 ## 🏆 About Ali&Co
 
-MasruFi Framework is developed by **Ali&Co**, a leading provider of enterprise financial technology solutions. With deep expertise in Islamic finance and modern software architecture, we deliver production-ready solutions for global financial institutions.
+MasruFi Framework is maintained as an Islamic finance reference implementation for regulated financial institutions. Production claims require independently accepted technical, Sharia, regulatory, and operational evidence.
 
 **Expertise Areas:**
 - Islamic Finance Technology

@@ -34,8 +34,8 @@ This document provides comprehensive guidance for testing the Enterprise Banking
 ### Prerequisites
 
 - Docker 20.0+ and Docker Compose
-- Java 23.0.2 (OpenJDK recommended)
-- Gradle 9.3.1+
+- Java 26 (OpenJDK recommended)
+- Gradle 9.6.1+
 - PostgreSQL 15+ (or Docker alternative)
 - Redis 7+ (or Docker alternative)
 - K6 (for performance testing)
@@ -304,10 +304,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 21
+      - name: Set up JDK 26
         uses: actions/setup-java@v3
         with:
-          java-version: '21'
+          java-version: '26'
       - name: Run comprehensive tests
         run: ./scripts/test/run-comprehensive-test-suite.sh
 ```
@@ -469,10 +469,10 @@ All test executions generate comprehensive audit trails including:
 
 ### Additional Resources
 
-- [API Documentation](docs/API-Documentation.md)
-- [Architecture Guide](docs/architecture/README.md)
-- [Deployment Guide](docs/DEPLOYMENT.md)
-- [Security Guide](docs/SECURITY_IMPLEMENTATION_GUIDE.md)
+- [API Documentation](../../API_DOCUMENTATION_GUIDE.md)
+- [Architecture Guide](../../architecture/README.md)
+- [Deployment Guide](../../operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md)
+- [Security Guide](../compliance-security/ENTERPRISE_ANONYMITY_SECURITY_STANDARD.md)
 
 ### Getting Help
 

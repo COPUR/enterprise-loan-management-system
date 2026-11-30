@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["customerId", "occurredAt"],
+  "properties": {
+    "customerId": { "type": "string", "minLength": 1 },
+    "customerName": { "type": "string" },
+    "email": { "type": ["string", "null"] },
+    "phoneNumber": { "type": ["string", "null"] },
+    "oldCreditLimit": { "$ref": "#/$defs/money" },
+    "newCreditLimit": { "$ref": "#/$defs/money" },
+    "amount": { "$ref": "#/$defs/money" },
+    "creditScore": { "type": "integer", "minimum": 300, "maximum": 850 },
+    "occurredAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "money": {
+      "type": "object",
+      "required": ["amount", "currency"],
+      "properties": {
+        "amount": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

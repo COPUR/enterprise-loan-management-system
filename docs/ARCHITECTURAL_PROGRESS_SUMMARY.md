@@ -1,13 +1,15 @@
 #  Architectural Progress Summary
 
+> Historical progress snapshot. Its Java 23/Spring Boot 3 baseline is superseded by Java 26/Spring Boot 4.1.0 and the current project status.
+
 ## Executive Summary
 
 This document summarizes the comprehensive architectural refactoring undertaken to address critical architectural debt and implement proper hexagonal architecture with Domain-Driven Design (DDD) principles in the enterprise banking system.
 
-## Current Baseline Update (February 2026)
+## Current Baseline Update (August 2026)
 
-- Build/runtime baseline: `Gradle 9.3.1` + `OpenJDK 23.0.2`
-- Framework baseline: `Spring Boot 3.3.6` + `Spring Cloud 2023.0.6`
+- Build/runtime baseline: `Gradle 9.6.1` + `OpenJDK 26`
+- Framework baseline: `Spring Boot 4.1.0` + `Spring Cloud 2025.1.2`
 - CI quality path no longer uses placeholder skip stubs for architecture/unit/integration/quality gates
 - Mongo analytics BCNF/DKNF baseline is formalized in `<repo-root>/docs/architecture/MONGODB_BCNF_DKNF_BASELINE.md`
 

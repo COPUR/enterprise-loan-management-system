@@ -3,6 +3,7 @@ package com.amanahfi.compliance.application;
 import com.amanahfi.compliance.domain.check.*;
 import com.amanahfi.compliance.port.out.ComplianceCheckRepository;
 import com.amanahfi.compliance.port.out.ExternalAmlProvider;
+import com.amanahfi.compliance.port.out.AmlProviderUnavailableException;
 import com.amanahfi.shared.domain.money.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,12 +89,15 @@ public class ComplianceApplicationService {
         ComplianceCheck check = complianceCheckRepository.findById(checkId)
             .orElseThrow(() -> new IllegalArgumentException("Compliance check not found: " + checkId));
         
-        AmlScreeningResult screeningResult = externalAmlProvider.performScreening(
-            check.getEntityId(),
-            check.getCheckType()
-        );
-        
-        check.performAutomatedScreening(screeningResult);
+        try {
+            AmlScreeningResult screeningResult = externalAmlProvider.performScreening(
+                check.getEntityId(),
+                check.getCheckType()
+            );
+            check.performAutomatedScreening(screeningResult);
+        } catch (AmlProviderUnavailableException unavailable) {
+            check.requireManualReviewAfterScreeningFailure(unavailable.getMessage());
+        }
         complianceCheckRepository.save(check);
     }
 

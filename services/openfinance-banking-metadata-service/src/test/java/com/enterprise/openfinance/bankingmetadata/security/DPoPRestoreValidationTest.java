@@ -12,7 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.data.redis.core.RedisTemplate;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,7 +28,7 @@ import static org.mockito.Mockito.*;
 @DisplayName("DPoP Implementation Restoration Validation")
 class DPoPRestoreValidationTest {
 
-    @MockBean
+    @MockitoBean
     private RedisTemplate<String, String> redisTemplate;
     
     private DPoPValidator dpopValidator;

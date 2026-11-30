@@ -436,7 +436,7 @@ spring:
 ## 🚀 Getting Started
 
 ### Prerequisites
-- **Java 23.0.2+**
+- **Java 26**
 - **PostgreSQL 15+**
 - **Redis 7+**
 - **Docker & Docker Compose**

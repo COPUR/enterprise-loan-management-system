@@ -25,7 +25,7 @@ This document presents the comprehensive **Open Finance Integration Architecture
 ## 🏗️ Architecture Vision
 
 ### Open Finance Architecture Overview
-![Open Finance Architecture](../../images/security/open-finance-integration-architecture.svg)
+![Open Finance Ecosystem](../../images/cross-platform/open-finance-ecosystem.svg)
 
 ### Target Architecture Components
 

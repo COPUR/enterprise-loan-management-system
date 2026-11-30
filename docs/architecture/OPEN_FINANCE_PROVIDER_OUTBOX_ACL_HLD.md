@@ -982,6 +982,7 @@ See `docs/operations/OPEN_FINANCE_KUBERNETES_OPENSHIFT_DEPLOYMENT.md` for build,
 
 ## 29. References
 
+- [Open Finance Kafka and Debezium Integration Analysis](OPEN_FINANCE_KAFKA_DEBEZIUM_INTEGRATION_ANALYSIS.md)
 - [Debezium Outbox Event Router](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html)
 - [Debezium PostgreSQL connector](https://debezium.io/documentation/reference/stable/connectors/postgresql.html)
 - [Apache Kafka Connect configuration](https://kafka.apache.org/43/configuration/kafka-connect-configs/)
