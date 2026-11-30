@@ -31,7 +31,7 @@ dependencies {
     // Corda
     implementation 'net.corda:corda-core:4.9'
     implementation 'net.corda:corda-jackson:4.9'
-    implementation 'net.corda:corda-rpc:4.9'
+    implementation 'net.corda:corda-rpc:4.14.4'
     
     // Redis
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
