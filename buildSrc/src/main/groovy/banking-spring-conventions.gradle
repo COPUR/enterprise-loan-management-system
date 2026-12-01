@@ -65,9 +65,9 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testImplementation 'org.testcontainers:testcontainers-kafka'
-    testImplementation 'io.rest-assured:rest-assured'
-    testImplementation 'io.rest-assured:json-path'
-    testImplementation 'io.rest-assured:xml-path'
+    testImplementation 'io.rest-assured:rest-assured:6.3.0'
+    testImplementation 'io.rest-assured:json-path:6.3.0'
+    testImplementation 'io.rest-assured:xml-path:6.3.0'
     testImplementation 'com.tngtech.archunit:archunit-junit5'
     testImplementation 'org.awaitility:awaitility'
 }
