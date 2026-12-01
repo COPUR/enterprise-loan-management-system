@@ -40,7 +40,7 @@ activemq = "6.0.1"
 # Security & Authentication
 oauth2-resource-server = "7.2.0"
 oauth2-jose = "7.2.0"
-nimbus-jose-jwt = "9.37.3"
+nimbus-jose-jwt = "9.37.4"
 oauth2-oidc-sdk = "11.39"
 bouncycastle-provider = "1.87"
 bouncycastle-pkix = "1.87"
