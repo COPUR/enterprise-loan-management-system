@@ -60,10 +60,11 @@ public class Customer extends AggregateRoot<CustomerId> {
 }
 ```
 
-#### Repository Pattern
-- **Domain Interfaces**: Define contracts in `domain/port/out/`
-- **Infrastructure Adapters**: Implement with JPA/Hibernate in `infrastructure/adapter/out/persistence/`
-- **Separate JPA Entities**: Never mix JPA annotations with domain models
+#### Repository Pattern (`ADR-0012` Aligned)
+- **Domain Interfaces**: Define framework-free contracts in `domain/port/out/` (zero framework imports under `domain/**`)
+- **Aggregate Write Persistence**: Prefer **Spring Data JDBC** in `infrastructure/adapter/out/persistence/` on PostgreSQL
+- **Read Models & Projections**: Use **`JdbcClient`** or **jOOQ** for query/read-model projections
+- **JPA/Hibernate Exception Policy**: Do not introduce JPA/Hibernate by default; use JPA only with written architectural justification, and always separate persistence entities from domain models
 
 Example repository interface:
 ```java
