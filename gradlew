@@ -208,6 +208,12 @@ DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
 #   * For example: A user cannot expect ${Hostname} to be expanded, as it is an environment variable and will be
 #     treated as '${Hostname}' itself on the command line.
 
+# GitHub's automatic dependency submission injects a resolver task that cannot
+# be stored in the configuration cache. Keep the cache for every other build.
+if [ -n "${GITHUB_DEPENDENCY_GRAPH_DETECTOR_NAME:-}" ]; then
+    set -- --no-configuration-cache "$@"
+fi
+
 set -- \
         "-Dorg.gradle.appname=$APP_BASE_NAME" \
         -jar "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" \

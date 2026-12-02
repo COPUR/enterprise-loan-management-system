@@ -481,6 +481,7 @@ jobs:
       - name: Run quality gates
         env:
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: ./gradlew --no-daemon check
 
       - name: Publish test telemetry summary
