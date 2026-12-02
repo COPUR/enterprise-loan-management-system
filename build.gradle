@@ -158,6 +158,13 @@ allprojects {
     repositories {
         mavenCentral()
     }
+
+    tasks.configureEach { task ->
+        if (task.name.contains('ForceDependencyResolution')) {
+            task.notCompatibleWithConfigurationCache(
+                    'GitHub dependency submission cannot be stored in the configuration cache.')
+        }
+    }
 }
 
 subprojects { subproject ->

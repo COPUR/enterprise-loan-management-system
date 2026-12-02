@@ -453,6 +453,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -477,6 +479,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Run quality gates
+        env:
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: ./gradlew --no-daemon check
 
       - name: Publish test telemetry summary
@@ -527,9 +532,44 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  code-scanning-capability:
+    name: Code scanning capability
+    runs-on: ubuntu-latest
+    outputs:
+      dependency_review: ${{ steps.probe.outputs.dependency_review }}
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: Probe dependency review without changing repository settings
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
+            echo "dependency_review=false" >> "$GITHUB_OUTPUT"
+            echo "No pull request commits. Dependency Review is skipped."
+            exit 0
+          fi
+          set +e
+          body=$(gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/compare/${BASE_SHA}...${HEAD_SHA}" 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "dependency_review=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dependency_review=false" >> "$GITHUB_OUTPUT"
+            echo "Dependency Review is not available. Enabling GitHub Advanced Security is an owner action."
+            printf '%s\n' "$body" | head -c 500
+            printf '\n'
+          fi
+
   dependency-review:
     name: Dependency Review
-    if: github.event_name == 'pull_request'
+    needs: code-scanning-capability
+    if: github.event_name == 'pull_request' && needs.code-scanning-capability.outputs.dependency_review == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
