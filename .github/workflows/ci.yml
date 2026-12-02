@@ -536,16 +536,29 @@ jobs:
       contents: read
       security-events: read
     steps:
-      - name: Probe dependency graph without changing repository settings
+      - name: Probe dependency review without changing repository settings
         id: probe
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom" >/dev/null 2>&1; then
+          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
+            echo "dependency_review=false" >> "$GITHUB_OUTPUT"
+            echo "No pull request commits. Dependency Review is skipped."
+            exit 0
+          fi
+          set +e
+          body=$(gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/compare/${BASE_SHA}...${HEAD_SHA}" 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
             echo "dependency_review=true" >> "$GITHUB_OUTPUT"
           else
             echo "dependency_review=false" >> "$GITHUB_OUTPUT"
-            echo "Dependency graph is not available. Dependency Review is skipped. Enabling it is an owner action."
+            echo "Dependency Review is not available. Enabling GitHub Advanced Security is an owner action."
+            printf '%s\n' "$body" | head -c 500
+            printf '\n'
           fi
 
   dependency-review:
