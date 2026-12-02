@@ -42,7 +42,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: envoy-gateway
-        image: envoyproxy/envoy:v1.28.0
+        image: envoyproxy/envoy:v1.37.8
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false

@@ -35,7 +35,7 @@ validate_context_artifacts:
 
 lint_openapi_contract:
   stage: contract
-  image: node:20-alpine
+  image: node:24.22.1-alpine
   script:
     - npm install -g @redocly/cli@1.24.0
     - redocly lint "${CONTEXT_OPENAPI}"

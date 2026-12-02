@@ -76,7 +76,7 @@ services:
   
   # HashiCorp Vault - Secrets Management
   vault:
-    image: vault:1.15.2
+    image: hashicorp/vault:1.20.1
     container_name: banking-vault
     hostname: vault
     restart: unless-stopped
