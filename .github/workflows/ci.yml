@@ -527,9 +527,31 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  code-scanning-capability:
+    name: Code scanning capability
+    runs-on: ubuntu-latest
+    outputs:
+      dependency_review: ${{ steps.probe.outputs.dependency_review }}
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: Probe dependency graph without changing repository settings
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom" >/dev/null 2>&1; then
+            echo "dependency_review=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dependency_review=false" >> "$GITHUB_OUTPUT"
+            echo "Dependency graph is not available. Dependency Review is skipped. Enabling it is an owner action."
+          fi
+
   dependency-review:
     name: Dependency Review
-    if: github.event_name == 'pull_request'
+    needs: code-scanning-capability
+    if: github.event_name == 'pull_request' && needs.code-scanning-capability.outputs.dependency_review == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
