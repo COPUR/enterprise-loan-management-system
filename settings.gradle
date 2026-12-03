@@ -1,3 +1,9 @@
+plugins {
+    // Lets Gradle download the Java 26 toolchain when the runner only has an older JDK
+    // (for example GitHub's Automatic Dependency Submission, which runs on Java 21).
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 rootProject.name = 'enterprise-loan-management-system'
 
 // =================================================================
