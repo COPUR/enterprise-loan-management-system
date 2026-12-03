@@ -52,6 +52,17 @@ test {
     useJUnitPlatform()
 }
 
+tasks.register('contractTest', Test) {
+    description = 'Run the banking-metadata OpenAPI contract tests'
+    group = 'verification'
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching 'com.enterprise.openfinance.bankingmetadata.infrastructure.contract.*'
+    }
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+}
+
 jacoco {
     toolVersion = '0.8.14'
 }

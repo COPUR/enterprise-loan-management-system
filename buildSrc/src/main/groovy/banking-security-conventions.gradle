@@ -25,7 +25,7 @@ dependencies {
 }
 
 def nvdApiKey = System.getenv('NVD_API_KEY')?.trim()
-def hasNvdApiKey = nvdApiKey
+boolean hasNvdApiKey = nvdApiKey != null && !nvdApiKey.isEmpty()
 def isCi = ((System.getenv('CI') ?: '').toLowerCase() in ['1', 'true', 'yes'])
 def projectName = project.name
 def sourceJavaDir = project.layout.projectDirectory.dir('src/main/java').asFile
