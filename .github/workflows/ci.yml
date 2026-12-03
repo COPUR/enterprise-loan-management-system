@@ -481,6 +481,7 @@ jobs:
       - name: Run quality gates
         env:
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: ./gradlew --no-daemon check
 
       - name: Publish test telemetry summary
@@ -533,7 +534,10 @@ jobs:
 
   dependency-review:
     name: Dependency Review
-    if: github.event_name == 'pull_request'
+    # Dependency Review needs GitHub Advanced Security on private repositories.
+    # Set the repository variable GHAS_ENABLED=true once it is enabled; until then
+    # oss-vulnerability-scan below is the free equivalent gate.
+    if: github.event_name == 'pull_request' && (github.event.repository.visibility == 'public' || vars.GHAS_ENABLED == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -544,3 +548,46 @@ jobs:
 
       - name: Dependency Review
         uses: actions/dependency-review-action@v4
+
+  oss-vulnerability-scan:
+    name: OSS Vulnerability Scan (Trivy)
+    # Free equivalent of Dependency Review that also works on private repositories
+    # without GitHub Advanced Security. Fails on fixable CRITICAL vulnerabilities in
+    # lockfiles and in the dependencies packaged into the API gateway boot jar.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: repository-governance
+    env:
+      TRIVY_VERSION: "0.77.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build artifact to scan
+        run: ./gradlew --no-daemon :amanahfi-platform:api-gateway:assemble
+
+      - name: Install Trivy (checksum verified)
+        run: |
+          set -euo pipefail
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL -o "${RUNNER_TEMP}/${tarball}" "${base}/${tarball}"
+          curl -sSfL -o "${RUNNER_TEMP}/checksums.txt" "${base}/trivy_${TRIVY_VERSION}_checksums.txt"
+          (cd "${RUNNER_TEMP}" && grep " ${tarball}\$" checksums.txt | sha256sum -c -)
+          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" trivy
+          echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+
+      - name: Scan lockfiles
+        run: trivy fs --scanners vuln --severity CRITICAL --ignore-unfixed --skip-dirs archive --exit-code 1 .
+
+      - name: Scan packaged dependencies
+        run: trivy rootfs --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 amanahfi-platform/api-gateway/build/libs
