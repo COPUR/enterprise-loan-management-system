@@ -18,6 +18,12 @@ dependencyManagement {
 }
 
 dependencies {
+    constraints {
+        // CVE-2026-8763 (CRITICAL): spring-cloud-starter 5.0.2 pulls bcprov-jdk18on 1.81.1; fixed in 1.85.
+        implementation(libs.bouncycastle.provider) {
+            because 'CVE-2026-8763: Bouncy Castle name constraints bypass, fixed in 1.85'
+        }
+    }
     implementation project(resolveModulePath('shared-kernel'))
     
     // Spring Cloud Gateway
