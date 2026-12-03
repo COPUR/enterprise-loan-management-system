@@ -19,6 +19,15 @@ class GradleBuildContractTest {
     }
 
     @Test
+    void bankingSecurityConventionsEvaluatesConfiguredMainJavaSourceDirs() throws IOException {
+        String script = readRelative("buildSrc/src/main/groovy/banking-security-conventions.gradle");
+        assertThat(script)
+                .doesNotContain("def hasMainJavaSources = !collectJavaFiles(sourceJavaDir).isEmpty()")
+                .contains("sourceSets.main.java.srcDirs")
+                .contains("afterEvaluate");
+    }
+
+    @Test
     void metadataServiceRegistersContractTestTask() throws IOException {
         String buildGradle = readRelative("services/openfinance-banking-metadata-service/build.gradle");
         assertThat(buildGradle)

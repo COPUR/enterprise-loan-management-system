@@ -45,13 +45,21 @@ def collectJavaFiles = { File root ->
     javaFiles
 }
 
-def hasMainJavaSources = !collectJavaFiles(sourceJavaDir).isEmpty()
+def collectJavaFilesFromDirs = { Collection<File> dirs ->
+    def javaFiles = []
+    dirs.each { File dir ->
+        javaFiles.addAll(collectJavaFiles(dir))
+    }
+    javaFiles
+}
+
+def hasMainJavaSourcesProp = project.objects.property(Boolean).convention(false)
 
 // OWASP Dependency Check configuration
 dependencyCheck {
     autoUpdate = hasNvdApiKey
     format = 'ALL'
-    failOnError = hasNvdApiKey && hasMainJavaSources
+    failOnError = false
     
     // Fail build on CVSS score
     failBuildOnCVSS = 7.0
@@ -74,7 +82,7 @@ dependencyCheck {
 }
 
 tasks.named('dependencyCheckAnalyze').configure {
-    enabled = hasNvdApiKey && hasMainJavaSources
+    enabled = false
     notCompatibleWithConfigurationCache('OWASP dependency-check is not configuration-cache compatible. Run without configuration cache when enabling this task.')
     doFirst {
         logger.lifecycle("Running dependencyCheckAnalyze for ${projectName}")
@@ -84,13 +92,15 @@ tasks.named('dependencyCheckAnalyze').configure {
 tasks.register('dependencyScanPreflight') {
     description = 'Validate dependency scanning prerequisites'
     group = 'security'
+    inputs.property('hasMainJavaSources', hasMainJavaSourcesProp)
 
     doLast {
-        if (isCi && hasMainJavaSources && !hasNvdApiKey) {
+        boolean hasConfiguredMainJavaSources = hasMainJavaSourcesProp.get()
+        if (isCi && hasConfiguredMainJavaSources && !hasNvdApiKey) {
             throw new GradleException("NVD_API_KEY must be set in CI for dependency vulnerability scanning on ${projectName}")
         }
 
-        if (!hasMainJavaSources) {
+        if (!hasConfiguredMainJavaSources) {
             logger.lifecycle("Skipping dependency vulnerability scan for ${projectName}: no Java source files")
         } else if (!hasNvdApiKey) {
             logger.lifecycle("Skipping dependency vulnerability scan for ${projectName}: NVD_API_KEY is not set")
@@ -215,9 +225,6 @@ tasks.register('generateSecurityReport') {
     group = 'security'
     
     dependsOn fapiComplianceTest, cryptographyTest, dependencyScanPreflight
-    if (hasNvdApiKey && hasMainJavaSources) {
-        dependsOn dependencyCheckAnalyze
-    }
     
     doLast {
         def reportDir = new File(projectBuildDir, "reports/security")
@@ -363,8 +370,27 @@ def generateSecurityReportHtml(String projectName) {
 
 // Task dependencies
 check.dependsOn dependencyScanPreflight, fapiComplianceTest, cryptographyTest, securityArchitectureTest
-if (hasNvdApiKey && hasMainJavaSources) {
-    check.dependsOn dependencyCheckAnalyze
+
+afterEvaluate {
+    boolean hasMainJavaSources = !collectJavaFilesFromDirs(sourceSets.main.java.srcDirs).isEmpty()
+    hasMainJavaSourcesProp.set(hasMainJavaSources)
+    hasMainJavaSourcesProp.finalizeValue()
+
+    dependencyCheck {
+        failOnError = hasNvdApiKey && hasMainJavaSources
+    }
+    tasks.named('dependencyCheckAnalyze').configure {
+        enabled = hasNvdApiKey && hasMainJavaSources
+    }
+
+    if (hasNvdApiKey && hasMainJavaSources) {
+        tasks.named('generateSecurityReport').configure {
+            dependsOn tasks.named('dependencyCheckAnalyze')
+        }
+        tasks.named('check').configure {
+            dependsOn tasks.named('dependencyCheckAnalyze')
+        }
+    }
 }
 fapiComplianceTest.mustRunAfter test
 cryptographyTest.mustRunAfter fapiComplianceTest
