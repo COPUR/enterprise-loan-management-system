@@ -90,3 +90,9 @@ test-results/
 !**/src/test/kotlin/**
 !**/src/main/groovy/**
 !**/src/test/groovy/**
+
+# Never un-ignore OS/compile artifacts inside source trees.
+.DS_Store
+._*
+*.class
+*.py[cod]

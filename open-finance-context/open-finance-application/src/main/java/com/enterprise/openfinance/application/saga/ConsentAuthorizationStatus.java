@@ -4,5 +4,8 @@ public enum ConsentAuthorizationStatus {
     SUCCESS,
     FAILED,
     REJECTED,
-    TIMEOUT
+    TIMEOUT,
+    AUTHORIZED,
+    DENIED,
+    INVALID
 }

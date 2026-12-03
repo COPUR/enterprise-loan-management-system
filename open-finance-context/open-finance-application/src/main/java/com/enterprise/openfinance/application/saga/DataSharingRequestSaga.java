@@ -5,6 +5,7 @@ import com.enterprise.openfinance.domain.model.consent.ConsentId;
 import com.enterprise.openfinance.domain.model.consent.ConsentScope;
 import com.enterprise.openfinance.domain.model.participant.ParticipantId;
 import com.enterprise.shared.domain.CustomerId;
+import com.enterprise.openfinance.application.saga.model.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

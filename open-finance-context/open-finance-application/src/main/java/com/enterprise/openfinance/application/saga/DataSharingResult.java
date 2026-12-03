@@ -11,13 +11,20 @@ import java.time.Instant;
 @Value
 @Builder
 public class DataSharingResult {
+    com.enterprise.openfinance.application.saga.model.SagaId sagaId;
     String requestId;
     ConsentId consentId;
     CustomerId customerId;
     ParticipantId participantId;
     String encryptionMethod;
     String deliveryMethod;
-    String status;
+    DataSharingStatus status;
     String message;
     Instant completedAt;
+    Instant sharedAt;
+    java.util.List<String> dataSources;
+    long dataSize;
+    long executionTimeMs;
+    String failureReason;
+    Instant failedAt;
 }

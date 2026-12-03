@@ -3,7 +3,6 @@ package com.amanahfi.gateway.security;
 import org.springframework.boot.actuate.audit.AuditEvent;
 import org.springframework.boot.actuate.audit.listener.AuditApplicationEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.security.authentication.event.AbstractAuthenticationEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
 import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
@@ -101,7 +100,7 @@ public class AuditSecurityEventListener {
     }
 
     @EventListener
-    public void handleAuthorizationDenied(AuthorizationDeniedEvent event) {
+    public void handleAuthorizationDenied(AuthorizationDeniedEvent<?> event) {
         String principal = event.getAuthentication() != null ? 
             event.getAuthentication().get().getName() : "anonymous";
         

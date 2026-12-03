@@ -234,6 +234,7 @@ class IslamicFinanceHealthIndicator {
 /**
  * Configuration validator for MasruFi Framework
  */
+@Slf4j
 class MasrufiFrameworkConfigurationValidator {
     
     private final MasrufiFrameworkProperties properties;

@@ -40,7 +40,14 @@ public enum ConsentScope {
     /**
      * Access to investment and wealth management information.
      */
-    INVESTMENT_DETAILS("investments");
+    INVESTMENT_DETAILS("investments"),
+
+    LOAN_INFORMATION("loan_information"),
+    ISLAMIC_FINANCE("islamic_finance"),
+    SHARIA_COMPLIANCE("sharia_compliance"),
+    SPENDING_ANALYSIS("spending_analysis"),
+    EXTERNAL_ACCOUNTS("external_accounts"),
+    THIRD_PARTY_DATA("third_party_data");
     
     private final String value;
     

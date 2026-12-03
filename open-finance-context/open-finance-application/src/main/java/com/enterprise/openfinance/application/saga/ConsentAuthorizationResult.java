@@ -11,10 +11,16 @@ import java.time.Instant;
 @Value
 @Builder
 public class ConsentAuthorizationResult {
+    com.enterprise.openfinance.application.saga.model.SagaId sagaId;
     ConsentId consentId;
     CustomerId customerId;
     ParticipantId participantId;
     ConsentAuthorizationStatus status;
     String message;
     Instant completedAt;
+    Instant authorizedAt;
+    java.util.List<String> completedSteps;
+    long executionTimeMs;
+    String failureReason;
+    Instant failedAt;
 }
