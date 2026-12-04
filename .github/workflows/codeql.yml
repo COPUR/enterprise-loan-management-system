@@ -30,6 +30,9 @@ env:
 jobs:
   analyze:
     name: Analyze
+    # Code scanning needs GitHub Advanced Security on private repositories.
+    # Set the repository variable GHAS_ENABLED=true once it is enabled.
+    if: ${{ github.event.repository.visibility == 'public' || vars.GHAS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
