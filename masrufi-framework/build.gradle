@@ -11,6 +11,9 @@ version = '1.0.0-SNAPSHOT'
 description = 'MasruFi Framework - Islamic Finance Extension for Enterprise Loan Management Systems'
 
 java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(26)
+    }
     sourceCompatibility = JavaVersion.VERSION_26
     targetCompatibility = JavaVersion.VERSION_26
     withSourcesJar()

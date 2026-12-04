@@ -14,6 +14,9 @@ group = 'com.bank'
 version = '1.0.0-SNAPSHOT'
 
 java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(26)
+    }
     sourceCompatibility = JavaVersion.VERSION_26
     targetCompatibility = JavaVersion.VERSION_26
 }
@@ -164,6 +167,9 @@ subprojects { subproject ->
     apply plugin: 'java-library'
 
     java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(26)
+        }
         sourceCompatibility = JavaVersion.VERSION_26
         targetCompatibility = JavaVersion.VERSION_26
     }
