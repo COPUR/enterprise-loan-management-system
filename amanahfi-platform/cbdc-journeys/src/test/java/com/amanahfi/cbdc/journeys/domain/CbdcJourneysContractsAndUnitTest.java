@@ -1,5 +1,6 @@
 package com.amanahfi.cbdc.journeys.domain;
 
+import com.amanahfi.cbdc.journeys.CbdcJourneysApplication;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
@@ -228,5 +229,7 @@ class CbdcJourneysContractsAndUnitTest {
         assertThatThrownBy(() -> fullVerifier.verify(missingSubReq))
                 .isInstanceOf(BadCredentialsException.class)
                 .hasMessageContaining("missing sub");
+
+        assertThat(new CbdcJourneysApplication().cbdcJourneysKafkaTemplate("localhost:9092")).isNotNull();
     }
 }

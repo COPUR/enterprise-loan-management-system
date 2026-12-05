@@ -27,6 +27,20 @@ public class CbdcFapi2AuthenticationFilter extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String ctx = request.getContextPath();
+        String path = (ctx != null && !ctx.isEmpty() && uri != null && uri.startsWith(ctx))
+                ? uri.substring(ctx.length())
+                : uri;
+        return path != null
+                && !path.contains("..")
+                && ("/actuator/health".equals(path)
+                || "/actuator/health/liveness".equals(path)
+                || "/actuator/health/readiness".equals(path));
+    }
+
+    @Override
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,

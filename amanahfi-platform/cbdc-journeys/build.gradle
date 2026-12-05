@@ -13,11 +13,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.kafka:spring-kafka'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
 
-    runtimeOnly 'com.h2database:h2'
+    runtimeOnly 'org.postgresql:postgresql'
+    testRuntimeOnly 'com.h2database:h2'
 
     compileOnly 'org.projectlombok:lombok:1.18.46'
     annotationProcessor 'org.projectlombok:lombok:1.18.46'
@@ -30,6 +32,11 @@ dependencies {
     testImplementation 'org.mockito:mockito-core'
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.yaml:snakeyaml'
+    testImplementation 'org.junit.platform:junit-platform-suite'
+    testImplementation platform('io.cucumber:cucumber-bom:7.20.1')
+    testImplementation 'io.cucumber:cucumber-java'
+    testImplementation 'io.cucumber:cucumber-spring'
+    testImplementation 'io.cucumber:cucumber-junit-platform-engine'
 }
 
 springBoot {
@@ -46,7 +53,41 @@ jar {
 
 test {
     useJUnitPlatform()
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '@mvp and @cbdc')
+    systemProperty 'cucumber.plugin', 'pretty, json:target/cucumber.json, junit:build/test-results/cbdc-j1-cucumber-junit.xml'
     finalizedBy jacocoTestReport
+}
+
+tasks.register('cbdcJourneyAcceptance', Test) {
+    description = 'Run CBDC J1 journey acceptance suite (embedded or live via CBDC_BASE_URL) and emit Cucumber JSON and JUnit XML'
+    group = 'verification'
+    useJUnitPlatform {
+        includeEngines 'junit-platform-suite'
+    }
+    filter {
+        includeTestsMatching 'com.amanahfi.cbdc.journeys.acceptance.CbJ1JourneyAcceptanceTest'
+    }
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '@mvp and @cbdc')
+    systemProperty 'cucumber.plugin', 'pretty, json:target/cucumber.json, junit:build/test-results/cbdc-j1-cucumber-junit.xml'
+    def cbdcBaseUrl = System.getProperty('CBDC_BASE_URL') ?: System.getenv('CBDC_BASE_URL')
+    if (cbdcBaseUrl != null && !cbdcBaseUrl.isBlank()) {
+        systemProperty 'cucumber.object-factory', 'io.cucumber.core.backend.DefaultObjectFactory'
+    }
+    [
+            'CBDC_BASE_URL',
+            'CBDC_JWT_PRIVATE_KEY_PKCS8_B64',
+            'CBDC_JWT_KID',
+            'CBDC_JWT_ISSUER',
+            'CBDC_JWT_AUDIENCE'
+    ].each { prop ->
+        def val = System.getProperty(prop)
+        if (val != null) {
+            systemProperty prop, val
+        }
+    }
+    outputs.file(layout.projectDirectory.file('target/cucumber.json'))
 }
 
 jacoco {

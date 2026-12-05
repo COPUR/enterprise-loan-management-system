@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    url: ${CBDC_JOURNEYS_DATASOURCE_URL:jdbc:h2:mem:cbdc_journeys;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driver-class-name: ${CBDC_JOURNEYS_DATASOURCE_DRIVER:org.h2.Driver}
+    username: ${CBDC_JOURNEYS_DATASOURCE_USERNAME:sa}
+    password: ${CBDC_JOURNEYS_DATASOURCE_PASSWORD:}
