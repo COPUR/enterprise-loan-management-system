@@ -38,3 +38,14 @@ Feature: Gateway DPoP Proof Verification (ST-004)
   Scenario: Public health endpoint does not require DPoP proof
     When an unauthenticated client sends GET "/actuator/health" without DPoP
     Then the gateway allows the request with status 200
+
+  Scenario: Replayed DPoP jti for the same key thumbprint is rejected with 401
+    Given a valid ES256 DPoP proof has already been accepted once
+    When the client replays the exact same DPoP proof within the proof age window
+    Then the gateway rejects the replayed request with status 401 and error "invalid_dpop_proof"
+    And the gateway publishes a DPOP_VALIDATION_FAILED audit event
+
+  Scenario: High-value payment routes enforce SCOPE_high-value before general payment matching
+    Given an access token without scope "high-value" and a valid DPoP proof
+    When the client sends GET "/api/v1/payments/high-value/9001"
+    Then the gateway rejects the request with status 403

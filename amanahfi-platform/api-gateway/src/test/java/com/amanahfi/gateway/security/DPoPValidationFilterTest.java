@@ -131,6 +131,69 @@ class DPoPValidationFilterTest {
         assertThat(calledOnOptions.get()).isTrue();
     }
 
+    @Test
+    void stripsSpoofedDpopHeadersUnconditionallyAcrossPublicOptionsAndDisabledRoutes() {
+        MockServerWebExchange healthExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/actuator/health")
+                        .header("X-DPoP-JKT", "spoofed-jkt")
+                        .header("X-DPoP-Validated", "true")
+                        .build());
+        AtomicReference<HttpHeaders> healthDownstreamHeaders = new AtomicReference<>();
+        filter.filter(healthExchange, current -> {
+            healthDownstreamHeaders.set(current.getRequest().getHeaders());
+            return current.getResponse().setComplete();
+        }).block();
+        assertThat(healthDownstreamHeaders.get().containsHeader("X-DPoP-JKT")).isFalse();
+        assertThat(healthDownstreamHeaders.get().containsHeader("X-DPoP-Validated")).isFalse();
+
+        MockServerWebExchange optionsExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.options("https://gateway.example.test/api/v1/payments")
+                        .header("X-DPoP-JKT", "spoofed-jkt")
+                        .header("X-DPoP-Validated", "true")
+                        .build());
+        AtomicReference<HttpHeaders> optionsDownstreamHeaders = new AtomicReference<>();
+        filter.filter(optionsExchange, current -> {
+            optionsDownstreamHeaders.set(current.getRequest().getHeaders());
+            return current.getResponse().setComplete();
+        }).block();
+        assertThat(optionsDownstreamHeaders.get().containsHeader("X-DPoP-JKT")).isFalse();
+        assertThat(optionsDownstreamHeaders.get().containsHeader("X-DPoP-Validated")).isFalse();
+
+        DPoPProperties disabled = new DPoPProperties();
+        disabled.setEnabled(false);
+        DPoPValidationFilter disabledFilter = new DPoPValidationFilter(new DPoPTokenValidator(disabled), disabled);
+        MockServerWebExchange disabledExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments")
+                        .header("X-DPoP-JKT", "spoofed-jkt")
+                        .header("X-DPoP-Validated", "true")
+                        .build());
+        AtomicReference<HttpHeaders> disabledDownstreamHeaders = new AtomicReference<>();
+        disabledFilter.filter(disabledExchange, current -> {
+            disabledDownstreamHeaders.set(current.getRequest().getHeaders());
+            return current.getResponse().setComplete();
+        }).block();
+        assertThat(disabledDownstreamHeaders.get().containsHeader("X-DPoP-JKT")).isFalse();
+        assertThat(disabledDownstreamHeaders.get().containsHeader("X-DPoP-Validated")).isFalse();
+    }
+
+    @Test
+    void normalizesPathsBeforeCheckingProtectedPrefixes() {
+        for (String bypassAttempt : new String[]{
+                "//api/v1/payments/123",
+                "/public/../api/v1/payments/123",
+                "/./api/v1/accounts/ACC-1",
+                "/actuator/../api/v1/murabaha/contracts"
+        }) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(
+                    MockServerHttpRequest.get("https://gateway.example.test" + bypassAttempt).build());
+            filter.filter(exchange, current -> Mono.error(new AssertionError("Normalized path must enforce DPoP: " + bypassAttempt)))
+                    .block();
+            assertThat(exchange.getResponse().getStatusCode())
+                    .as("Expected 401 for unnormalized path %s", bypassAttempt)
+                    .isEqualTo(HttpStatus.UNAUTHORIZED);
+        }
+    }
+
     private static String signAccessToken(String jkt) throws Exception {
         SignedJWT jwt = new SignedJWT(
                 new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(issuerKey.getKeyID()).build(),

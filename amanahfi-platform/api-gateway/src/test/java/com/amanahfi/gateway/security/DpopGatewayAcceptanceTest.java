@@ -1,6 +1,10 @@
 package com.amanahfi.gateway.security;
 
 import com.amanahfi.gateway.ApiGatewayApplication;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.boot.actuate.audit.AuditEvent;
+import org.springframework.boot.actuate.audit.AuditEventRepository;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -64,6 +68,12 @@ class DpopGatewayAcceptanceTest {
 
     @LocalServerPort
     private int gatewayPort;
+
+    @Autowired
+    private AuditEventRepository auditEventRepository;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     @BeforeAll
     static void startDownstreamAndInitKeys() throws Exception {
@@ -210,13 +220,94 @@ class DpopGatewayAcceptanceTest {
                 .expectStatus().isOk();
     }
 
+    @Test
+    void scenarioReplayedDpopProofIsRejectedWith401InvalidDpopProof() throws Exception {
+        String jkt = clientKeyA.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = mintAccessToken(jkt);
+        String targetUri = "http://localhost:" + gatewayPort + "/api/v1/payments/replay-1";
+        String proof = signDpopProof(clientKeyA, "GET", targetUri, accessToken);
+
+        WebTestClient client = WebTestClient.bindToServer()
+                .baseUrl("http://localhost:" + gatewayPort)
+                .build();
+
+        client.get()
+                .uri("/api/v1/payments/replay-1")
+                .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                .header("DPoP", proof)
+                .exchange()
+                .expectStatus().isOk();
+
+        client.get()
+                .uri("/api/v1/payments/replay-1")
+                .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                .header("DPoP", proof)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().value(HttpHeaders.WWW_AUTHENTICATE,
+                        value -> assertThat(value).contains("error=\"invalid_dpop_proof\""));
+    }
+
+    @Test
+    void scenarioRejectionPublishesAuditApplicationEventAndIncrementsMicrometerCounter() throws Exception {
+        String jkt = clientKeyA.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = mintAccessToken(jkt);
+
+        WebTestClient client = WebTestClient.bindToServer()
+                .baseUrl("http://localhost:" + gatewayPort)
+                .build();
+
+        client.get()
+                .uri("/api/v1/payments/audit-check")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        List<AuditEvent> failedEvents = auditEventRepository.find(null, null, "DPOP_VALIDATION_FAILED");
+        assertThat(failedEvents).isNotEmpty();
+
+        Counter failureCounter = meterRegistry.find("gateway.dpop.validation.failures").counter();
+        assertThat(failureCounter).isNotNull();
+        assertThat(failureCounter.count()).isGreaterThanOrEqualTo(1.0);
+    }
+
+    @Test
+    void scenarioHighValuePaymentsEnforceHighValueScopeBeforeGeneralPaymentsRule() throws Exception {
+        String jkt = clientKeyA.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String standardToken = mintAccessToken(jkt, List.of("payments", "accounts"));
+        String highValueToken = mintAccessToken(jkt, List.of("payments", "high-value"));
+        String targetUri = "http://localhost:" + gatewayPort + "/api/v1/payments/high-value/9001";
+
+        WebTestClient client = WebTestClient.bindToServer()
+                .baseUrl("http://localhost:" + gatewayPort)
+                .build();
+
+        client.get()
+                .uri("/api/v1/payments/high-value/9001")
+                .header(HttpHeaders.AUTHORIZATION, "DPoP " + standardToken)
+                .header("DPoP", signDpopProof(clientKeyA, "GET", targetUri, standardToken))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        client.get()
+                .uri("/api/v1/payments/high-value/9001")
+                .header(HttpHeaders.AUTHORIZATION, "DPoP " + highValueToken)
+                .header("DPoP", signDpopProof(clientKeyA, "GET", targetUri, highValueToken))
+                .exchange()
+                .expectStatus().isOk();
+    }
+
     private static String mintAccessToken(String jkt) throws Exception {
+        return mintAccessToken(jkt, List.of("payments", "accounts"));
+    }
+
+    private static String mintAccessToken(String jkt, List<String> scopes) throws Exception {
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .subject("cust-acceptance-1")
                 .issuer("https://issuer.example.test/oauth2")
                 .issueTime(Date.from(Instant.now()))
                 .expirationTime(Date.from(Instant.now().plusSeconds(300)))
-                .claim("scope", List.of("payments", "accounts"))
+                .claim("scope", scopes)
                 .claim("cnf", Map.of("jkt", jkt))
                 .build();
         SignedJWT jwt = new SignedJWT(

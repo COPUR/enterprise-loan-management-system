@@ -334,8 +334,9 @@ class DPoPTokenValidatorTest {
                         .header("X-Forwarded-Host", "API.EXAMPLE.TEST:443")
                         .build());
 
+        // Default validator must NOT trust X-Forwarded-* headers unless explicitly configured
         assertThat(validator.validateDPoPToken(proofDefaultPort, "DPoP " + accessToken, forwardedExchange)
-                .block().isValid()).isTrue();
+                .block().isValid()).isFalse();
 
         DPoPProperties configuredProps = new DPoPProperties();
         configuredProps.setPublicBaseUrl("https://public.example.test/gateway");
@@ -349,7 +350,8 @@ class DPoPTokenValidatorTest {
         assertThat(configuredValidator.validateDPoPToken(proofNoNonce, "DPoP " + accessToken, forwardedExchange)
                 .block().isValid()).isFalse();
 
-        SignedJWT proofWithNonce = new SignedJWT(
+        // Client-invented nonce must be rejected when requireNonce=true
+        SignedJWT proofWithForgedNonce = new SignedJWT(
                 new JWSHeader.Builder(JWSAlgorithm.ES256).type(new JOSEObjectType("dpop+jwt")).jwk(ecKey.toPublicJWK()).build(),
                 new JWTClaimsSet.Builder()
                         .jwtID(UUID.randomUUID().toString())
@@ -359,9 +361,78 @@ class DPoPTokenValidatorTest {
                         .claim("ath", ath)
                         .claim("nonce", "srv-nonce-1")
                         .build());
-        proofWithNonce.sign(new ECDSASigner(ecKey));
-        assertThat(configuredValidator.validateDPoPToken(proofWithNonce.serialize(), "DPoP " + accessToken, forwardedExchange)
+        proofWithForgedNonce.sign(new ECDSASigner(ecKey));
+        assertThat(configuredValidator.validateDPoPToken(proofWithForgedNonce.serialize(), "DPoP " + accessToken, forwardedExchange)
+                .block().isValid()).isFalse();
+
+        // Server-issued HMAC nonce must be accepted
+        String serverNonce = configuredValidator.generateDPoPNonce();
+        SignedJWT proofWithServerNonce = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.ES256).type(new JOSEObjectType("dpop+jwt")).jwk(ecKey.toPublicJWK()).build(),
+                new JWTClaimsSet.Builder()
+                        .jwtID(UUID.randomUUID().toString())
+                        .claim("htm", "GET")
+                        .claim("htu", "https://public.example.test/gateway/api/v1/accounts")
+                        .issueTime(Date.from(Instant.now()))
+                        .claim("ath", ath)
+                        .claim("nonce", serverNonce)
+                        .build());
+        proofWithServerNonce.sign(new ECDSASigner(ecKey));
+        assertThat(configuredValidator.validateDPoPToken(proofWithServerNonce.serialize(), "DPoP " + accessToken, forwardedExchange)
                 .block().isValid()).isTrue();
+    }
+
+    @Test
+    void rejectsReplayedJtiWithinTtlWindowForSameKeyThumbprint() throws Exception {
+        String jkt = ecKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = signAccessToken(jkt);
+        String ath = sha256Base64Url(accessToken);
+        String sharedJti = UUID.randomUUID().toString();
+
+        String proof = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://gateway.example.test/api/v1/payments/replay-check",
+                Instant.now(), ath, sharedJti);
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments/replay-check").build());
+
+        DPoPTokenValidator.DPoPValidationResult first = validator
+                .validateDPoPToken(proof, "DPoP " + accessToken, exchange)
+                .block();
+        assertThat(first).isNotNull();
+        assertThat(first.isValid()).isTrue();
+
+        DPoPTokenValidator.DPoPValidationResult replay = validator
+                .validateDPoPToken(proof, "DPoP " + accessToken, exchange)
+                .block();
+        assertThat(replay).isNotNull();
+        assertThat(replay.isValid()).isFalse();
+        assertThat(replay.getErrorMessage()).containsIgnoringCase("replay");
+    }
+
+    @Test
+    void allowsSameJtiAcrossDifferentKeyThumbprints() throws Exception {
+        String jktA = ecKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String jktB = otherEcKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String tokenA = signAccessToken(jktA);
+        String tokenB = signAccessToken(jktB);
+        String sharedJti = UUID.randomUUID().toString();
+
+        String proofA = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://gateway.example.test/api/v1/payments/key-scoped",
+                Instant.now(), sha256Base64Url(tokenA), sharedJti);
+        String proofB = signDpopProof(
+                otherEcKey, JWSAlgorithm.ES256, "dpop+jwt", otherEcKey.toPublicJWK(),
+                "GET", "https://gateway.example.test/api/v1/payments/key-scoped",
+                Instant.now(), sha256Base64Url(tokenB), sharedJti);
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments/key-scoped").build());
+
+        assertThat(validator.validateDPoPToken(proofA, "DPoP " + tokenA, exchange).block().isValid()).isTrue();
+        assertThat(validator.validateDPoPToken(proofB, "DPoP " + tokenB, exchange).block().isValid()).isTrue();
     }
 
     @Test

@@ -1,7 +1,10 @@
 package com.amanahfi.gateway.security;
 
+import com.amanahfi.gateway.ApiGatewayApplication;
 import com.amanahfi.gateway.GatewayRouteProperties;
 import org.junit.jupiter.api.Test;
+import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
+import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
@@ -105,5 +108,16 @@ class Fapi2SecurityConfigTest {
         assertThat(dpop.isRequireNonce()).isTrue();
         assertThat(dpop.isRequireCnfJkt()).isFalse();
         assertThat(dpop.getPublicBaseUrl()).isEqualTo("https://api.example.test");
+    }
+
+    @Test
+    void failsClosedWhenGatewayRouteUriIsMissingInsteadOfSilentNoOpFallback() {
+        ApiGatewayApplication app = new ApiGatewayApplication();
+        RouteLocatorBuilder builder = new RouteLocatorBuilder(new StaticApplicationContext());
+        GatewayRouteProperties emptyRoutes = new GatewayRouteProperties();
+
+        assertThatThrownBy(() -> app.customRouteLocator(builder, emptyRoutes))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("onboarding");
     }
 }

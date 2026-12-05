@@ -1,0 +1,181 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as configuration cache cannot be reused because file 'amanahfi-platform/api-gateway/build.gradle' has changed.
+> Task :buildSrc:extractPluginRequests UP-TO-DATE
+> Task :buildSrc:generatePluginAdapters UP-TO-DATE
+> Task :buildSrc:compileJava UP-TO-DATE
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:compileGroovyPlugins UP-TO-DATE
+> Task :buildSrc:pluginDescriptors UP-TO-DATE
+> Task :buildSrc:processResources UP-TO-DATE
+> Task :buildSrc:classes UP-TO-DATE
+> Task :buildSrc:jar UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:processResources UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:processResources NO-SOURCE
+> Task :amanahfi-platform:api-gateway:processTestResources
+> Task :amanahfi-platform:shared-kernel:compileJava UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:classes UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:jar UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileJava UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:classes UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileTestJava
+> Task :amanahfi-platform:api-gateway:testClasses
+
+> Task :amanahfi-platform:api-gateway:test
+
+AuditSecurityEventListenerTest > recordsTheDeniedResourceAndAuthorizationResult() PASSED
+
+AuditSecurityEventListenerTest > recordsAuditAndAuthenticationLifecycleEvents() PASSED
+
+Fapi2SecurityConfigTest > failsClosedWhenIssuerUriMissingOutsideTestAndLocalProfiles() PASSED
+
+FallbackControllerTest > returnsServiceUnavailableWithComplianceHeadersAcrossAllFallbacks() PASSED
+
+Fapi2SecurityConfigTest > storesGatewayRouteAndDpopPropertiesFromConfiguration() PASSED
+
+Fapi2SecurityConfigTest > failsClosedWhenGatewayRouteUriIsMissingInsteadOfSilentNoOpFallback() FAILED
+    java.lang.AssertionError: 
+    Expecting actual throwable to be an instance of:
+      java.lang.IllegalStateException
+    but was:
+      org.springframework.beans.factory.NoSuchBeanDefinitionException: No qualifying bean of type 'org.springframework.cloud.gateway.handler.predicate.PathRoutePredicateFactory' available
+    	at org.springframework.beans.factory.support.DefaultListableBeanFactory.getBean(DefaultListableBeanFactory.java:386)
+    	at org.springframework.beans.factory.support.DefaultListableBeanFactory.getBean(DefaultListableBeanFactory.java:377)
+    	at org.springframework.context.support.AbstractApplicationContext.getBean(AbstractApplicationContext.java:1324)
+    	...(48 remaining lines not displayed - this can be changed with Assertions.setMaxStackTraceElementsDisplayed)
+        at com.amanahfi.gateway.security.Fapi2SecurityConfigTest.failsClosedWhenGatewayRouteUriIsMissingInsteadOfSilentNoOpFallback(Fapi2SecurityConfigTest.java:120)
+
+Fapi2SecurityConfigTest > extractsAccessTokenFromBothDpopAndBearerAuthorizationSchemes() PASSED
+
+DPoPTokenValidatorTest > allowsSameJtiAcrossDifferentKeyThumbprints() PASSED
+
+DPoPValidationFilterTest > bypassesWhenDisabledOrOptionsPreflight() PASSED
+
+SecurityHeadersFilterTest > preservesAnExistingSecurityHeader() PASSED
+
+PkceValidationFilterTest > rejectsAuthorizeRequestMissingCodeChallengeOrMethod() PASSED
+
+DPoPValidationFilterTest > stripsSpoofedDpopHeadersUnconditionallyAcrossPublicOptionsAndDisabledRoutes() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DPoPValidationFilterTest.stripsSpoofedDpopHeadersUnconditionallyAcrossPublicOptionsAndDisabledRoutes(DPoPValidationFilterTest.java:146)
+
+DPoPValidationFilterTest > bypassesPublicHealthAndWellKnownRoutes() PASSED
+
+DPoPTokenValidatorTest > rejectsWhenCnfJktDoesNotMatchProofThumbprint() PASSED
+
+PkceValidationFilterTest > allowsValidAuthorizeAndNonAuthorizeRequests() PASSED
+
+DPoPValidationFilterTest > enforcesDpopOnProtectedAccountsAndLoansRoutes() PASSED
+
+DPoPTokenValidatorTest > rejectsProofWithTamperedSignature() PASSED
+
+DPoPTokenValidatorTest > normalizesDefaultPortsForwardedHeadersAndPublicBaseUrl() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DPoPTokenValidatorTest.normalizesDefaultPortsForwardedHeadersAndPublicBaseUrl(DPoPTokenValidatorTest.java:339)
+
+DPoPValidationFilterTest > stripsSpoofedThumbprintHeaderAndPropagatesVerifiedJkt() PASSED
+
+SecurityHeadersFilterTest > addsRequiredHeadersBeforeResponseCommit() PASSED
+
+DPoPValidationFilterTest > normalizesPathsBeforeCheckingProtectedPrefixes() FAILED
+    java.lang.AssertionError: Normalized path must enforce DPoP: /public/../api/v1/payments/123
+        at com.amanahfi.gateway.security.DPoPValidationFilterTest.lambda$normalizesPathsBeforeCheckingProtectedPrefixes$0(DPoPValidationFilterTest.java:189)
+        at com.amanahfi.gateway.security.DPoPValidationFilter.filter(DPoPValidationFilter.java:57)
+        at com.amanahfi.gateway.security.DPoPValidationFilterTest.normalizesPathsBeforeCheckingProtectedPrefixes(DPoPValidationFilterTest.java:189)
+
+DPoPTokenValidatorTest > acceptsValidEs256ProofWithDpopSchemeAndMatchingCnfJkt() PASSED
+
+DPoPTokenValidatorTest > rejectsMissingClaimsMalformedProofUnsupportedSchemeAndMissingCnf() PASSED
+
+DPoPTokenValidatorTest > rejectsProofSignedByWrongKey() PASSED
+
+DPoPTokenValidatorTest > rejectsInvalidTypHeaderAndMissingOrPrivateJwk() PASSED
+
+DPoPTokenValidatorTest > rejectsReplayedJtiWithinTtlWindowForSameKeyThumbprint() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DPoPTokenValidatorTest.rejectsReplayedJtiWithinTtlWindowForSameKeyThumbprint(DPoPTokenValidatorTest.java:410)
+
+DPoPTokenValidatorTest > acceptsValidRs256ProofWithBearerSchemeAndMatchingCnfJkt() PASSED
+
+Fapi2SecurityConfigTest > buildsCorsAndJwtConvertersFromConfiguredProperties() PASSED
+
+DPoPTokenValidatorTest > rejectsExpiredAndFutureProofsAndMethodOrUriMismatches() PASSED
+
+DPoPTokenValidatorTest > rejectsUnsignedAlgNoneAndSymmetricHs256Proofs() PASSED
+
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by io.netty.util.internal.NativeLibraryUtil in an unnamed module (file:/Users/alicopur/.gradle/caches/modules-2/files-2.1/io.netty/netty-common/4.2.20.Final/e87b2bbdc7b7ebcb59ab5c29576e40a423e0661b/netty-common-4.2.20.Final.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+
+> Task :amanahfi-platform:api-gateway:test
+
+DpopGatewayAcceptanceTest > scenarioCnfJktMismatchIsRejected() PASSED
+
+DpopGatewayAcceptanceTest > scenarioProtectedAccountsRouteRequiresDpopProof() PASSED
+
+DpopGatewayAcceptanceTest > scenarioForgedDpopSignatureIsRejectedWith401AndDpopChallenge() PASSED
+
+DpopGatewayAcceptanceTest > scenarioValidEs256DpopWithDpopAuthSchemePropagatesVerifiedThumbprint() PASSED
+
+DpopGatewayAcceptanceTest > scenarioRejectionPublishesAuditApplicationEventAndIncrementsMicrometerCounter() FAILED
+    java.lang.AssertionError: 
+    Expecting actual not to be empty
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.scenarioRejectionPublishesAuditApplicationEventAndIncrementsMicrometerCounter(DpopGatewayAcceptanceTest.java:267)
+
+DpopGatewayAcceptanceTest > scenarioHighValuePaymentsEnforceHighValueScopeBeforeGeneralPaymentsRule() FAILED
+    java.lang.AssertionError: Status expected:<403 FORBIDDEN> but was:<200 OK>
+        at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+        at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+        at org.springframework.test.web.support.AbstractStatusAssertions.lambda$assertStatusAndReturn$0(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.StatusAssertions.assertWithDiagnostics(StatusAssertions.java:50)
+        at org.springframework.test.web.support.AbstractStatusAssertions.assertStatusAndReturn(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.support.AbstractStatusAssertions.isForbidden(AbstractStatusAssertions.java:168)
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.scenarioHighValuePaymentsEnforceHighValueScopeBeforeGeneralPaymentsRule(DpopGatewayAcceptanceTest.java:290)
+
+DpopGatewayAcceptanceTest > scenarioPublicHealthEndpointDoesNotRequireDpop() PASSED
+
+DpopGatewayAcceptanceTest > scenarioReplayedDpopProofIsRejectedWith401InvalidDpopProof() FAILED
+    java.lang.AssertionError: Status expected:<401 UNAUTHORIZED> but was:<200 OK>
+        at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+        at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+        at org.springframework.test.web.support.AbstractStatusAssertions.lambda$assertStatusAndReturn$0(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.StatusAssertions.assertWithDiagnostics(StatusAssertions.java:50)
+        at org.springframework.test.web.support.AbstractStatusAssertions.assertStatusAndReturn(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.support.AbstractStatusAssertions.isUnauthorized(AbstractStatusAssertions.java:161)
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.scenarioReplayedDpopProofIsRejectedWith401InvalidDpopProof(DpopGatewayAcceptanceTest.java:246)
+
+2026-12-05 23:35:34,723 [SpringApplicationShutdownHook] INFO  o.s.b.reactor.netty.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-05 23:35:34,974 [netty-shutdown] INFO  o.s.b.reactor.netty.GracefulShutdown - Graceful shutdown complete
+
+> Task :amanahfi-platform:api-gateway:test FAILED
+
+38 tests completed, 8 failed
+
+[Incubating] Problems report is available at: file:///Users/alicopur/grok-handover/worktrees/elms-6/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':amanahfi-platform:api-gateway:test'.
+> There were failing tests. See the report at: file:///Users/alicopur/grok-handover/worktrees/elms-6/amanahfi-platform/api-gateway/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 44s
+14 actionable tasks: 3 executed, 11 up-to-date
+Configuration cache entry stored.
