@@ -5,12 +5,16 @@ on:
   schedule:
     - cron: "0 6 * * 1"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   ci-docs-steady-state:
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "copur-free"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
     timeout-minutes: 20
     steps:
       - name: Checkout

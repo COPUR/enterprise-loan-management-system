@@ -33,7 +33,7 @@ jobs:
     # Code scanning needs GitHub Advanced Security on private repositories.
     # Set the repository variable GHAS_ENABLED=true once it is enabled.
     if: ${{ github.event.repository.visibility == 'public' || vars.GHAS_ENABLED == 'true' }}
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "copur-free"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
     timeout-minutes: 60
     permissions:
       actions: read
