@@ -2,8 +2,9 @@
 
 **Card:** `ELMS-35` (Journey EPIC) / `ELMS-44` (`CB-J1..J4` E2E Acceptance Suite)  
 **Module:** `amanahfi-platform/cbdc-journeys`  
-**Service URL (Local Docker Compose):** `http://127.0.0.1:18085/actuator/health` (`{"status":"UP"}`)  
+**Service URL (Local Docker Compose):** `http://127.0.0.1:18085/actuator/health` (`{"groups":["liveness","readiness"],"status":"UP"}`)  
 **Compose Project:** `cbdc-mvp` (`amanahfi-platform/cbdc-journeys/docker-compose.cbdc-mvp.yml`)  
+**Clean-Shell Independent Rerun Command (from repo root):** `bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`  
 **CI Runner Dependency:** `PLT-100` (`[self-hosted, copur-free]` migration for `COPUR/enterprise-loan-management-system`)
 
 ---

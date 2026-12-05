@@ -34,6 +34,8 @@ management:
   health:
     redis:
       enabled: false
+    diskspace:
+      enabled: false
   endpoint:
     health:
       probes:

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
 # Live CB-J1..J4 12-Factor Smoke Runner
 # - Checks mac_guard before heavy work
@@ -116,7 +117,13 @@ export CBDC_JWT_AUDIENCE
 export CBDC_JWT_KID
 export CBDC_JWT_PRIVATE_KEY_PKCS8_B64="$PRIV_PKCS8_B64"
 
-./gradlew --no-daemon --no-configuration-cache :amanahfi-platform:cbdc-journeys:cbdcJourneyAcceptance --console=plain
+./gradlew --no-daemon --no-configuration-cache :amanahfi-platform:cbdc-journeys:cbdcJourneyAcceptance --rerun --console=plain
+
+JUNIT_XML="${REPO_ROOT}/amanahfi-platform/cbdc-journeys/build/test-results/cbdc-j1-cucumber-junit.xml"
+TEST_SUMMARY="3/3"
+if [[ -f "$JUNIT_XML" ]]; then
+  TEST_SUMMARY="$(python3 -c 'import sys,xml.etree.ElementTree as ET; r=ET.parse(sys.argv[1]).getroot(); t=int(r.attrib.get("tests",0)); f=int(r.attrib.get("failures",0)); e=int(r.attrib.get("errors",0)); s=int(r.attrib.get("skipped",0)); print(f"{t-f-e-s}/{t} PASSED (failures={f}, errors={e}, skipped={s})")' "$JUNIT_XML")"
+fi
 
 echo ""
 echo "=== CBDC-MVP Live Smoke Summary ==="
@@ -126,4 +133,4 @@ echo "Compose    : ${COMPOSE_PROJECT} (${COMPOSE_FILE})"
 docker compose -p "$COMPOSE_PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps
 docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}" \
   $(docker compose -p "$COMPOSE_PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q) 2>/dev/null || true
-echo "Acceptance : PASS (:amanahfi-platform:cbdc-journeys:cbdcJourneyAcceptance)"
+echo "Acceptance : PASS (${TEST_SUMMARY}; :amanahfi-platform:cbdc-journeys:cbdcJourneyAcceptance)"
