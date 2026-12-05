@@ -2,6 +2,9 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -14,12 +17,17 @@ import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @Entity
 @Table(name = "cbdc_journey_mandates")
 public class CbdcJourneyMandateEntity {
+
+    private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
+    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() { };
 
     @Id
     @Column(name = "mandate_id", length = 128)
@@ -56,10 +64,10 @@ public class CbdcJourneyMandateEntity {
     @Column(name = "allowed_journeys", nullable = false, length = 256)
     private String allowedJourneys;
 
-    @Column(name = "allowed_counterparties", nullable = false, length = 2000)
+    @Column(name = "allowed_counterparties", nullable = false, length = 4000)
     private String allowedCounterparties;
 
-    @Column(name = "allowed_corridors", nullable = false, length = 1000)
+    @Column(name = "allowed_corridors", nullable = false, length = 4000)
     private String allowedCorridors;
 
     @Column(name = "expires_at", nullable = false)
@@ -90,8 +98,8 @@ public class CbdcJourneyMandateEntity {
         e.dailyWindowUtcDate = m.getDailyWindowUtcDate();
         e.hitlThresholdMinor = m.getHitlThresholdMinor();
         e.allowedJourneys = m.getAllowedJourneys().stream().map(CbdcJourneyCode::wireCode).collect(Collectors.joining(","));
-        e.allowedCounterparties = String.join(",", m.getAllowedCounterparties());
-        e.allowedCorridors = String.join(",", m.getAllowedCorridors());
+        e.allowedCounterparties = writeJsonSet(m.getAllowedCounterparties());
+        e.allowedCorridors = writeJsonSet(m.getAllowedCorridors());
         e.expiresAt = m.getExpiresAt();
         e.revokedAt = m.getRevokedAt();
         e.revocationReason = m.getRevocationReason();
@@ -104,17 +112,32 @@ public class CbdcJourneyMandateEntity {
                 .filter(s -> !s.isBlank())
                 .map(CbdcJourneyCode::fromWireCode)
                 .collect(Collectors.toSet());
-        Set<String> counterparties = Arrays.stream(allowedCounterparties.split(","))
-                .filter(s -> !s.isBlank())
-                .collect(Collectors.toSet());
-        Set<String> corridors = Arrays.stream(allowedCorridors.split(","))
-                .filter(s -> !s.isBlank())
-                .collect(Collectors.toSet());
+        Set<String> counterparties = readJsonSet(allowedCounterparties);
+        Set<String> corridors = readJsonSet(allowedCorridors);
         return new CbdcJourneyMandate(
                 mandateId, agentId, holderWalletId, status, currency,
                 perTxCapMinor, dailyCapMinor, dailySpentMinor, dailyWindowUtcDate,
                 hitlThresholdMinor, journeys, counterparties, corridors,
                 expiresAt, revokedAt, revocationReason, version
         );
+    }
+
+    private static String writeJsonSet(Set<String> values) {
+        try {
+            return JSON_MAPPER.writeValueAsString(values == null ? List.of() : values.stream().sorted().toList());
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize mandate allow-list", ex);
+        }
+    }
+
+    private static Set<String> readJsonSet(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Set.of();
+        }
+        try {
+            return new LinkedHashSet<>(JSON_MAPPER.readValue(raw, STRING_LIST_TYPE));
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to deserialize mandate allow-list", ex);
+        }
     }
 }

@@ -1,17 +1,20 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDisbursementMode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -30,13 +33,13 @@ public final class CbdcJourneysDtos {
     public record CreateJourneyMandateRequest(
             @NotBlank String agentId,
             @NotBlank String holderWalletId,
-            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
             @NotNull @Positive BigInteger perTxCapMinor,
             @NotNull @Positive BigInteger dailyCapMinor,
             @NotNull @PositiveOrZero BigInteger hitlThresholdMinor,
             @NotEmpty Set<String> allowedJourneys,
-            @NotEmpty Set<String> allowedCounterparties,
-            @NotEmpty Set<String> allowedCorridors,
+            @NotEmpty Set<@NotBlank String> allowedCounterparties,
+            @NotEmpty Set<@NotBlank String> allowedCorridors,
             @NotNull Instant expiresAt
     ) {
     }
@@ -83,7 +86,6 @@ public final class CbdcJourneysDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record ResolveHitlRequest(
-            @NotBlank String approverId,
             @NotNull Boolean approve,
             String note
     ) {
@@ -122,7 +124,7 @@ public final class CbdcJourneysDtos {
             @NotBlank String lfiCode,
             @NotBlank String linkedDepositAccountId,
             @NotNull CbdcWalletTier tier,
-            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
             @NotNull @Positive BigInteger initialFundMinor
     ) {
     }
@@ -132,9 +134,9 @@ public final class CbdcJourneysDtos {
             @NotBlank String mandateId,
             @NotBlank String sourceWalletId,
             @NotBlank String targetId,
-            @NotBlank String rail,
+            @NotNull CbdcPaymentRail rail,
             @NotNull @Positive BigInteger amountMinor,
-            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
             String hitlChallengeId
     ) {
     }
@@ -143,10 +145,10 @@ public final class CbdcJourneysDtos {
     public record CbJ3DisbursementRequest(
             @NotBlank String mandateId,
             @NotBlank String sourceWalletId,
-            @NotBlank String mode,
-            @NotEmpty List<String> recipientWalletIds,
+            @NotNull CbdcDisbursementMode mode,
+            @NotEmpty List<@NotBlank String> recipientWalletIds,
             @NotNull @Positive BigInteger perRecipientMinor,
-            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
             @NotNull Boolean conditionMet,
             String hitlChallengeId
     ) {
@@ -157,8 +159,8 @@ public final class CbdcJourneysDtos {
             @NotBlank String mandateId,
             @NotBlank String sourceWalletId,
             @NotBlank String counterpartyId,
-            @NotBlank @Size(min = 3, max = 3) String sourceCurrency,
-            @NotBlank @Size(min = 3, max = 3) String targetCurrency,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String sourceCurrency,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String targetCurrency,
             @NotNull @Positive BigInteger sourceAmountMinor,
             @NotNull @Min(1) Long fxRateBps,
             @NotBlank String corridor,

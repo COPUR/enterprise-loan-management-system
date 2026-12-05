@@ -5,6 +5,7 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.CbdcJourneyMandateEntity;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2SecurityProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,14 +15,24 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.yaml.snakeyaml.Yaml;
 
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -55,6 +66,19 @@ class CbdcJourneysContractsAndUnitTest {
                         .isEqualTo(Boolean.FALSE);
             }
         }
+        Map<String, Object> resolveReq = (Map<String, Object>) schemas.get("ResolveHitlRequest");
+        assertThat(((Map<String, Object>) resolveReq.get("properties"))).doesNotContainKey("approverId");
+
+        Map<String, Object> paths = (Map<String, Object>) openapi.get("paths");
+        for (String jPath : List.of(
+                "/api/v1/cbdc/journeys/cb-j1/onboarding-funding",
+                "/api/v1/cbdc/journeys/cb-j2/pay",
+                "/api/v1/cbdc/journeys/cb-j3/disbursements",
+                "/api/v1/cbdc/journeys/cb-j4/cross-border-pvp")) {
+            Map<String, Object> postOp = (Map<String, Object>) ((Map<String, Object>) paths.get(jPath)).get("post");
+            Map<String, Object> responses = (Map<String, Object>) postOp.get("responses");
+            assertThat(responses).as("404 response documented on %s", jPath).containsKey("404");
+        }
 
         String asyncRaw = Files.readString(base.resolve("cbdc-journeys-asyncapi.yaml"));
         Map<String, Object> asyncapi = new Yaml().load(asyncRaw);
@@ -75,7 +99,7 @@ class CbdcJourneysContractsAndUnitTest {
     }
 
     @Test
-    void shouldEnforceTraceparentHitlDualControlTimeoutAndVerifierFailClosed() {
+    void shouldEnforceTraceparentHitlDualControlTimeoutAndVerifierFailClosed() throws Exception {
         String generated = CbdcTraceparentSupport.generate();
         assertThat(generated).matches("^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-01$");
         assertThat(CbdcTraceparentSupport.normalizeOrGenerate(null)).matches("^00-[0-9a-f]{32}-[0-9a-f]{16}-01$");
@@ -87,11 +111,31 @@ class CbdcJourneysContractsAndUnitTest {
                 "m-1", "agent-1", "w-1", CbdcJourneyMandate.Status.ACTIVE, "AED",
                 BigInteger.valueOf(1000), BigInteger.valueOf(5000), BigInteger.ZERO, LocalDate.of(2026, 12, 5),
                 BigInteger.valueOf(500), Set.of(CbdcJourneyCode.CB_J1, CbdcJourneyCode.CB_J2),
-                Set.of("MERCH-1"), Set.of("DOMESTIC"), NOW.plusSeconds(3600), null, null, 0L
+                Set.of("MERCH-1", "ACME, LLC"), Set.of("DOMESTIC"), NOW.plusSeconds(3600), null, null, 0L
         );
+        mandate.assertOwnedBy("agent-1");
+        mandate.assertWalletMatches("w-1");
+        mandate.assertCurrencyMatches("AED");
+        assertThatThrownBy(() -> mandate.assertOwnedBy("other-agent"))
+                .isInstanceOf(CbdcJourneyDeniedException.class);
+        assertThatThrownBy(() -> mandate.assertWalletMatches("other-wallet"))
+                .isInstanceOf(CbdcJourneyDeniedException.class);
+        assertThatThrownBy(() -> mandate.assertCurrencyMatches("USD"))
+                .isInstanceOf(CbdcJourneyDeniedException.class);
+        assertThat(CbdcJourneyMandateEntity.fromDomain(mandate).toDomain().getAllowedCounterparties())
+                .containsExactlyInAnyOrder("MERCH-1", "ACME, LLC");
+
         mandate.assertUsable(CbdcJourneyCode.CB_J2, "MERCH-1", "DOMESTIC", BigInteger.valueOf(200), NOW);
         assertThatThrownBy(() -> mandate.assertUsable(CbdcJourneyCode.CB_J4, "MERCH-1", "DOMESTIC", BigInteger.valueOf(200), NOW))
                 .isInstanceOf(CbdcJourneyDeniedException.class);
+        mandate.revoke("Done", NOW);
+        assertThatThrownBy(() -> mandate.revoke("Again", NOW.plusSeconds(5)))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .hasMessageContaining("already revoked");
+
+        String fp1 = CbdcHitlApproval.fingerprint(CbdcJourneyCode.CB_J4, "m-1", "w-1", "target", "100", "AED", "fx=19500");
+        String fp2 = CbdcHitlApproval.fingerprint(CbdcJourneyCode.CB_J4, "m-1", "w-1", "target", "100", "AED", "fx=20000");
+        assertThat(fp1).isNotEqualTo(fp2);
 
         CbdcHitlApproval approval = new CbdcHitlApproval(
                 "h-1", CbdcJourneyCode.CB_J3, "m-1",
@@ -105,14 +149,84 @@ class CbdcJourneysContractsAndUnitTest {
                 .isInstanceOf(CbdcJourneyDeniedException.class)
                 .hasMessageContaining("timed out");
 
+        ObjectMapper mapper = new ObjectMapper();
         CbdcFapi2JwtDpopVerifier verifier = new CbdcFapi2JwtDpopVerifier(
                 new CbdcFapi2SecurityProperties(),
-                new ObjectMapper(),
+                mapper,
                 Clock.fixed(NOW, ZoneOffset.UTC)
         );
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/cbdc/journeys/audit");
         assertThatThrownBy(() -> verifier.verify(req))
                 .isInstanceOf(BadCredentialsException.class)
                 .hasMessageContaining("fail-closed");
+
+        // Blank expectedIssuer/expectedAudience with SPKI configured must also fail closed
+        KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
+        rsaGen.initialize(2048);
+        KeyPair rsa = rsaGen.generateKeyPair();
+        CbdcFapi2SecurityProperties noIssProps = new CbdcFapi2SecurityProperties();
+        noIssProps.setTrustedPublicKeysSpki(Map.of("k1", Base64.getEncoder().encodeToString(rsa.getPublic().getEncoded())));
+        CbdcFapi2JwtDpopVerifier noIssVerifier = new CbdcFapi2JwtDpopVerifier(noIssProps, mapper, Clock.fixed(NOW, ZoneOffset.UTC));
+        assertThatThrownBy(() -> noIssVerifier.verify(req))
+                .isInstanceOf(BadCredentialsException.class)
+                .hasMessageContaining("fail-closed");
+
+        // Signed JWT missing sub claim must fail closed
+        KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
+        ecGen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+        KeyPair ec = ecGen.generateKeyPair();
+        ECPublicKey ecPub = (ECPublicKey) ec.getPublic();
+        byte[] xBytes = ecPub.getW().getAffineX().toByteArray();
+        byte[] yBytes = ecPub.getW().getAffineY().toByteArray();
+        byte[] x32 = new byte[32];
+        byte[] y32 = new byte[32];
+        System.arraycopy(xBytes, Math.max(0, xBytes.length - 32), x32, Math.max(0, 32 - xBytes.length), Math.min(32, xBytes.length));
+        System.arraycopy(yBytes, Math.max(0, yBytes.length - 32), y32, Math.max(0, 32 - yBytes.length), Math.min(32, yBytes.length));
+        Map<String, Object> jwk = Map.of("kty", "EC", "crv", "P-256",
+                "x", Base64.getUrlEncoder().withoutPadding().encodeToString(x32),
+                "y", Base64.getUrlEncoder().withoutPadding().encodeToString(y32));
+        String jkt = CbdcFapi2JwtDpopVerifier.computeRfc7638Thumbprint(mapper.valueToTree(jwk));
+
+        String jwtHeader = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"alg\":\"RS256\",\"kid\":\"k1\"}".getBytes(StandardCharsets.UTF_8));
+        Map<String, Object> missingSubClaims = new LinkedHashMap<>();
+        missingSubClaims.put("iss", "https://auth.example");
+        missingSubClaims.put("aud", "cbdc");
+        missingSubClaims.put("exp", NOW.plusSeconds(300).getEpochSecond());
+        missingSubClaims.put("scope", "cbdc:journey.read");
+        missingSubClaims.put("cnf", Map.of("jkt", jkt));
+        String jwtPayload = Base64.getUrlEncoder().withoutPadding().encodeToString(mapper.writeValueAsBytes(missingSubClaims));
+        Signature rsaSig = Signature.getInstance("SHA256withRSA");
+        rsaSig.initSign(rsa.getPrivate());
+        rsaSig.update((jwtHeader + "." + jwtPayload).getBytes(StandardCharsets.US_ASCII));
+        String jwt = jwtHeader + "." + jwtPayload + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(rsaSig.sign());
+
+        String dpopHeader = Base64.getUrlEncoder().withoutPadding().encodeToString(mapper.writeValueAsBytes(Map.of("alg", "ES256", "typ", "dpop+jwt", "jwk", jwk)));
+        byte[] ath = MessageDigest.getInstance("SHA-256").digest(jwt.getBytes(StandardCharsets.US_ASCII));
+        String dpopPayload = Base64.getUrlEncoder().withoutPadding().encodeToString(mapper.writeValueAsBytes(Map.of(
+                "jti", UUID.randomUUID().toString(),
+                "htm", "GET",
+                "htu", "http://localhost/api/v1/cbdc/journeys/audit",
+                "iat", NOW.getEpochSecond(),
+                "ath", Base64.getUrlEncoder().withoutPadding().encodeToString(ath))));
+        Signature ecSig = Signature.getInstance("SHA256withECDSA");
+        ecSig.initSign(ec.getPrivate());
+        ecSig.update((dpopHeader + "." + dpopPayload).getBytes(StandardCharsets.US_ASCII));
+        String dpop = dpopHeader + "." + dpopPayload + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(ecSig.sign());
+
+        CbdcFapi2SecurityProperties fullProps = new CbdcFapi2SecurityProperties();
+        fullProps.setTrustedPublicKeysSpki(noIssProps.getTrustedPublicKeysSpki());
+        fullProps.setExpectedIssuer("https://auth.example");
+        fullProps.setExpectedAudience("cbdc");
+        CbdcFapi2JwtDpopVerifier fullVerifier = new CbdcFapi2JwtDpopVerifier(fullProps, mapper, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        MockHttpServletRequest missingSubReq = new MockHttpServletRequest("GET", "/api/v1/cbdc/journeys/audit");
+        missingSubReq.setServerName("localhost");
+        missingSubReq.setServerPort(80);
+        missingSubReq.addHeader("X-FAPI-Interaction-ID", UUID.randomUUID().toString());
+        missingSubReq.addHeader("Authorization", "DPoP " + jwt);
+        missingSubReq.addHeader("DPoP", dpop);
+        assertThatThrownBy(() -> fullVerifier.verify(missingSubReq))
+                .isInstanceOf(BadCredentialsException.class)
+                .hasMessageContaining("missing sub");
     }
 }

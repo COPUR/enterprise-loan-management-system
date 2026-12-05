@@ -110,7 +110,15 @@ public class CbdcLedgerWallet {
         this.balanceMinor = this.balanceMinor.subtract(amountMinor);
     }
 
+    public void assertCurrency(String requestCurrency) {
+        if (requestCurrency == null || !this.currency.equalsIgnoreCase(requestCurrency)) {
+            throw new CbdcJourneyDeniedException(422, "currency_mismatch",
+                    "Request currency " + requestCurrency + " does not match wallet currency " + this.currency);
+        }
+    }
+
     public void freeze(String reason) {
+        assertActive();
         this.frozen = true;
         this.freezeReason = reason;
     }

@@ -193,6 +193,8 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
         '409':
           $ref: '#/components/responses/ProblemConflict'
         '422':
@@ -229,6 +231,8 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
         '409':
           $ref: '#/components/responses/ProblemConflict'
         '422':
@@ -265,6 +269,8 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
         '409':
           $ref: '#/components/responses/ProblemConflict'
         '422':
@@ -301,6 +307,8 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
         '409':
           $ref: '#/components/responses/ProblemConflict'
         '422':
@@ -454,6 +462,7 @@ components:
           minLength: 3
         currency:
           type: string
+          pattern: '^[A-Z]{3}$'
           minLength: 3
           maxLength: 3
         perTxCapMinor:
@@ -537,11 +546,8 @@ components:
     ResolveHitlRequest:
       type: object
       additionalProperties: false
-      required: [approverId, approve]
+      required: [approve]
       properties:
-        approverId:
-          type: string
-          minLength: 3
         approve:
           type: boolean
         note:
@@ -589,6 +595,7 @@ components:
           enum: [TIER_1, TIER_2, TIER_3, TIER_4]
         currency:
           type: string
+          pattern: '^[A-Z]{3}$'
           minLength: 3
           maxLength: 3
         initialFundMinor:
@@ -613,6 +620,7 @@ components:
           minimum: 1
         currency:
           type: string
+          pattern: '^[A-Z]{3}$'
           minLength: 3
           maxLength: 3
         hitlChallengeId:
@@ -639,6 +647,7 @@ components:
           minimum: 1
         currency:
           type: string
+          pattern: '^[A-Z]{3}$'
           minLength: 3
           maxLength: 3
         conditionMet:
@@ -658,10 +667,12 @@ components:
           type: string
         sourceCurrency:
           type: string
+          pattern: '^[A-Z]{3}$'
           minLength: 3
           maxLength: 3
         targetCurrency:
           type: string
+          pattern: '^[A-Z]{3}$'
           minLength: 3
           maxLength: 3
         sourceAmountMinor:

@@ -2,6 +2,7 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.AuditDecisionResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ1OnboardingFundingRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ2PayRequest;
@@ -16,10 +17,12 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ResolveHitlRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.RevokeJourneyMandateRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.messaging.KafkaCbdcJourneyOutboxRelay;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -55,15 +58,18 @@ public class CbdcJourneysController {
     @PostMapping("/mandates")
     @PreAuthorize("hasAuthority('SCOPE_cbdc:mandate.write')")
     public ResponseEntity<JourneyMandateResponse> createMandate(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody CreateJourneyMandateRequest req
     ) {
+        String callerSubject = requireSubject(principal);
         Set<CbdcJourneyCode> journeys = req.allowedJourneys().stream()
                 .map(CbdcJourneyCode::fromWireCode)
                 .collect(Collectors.toSet());
         var mandate = journeyService.createMandate(
+                callerSubject,
                 req.agentId(),
                 req.holderWalletId(),
                 req.currency(),
@@ -85,10 +91,11 @@ public class CbdcJourneysController {
     @GetMapping("/mandates/{mandateId}")
     @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:mandate.read', 'SCOPE_cbdc:mandate.write')")
     public ResponseEntity<JourneyMandateResponse> getMandate(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @PathVariable String mandateId,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId
     ) {
-        var mandate = journeyService.getMandate(mandateId);
+        var mandate = journeyService.getMandate(mandateId, requireSubject(principal));
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(JourneyMandateResponse.from(mandate, Instant.now(clock)));
@@ -97,13 +104,14 @@ public class CbdcJourneysController {
     @PostMapping("/mandates/{mandateId}/revoke")
     @PreAuthorize("hasAuthority('SCOPE_cbdc:mandate.write')")
     public ResponseEntity<JourneyMandateResponse> revokeMandate(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @PathVariable String mandateId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody RevokeJourneyMandateRequest req
     ) {
-        var mandate = journeyService.revokeMandate(mandateId, req.reason(), idempotencyKey, traceparent);
+        var mandate = journeyService.revokeMandate(mandateId, requireSubject(principal), req.reason(), idempotencyKey, traceparent);
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(JourneyMandateResponse.from(mandate, Instant.now(clock)));
@@ -112,6 +120,7 @@ public class CbdcJourneysController {
     @PostMapping("/hitl/{challengeId}/resolve")
     @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.hitl')")
     public ResponseEntity<HitlChallengeResponse> resolveHitl(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @PathVariable String challengeId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
@@ -119,7 +128,7 @@ public class CbdcJourneysController {
             @Valid @RequestBody ResolveHitlRequest req
     ) {
         var resolved = journeyService.resolveHitl(
-                challengeId, req.approverId(), Boolean.TRUE.equals(req.approve()), req.note(), idempotencyKey, traceparent
+                challengeId, requireSubject(principal), Boolean.TRUE.equals(req.approve()), req.note(), idempotencyKey, traceparent
         );
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
@@ -129,12 +138,14 @@ public class CbdcJourneysController {
     @PostMapping("/cb-j1/onboarding-funding")
     @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
     public ResponseEntity<JourneyExecutionResponse> executeCbJ1(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody CbJ1OnboardingFundingRequest req
     ) {
         var result = journeyService.executeCbJ1OnboardingFunding(
+                requireSubject(principal),
                 req.mandateId(),
                 req.walletId(),
                 req.lfiCode(),
@@ -153,12 +164,14 @@ public class CbdcJourneysController {
     @PostMapping("/cb-j2/pay")
     @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
     public ResponseEntity<JourneyExecutionResponse> executeCbJ2(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody CbJ2PayRequest req
     ) {
         var result = journeyService.executeCbJ2Pay(
+                requireSubject(principal),
                 req.mandateId(),
                 req.sourceWalletId(),
                 req.targetId(),
@@ -177,12 +190,14 @@ public class CbdcJourneysController {
     @PostMapping("/cb-j3/disbursements")
     @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
     public ResponseEntity<JourneyExecutionResponse> executeCbJ3(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody CbJ3DisbursementRequest req
     ) {
         var result = journeyService.executeCbJ3Disbursement(
+                requireSubject(principal),
                 req.mandateId(),
                 req.sourceWalletId(),
                 req.mode(),
@@ -202,12 +217,14 @@ public class CbdcJourneysController {
     @PostMapping("/cb-j4/cross-border-pvp")
     @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
     public ResponseEntity<JourneyExecutionResponse> executeCbJ4(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody CbJ4CrossBorderPvpRequest req
     ) {
         var result = journeyService.executeCbJ4CrossBorderPvp(
+                requireSubject(principal),
                 req.mandateId(),
                 req.sourceWalletId(),
                 req.counterpartyId(),
@@ -223,6 +240,13 @@ public class CbdcJourneysController {
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(JourneyExecutionResponse.from(result));
+    }
+
+    private static String requireSubject(VerifiedPrincipal principal) {
+        if (principal == null || principal.subject() == null || principal.subject().isBlank()) {
+            throw new CbdcJourneyException(401, "unauthenticated", "Authenticated principal subject is required");
+        }
+        return principal.subject().trim();
     }
 
     @GetMapping("/wallets/{walletId}")

@@ -80,13 +80,28 @@ public class CbdcJourneyMandate {
         return status;
     }
 
-    public void assertUsable(
-            CbdcJourneyCode journeyCode,
-            String targetCounterparty,
-            String corridor,
-            BigInteger amountMinor,
-            Instant now
-    ) {
+    public void assertOwnedBy(String callerSubject) {
+        if (callerSubject == null || !callerSubject.equals(this.agentId)) {
+            throw new CbdcJourneyDeniedException(403, "mandate_ownership_violation",
+                    "Authenticated caller does not own CBDC mandate");
+        }
+    }
+
+    public void assertWalletMatches(String walletId) {
+        if (walletId == null || !this.holderWalletId.equals(walletId)) {
+            throw new CbdcJourneyDeniedException(422, "wallet_not_bound_to_mandate",
+                    "Wallet does not match mandate holderWalletId: " + walletId);
+        }
+    }
+
+    public void assertCurrencyMatches(String requestCurrency) {
+        if (requestCurrency == null || !this.currency.equalsIgnoreCase(requestCurrency)) {
+            throw new CbdcJourneyDeniedException(422, "currency_mismatch",
+                    "Request currency " + requestCurrency + " does not match mandate currency " + this.currency);
+        }
+    }
+
+    public void assertActiveStatus(Instant now) {
         Status eff = effectiveStatus(now);
         if (eff == Status.REVOKED) {
             throw new CbdcJourneyDeniedException(422, "mandate_revoked", "CBDC agent mandate is revoked");
@@ -94,15 +109,29 @@ public class CbdcJourneyMandate {
         if (eff == Status.EXPIRED) {
             throw new CbdcJourneyDeniedException(422, "mandate_expired", "CBDC agent mandate is expired");
         }
-        if (!allowedJourneys.contains(journeyCode)) {
-            throw new CbdcJourneyDeniedException(422, "journey_not_in_mandate_scope",
-                    "Mandate does not permit journey " + journeyCode.wireCode());
-        }
+    }
+
+    public void assertCounterpartyAllowed(String targetCounterparty) {
         if (targetCounterparty != null && !allowedCounterparties.contains("*")
                 && !allowedCounterparties.contains(targetCounterparty)) {
             throw new CbdcJourneyDeniedException(422, "counterparty_not_allowed",
                     "Counterparty not on mandate allow-list: " + targetCounterparty);
         }
+    }
+
+    public void assertUsable(
+            CbdcJourneyCode journeyCode,
+            String targetCounterparty,
+            String corridor,
+            BigInteger amountMinor,
+            Instant now
+    ) {
+        assertActiveStatus(now);
+        if (!allowedJourneys.contains(journeyCode)) {
+            throw new CbdcJourneyDeniedException(422, "journey_not_in_mandate_scope",
+                    "Mandate does not permit journey " + journeyCode.wireCode());
+        }
+        assertCounterpartyAllowed(targetCounterparty);
         if (corridor != null && !allowedCorridors.contains("*")
                 && !allowedCorridors.contains(corridor)) {
             throw new CbdcJourneyDeniedException(422, "corridor_not_allowed",
@@ -131,6 +160,10 @@ public class CbdcJourneyMandate {
     }
 
     public void revoke(String reason, Instant now) {
+        if (this.status == Status.REVOKED) {
+            throw new CbdcJourneyDeniedException(409, "mandate_already_revoked",
+                    "CBDC agent mandate is already revoked");
+        }
         this.status = Status.REVOKED;
         this.revokedAt = now;
         this.revocationReason = reason;

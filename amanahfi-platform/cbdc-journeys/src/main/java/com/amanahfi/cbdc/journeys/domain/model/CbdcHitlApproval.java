@@ -59,8 +59,21 @@ public class CbdcHitlApproval {
             String amountMinor,
             String currency
     ) {
+        return fingerprint(journeyCode, mandateId, walletId, targetId, amountMinor, currency, "");
+    }
+
+    public static String fingerprint(
+            CbdcJourneyCode journeyCode,
+            String mandateId,
+            String walletId,
+            String targetId,
+            String amountMinor,
+            String currency,
+            String bindingQualifier
+    ) {
         return CbdcTraceparentSupport.sha256Hex(
-                journeyCode.wireCode() + "|" + mandateId + "|" + walletId + "|" + targetId + "|" + amountMinor + "|" + currency
+                journeyCode.wireCode() + "|" + mandateId + "|" + walletId + "|" + targetId + "|"
+                        + amountMinor + "|" + currency + "|" + (bindingQualifier == null ? "" : bindingQualifier)
         );
     }
 

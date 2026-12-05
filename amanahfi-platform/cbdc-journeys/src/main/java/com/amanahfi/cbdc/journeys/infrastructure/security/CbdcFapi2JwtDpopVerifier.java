@@ -65,6 +65,10 @@ public class CbdcFapi2JwtDpopVerifier {
         if (properties.getTrustedPublicKeysSpki().isEmpty()) {
             throw new BadCredentialsException("CBDC journeys trusted JWKS keys are not configured (fail-closed)");
         }
+        if (properties.getExpectedIssuer() == null || properties.getExpectedIssuer().isBlank()
+                || properties.getExpectedAudience() == null || properties.getExpectedAudience().isBlank()) {
+            throw new BadCredentialsException("CBDC journeys JWT expectedIssuer/expectedAudience are not configured (fail-closed)");
+        }
         String interactionId = request.getHeader("X-FAPI-Interaction-ID");
         if (interactionId == null || interactionId.isBlank()) {
             throw new BadCredentialsException("X-FAPI-Interaction-ID header is required");
@@ -121,7 +125,11 @@ public class CbdcFapi2JwtDpopVerifier {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
         }
 
-        String subject = accessClaims.path("sub").asText("cbdc-agent");
+        JsonNode subNode = accessClaims.get("sub");
+        if (subNode == null || !subNode.isTextual() || subNode.asText().trim().isEmpty()) {
+            throw new BadCredentialsException("Access token missing sub claim");
+        }
+        String subject = subNode.asText().trim();
         return new VerifiedPrincipal(subject, verifiedThumbprint, Set.copyOf(scopes), List.copyOf(authorities));
     }
 
@@ -152,17 +160,14 @@ public class CbdcFapi2JwtDpopVerifier {
                 throw new BadCredentialsException("Access token not yet valid");
             }
         }
-        if (!properties.getExpectedIssuer().isBlank()
-                && !properties.getExpectedIssuer().equals(claims.path("iss").asText(""))) {
+        if (!properties.getExpectedIssuer().equals(claims.path("iss").asText(""))) {
             throw new BadCredentialsException("Access token issuer mismatch");
         }
-        if (!properties.getExpectedAudience().isBlank()) {
-            JsonNode aud = claims.get("aud");
-            boolean matched = aud != null && ((aud.isTextual() && properties.getExpectedAudience().equals(aud.asText()))
-                    || (aud.isArray() && containsText(aud, properties.getExpectedAudience())));
-            if (!matched) {
-                throw new BadCredentialsException("Access token audience mismatch");
-            }
+        JsonNode aud = claims.get("aud");
+        boolean matched = aud != null && ((aud.isTextual() && properties.getExpectedAudience().equals(aud.asText()))
+                || (aud.isArray() && containsText(aud, properties.getExpectedAudience())));
+        if (!matched) {
+            throw new BadCredentialsException("Access token audience mismatch");
         }
         return claims;
     }
