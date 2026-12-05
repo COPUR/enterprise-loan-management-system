@@ -33,6 +33,14 @@ public class ApiGatewayApplication {
 
     @Bean
     public RouteLocator customRouteLocator(RouteLocatorBuilder builder, GatewayRouteProperties routes) {
+        String onboardingUri = requireRouteUri("onboarding", routes.getOnboardingUri());
+        String accountsUri = requireRouteUri("accounts", routes.getAccountsUri());
+        String paymentsUri = requireRouteUri("payments", routes.getPaymentsUri());
+        String murabahaUri = requireRouteUri("murabaha", routes.getMurabahaUri());
+        String complianceUri = requireRouteUri("compliance", routes.getComplianceUri());
+        String oauthUri = requireRouteUri("oauth", routes.getOauthUri());
+        String adminUri = requireRouteUri("admin", routes.getAdminUri());
+
         return builder.routes()
                 .route("onboarding-service", r -> r
                         .path("/api/v1/customers/**")
@@ -47,7 +55,7 @@ public class ApiGatewayApplication {
                                 .addRequestHeader("X-Gateway", "AmanahFi-Gateway")
                                 .addRequestHeader("X-Islamic-Banking", "true")
                                 .removeRequestHeader("X-Internal-Secret"))
-                        .uri(requireRouteUri("onboarding", routes.getOnboardingUri())))
+                        .uri(onboardingUri))
                 .route("accounts-service", r -> r
                         .path("/api/v1/accounts/**")
                         .filters(f -> f
@@ -60,7 +68,7 @@ public class ApiGatewayApplication {
                                 .addRequestHeader("X-Gateway", "AmanahFi-Gateway")
                                 .addRequestHeader("X-Multi-Currency", "true")
                                 .addRequestHeader("X-CBDC-Enabled", "true"))
-                        .uri(requireRouteUri("accounts", routes.getAccountsUri())))
+                        .uri(accountsUri))
                 .route("payments-service", r -> r
                         .path("/api/v1/payments/**")
                         .filters(f -> f
@@ -73,7 +81,7 @@ public class ApiGatewayApplication {
                                 .addRequestHeader("X-Gateway", "AmanahFi-Gateway")
                                 .addRequestHeader("X-CBDC-Settlement", "true")
                                 .addRequestHeader("X-Islamic-Payment", "true"))
-                        .uri(requireRouteUri("payments", routes.getPaymentsUri())))
+                        .uri(paymentsUri))
                 .route("murabaha-service", r -> r
                         .path("/api/v1/murabaha/**")
                         .filters(f -> f
@@ -86,7 +94,7 @@ public class ApiGatewayApplication {
                                 .addRequestHeader("X-Gateway", "AmanahFi-Gateway")
                                 .addRequestHeader("X-Islamic-Finance", "true")
                                 .addRequestHeader("X-Sharia-Compliant", "true"))
-                        .uri(requireRouteUri("murabaha", routes.getMurabahaUri())))
+                        .uri(murabahaUri))
                 .route("compliance-service", r -> r
                         .path("/api/v1/compliance/**")
                         .filters(f -> f
@@ -99,13 +107,13 @@ public class ApiGatewayApplication {
                                 .addRequestHeader("X-Gateway", "AmanahFi-Gateway")
                                 .addRequestHeader("X-AML-Enabled", "true")
                                 .addRequestHeader("X-Regulatory-Compliance", "CBUAE,VARA"))
-                        .uri(requireRouteUri("compliance", routes.getComplianceUri())))
+                        .uri(complianceUri))
                 .route("oauth-server", r -> r
                         .path("/oauth2/**", "/.well-known/**")
                         .filters(f -> f
                                 .addRequestHeader("X-Gateway", "AmanahFi-Gateway")
                                 .addRequestHeader("X-FAPI-Compliant", "true"))
-                        .uri(requireRouteUri("oauth", routes.getOauthUri())))
+                        .uri(oauthUri))
                 .route("admin-service", r -> r
                         .path("/api/v1/admin/**")
                         .filters(f -> f
@@ -115,7 +123,7 @@ public class ApiGatewayApplication {
                                 .addRequestHeader("X-Gateway", "AmanahFi-Gateway")
                                 .addRequestHeader("X-Admin-Access", "true")
                                 .addRequestHeader("X-Enhanced-Security", "required"))
-                        .uri(requireRouteUri("admin", routes.getAdminUri())))
+                        .uri(adminUri))
                 .route("high-value-payments", r -> r
                         .path("/api/v1/payments/high-value/**")
                         .filters(f -> f
@@ -126,13 +134,14 @@ public class ApiGatewayApplication {
                                 .addRequestHeader("X-High-Value", "true")
                                 .addRequestHeader("X-Enhanced-Monitoring", "true")
                                 .addRequestHeader("X-Signature-Required", "true"))
-                        .uri(requireRouteUri("payments", routes.getPaymentsUri())))
+                        .uri(paymentsUri))
                 .build();
     }
 
     private static String requireRouteUri(String routeName, String uri) {
         if (uri == null || uri.isBlank()) {
-            return "no://op-" + routeName;
+            throw new IllegalStateException(
+                    "Required gateway route URI is not configured for route: " + routeName);
         }
         return uri.trim();
     }

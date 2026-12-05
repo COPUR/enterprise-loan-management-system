@@ -18,6 +18,11 @@ public class DPoPProperties {
     private boolean requireNonce = false;
     private boolean requireCnfJkt = true;
     private String publicBaseUrl = "";
+    private boolean trustForwardedHeaders = false;
+    private List<String> trustedProxies = List.of();
+    private String nonceSecret = "";
+    private Duration nonceTtl = Duration.ofSeconds(300);
+    private int maxReplayCacheSize = 10_000;
     private List<String> protectedPathPrefixes = List.of("/api/v1/");
     private List<String> excludedPathPrefixes = List.of(
             "/actuator/",
@@ -79,6 +84,46 @@ public class DPoPProperties {
 
     public void setPublicBaseUrl(String publicBaseUrl) {
         this.publicBaseUrl = publicBaseUrl;
+    }
+
+    public boolean isTrustForwardedHeaders() {
+        return trustForwardedHeaders;
+    }
+
+    public void setTrustForwardedHeaders(boolean trustForwardedHeaders) {
+        this.trustForwardedHeaders = trustForwardedHeaders;
+    }
+
+    public List<String> getTrustedProxies() {
+        return trustedProxies;
+    }
+
+    public void setTrustedProxies(List<String> trustedProxies) {
+        this.trustedProxies = trustedProxies != null ? trustedProxies : List.of();
+    }
+
+    public String getNonceSecret() {
+        return nonceSecret;
+    }
+
+    public void setNonceSecret(String nonceSecret) {
+        this.nonceSecret = nonceSecret != null ? nonceSecret : "";
+    }
+
+    public Duration getNonceTtl() {
+        return nonceTtl;
+    }
+
+    public void setNonceTtl(Duration nonceTtl) {
+        this.nonceTtl = nonceTtl;
+    }
+
+    public int getMaxReplayCacheSize() {
+        return maxReplayCacheSize;
+    }
+
+    public void setMaxReplayCacheSize(int maxReplayCacheSize) {
+        this.maxReplayCacheSize = maxReplayCacheSize;
     }
 
     public List<String> getProtectedPathPrefixes() {

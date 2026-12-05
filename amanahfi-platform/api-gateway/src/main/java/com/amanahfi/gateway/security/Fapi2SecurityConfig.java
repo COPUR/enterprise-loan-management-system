@@ -1,8 +1,12 @@
 package com.amanahfi.gateway.security;
 
 import com.amanahfi.gateway.GatewayRouteProperties;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -37,6 +41,7 @@ import reactor.core.publisher.Mono;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -68,11 +73,21 @@ public class Fapi2SecurityConfig {
             DPoPTokenValidator dPoPTokenValidator,
             DPoPProperties dPoPProperties,
             ReactiveJwtDecoder jwtDecoder,
-            Environment environment) {
+            Environment environment,
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<MeterRegistry> meterRegistryProvider) {
+
+        if (dPoPProperties.isRequireNonce()
+                && !environment.acceptsProfiles(Profiles.of("test", "local"))
+                && (dPoPProperties.getNonceSecret() == null || dPoPProperties.getNonceSecret().isBlank())) {
+            throw new IllegalStateException("gateway.dpop.nonce-secret (DPOP_NONCE_SECRET) must be configured when DPOP_REQUIRE_NONCE=true");
+        }
 
         RateLimitingFilter rateLimitingFilter = new RateLimitingFilter();
         IslamicBankingSecurityFilter islamicBankingFilter = new IslamicBankingSecurityFilter();
-        DPoPValidationFilter dPoPValidationFilter = new DPoPValidationFilter(dPoPTokenValidator, dPoPProperties);
+        MeterRegistry meterRegistry = meterRegistryProvider.getIfAvailable(SimpleMeterRegistry::new);
+        DPoPValidationFilter dPoPValidationFilter = new DPoPValidationFilter(
+                dPoPTokenValidator, dPoPProperties, Clock.systemUTC(), eventPublisher, meterRegistry);
         PkceValidationFilter pkceValidationFilter = new PkceValidationFilter();
 
         ServerHttpSecurity httpBuilder = http
@@ -120,11 +135,11 @@ public class Fapi2SecurityConfig {
                         .pathMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .pathMatchers("/api/v1/murabaha/**").authenticated()
                         .pathMatchers("/api/v1/accounts/**").authenticated()
+                        .pathMatchers("/api/v1/payments/high-value/**").hasAuthority("SCOPE_high-value")
                         .pathMatchers("/api/v1/payments/**").authenticated()
                         .pathMatchers("/api/v1/customers/**").authenticated()
                         .pathMatchers("/api/v1/compliance/**").authenticated()
                         .pathMatchers("/api/v1/admin/**").hasAuthority("SCOPE_admin")
-                        .pathMatchers("/api/v1/payments/high-value/**").hasAuthority("SCOPE_high-value")
                         .anyExchange().authenticated()
                 )
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))

@@ -21,13 +21,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -433,6 +439,115 @@ class DPoPTokenValidatorTest {
 
         assertThat(validator.validateDPoPToken(proofA, "DPoP " + tokenA, exchange).block().isValid()).isTrue();
         assertThat(validator.validateDPoPToken(proofB, "DPoP " + tokenB, exchange).block().isValid()).isTrue();
+    }
+
+    @Test
+    void trustsForwardedHeadersOnlyWhenExplicitlyEnabledAndProxyMatchesCidr() throws Exception {
+        String jkt = ecKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = signAccessToken(jkt);
+        String ath = sha256Base64Url(accessToken);
+
+        String proof = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://api.example.test/api/v1/accounts",
+                Instant.now(), ath, UUID.randomUUID().toString());
+
+        DPoPProperties trustedProps = new DPoPProperties();
+        trustedProps.setTrustForwardedHeaders(true);
+        trustedProps.setTrustedProxies(List.of("10.0.0.0/8"));
+        DPoPTokenValidator trustedValidator = new DPoPTokenValidator(trustedProps);
+
+        MockServerWebExchange trustedExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("http://internal-gw:8080/api/v1/accounts")
+                        .remoteAddress(new InetSocketAddress("10.20.30.40", 54321))
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "api.example.test")
+                        .build());
+        assertThat(trustedValidator.validateDPoPToken(proof, "DPoP " + accessToken, trustedExchange)
+                .block().isValid()).isTrue();
+
+        String untrustedProof = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://api.example.test/api/v1/accounts",
+                Instant.now(), ath, UUID.randomUUID().toString());
+        MockServerWebExchange untrustedExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("http://internal-gw:8080/api/v1/accounts")
+                        .remoteAddress(new InetSocketAddress("203.0.113.5", 54321))
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "api.example.test")
+                        .build());
+        assertThat(trustedValidator.validateDPoPToken(untrustedProof, "DPoP " + accessToken, untrustedExchange)
+                .block().isValid()).isFalse();
+    }
+
+    @Test
+    void enforcesHmacNonceExpiryAndBoundedReplayCacheTtl() throws Exception {
+        AtomicReference<Instant> currentInstant = new AtomicReference<>(Instant.parse("2026-12-05T12:00:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return currentInstant.get();
+            }
+        };
+
+        DPoPProperties props = new DPoPProperties();
+        props.setRequireNonce(true);
+        props.setNonceSecret("shared-cluster-nonce-secret");
+        props.setNonceTtl(Duration.ofSeconds(120));
+        props.setMaxProofAge(Duration.ofSeconds(60));
+        props.setClockSkew(Duration.ofSeconds(60));
+        props.setMaxReplayCacheSize(2);
+
+        InMemoryDPoPReplayCache cache = new InMemoryDPoPReplayCache(props);
+        DPoPTokenValidator timedValidator = new DPoPTokenValidator(props, mutableClock, cache);
+
+        String jkt = ecKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = signAccessToken(jkt);
+        String ath = sha256Base64Url(accessToken);
+
+        String issuedNonce = timedValidator.generateDPoPNonce();
+        String jti = UUID.randomUUID().toString();
+        SignedJWT validProof = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.ES256).type(new JOSEObjectType("dpop+jwt")).jwk(ecKey.toPublicJWK()).build(),
+                new JWTClaimsSet.Builder()
+                        .jwtID(jti)
+                        .claim("htm", "GET")
+                        .claim("htu", "https://gateway.example.test/api/v1/payments")
+                        .issueTime(Date.from(currentInstant.get()))
+                        .claim("ath", ath)
+                        .claim("nonce", issuedNonce)
+                        .build());
+        validProof.sign(new ECDSASigner(ecKey));
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments").build());
+
+        assertThat(timedValidator.validateDPoPToken(validProof.serialize(), "DPoP " + accessToken, exchange)
+                .block().isValid()).isTrue();
+
+        // Advance 90s (< maxProofAge 60s + clockSkew 60s = 120s): replay cache still blocks
+        currentInstant.set(Instant.parse("2026-12-05T12:01:30Z"));
+        assertThat(cache.markIfUnused(jkt, jti, Duration.ofSeconds(120), currentInstant.get())).isFalse();
+
+        // Advance past 120s TTL: replay cache entry expires and bounded capacity evicts cleanly
+        currentInstant.set(Instant.parse("2026-12-05T12:02:01Z"));
+        assertThat(cache.markIfUnused(jkt, jti, Duration.ofSeconds(120), currentInstant.get())).isTrue();
+        assertThat(cache.markIfUnused(jkt, "jti-2", Duration.ofSeconds(120), currentInstant.get())).isTrue();
+        assertThat(cache.markIfUnused(jkt, "jti-3", Duration.ofSeconds(120), currentInstant.get())).isTrue();
+        assertThat(cache.size()).isLessThanOrEqualTo(2);
+
+        // Nonce issued at 12:00:00 is expired at 12:02:01 (> 120s nonceTtl)
+        assertThat(timedValidator.verifyDPoPNonce(issuedNonce)).isFalse();
     }
 
     @Test

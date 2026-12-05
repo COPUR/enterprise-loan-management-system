@@ -16,14 +16,21 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.text.ParseException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -35,7 +42,8 @@ import java.util.UUID;
  * Verifies:
  * - JWS header: typ=dpop+jwt, allowlisted asymmetric alg, embedded public-only JWK
  * - Cryptographic JWS signature over the proof using the embedded JWK
- * - Claims: jti, htm, normalized htu (honoring PUBLIC_BASE_URL or X-Forwarded-*), iat window, optional nonce
+ * - Claims: jti (with bounded TTL (jkt, jti) replay cache), htm, normalized htu (gated forwarded headers),
+ *   iat window, server-issued HMAC-signed timestamped nonce
  * - Access token binding: SHA-256 ath claim (DPoP or Bearer scheme) and JWT cnf.jkt RFC 7638 thumbprint match
  */
 @Component
@@ -44,23 +52,37 @@ public class DPoPTokenValidator {
     private static final String DPOP_TYP = "dpop+jwt";
     private static final String DPOP_SCHEME_PREFIX = "DPoP ";
     private static final String BEARER_SCHEME_PREFIX = "Bearer ";
+    private static final String HMAC_ALGORITHM = "HmacSHA256";
     private static final Set<String> PRIVATE_JWK_FIELDS = Set.of("d", "p", "q", "dp", "dq", "qi", "oth", "k");
 
     private final DPoPProperties properties;
     private final Clock clock;
+    private final DPoPReplayCache replayCache;
+    private final SecretKeySpec nonceHmacKey;
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public DPoPTokenValidator() {
         this(new DPoPProperties(), Clock.systemUTC());
     }
 
-    @Autowired
     public DPoPTokenValidator(DPoPProperties properties) {
         this(properties, Clock.systemUTC());
     }
 
+    @Autowired
+    public DPoPTokenValidator(DPoPProperties properties, DPoPReplayCache replayCache) {
+        this(properties, Clock.systemUTC(), replayCache);
+    }
+
     public DPoPTokenValidator(DPoPProperties properties, Clock clock) {
+        this(properties, clock, new InMemoryDPoPReplayCache(properties.getMaxReplayCacheSize()));
+    }
+
+    public DPoPTokenValidator(DPoPProperties properties, Clock clock, DPoPReplayCache replayCache) {
         this.properties = properties;
         this.clock = clock;
+        this.replayCache = replayCache;
+        this.nonceHmacKey = deriveNonceKey(properties.getNonceSecret(), this.secureRandom);
     }
 
     public Mono<DPoPValidationResult> validateDPoPToken(
@@ -105,6 +127,12 @@ public class DPoPTokenValidator {
                 }
             }
 
+            Instant now = Instant.now(clock);
+            Duration replayTtl = properties.getMaxProofAge().plus(properties.getClockSkew());
+            if (!replayCache.markIfUnused(jktThumbprint, claims.getJWTID(), replayTtl, now)) {
+                return Mono.just(invalid("DPoP proof replay detected (jti already used)"));
+            }
+
             return Mono.just(DPoPValidationResult.valid(jktThumbprint, claims.getJWTID()));
         } catch (ParseException e) {
             return Mono.just(invalid("Invalid DPoP proof format"));
@@ -114,7 +142,41 @@ public class DPoPTokenValidator {
     }
 
     public String generateDPoPNonce() {
-        return UUID.randomUUID().toString();
+        long issuedEpochSeconds = Instant.now(clock).getEpochSecond();
+        byte[] randomBytes = new byte[16];
+        secureRandom.nextBytes(randomBytes);
+        String nonceToken = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
+        String payload = issuedEpochSeconds + "." + nonceToken;
+        return payload + "." + signHmacSha256(payload);
+    }
+
+    public boolean verifyDPoPNonce(String nonce) {
+        if (nonce == null || nonce.isBlank()) {
+            return false;
+        }
+        String[] parts = nonce.split("\\.");
+        if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank() || parts[2].isBlank()) {
+            return false;
+        }
+
+        long issuedEpochSeconds;
+        try {
+            issuedEpochSeconds = Long.parseLong(parts[0]);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+
+        String expectedSignature = signHmacSha256(parts[0] + "." + parts[1]);
+        if (!constantTimeEquals(expectedSignature, parts[2])) {
+            return false;
+        }
+
+        Instant issuedAt = Instant.ofEpochSecond(issuedEpochSeconds);
+        Instant now = Instant.now(clock);
+        if (issuedAt.isAfter(now.plus(properties.getClockSkew()))) {
+            return false;
+        }
+        return !issuedAt.isBefore(now.minus(properties.getNonceTtl()));
     }
 
     private DPoPValidationResult validateHeader(JWSHeader header) {
@@ -208,6 +270,9 @@ public class DPoPTokenValidator {
             if (nonce == null || nonce.isBlank()) {
                 return invalid("Missing required DPoP nonce claim");
             }
+            if (!verifyDPoPNonce(nonce)) {
+                return invalid("Invalid or expired DPoP nonce");
+            }
         }
 
         return DPoPValidationResult.valid();
@@ -292,16 +357,107 @@ public class DPoPTokenValidator {
             return formatNormalizedUri(base.getScheme(), base.getHost(), base.getPort(), combinedPath);
         }
 
-        HttpHeaders headers = exchange.getRequest().getHeaders();
-        String forwardedProto = headers.getFirst("X-Forwarded-Proto");
-        String forwardedHost = headers.getFirst("X-Forwarded-Host");
-        if (forwardedProto != null && !forwardedProto.isBlank()
-                && forwardedHost != null && !forwardedHost.isBlank()) {
-            URI forwarded = URI.create(forwardedProto.trim() + "://" + forwardedHost.trim() + path);
-            return formatNormalizedUri(forwarded.getScheme(), forwarded.getHost(), forwarded.getPort(), forwarded.getRawPath());
+        if (shouldTrustForwardedHeaders(exchange)) {
+            HttpHeaders headers = exchange.getRequest().getHeaders();
+            String forwardedProto = firstHeaderToken(headers.getFirst("X-Forwarded-Proto"));
+            String forwardedHost = firstHeaderToken(headers.getFirst("X-Forwarded-Host"));
+            if (forwardedProto != null && forwardedHost != null) {
+                URI forwarded = URI.create(forwardedProto + "://" + forwardedHost + path);
+                return formatNormalizedUri(forwarded.getScheme(), forwarded.getHost(), forwarded.getPort(), forwarded.getRawPath());
+            }
         }
 
         return formatNormalizedUri(requestUri.getScheme(), requestUri.getHost(), requestUri.getPort(), path);
+    }
+
+    private boolean shouldTrustForwardedHeaders(ServerWebExchange exchange) {
+        if (!properties.isTrustForwardedHeaders()) {
+            return false;
+        }
+        List<String> trustedProxies = properties.getTrustedProxies();
+        if (trustedProxies == null || trustedProxies.isEmpty()) {
+            return true;
+        }
+        InetSocketAddress remoteAddress = exchange.getRequest().getRemoteAddress();
+        if (remoteAddress == null || remoteAddress.getAddress() == null) {
+            return false;
+        }
+        InetAddress clientAddr = remoteAddress.getAddress();
+        for (String entry : trustedProxies) {
+            if (entry != null && !entry.isBlank() && matchesIpOrCidr(clientAddr, entry.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesIpOrCidr(InetAddress address, String ipOrCidr) {
+        try {
+            String[] parts = ipOrCidr.split("/", 2);
+            InetAddress network = InetAddress.getByName(parts[0].trim());
+            byte[] addrBytes = address.getAddress();
+            byte[] netBytes = network.getAddress();
+            if (addrBytes.length != netBytes.length) {
+                return false;
+            }
+            if (parts.length == 1) {
+                return MessageDigest.isEqual(addrBytes, netBytes);
+            }
+            int prefixLength = Integer.parseInt(parts[1].trim());
+            int maxBits = addrBytes.length * 8;
+            if (prefixLength < 0 || prefixLength > maxBits) {
+                return false;
+            }
+            int fullBytes = prefixLength / 8;
+            for (int i = 0; i < fullBytes; i++) {
+                if (addrBytes[i] != netBytes[i]) {
+                    return false;
+                }
+            }
+            int remainingBits = prefixLength % 8;
+            if (remainingBits > 0) {
+                int mask = (0xFF << (8 - remainingBits)) & 0xFF;
+                return (addrBytes[fullBytes] & mask) == (netBytes[fullBytes] & mask);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String firstHeaderToken(String headerValue) {
+        if (headerValue == null || headerValue.isBlank()) {
+            return null;
+        }
+        String token = headerValue.split(",", 2)[0].trim();
+        return token.isEmpty() ? null : token;
+    }
+
+    private static SecretKeySpec deriveNonceKey(String configuredSecret, SecureRandom secureRandom) {
+        byte[] keyBytes;
+        try {
+            if (configuredSecret != null && !configuredSecret.isBlank()) {
+                keyBytes = MessageDigest.getInstance("SHA-256")
+                        .digest(configuredSecret.getBytes(StandardCharsets.UTF_8));
+            } else {
+                keyBytes = new byte[32];
+                secureRandom.nextBytes(keyBytes);
+            }
+            return new SecretKeySpec(keyBytes, HMAC_ALGORITHM);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to initialize DPoP nonce HMAC key", e);
+        }
+    }
+
+    private String signHmacSha256(String payload) {
+        try {
+            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            mac.init(nonceHmacKey);
+            byte[] signature = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to sign DPoP nonce", e);
+        }
     }
 
     private String normalizeUri(String rawUri) {

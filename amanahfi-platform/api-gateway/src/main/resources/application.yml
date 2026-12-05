@@ -27,6 +27,11 @@ gateway:
     require-nonce: ${DPOP_REQUIRE_NONCE:false}
     require-cnf-jkt: ${DPOP_REQUIRE_CNF_JKT:true}
     public-base-url: ${DPOP_PUBLIC_BASE_URL:}
+    trust-forwarded-headers: ${DPOP_TRUST_FORWARDED_HEADERS:false}
+    trusted-proxies: ${DPOP_TRUSTED_PROXIES:}
+    nonce-secret: ${DPOP_NONCE_SECRET:}
+    nonce-ttl: ${DPOP_NONCE_TTL:300s}
+    max-replay-cache-size: ${DPOP_MAX_REPLAY_CACHE_SIZE:10000}
   routes:
     onboarding-uri: ${ONBOARDING_SERVICE_URI:}
     accounts-uri: ${ACCOUNTS_SERVICE_URI:}

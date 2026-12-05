@@ -12,8 +12,11 @@ import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.actuate.audit.listener.AuditApplicationEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -23,9 +26,12 @@ import reactor.core.publisher.Mono;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -192,6 +198,62 @@ class DPoPValidationFilterTest {
                     .as("Expected 401 for unnormalized path %s", bypassAttempt)
                     .isEqualTo(HttpStatus.UNAUTHORIZED);
         }
+    }
+
+    @Test
+    void publishesAuditApplicationEventAndMetricAndIssuesNonceHeaderWhenRequired() throws Exception {
+        DPoPProperties props = new DPoPProperties();
+        props.setRequireNonce(true);
+        props.setNonceSecret("filter-test-secret");
+        DPoPTokenValidator nonceValidator = new DPoPTokenValidator(props);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        List<AuditApplicationEvent> publishedEvents = new ArrayList<>();
+        ApplicationEventPublisher publisher = event -> {
+            if (event instanceof AuditApplicationEvent auditAppEvent) {
+                publishedEvents.add(auditAppEvent);
+            }
+        };
+
+        DPoPValidationFilter instrumentedFilter = new DPoPValidationFilter(
+                nonceValidator, props, Clock.systemUTC(), publisher, registry);
+
+        MockServerWebExchange missingProof = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments/456").build());
+        instrumentedFilter.filter(missingProof, current -> Mono.error(new AssertionError("Should reject"))).block();
+
+        assertThat(missingProof.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(publishedEvents).hasSize(1);
+        assertThat(publishedEvents.getFirst().getAuditEvent().getType()).isEqualTo("DPOP_VALIDATION_FAILED");
+        assertThat(registry.get("gateway.dpop.validation.failures").counter().count()).isEqualTo(1.0);
+
+        String serverNonce = missingProof.getResponse().getHeaders().getFirst("DPoP-Nonce");
+        assertThat(nonceValidator.verifyDPoPNonce(serverNonce)).isTrue();
+
+        String jkt = ecKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = signAccessToken(jkt);
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(accessToken.getBytes(StandardCharsets.US_ASCII));
+        String ath = Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+        SignedJWT proofWithNonce = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.ES256).type(new JOSEObjectType("dpop+jwt")).jwk(ecKey.toPublicJWK()).build(),
+                new JWTClaimsSet.Builder()
+                        .jwtID(UUID.randomUUID().toString())
+                        .claim("htm", "GET")
+                        .claim("htu", "https://gateway.example.test/api/v1/payments/456")
+                        .issueTime(Date.from(Instant.now()))
+                        .claim("ath", ath)
+                        .claim("nonce", serverNonce)
+                        .build());
+        proofWithNonce.sign(new ECDSASigner(ecKey));
+
+        MockServerWebExchange validExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments/456")
+                        .header("Authorization", "DPoP " + accessToken)
+                        .header("DPoP", proofWithNonce.serialize())
+                        .build());
+        instrumentedFilter.filter(validExchange, current -> current.getResponse().setComplete()).block();
+
+        String nextNonce = validExchange.getResponse().getHeaders().getFirst("DPoP-Nonce");
+        assertThat(nonceValidator.verifyDPoPNonce(nextNonce)).isTrue();
     }
 
     private static String signAccessToken(String jkt) throws Exception {

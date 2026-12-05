@@ -2,15 +2,20 @@ package com.amanahfi.gateway.security;
 
 import com.amanahfi.gateway.ApiGatewayApplication;
 import com.amanahfi.gateway.GatewayRouteProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.test.util.ReflectionTestUtils;
+import reactor.core.publisher.Mono;
 
 import java.time.Instant;
 import java.util.List;
@@ -119,5 +124,31 @@ class Fapi2SecurityConfigTest {
         assertThatThrownBy(() -> app.customRouteLocator(builder, emptyRoutes))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("onboarding");
+    }
+
+    @Test
+    void failsClosedWhenRequireNonceEnabledWithoutNonceSecretOutsideTestAndLocalProfiles() {
+        Fapi2SecurityConfig config = new Fapi2SecurityConfig();
+        DPoPProperties dpop = new DPoPProperties();
+        dpop.setRequireNonce(true);
+        dpop.setNonceSecret("");
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("production");
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<io.micrometer.core.instrument.MeterRegistry> provider = org.mockito.Mockito.mock(ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new SimpleMeterRegistry());
+
+        assertThatThrownBy(() -> config.securityWebFilterChain(
+                ServerHttpSecurity.http(),
+                new DPoPTokenValidator(dpop),
+                dpop,
+                token -> Mono.empty(),
+                prodEnv,
+                event -> {},
+                provider))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("DPOP_NONCE_SECRET");
     }
 }
