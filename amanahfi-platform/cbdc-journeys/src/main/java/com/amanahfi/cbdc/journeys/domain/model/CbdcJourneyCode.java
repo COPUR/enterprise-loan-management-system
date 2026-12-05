@@ -1,0 +1,33 @@
+package com.amanahfi.cbdc.journeys.domain.model;
+
+public enum CbdcJourneyCode {
+    CB_J1("CB-J1"),
+    CB_J2("CB-J2"),
+    CB_J3("CB-J3"),
+    CB_J4("CB-J4"),
+    MANDATE("MANDATE"),
+    HITL("HITL");
+
+    private final String wireCode;
+
+    CbdcJourneyCode(String wireCode) {
+        this.wireCode = wireCode;
+    }
+
+    public String wireCode() {
+        return wireCode;
+    }
+
+    public static CbdcJourneyCode fromWireCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("journeyCode is required");
+        }
+        String normalized = raw.trim().toUpperCase().replace('_', '-');
+        for (CbdcJourneyCode code : values()) {
+            if (code.wireCode.equals(normalized)) {
+                return code;
+            }
+        }
+        throw new IllegalArgumentException("Unsupported journeyCode: " + raw);
+    }
+}

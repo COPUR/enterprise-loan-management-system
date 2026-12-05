@@ -1,0 +1,278 @@
+asyncapi: 3.0.0
+info:
+  title: AmanahFi CBDC Agent Journeys (CB-J1..J4) Events
+  version: 1.0.0
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+  description: >
+    Family-local CloudEvents 1.0 contracts for Digital Dirham agent journeys CB-J1..J4 (ELMS-35).
+    Zero cross-family coupling. Strict additionalProperties=false and non-zero W3C traceparent.
+defaultContentType: application/json
+servers:
+  kafkaFamilyLocal:
+    host: kafka-cbdc.amanahfi.internal:9092
+    protocol: kafka
+    description: AmanahFi Digital Dirham family-local KRaft Kafka cluster
+components:
+  schemas:
+    CloudEventsHeaders:
+      type: object
+      additionalProperties: false
+      required: [ce_specversion, ce_id, ce_type, ce_source, ce_time, traceparent, mandateid]
+      properties:
+        ce_specversion:
+          type: string
+          const: "1.0"
+        ce_id:
+          type: string
+        ce_type:
+          type: string
+        ce_source:
+          type: string
+          const: /amanahfi/cbdc/journeys
+        ce_time:
+          type: string
+          format: date-time
+        traceparent:
+          type: string
+          pattern: "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$"
+        mandateid:
+          type: string
+    WalletFundedPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, walletId, tier, fundedMinor, balanceMinor, reverseWaterfallSweptMinor, currency, mandateId, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: CB-J1
+        walletId:
+          type: string
+        tier:
+          type: string
+          enum: [TIER_1, TIER_2, TIER_3, TIER_4]
+        fundedMinor:
+          type: string
+        balanceMinor:
+          type: string
+        reverseWaterfallSweptMinor:
+          type: string
+        currency:
+          type: string
+        mandateId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    PaymentSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, executionId, rail, sourceWalletId, targetId, amountMinor, currency, mandateId, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: CB-J2
+        executionId:
+          type: string
+        rail:
+          type: string
+          enum: [QR_MERCHANT, P2P, OFFLINE_SYNC]
+        sourceWalletId:
+          type: string
+        targetId:
+          type: string
+        amountMinor:
+          type: string
+        currency:
+          type: string
+        mandateId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    DisbursementSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, executionId, mode, sourceWalletId, totalAmountMinor, recipientCount, currency, hitlChallengeId, mandateId, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: CB-J3
+        executionId:
+          type: string
+        mode:
+          type: string
+          enum: [ESCROW_RELEASE, VOUCHER, G2P_PAYROLL]
+        sourceWalletId:
+          type: string
+        totalAmountMinor:
+          type: string
+        recipientCount:
+          type: integer
+        currency:
+          type: string
+        hitlChallengeId:
+          type: string
+        mandateId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    CrossBorderPvpPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, executionId, sourceWalletId, sourceCurrency, targetCurrency, sourceAmountMinor, targetAmountMinor, corridor, mandateId, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: CB-J4
+        executionId:
+          type: string
+        sourceWalletId:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        sourceAmountMinor:
+          type: string
+        targetAmountMinor:
+          type: string
+        corridor:
+          type: string
+        mandateId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    WalletFrozenPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, walletId, counterpartyId, reason, mandateId, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: CB-J4
+        walletId:
+          type: string
+        counterpartyId:
+          type: string
+        reason:
+          type: string
+        mandateId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    JourneyAuditPayload:
+      type: object
+      additionalProperties: false
+      required: [auditId, journeyCode, decision, reason, agentId, mandateId, walletId, occurredAt]
+      properties:
+        auditId:
+          type: string
+        journeyCode:
+          type: string
+          enum: [CB-J1, CB-J2, CB-J3, CB-J4, MANDATE, HITL]
+        decision:
+          type: string
+          enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, REVOKED]
+        reason:
+          type: string
+        agentId:
+          type: string
+        mandateId:
+          type: string
+        walletId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+  messages:
+    WalletFunded:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/WalletFundedPayload'
+    PaymentSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentSettledPayload'
+    DisbursementSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/DisbursementSettledPayload'
+    CrossBorderPvp:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/CrossBorderPvpPayload'
+    WalletFrozen:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/WalletFrozenPayload'
+    JourneyAudit:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/JourneyAuditPayload'
+channels:
+  walletFunded:
+    address: cbdc.wallet.funded.v1
+    messages:
+      WalletFunded:
+        $ref: '#/components/messages/WalletFunded'
+  paymentSettled:
+    address: cbdc.payment.settled.v1
+    messages:
+      PaymentSettled:
+        $ref: '#/components/messages/PaymentSettled'
+  disbursementSettled:
+    address: cbdc.disbursement.settled.v1
+    messages:
+      DisbursementSettled:
+        $ref: '#/components/messages/DisbursementSettled'
+  crossBorderPvp:
+    address: cbdc.crossborder.pvp.v1
+    messages:
+      CrossBorderPvp:
+        $ref: '#/components/messages/CrossBorderPvp'
+  walletFrozen:
+    address: cbdc.wallet.frozen.v1
+    messages:
+      WalletFrozen:
+        $ref: '#/components/messages/WalletFrozen'
+  journeyAudit:
+    address: cbdc.journey.audit.v1
+    messages:
+      JourneyAudit:
+        $ref: '#/components/messages/JourneyAudit'
+operations:
+  publishWalletFunded:
+    action: send
+    channel:
+      $ref: '#/channels/walletFunded'
+  publishPaymentSettled:
+    action: send
+    channel:
+      $ref: '#/channels/paymentSettled'
+  publishDisbursementSettled:
+    action: send
+    channel:
+      $ref: '#/channels/disbursementSettled'
+  publishCrossBorderPvp:
+    action: send
+    channel:
+      $ref: '#/channels/crossBorderPvp'
+  publishWalletFrozen:
+    action: send
+    channel:
+      $ref: '#/channels/walletFrozen'
+  publishJourneyAudit:
+    action: send
+    channel:
+      $ref: '#/channels/journeyAudit'

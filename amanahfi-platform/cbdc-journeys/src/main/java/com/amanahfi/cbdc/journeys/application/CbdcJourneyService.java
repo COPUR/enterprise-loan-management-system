@@ -1,0 +1,719 @@
+package com.amanahfi.cbdc.journeys.application;
+
+import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcIdempotencyRecord;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcHitlApprovalRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIdempotencyRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJourneyMandateRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigInteger;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+
+@Service
+public class CbdcJourneyService {
+
+    private static final Duration IDEMPOTENCY_TTL = Duration.ofHours(24);
+    private static final Duration HITL_DEFAULT_TTL = Duration.ofMinutes(15);
+    private static final String CE_SOURCE = "/amanahfi/cbdc/journeys";
+
+    private final CbdcJourneyMandateRepository mandateRepository;
+    private final CbdcLedgerWalletRepository walletRepository;
+    private final CbdcHitlApprovalRepository hitlRepository;
+    private final CbdcAuditDecisionRepository auditRepository;
+    private final CbdcIdempotencyRepository idempotencyRepository;
+    private final CbdcOutboxRepository outboxRepository;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
+
+    public CbdcJourneyService(
+            CbdcJourneyMandateRepository mandateRepository,
+            CbdcLedgerWalletRepository walletRepository,
+            CbdcHitlApprovalRepository hitlRepository,
+            CbdcAuditDecisionRepository auditRepository,
+            CbdcIdempotencyRepository idempotencyRepository,
+            CbdcOutboxRepository outboxRepository,
+            ObjectMapper objectMapper,
+            Clock clock
+    ) {
+        this.mandateRepository = mandateRepository;
+        this.walletRepository = walletRepository;
+        this.hitlRepository = hitlRepository;
+        this.auditRepository = auditRepository;
+        this.idempotencyRepository = idempotencyRepository;
+        this.outboxRepository = outboxRepository;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcJourneyMandate createMandate(
+            String agentId,
+            String holderWalletId,
+            String currency,
+            BigInteger perTxCapMinor,
+            BigInteger dailyCapMinor,
+            BigInteger hitlThresholdMinor,
+            Set<CbdcJourneyCode> allowedJourneys,
+            Set<String> allowedCounterparties,
+            Set<String> allowedCorridors,
+            Instant expiresAt,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String reqHash = canonicalHash(Map.of(
+                "agentId", agentId,
+                "holderWalletId", holderWalletId,
+                "currency", currency,
+                "perTxCapMinor", perTxCapMinor.toString(),
+                "dailyCapMinor", dailyCapMinor.toString(),
+                "hitlThresholdMinor", hitlThresholdMinor.toString(),
+                "allowedJourneys", allowedJourneys.stream().map(CbdcJourneyCode::wireCode).sorted().toList(),
+                "expiresAt", expiresAt.toString()
+        ));
+        Optional<String> replayId = checkIdempotencyId("CREATE_MANDATE", idempotencyKey, reqHash, now);
+        if (replayId.isPresent()) {
+            return getMandate(replayId.get());
+        }
+        if (dailyCapMinor.compareTo(perTxCapMinor) < 0) {
+            throw new CbdcJourneyException(400, "invalid_caps", "dailyCapMinor must be >= perTxCapMinor");
+        }
+        CbdcJourneyMandate mandate = new CbdcJourneyMandate(
+                "mandate-" + UUID.randomUUID().toString().substring(0, 12),
+                agentId,
+                holderWalletId,
+                CbdcJourneyMandate.Status.ACTIVE,
+                currency.toUpperCase(),
+                perTxCapMinor,
+                dailyCapMinor,
+                BigInteger.ZERO,
+                now.atZone(ZoneOffset.UTC).toLocalDate(),
+                hitlThresholdMinor,
+                allowedJourneys,
+                allowedCounterparties,
+                allowedCorridors,
+                expiresAt,
+                null,
+                null,
+                null
+        );
+        CbdcJourneyMandate saved = mandateRepository.save(mandate);
+        recordAudit(CbdcJourneyCode.MANDATE, "APPROVED", "Mandate registered", agentId, saved.getMandateId(), holderWalletId, normTrace, now);
+        saveIdempotencySuccessRaw("CREATE_MANDATE", idempotencyKey, reqHash, saved.getMandateId(), now);
+        return saved;
+    }
+
+    @Transactional(readOnly = true)
+    public CbdcJourneyMandate getMandate(String mandateId) {
+        return mandateRepository.findById(mandateId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "mandate_not_found", "Mandate not found: " + mandateId));
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcJourneyMandate revokeMandate(String mandateId, String reason, String idempotencyKey, String traceparent) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String reqHash = canonicalHash(Map.of("mandateId", mandateId, "reason", reason));
+        Optional<String> replayId = checkIdempotencyId("REVOKE_MANDATE:" + mandateId, idempotencyKey, reqHash, now);
+        if (replayId.isPresent()) {
+            return getMandate(replayId.get());
+        }
+        CbdcJourneyMandate mandate = mandateRepository.findByIdForUpdate(mandateId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "mandate_not_found", "Mandate not found: " + mandateId));
+        mandate.revoke(reason, now);
+        CbdcJourneyMandate saved = mandateRepository.save(mandate);
+        recordAudit(CbdcJourneyCode.MANDATE, "REVOKED", reason, saved.getAgentId(), saved.getMandateId(), saved.getHolderWalletId(), normTrace, now);
+        saveIdempotencySuccessRaw("REVOKE_MANDATE:" + mandateId, idempotencyKey, reqHash, saved.getMandateId(), now);
+        return saved;
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcHitlApproval resolveHitl(String challengeId, String approverId, boolean approve, String note, String idempotencyKey, String traceparent) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "RESOLVE_HITL:" + challengeId;
+        String reqHash = canonicalHash(Map.of("challengeId", challengeId, "approverId", approverId, "approve", String.valueOf(approve)));
+        Optional<String> replayId = checkIdempotencyId(scope, idempotencyKey, reqHash, now);
+        if (replayId.isPresent()) {
+            return hitlRepository.findByIdForUpdate(replayId.get())
+                    .orElseThrow(() -> new CbdcJourneyException(404, "hitl_not_found", "HITL challenge not found: " + challengeId));
+        }
+        CbdcHitlApproval challenge = hitlRepository.findByIdForUpdate(challengeId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "hitl_not_found", "HITL challenge not found: " + challengeId));
+        try {
+            challenge.resolve(approverId, approve, note, now);
+            CbdcHitlApproval saved = hitlRepository.save(challenge);
+            recordAudit(CbdcJourneyCode.HITL, approve ? "APPROVED" : "DENIED",
+                    "HITL resolved by " + approverId, challenge.getInitiatorAgentId(), challenge.getMandateId(), "hitl", normTrace, now);
+            saveIdempotencySuccessRaw(scope, idempotencyKey, reqHash, saved.getChallengeId(), now);
+            return saved;
+        } catch (CbdcJourneyDeniedException denied) {
+            hitlRepository.save(challenge);
+            recordAudit(CbdcJourneyCode.HITL, "DENIED", denied.getMessage(), challenge.getInitiatorAgentId(), challenge.getMandateId(), "hitl", normTrace, now);
+            saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcJourneyExecutionResult executeCbJ1OnboardingFunding(
+            String mandateId,
+            String walletId,
+            String lfiCode,
+            String linkedDepositAccountId,
+            CbdcWalletTier tier,
+            String currency,
+            BigInteger initialFundMinor,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_J1:" + mandateId;
+        String reqHash = canonicalHash(Map.of(
+                "mandateId", mandateId,
+                "walletId", walletId,
+                "lfiCode", lfiCode,
+                "linkedDepositAccountId", linkedDepositAccountId,
+                "tier", tier.name(),
+                "currency", currency,
+                "initialFundMinor", initialFundMinor.toString()
+        ));
+        Optional<CbdcJourneyExecutionResult> replay = checkIdempotency(scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        try {
+            mandate.assertUsable(CbdcJourneyCode.CB_J1, lfiCode, "DOMESTIC", null, now);
+            CbdcLedgerWallet wallet = walletRepository.findByIdForUpdate(walletId)
+                    .orElseGet(() -> CbdcLedgerWallet.openAtLfi(walletId, lfiCode, linkedDepositAccountId, tier, currency.toUpperCase()));
+            BigInteger sweptMinor = wallet.fundWithReverseWaterfall(initialFundMinor);
+            walletRepository.save(wallet);
+
+            String execId = "exec-j1-" + UUID.randomUUID().toString().substring(0, 10);
+            String auditId = recordAudit(CbdcJourneyCode.CB_J1, "APPROVED",
+                    "Wallet provisioned and funded (swept=" + sweptMinor + ")",
+                    mandate.getAgentId(), mandateId, walletId, normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("journeyCode", "CB-J1");
+            payload.put("walletId", walletId);
+            payload.put("tier", tier.name());
+            payload.put("fundedMinor", initialFundMinor.toString());
+            payload.put("balanceMinor", wallet.getBalanceMinor().toString());
+            payload.put("reverseWaterfallSweptMinor", sweptMinor.toString());
+            payload.put("currency", wallet.getCurrency());
+            payload.put("mandateId", mandateId);
+            payload.put("occurredAt", now.toString());
+            appendOutbox("cbdc.wallet.funded.v1", "com.amanahfi.cbdc.wallet.funded.v1", mandateId, normTrace, now, payload);
+
+            CbdcJourneyExecutionResult result = new CbdcJourneyExecutionResult(
+                    execId, CbdcJourneyCode.CB_J1, "COMPLETED", walletId, mandateId,
+                    wallet.getBalanceMinor(), sweptMinor, BigInteger.ZERO, wallet.getCurrency(),
+                    null, auditId, normTrace, false, now
+            );
+            saveIdempotencySuccess(scope, idempotencyKey, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_J1, "DENIED", denied.getMessage(), mandate.getAgentId(), mandateId, walletId, normTrace, now);
+            saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcJourneyExecutionResult executeCbJ2Pay(
+            String mandateId,
+            String sourceWalletId,
+            String targetId,
+            String rail,
+            BigInteger amountMinor,
+            String currency,
+            String hitlChallengeId,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_J2:" + mandateId;
+        String reqHash = canonicalHash(Map.of(
+                "mandateId", mandateId,
+                "sourceWalletId", sourceWalletId,
+                "targetId", targetId,
+                "rail", rail,
+                "amountMinor", amountMinor.toString(),
+                "currency", currency
+        ));
+        Optional<CbdcJourneyExecutionResult> replay = checkIdempotency(scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        try {
+            mandate.assertUsable(CbdcJourneyCode.CB_J2, targetId, "DOMESTIC", amountMinor, now);
+            CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
+            if (mandate.requiresHitl(amountMinor)) {
+                String fp = CbdcHitlApproval.fingerprint(CbdcJourneyCode.CB_J2, mandateId, sourceWalletId, targetId, amountMinor.toString(), currency);
+                if (hitlChallengeId == null || hitlChallengeId.isBlank()) {
+                    return issuePendingHitl(scope, idempotencyKey, reqHash, CbdcJourneyCode.CB_J2, mandate, sourceWalletId, fp, currency, normTrace, now);
+                }
+                consumeHitl(hitlChallengeId, mandateId, fp, now);
+            }
+            if ("OFFLINE_SYNC".equals(rail)) {
+                wallet.syncOfflineSpend(amountMinor);
+            } else {
+                wallet.debitForTransfer(amountMinor, true);
+            }
+            mandate.consumeDailySpend(amountMinor, now);
+            walletRepository.save(wallet);
+            mandateRepository.save(mandate);
+
+            String execId = "exec-j2-" + UUID.randomUUID().toString().substring(0, 10);
+            String auditId = recordAudit(CbdcJourneyCode.CB_J2, "APPROVED",
+                    "Settled " + rail + " payment to " + targetId,
+                    mandate.getAgentId(), mandateId, sourceWalletId, normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("journeyCode", "CB-J2");
+            payload.put("executionId", execId);
+            payload.put("rail", rail);
+            payload.put("sourceWalletId", sourceWalletId);
+            payload.put("targetId", targetId);
+            payload.put("amountMinor", amountMinor.toString());
+            payload.put("currency", currency.toUpperCase());
+            payload.put("mandateId", mandateId);
+            payload.put("occurredAt", now.toString());
+            appendOutbox("cbdc.payment.settled.v1", "com.amanahfi.cbdc.payment.settled.v1", mandateId, normTrace, now, payload);
+
+            CbdcJourneyExecutionResult result = new CbdcJourneyExecutionResult(
+                    execId, CbdcJourneyCode.CB_J2, "COMPLETED", sourceWalletId, mandateId,
+                    amountMinor, BigInteger.ZERO, amountMinor, currency.toUpperCase(),
+                    hitlChallengeId, auditId, normTrace, false, now
+            );
+            saveIdempotencySuccess(scope, idempotencyKey, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_J2, "DENIED", denied.getMessage(), mandate.getAgentId(), mandateId, sourceWalletId, normTrace, now);
+            saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcJourneyExecutionResult executeCbJ3Disbursement(
+            String mandateId,
+            String sourceWalletId,
+            String mode,
+            List<String> recipientWalletIds,
+            BigInteger perRecipientMinor,
+            String currency,
+            boolean conditionMet,
+            String hitlChallengeId,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        BigInteger totalMinor = perRecipientMinor.multiply(BigInteger.valueOf(recipientWalletIds.size()));
+        String targetBatch = String.join(",", recipientWalletIds);
+        String scope = "CB_J3:" + mandateId;
+        String reqHash = canonicalHash(Map.of(
+                "mandateId", mandateId,
+                "sourceWalletId", sourceWalletId,
+                "mode", mode,
+                "recipients", targetBatch,
+                "totalMinor", totalMinor.toString(),
+                "conditionMet", String.valueOf(conditionMet)
+        ));
+        Optional<CbdcJourneyExecutionResult> replay = checkIdempotency(scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        try {
+            mandate.assertUsable(CbdcJourneyCode.CB_J3, recipientWalletIds.getFirst(), "DOMESTIC", totalMinor, now);
+            CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
+            if ("ESCROW_RELEASE".equals(mode) && !conditionMet) {
+                throw new CbdcJourneyDeniedException(422, "escrow_condition_not_met",
+                        "Programmable escrow release oracle condition is not satisfied");
+            }
+            String fp = CbdcHitlApproval.fingerprint(CbdcJourneyCode.CB_J3, mandateId, sourceWalletId, mode + ":" + targetBatch, totalMinor.toString(), currency);
+            if (hitlChallengeId == null || hitlChallengeId.isBlank()) {
+                return issuePendingHitl(scope, idempotencyKey, reqHash, CbdcJourneyCode.CB_J3, mandate, sourceWalletId, fp, currency, normTrace, now);
+            }
+            consumeHitl(hitlChallengeId, mandateId, fp, now);
+
+            wallet.debitForTransfer(totalMinor, false);
+            mandate.consumeDailySpend(totalMinor, now);
+            walletRepository.save(wallet);
+            mandateRepository.save(mandate);
+
+            String execId = "exec-j3-" + UUID.randomUUID().toString().substring(0, 10);
+            String auditId = recordAudit(CbdcJourneyCode.CB_J3, "APPROVED",
+                    "Settled " + mode + " to " + recipientWalletIds.size() + " recipients",
+                    mandate.getAgentId(), mandateId, sourceWalletId, normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("journeyCode", "CB-J3");
+            payload.put("executionId", execId);
+            payload.put("mode", mode);
+            payload.put("sourceWalletId", sourceWalletId);
+            payload.put("totalAmountMinor", totalMinor.toString());
+            payload.put("recipientCount", recipientWalletIds.size());
+            payload.put("currency", currency.toUpperCase());
+            payload.put("hitlChallengeId", hitlChallengeId);
+            payload.put("mandateId", mandateId);
+            payload.put("occurredAt", now.toString());
+            appendOutbox("cbdc.disbursement.settled.v1", "com.amanahfi.cbdc.disbursement.settled.v1", mandateId, normTrace, now, payload);
+
+            CbdcJourneyExecutionResult result = new CbdcJourneyExecutionResult(
+                    execId, CbdcJourneyCode.CB_J3, "COMPLETED", sourceWalletId, mandateId,
+                    totalMinor, BigInteger.ZERO, totalMinor, currency.toUpperCase(),
+                    hitlChallengeId, auditId, normTrace, false, now
+            );
+            saveIdempotencySuccess(scope, idempotencyKey, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_J3, "DENIED", denied.getMessage(), mandate.getAgentId(), mandateId, sourceWalletId, normTrace, now);
+            saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcJourneyExecutionResult executeCbJ4CrossBorderPvp(
+            String mandateId,
+            String sourceWalletId,
+            String counterpartyId,
+            String sourceCurrency,
+            String targetCurrency,
+            BigInteger sourceAmountMinor,
+            long fxRateBps,
+            String corridor,
+            String hitlChallengeId,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String srcCurr = sourceCurrency.toUpperCase();
+        String tgtCurr = targetCurrency.toUpperCase();
+        String scope = "CB_J4:" + mandateId;
+        String reqHash = canonicalHash(Map.of(
+                "mandateId", mandateId,
+                "sourceWalletId", sourceWalletId,
+                "counterpartyId", counterpartyId,
+                "sourceCurrency", srcCurr,
+                "targetCurrency", tgtCurr,
+                "sourceAmountMinor", sourceAmountMinor.toString(),
+                "corridor", corridor
+        ));
+        Optional<CbdcJourneyExecutionResult> replay = checkIdempotency(scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
+        try {
+            // Sanctions check -> freeze wallet immediately and commit outbox fact before throwing 422
+            if (counterpartyId.toUpperCase().startsWith("SANCTIONED")
+                    || counterpartyId.toUpperCase().startsWith("BLOCKED")) {
+                wallet.freeze("Sanctions hit on counterparty " + counterpartyId);
+                walletRepository.save(wallet);
+                Map<String, Object> freezePayload = new LinkedHashMap<>();
+                freezePayload.put("journeyCode", "CB-J4");
+                freezePayload.put("walletId", sourceWalletId);
+                freezePayload.put("counterpartyId", counterpartyId);
+                freezePayload.put("reason", wallet.getFreezeReason());
+                freezePayload.put("mandateId", mandateId);
+                freezePayload.put("occurredAt", now.toString());
+                appendOutbox("cbdc.wallet.frozen.v1", "com.amanahfi.cbdc.wallet.frozen.v1", mandateId, normTrace, now, freezePayload);
+                recordAudit(CbdcJourneyCode.CB_J4, "FROZEN", wallet.getFreezeReason(),
+                        mandate.getAgentId(), mandateId, sourceWalletId, normTrace, now);
+                throw new CbdcJourneyDeniedException(422, "sanctions_hit_wallet_frozen",
+                        "Sanctions hit detected; Digital Dirham wallet frozen");
+            }
+            // Digital Dirham "do no harm": cross-border leg must involve AED
+            if (!"AED".equals(srcCurr) && !"AED".equals(tgtCurr)) {
+                throw new CbdcJourneyDeniedException(422, "do_no_harm_aed_leg_required",
+                        "mBridge PvP requires AED domestic leg under Digital Dirham do-no-harm policy");
+            }
+            mandate.assertUsable(CbdcJourneyCode.CB_J4, counterpartyId, corridor, sourceAmountMinor, now);
+            wallet.assertActive();
+
+            if (mandate.requiresHitl(sourceAmountMinor)) {
+                String fp = CbdcHitlApproval.fingerprint(CbdcJourneyCode.CB_J4, mandateId, sourceWalletId, counterpartyId + "@" + corridor, sourceAmountMinor.toString(), srcCurr);
+                if (hitlChallengeId == null || hitlChallengeId.isBlank()) {
+                    return issuePendingHitl(scope, idempotencyKey, reqHash, CbdcJourneyCode.CB_J4, mandate, sourceWalletId, fp, srcCurr, normTrace, now);
+                }
+                consumeHitl(hitlChallengeId, mandateId, fp, now);
+            }
+
+            wallet.debitForTransfer(sourceAmountMinor, false);
+            mandate.consumeDailySpend(sourceAmountMinor, now);
+            walletRepository.save(wallet);
+            mandateRepository.save(mandate);
+
+            BigInteger targetAmountMinor = sourceAmountMinor.multiply(BigInteger.valueOf(fxRateBps))
+                    .divide(BigInteger.valueOf(10_000L));
+            String execId = "exec-j4-" + UUID.randomUUID().toString().substring(0, 10);
+            String auditId = recordAudit(CbdcJourneyCode.CB_J4, "APPROVED",
+                    "Settled mBridge PvP " + corridor + " to " + counterpartyId,
+                    mandate.getAgentId(), mandateId, sourceWalletId, normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("journeyCode", "CB-J4");
+            payload.put("executionId", execId);
+            payload.put("sourceWalletId", sourceWalletId);
+            payload.put("sourceCurrency", srcCurr);
+            payload.put("targetCurrency", tgtCurr);
+            payload.put("sourceAmountMinor", sourceAmountMinor.toString());
+            payload.put("targetAmountMinor", targetAmountMinor.toString());
+            payload.put("corridor", corridor);
+            payload.put("mandateId", mandateId);
+            payload.put("occurredAt", now.toString());
+            appendOutbox("cbdc.crossborder.pvp.v1", "com.amanahfi.cbdc.crossborder.pvp.v1", mandateId, normTrace, now, payload);
+
+            CbdcJourneyExecutionResult result = new CbdcJourneyExecutionResult(
+                    execId, CbdcJourneyCode.CB_J4, "COMPLETED", sourceWalletId, mandateId,
+                    sourceAmountMinor, BigInteger.ZERO, targetAmountMinor, tgtCurr,
+                    hitlChallengeId, auditId, normTrace, false, now
+            );
+            saveIdempotencySuccess(scope, idempotencyKey, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            if (!"sanctions_hit_wallet_frozen".equals(denied.code())) {
+                recordAudit(CbdcJourneyCode.CB_J4, "DENIED", denied.getMessage(), mandate.getAgentId(), mandateId, sourceWalletId, normTrace, now);
+            }
+            saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public CbdcLedgerWallet getWallet(String walletId) {
+        return walletRepository.findById(walletId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "wallet_not_found", "Wallet not found: " + walletId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<CbdcAuditDecision> listAudits() {
+        return auditRepository.findAllOrdered();
+    }
+
+    private CbdcJourneyExecutionResult issuePendingHitl(
+            String scope,
+            String idempotencyKey,
+            String reqHash,
+            CbdcJourneyCode journeyCode,
+            CbdcJourneyMandate mandate,
+            String walletId,
+            String fingerprint,
+            String currency,
+            String traceparent,
+            Instant now
+    ) {
+        String challengeId = "hitl-" + UUID.randomUUID().toString().substring(0, 12);
+        CbdcHitlApproval approval = new CbdcHitlApproval(
+                challengeId,
+                journeyCode,
+                mandate.getMandateId(),
+                fingerprint,
+                CbdcHitlApproval.Status.PENDING,
+                mandate.getAgentId(),
+                null,
+                null,
+                false,
+                now.plus(HITL_DEFAULT_TTL),
+                null
+        );
+        hitlRepository.save(approval);
+        String auditId = recordAudit(journeyCode, "HITL_REQUIRED",
+                "HITL approval challenge issued: " + challengeId,
+                mandate.getAgentId(), mandate.getMandateId(), walletId, traceparent, now);
+        CbdcJourneyExecutionResult pending = new CbdcJourneyExecutionResult(
+                "exec-hitl-" + challengeId,
+                journeyCode,
+                "HITL_REQUIRED",
+                walletId,
+                mandate.getMandateId(),
+                BigInteger.ZERO,
+                BigInteger.ZERO,
+                BigInteger.ZERO,
+                currency,
+                challengeId,
+                auditId,
+                traceparent,
+                false,
+                now
+        );
+        saveIdempotencySuccess(scope, idempotencyKey, reqHash, pending, now);
+        return pending;
+    }
+
+    private void consumeHitl(String challengeId, String mandateId, String fingerprint, Instant now) {
+        CbdcHitlApproval approval = hitlRepository.findByIdForUpdate(challengeId)
+                .orElseThrow(() -> new CbdcJourneyDeniedException(404, "hitl_not_found", "HITL challenge not found: " + challengeId));
+        approval.consumeForExecution(mandateId, fingerprint, now);
+        hitlRepository.save(approval);
+    }
+
+    private CbdcJourneyMandate requireMandateForUpdate(String mandateId) {
+        return mandateRepository.findByIdForUpdate(mandateId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "mandate_not_found", "Mandate not found: " + mandateId));
+    }
+
+    private CbdcLedgerWallet requireWalletForUpdate(String walletId) {
+        return walletRepository.findByIdForUpdate(walletId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "wallet_not_found", "Wallet not found: " + walletId));
+    }
+
+    private String recordAudit(
+            CbdcJourneyCode journeyCode,
+            String decision,
+            String reason,
+            String agentId,
+            String mandateId,
+            String walletId,
+            String traceparent,
+            Instant now
+    ) {
+        String auditId = "aud-" + UUID.randomUUID().toString().substring(0, 12);
+        CbdcAuditDecision record = new CbdcAuditDecision(
+                auditId, journeyCode, decision, reason, agentId, mandateId, walletId, traceparent, now
+        );
+        auditRepository.save(record);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("auditId", auditId);
+        payload.put("journeyCode", journeyCode.wireCode());
+        payload.put("decision", decision);
+        payload.put("reason", reason);
+        payload.put("agentId", agentId);
+        payload.put("mandateId", mandateId);
+        payload.put("walletId", walletId);
+        payload.put("occurredAt", now.toString());
+        appendOutbox("cbdc.journey.audit.v1", "com.amanahfi.cbdc.journey.audit.v1", mandateId, traceparent, now, payload);
+        return auditId;
+    }
+
+    private void appendOutbox(
+            String topic,
+            String ceType,
+            String mandateId,
+            String traceparent,
+            Instant now,
+            Map<String, Object> payload
+    ) {
+        outboxRepository.save(new CbdcOutboxEvent(
+                "evt-" + UUID.randomUUID().toString().substring(0, 14),
+                topic,
+                ceType,
+                "1.0",
+                CE_SOURCE,
+                now,
+                traceparent,
+                mandateId,
+                toJson(payload),
+                CbdcOutboxEvent.DeliveryStatus.PENDING
+        ));
+    }
+
+    private Optional<String> checkIdempotencyId(
+            String operation,
+            String idempotencyKey,
+            String reqHash,
+            Instant now
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        Optional<CbdcIdempotencyRecord> existing = idempotencyRepository.find(operation, idempotencyKey.trim());
+        if (existing.isEmpty() || !existing.get().expiresAt().isAfter(now)) {
+            return Optional.empty();
+        }
+        CbdcIdempotencyRecord rec = existing.get();
+        if (!rec.requestHash().equals(reqHash)) {
+            throw new CbdcJourneyException(409, "idempotency_conflict",
+                    "Idempotency-Key already used with different request payload");
+        }
+        if (rec.denied()) {
+            throw new CbdcJourneyDeniedException(rec.httpStatus(), rec.errorCode(), rec.errorDetail());
+        }
+        return Optional.ofNullable(rec.responseJson());
+    }
+
+    private <T> Optional<T> checkIdempotency(
+            String operation,
+            String idempotencyKey,
+            String reqHash,
+            Instant now,
+            Class<T> type
+    ) {
+        return checkIdempotencyId(operation, idempotencyKey, reqHash, now).map(raw -> fromJson(raw, type));
+    }
+
+    private void saveIdempotencySuccessRaw(String operation, String key, String reqHash, String rawValue, Instant now) {
+        idempotencyRepository.save(new CbdcIdempotencyRecord(
+                operation, key.trim(), reqHash, false, 200, null, null, rawValue, now, now.plus(IDEMPOTENCY_TTL)
+        ));
+    }
+
+    private void saveIdempotencySuccess(String operation, String key, String reqHash, Object response, Instant now) {
+        saveIdempotencySuccessRaw(operation, key, reqHash, toJson(response), now);
+    }
+
+    private void saveIdempotencyDenial(String operation, String key, String reqHash, CbdcJourneyDeniedException denied, Instant now) {
+        idempotencyRepository.save(new CbdcIdempotencyRecord(
+                operation, key.trim(), reqHash, true, denied.httpStatus(), denied.code(), denied.getMessage(), null, now, now.plus(IDEMPOTENCY_TTL)
+        ));
+    }
+
+    private String canonicalHash(Map<String, Object> canonical) {
+        return CbdcTraceparentSupport.sha256Hex(toJson(new TreeMap<>(canonical)));
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("JSON serialization failed", ex);
+        }
+    }
+
+    private <T> T fromJson(String raw, Class<T> type) {
+        try {
+            return objectMapper.readValue(raw, type);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("JSON deserialization failed", ex);
+        }
+    }
+}

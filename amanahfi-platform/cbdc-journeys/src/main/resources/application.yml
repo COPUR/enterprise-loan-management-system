@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: amanahfi-cbdc-journeys
+  datasource:
+    url: ${CBDC_JOURNEYS_DATASOURCE_URL:jdbc:h2:mem:cbdc_journeys;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driver-class-name: ${CBDC_JOURNEYS_DATASOURCE_DRIVER:org.h2.Driver}
+    username: ${CBDC_JOURNEYS_DATASOURCE_USERNAME:sa}
+    password: ${CBDC_JOURNEYS_DATASOURCE_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: ${CBDC_JOURNEYS_JPA_DDL_AUTO:update}
+    open-in-view: false
+
+amanahfi:
+  cbdc:
+    journeys:
+      outbox:
+        ack-timeout-ms: ${CBDC_JOURNEYS_OUTBOX_ACK_TIMEOUT_MS:5000}
+      security:
+        expected-issuer: ${CBDC_JOURNEYS_JWT_ISSUER:}
+        expected-audience: ${CBDC_JOURNEYS_JWT_AUDIENCE:}
+        max-dpop-iat-skew-seconds: 60
+        jti-ttl-seconds: 300
+        jti-cache-max-entries: 10000

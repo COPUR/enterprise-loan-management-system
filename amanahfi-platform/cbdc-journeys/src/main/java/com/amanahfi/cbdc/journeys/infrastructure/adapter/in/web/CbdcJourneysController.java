@@ -1,0 +1,259 @@
+package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
+
+import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.AuditDecisionResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ1OnboardingFundingRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ2PayRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ3DisbursementRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ4CrossBorderPvpRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CreateJourneyMandateRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.HitlChallengeResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.JourneyExecutionResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.JourneyMandateResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LedgerWalletResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OutboxRelayResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ResolveHitlRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.RevokeJourneyMandateRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.messaging.KafkaCbdcJourneyOutboxRelay;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@RestController
+@RequestMapping("/api/v1/cbdc/journeys")
+public class CbdcJourneysController {
+
+    private final CbdcJourneyService journeyService;
+    private final KafkaCbdcJourneyOutboxRelay outboxRelay;
+    private final Clock clock;
+
+    public CbdcJourneysController(
+            CbdcJourneyService journeyService,
+            KafkaCbdcJourneyOutboxRelay outboxRelay,
+            Clock clock
+    ) {
+        this.journeyService = journeyService;
+        this.outboxRelay = outboxRelay;
+        this.clock = clock;
+    }
+
+    @PostMapping("/mandates")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:mandate.write')")
+    public ResponseEntity<JourneyMandateResponse> createMandate(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody CreateJourneyMandateRequest req
+    ) {
+        Set<CbdcJourneyCode> journeys = req.allowedJourneys().stream()
+                .map(CbdcJourneyCode::fromWireCode)
+                .collect(Collectors.toSet());
+        var mandate = journeyService.createMandate(
+                req.agentId(),
+                req.holderWalletId(),
+                req.currency(),
+                req.perTxCapMinor(),
+                req.dailyCapMinor(),
+                req.hitlThresholdMinor(),
+                journeys,
+                req.allowedCounterparties(),
+                req.allowedCorridors(),
+                req.expiresAt(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(JourneyMandateResponse.from(mandate, Instant.now(clock)));
+    }
+
+    @GetMapping("/mandates/{mandateId}")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:mandate.read', 'SCOPE_cbdc:mandate.write')")
+    public ResponseEntity<JourneyMandateResponse> getMandate(
+            @PathVariable String mandateId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        var mandate = journeyService.getMandate(mandateId);
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(JourneyMandateResponse.from(mandate, Instant.now(clock)));
+    }
+
+    @PostMapping("/mandates/{mandateId}/revoke")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:mandate.write')")
+    public ResponseEntity<JourneyMandateResponse> revokeMandate(
+            @PathVariable String mandateId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody RevokeJourneyMandateRequest req
+    ) {
+        var mandate = journeyService.revokeMandate(mandateId, req.reason(), idempotencyKey, traceparent);
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(JourneyMandateResponse.from(mandate, Instant.now(clock)));
+    }
+
+    @PostMapping("/hitl/{challengeId}/resolve")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.hitl')")
+    public ResponseEntity<HitlChallengeResponse> resolveHitl(
+            @PathVariable String challengeId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody ResolveHitlRequest req
+    ) {
+        var resolved = journeyService.resolveHitl(
+                challengeId, req.approverId(), Boolean.TRUE.equals(req.approve()), req.note(), idempotencyKey, traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(HitlChallengeResponse.from(resolved));
+    }
+
+    @PostMapping("/cb-j1/onboarding-funding")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<JourneyExecutionResponse> executeCbJ1(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody CbJ1OnboardingFundingRequest req
+    ) {
+        var result = journeyService.executeCbJ1OnboardingFunding(
+                req.mandateId(),
+                req.walletId(),
+                req.lfiCode(),
+                req.linkedDepositAccountId(),
+                req.tier(),
+                req.currency(),
+                req.initialFundMinor(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(JourneyExecutionResponse.from(result));
+    }
+
+    @PostMapping("/cb-j2/pay")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<JourneyExecutionResponse> executeCbJ2(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody CbJ2PayRequest req
+    ) {
+        var result = journeyService.executeCbJ2Pay(
+                req.mandateId(),
+                req.sourceWalletId(),
+                req.targetId(),
+                req.rail(),
+                req.amountMinor(),
+                req.currency(),
+                req.hitlChallengeId(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(JourneyExecutionResponse.from(result));
+    }
+
+    @PostMapping("/cb-j3/disbursements")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<JourneyExecutionResponse> executeCbJ3(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody CbJ3DisbursementRequest req
+    ) {
+        var result = journeyService.executeCbJ3Disbursement(
+                req.mandateId(),
+                req.sourceWalletId(),
+                req.mode(),
+                req.recipientWalletIds(),
+                req.perRecipientMinor(),
+                req.currency(),
+                Boolean.TRUE.equals(req.conditionMet()),
+                req.hitlChallengeId(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(JourneyExecutionResponse.from(result));
+    }
+
+    @PostMapping("/cb-j4/cross-border-pvp")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<JourneyExecutionResponse> executeCbJ4(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody CbJ4CrossBorderPvpRequest req
+    ) {
+        var result = journeyService.executeCbJ4CrossBorderPvp(
+                req.mandateId(),
+                req.sourceWalletId(),
+                req.counterpartyId(),
+                req.sourceCurrency(),
+                req.targetCurrency(),
+                req.sourceAmountMinor(),
+                req.fxRateBps(),
+                req.corridor(),
+                req.hitlChallengeId(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(JourneyExecutionResponse.from(result));
+    }
+
+    @GetMapping("/wallets/{walletId}")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<LedgerWalletResponse> getWallet(
+            @PathVariable String walletId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(LedgerWalletResponse.from(journeyService.getWallet(walletId)));
+    }
+
+    @GetMapping("/audit")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<List<AuditDecisionResponse>> listAudits(
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(journeyService.listAudits().stream().map(AuditDecisionResponse::from).toList());
+    }
+
+    @PostMapping("/outbox/relay")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<OutboxRelayResponse> relayOutbox(
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        var summary = outboxRelay.relayPending();
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(new OutboxRelayResponse(summary.publishedCount(), summary.failedCount()));
+    }
+}

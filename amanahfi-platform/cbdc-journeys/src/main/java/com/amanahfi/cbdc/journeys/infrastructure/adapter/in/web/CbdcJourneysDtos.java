@@ -1,0 +1,273 @@
+package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
+
+import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigInteger;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+
+public final class CbdcJourneysDtos {
+
+    private CbdcJourneysDtos() {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record CreateJourneyMandateRequest(
+            @NotBlank String agentId,
+            @NotBlank String holderWalletId,
+            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotNull @Positive BigInteger perTxCapMinor,
+            @NotNull @Positive BigInteger dailyCapMinor,
+            @NotNull @PositiveOrZero BigInteger hitlThresholdMinor,
+            @NotEmpty Set<String> allowedJourneys,
+            @NotEmpty Set<String> allowedCounterparties,
+            @NotEmpty Set<String> allowedCorridors,
+            @NotNull Instant expiresAt
+    ) {
+    }
+
+    public record JourneyMandateResponse(
+            String mandateId,
+            String agentId,
+            String holderWalletId,
+            CbdcJourneyMandate.Status status,
+            String currency,
+            BigInteger perTxCapMinor,
+            BigInteger dailyCapMinor,
+            BigInteger dailySpentMinor,
+            BigInteger hitlThresholdMinor,
+            Set<String> allowedJourneys,
+            Set<String> allowedCounterparties,
+            Set<String> allowedCorridors,
+            Instant expiresAt,
+            Instant revokedAt
+    ) {
+        public static JourneyMandateResponse from(CbdcJourneyMandate m, Instant now) {
+            return new JourneyMandateResponse(
+                    m.getMandateId(),
+                    m.getAgentId(),
+                    m.getHolderWalletId(),
+                    m.effectiveStatus(now),
+                    m.getCurrency(),
+                    m.getPerTxCapMinor(),
+                    m.getDailyCapMinor(),
+                    m.getDailySpentMinor(),
+                    m.getHitlThresholdMinor(),
+                    m.getAllowedJourneys().stream().map(CbdcJourneyCode::wireCode).collect(java.util.stream.Collectors.toSet()),
+                    m.getAllowedCounterparties(),
+                    m.getAllowedCorridors(),
+                    m.getExpiresAt(),
+                    m.getRevokedAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record RevokeJourneyMandateRequest(@NotBlank @Size(min = 3, max = 256) String reason) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record ResolveHitlRequest(
+            @NotBlank String approverId,
+            @NotNull Boolean approve,
+            String note
+    ) {
+    }
+
+    public record HitlChallengeResponse(
+            String challengeId,
+            String journeyCode,
+            String mandateId,
+            String actionFingerprint,
+            CbdcHitlApproval.Status status,
+            String initiatorAgentId,
+            String approverId,
+            boolean consumed,
+            Instant expiresAt
+    ) {
+        public static HitlChallengeResponse from(CbdcHitlApproval a) {
+            return new HitlChallengeResponse(
+                    a.getChallengeId(),
+                    a.getJourneyCode().wireCode(),
+                    a.getMandateId(),
+                    a.getActionFingerprint(),
+                    a.getStatus(),
+                    a.getInitiatorAgentId(),
+                    a.getApproverId(),
+                    a.isConsumed(),
+                    a.getExpiresAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record CbJ1OnboardingFundingRequest(
+            @NotBlank String mandateId,
+            @NotBlank String walletId,
+            @NotBlank String lfiCode,
+            @NotBlank String linkedDepositAccountId,
+            @NotNull CbdcWalletTier tier,
+            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotNull @Positive BigInteger initialFundMinor
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record CbJ2PayRequest(
+            @NotBlank String mandateId,
+            @NotBlank String sourceWalletId,
+            @NotBlank String targetId,
+            @NotBlank String rail,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Size(min = 3, max = 3) String currency,
+            String hitlChallengeId
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record CbJ3DisbursementRequest(
+            @NotBlank String mandateId,
+            @NotBlank String sourceWalletId,
+            @NotBlank String mode,
+            @NotEmpty List<String> recipientWalletIds,
+            @NotNull @Positive BigInteger perRecipientMinor,
+            @NotBlank @Size(min = 3, max = 3) String currency,
+            @NotNull Boolean conditionMet,
+            String hitlChallengeId
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record CbJ4CrossBorderPvpRequest(
+            @NotBlank String mandateId,
+            @NotBlank String sourceWalletId,
+            @NotBlank String counterpartyId,
+            @NotBlank @Size(min = 3, max = 3) String sourceCurrency,
+            @NotBlank @Size(min = 3, max = 3) String targetCurrency,
+            @NotNull @Positive BigInteger sourceAmountMinor,
+            @NotNull @Min(1) Long fxRateBps,
+            @NotBlank String corridor,
+            String hitlChallengeId
+    ) {
+    }
+
+    public record JourneyExecutionResponse(
+            String executionId,
+            String journeyCode,
+            String status,
+            String walletId,
+            String mandateId,
+            BigInteger settledMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger targetAmountMinor,
+            String currency,
+            String hitlChallengeId,
+            String auditId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static JourneyExecutionResponse from(CbdcJourneyExecutionResult r) {
+            return new JourneyExecutionResponse(
+                    r.executionId(),
+                    r.journeyCode().wireCode(),
+                    r.status(),
+                    r.walletId(),
+                    r.mandateId(),
+                    r.settledMinor(),
+                    r.sweptToDepositMinor(),
+                    r.targetAmountMinor(),
+                    r.currency(),
+                    r.hitlChallengeId(),
+                    r.auditId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    public record LedgerWalletResponse(
+            String walletId,
+            String lfiCode,
+            String linkedDepositAccountId,
+            CbdcWalletTier tier,
+            String currency,
+            BigInteger balanceMinor,
+            BigInteger depositSweptMinor,
+            BigInteger offlineBalanceMinor,
+            BigInteger offlineCapMinor,
+            boolean frozen,
+            String freezeReason
+    ) {
+        public static LedgerWalletResponse from(CbdcLedgerWallet w) {
+            return new LedgerWalletResponse(
+                    w.getWalletId(),
+                    w.getLfiCode(),
+                    w.getLinkedDepositAccountId(),
+                    w.getTier(),
+                    w.getCurrency(),
+                    w.getBalanceMinor(),
+                    w.getDepositSweptMinor(),
+                    w.getOfflineBalanceMinor(),
+                    w.getOfflineCapMinor(),
+                    w.isFrozen(),
+                    w.getFreezeReason()
+            );
+        }
+    }
+
+    public record AuditDecisionResponse(
+            String auditId,
+            String journeyCode,
+            String decision,
+            String reason,
+            String agentId,
+            String mandateId,
+            String walletId,
+            String traceparent,
+            Instant occurredAt
+    ) {
+        public static AuditDecisionResponse from(CbdcAuditDecision d) {
+            return new AuditDecisionResponse(
+                    d.auditId(),
+                    d.journeyCode().wireCode(),
+                    d.decision(),
+                    d.reason(),
+                    d.agentId(),
+                    d.mandateId(),
+                    d.walletId(),
+                    d.traceparent(),
+                    d.occurredAt()
+            );
+        }
+    }
+
+    public record OutboxRelayResponse(int publishedCount, int failedCount) {
+    }
+
+    public record ProblemDetailsResponse(
+            String type,
+            String title,
+            int status,
+            String detail,
+            String code,
+            String interactionId
+    ) {
+    }
+}

@@ -1,0 +1,564 @@
+package com.amanahfi.cbdc.journeys.integration;
+
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.messaging.KafkaCbdcJourneyOutboxRelay;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+class CbdcJourneysIntegrationTest {
+
+    private static final KeyPair AS_RSA_KEYPAIR = generateRsaKeyPair();
+    private static final KeyPair CLIENT_EC_KEYPAIR = generateEcKeyPair();
+    private static final KeyPair ROGUE_EC_KEYPAIR = generateEcKeyPair();
+    private static final String KID = "cbdc-as-rs256-1";
+    private static final String ISSUER = "https://auth.cbdc.amanahfi.internal";
+    private static final String AUDIENCE = "amanahfi-cbdc-journeys";
+    private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
+
+    @DynamicPropertySource
+    static void configureTrust(DynamicPropertyRegistry registry) {
+        String spki = Base64.getEncoder().encodeToString(AS_RSA_KEYPAIR.getPublic().getEncoded());
+        registry.add("amanahfi.cbdc.journeys.security.trusted-public-keys-spki." + KID, () -> spki);
+        registry.add("amanahfi.cbdc.journeys.security.expected-issuer", () -> ISSUER);
+        registry.add("amanahfi.cbdc.journeys.security.expected-audience", () -> AUDIENCE);
+    }
+
+    @Autowired
+    private WebApplicationContext wac;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private CbdcOutboxRepository outboxRepository;
+
+    @Autowired
+    private KafkaCbdcJourneyOutboxRelay outboxRelay;
+
+    @MockitoBean
+    private KafkaTemplate<String, String> kafkaTemplate;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setupMockMvc() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(wac)
+                .apply(SecurityMockMvcConfigurers.springSecurity())
+                .build();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldExecuteBoundedCbJ1ThroughCbJ4AgentJourneysOnSimulatedLedgerWithOutboxRelay() throws Exception {
+        SendResult<String, String> mockSend = mock(SendResult.class);
+        when(kafkaTemplate.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .thenReturn(CompletableFuture.completedFuture(mockSend));
+
+        String scopes = "cbdc:mandate.write cbdc:mandate.read cbdc:journey.execute cbdc:journey.read cbdc:journey.hitl";
+        String token = issueJwt("agent-treasury-1", CLIENT_EC_KEYPAIR, scopes, Instant.now().plusSeconds(600));
+        String walletId = "wallet-cbdc-" + UUID.randomUUID().toString().substring(0, 8);
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+        // Register family-local mandate (TIER_2 maxHolding=250_000, hitlThreshold=40_000)
+        String mandateResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-mandate-create-1")
+                        .header("traceparent", traceparent)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "agentId": "agent-treasury-1",
+                                  "holderWalletId": "%s",
+                                  "currency": "AED",
+                                  "perTxCapMinor": 200000,
+                                  "dailyCapMinor": 500000,
+                                  "hitlThresholdMinor": 40000,
+                                  "allowedJourneys": ["CB-J1", "CB-J2", "CB-J3", "CB-J4"],
+                                  "allowedCounterparties": ["LFI-FAB", "MERCH-CARREFOUR-01", "PEER-02", "OFFLINE-TERMINAL-1", "EMP-01", "CNY-CORP-HK", "SANCTIONED-ENTITY-01"],
+                                  "allowedCorridors": ["DOMESTIC", "AED-CNY-MBRIDGE", "USD-CNY-NO-AED"],
+                                  "expiresAt": "%s"
+                                }
+                                """.formatted(walletId, Instant.now().plusSeconds(7200))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andReturn().getResponse().getContentAsString();
+        String mandateId = objectMapper.readTree(mandateResp).path("mandateId").asText();
+
+        // CB-J1: Open TIER_2 wallet (max holding 250_000) and fund 300_000 -> 250_000 held, 50_000 reverse waterfall sweep!
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j1/onboarding-funding"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j1/onboarding-funding", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj1-fund-01")
+                        .header("traceparent", traceparent)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "walletId": "%s",
+                                  "lfiCode": "LFI-FAB",
+                                  "linkedDepositAccountId": "DEP-AE-001",
+                                  "tier": "TIER_2",
+                                  "currency": "AED",
+                                  "initialFundMinor": 300000
+                                }
+                                """.formatted(mandateId, walletId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.journeyCode").value("CB-J1"))
+                .andExpect(jsonPath("$.settledMinor").value(250000))
+                .andExpect(jsonPath("$.sweptToDepositMinor").value(50000));
+
+        // CB-J2: QR Merchant payment (15_000) + Idempotency replay + Offline fallback (5_000) + Offline cap exceeded (30_000 -> 422 pre-throw denial)
+        String payPayload = """
+                {
+                  "mandateId": "%s",
+                  "sourceWalletId": "%s",
+                  "targetId": "MERCH-CARREFOUR-01",
+                  "rail": "QR_MERCHANT",
+                  "amountMinor": 15000,
+                  "currency": "AED"
+                }
+                """.formatted(mandateId, walletId);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j2/pay"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j2/pay", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj2-qr-01")
+                        .contentType("application/json")
+                        .content(payPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j2/pay"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j2/pay", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj2-qr-01")
+                        .contentType("application/json")
+                        .content(payPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j2/pay"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j2/pay", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj2-qr-01")
+                        .contentType("application/json")
+                        .content(payPayload.replace("15000", "16000")))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j2/pay"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j2/pay", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj2-offline-ok")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "sourceWalletId": "%s",
+                                  "targetId": "OFFLINE-TERMINAL-1",
+                                  "rail": "OFFLINE_SYNC",
+                                  "amountMinor": 5000,
+                                  "currency": "AED"
+                                }
+                                """.formatted(mandateId, walletId)))
+                .andExpect(status().isOk());
+
+        // Offline cap (25_000) exceeded -> 422 + persisted denial replay
+        String overOffline = """
+                {
+                  "mandateId": "%s",
+                  "sourceWalletId": "%s",
+                  "targetId": "OFFLINE-TERMINAL-1",
+                  "rail": "OFFLINE_SYNC",
+                  "amountMinor": 22000,
+                  "currency": "AED"
+                }
+                """.formatted(mandateId, walletId);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j2/pay"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j2/pay", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj2-offline-over")
+                        .contentType("application/json")
+                        .content(overOffline))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("offline_cap_exceeded"));
+
+        // CB-J3: Programmable G2P Payroll -> triggers HITL challenge -> dual-control approval -> execute -> block single-use replay!
+        String j3Pending = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j3/disbursements"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j3/disbursements", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj3-hitl-req")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "sourceWalletId": "%s",
+                                  "mode": "G2P_PAYROLL",
+                                  "recipientWalletIds": ["EMP-01", "EMP-02"],
+                                  "perRecipientMinor": 25000,
+                                  "currency": "AED",
+                                  "conditionMet": true
+                                }
+                                """.formatted(mandateId, walletId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("HITL_REQUIRED"))
+                .andReturn().getResponse().getContentAsString();
+        String hitlJ3 = objectMapper.readTree(j3Pending).path("hitlChallengeId").asText();
+
+        String resolvePath = "/api/v1/cbdc/journeys/hitl/" + hitlJ3 + "/resolve";
+        mockMvc.perform(withDpop(post(resolvePath), "POST", resolvePath, token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-hitl-j3-approve")
+                        .contentType("application/json")
+                        .content("""
+                                {"approverId":"supervisor-cbdc-2","approve":true,"note":"Payroll verified"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j3/disbursements"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j3/disbursements", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj3-exec-ok")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "sourceWalletId": "%s",
+                                  "mode": "G2P_PAYROLL",
+                                  "recipientWalletIds": ["EMP-01", "EMP-02"],
+                                  "perRecipientMinor": 25000,
+                                  "currency": "AED",
+                                  "conditionMet": true,
+                                  "hitlChallengeId": "%s"
+                                }
+                                """.formatted(mandateId, walletId, hitlJ3)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.settledMinor").value(50000));
+
+        // Reuse same single-use HITL token -> 409 hitl_already_consumed
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j3/disbursements"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j3/disbursements", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj3-exec-reuse")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "sourceWalletId": "%s",
+                                  "mode": "G2P_PAYROLL",
+                                  "recipientWalletIds": ["EMP-01", "EMP-02"],
+                                  "perRecipientMinor": 25000,
+                                  "currency": "AED",
+                                  "conditionMet": true,
+                                  "hitlChallengeId": "%s"
+                                }
+                                """.formatted(mandateId, walletId, hitlJ3)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("hitl_already_consumed"));
+
+        // CB-J4: Do-no-harm corridor rejection (USD->CNY without AED) -> 422
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j4/cross-border-pvp"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j4/cross-border-pvp", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj4-no-aed")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "sourceWalletId": "%s",
+                                  "counterpartyId": "CNY-CORP-HK",
+                                  "sourceCurrency": "USD",
+                                  "targetCurrency": "CNY",
+                                  "sourceAmountMinor": 10000,
+                                  "fxRateBps": 72000,
+                                  "corridor": "USD-CNY-NO-AED"
+                                }
+                                """.formatted(mandateId, walletId)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("do_no_harm_aed_leg_required"));
+
+        // CB-J4: Valid mBridge AED -> CNY settlement below HITL threshold (30_000 <= 40_000, fxRateBps=19500 -> 58_500 CNY minor)
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j4/cross-border-pvp"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j4/cross-border-pvp", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj4-pvp-ok")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "sourceWalletId": "%s",
+                                  "counterpartyId": "CNY-CORP-HK",
+                                  "sourceCurrency": "AED",
+                                  "targetCurrency": "CNY",
+                                  "sourceAmountMinor": 30000,
+                                  "fxRateBps": 19500,
+                                  "corridor": "AED-CNY-MBRIDGE"
+                                }
+                                """.formatted(mandateId, walletId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.journeyCode").value("CB-J4"))
+                .andExpect(jsonPath("$.targetAmountMinor").value(58500));
+
+        // CB-J4: Sanctions hit freezes wallet on ledger & commits cbdc.wallet.frozen.v1 before throwing 422!
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j4/cross-border-pvp"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j4/cross-border-pvp", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cbj4-sanctions")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "sourceWalletId": "%s",
+                                  "counterpartyId": "SANCTIONED-ENTITY-01",
+                                  "sourceCurrency": "AED",
+                                  "targetCurrency": "CNY",
+                                  "sourceAmountMinor": 5000,
+                                  "fxRateBps": 19500,
+                                  "corridor": "AED-CNY-MBRIDGE"
+                                }
+                                """.formatted(mandateId, walletId)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("sanctions_hit_wallet_frozen"));
+
+        String walletPath = "/api/v1/cbdc/journeys/wallets/" + walletId;
+        mockMvc.perform(withDpop(get(walletPath), "GET", walletPath, token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.frozen").value(true))
+                .andExpect(jsonPath("$.balanceMinor").value(150000))
+                .andExpect(jsonPath("$.depositSweptMinor").value(50000));
+
+        // Outbox relay to Kafka ACK + audit trail verification
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/outbox/relay"), "POST",
+                        "/api/v1/cbdc/journeys/outbox/relay", token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.failedCount").value(0));
+
+        List<CbdcOutboxEvent> allEvents = outboxRepository.findAll();
+        assertThat(allEvents).extracting(CbdcOutboxEvent::topic).contains(
+                "cbdc.wallet.funded.v1",
+                "cbdc.payment.settled.v1",
+                "cbdc.disbursement.settled.v1",
+                "cbdc.crossborder.pvp.v1",
+                "cbdc.wallet.frozen.v1",
+                "cbdc.journey.audit.v1"
+        );
+        assertThat(allEvents).allSatisfy(evt -> {
+            assertThat(evt.deliveryStatus()).isEqualTo(CbdcOutboxEvent.DeliveryStatus.PUBLISHED);
+            assertThat(evt.traceparent()).matches("^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$");
+        });
+
+        // Revoke mandate (<5s barrier)
+        String revokePath = "/api/v1/cbdc/journeys/mandates/" + mandateId + "/revoke";
+        mockMvc.perform(withDpop(post(revokePath), "POST", revokePath, token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-revoke-mandate-1")
+                        .contentType("application/json")
+                        .content("""
+                                {"reason":"End-of-day agent kill switch"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REVOKED"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET", "/api/v1/cbdc/journeys/audit", token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldRejectInvalidJwtDpopReplayAndInsufficientScopes() throws Exception {
+        String readOnlyToken = issueJwt("agent-ro", CLIENT_EC_KEYPAIR, "cbdc:journey.read", Instant.now().plusSeconds(300));
+        String writeToken = issueJwt("agent-rw", CLIENT_EC_KEYPAIR, "cbdc:mandate.write", Instant.now().plusSeconds(300));
+
+        // 1. Missing Authorization -> 401
+        mockMvc.perform(get("/api/v1/cbdc/journeys/audit")
+                        .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString()))
+                .andExpect(status().isUnauthorized());
+
+        // 2. alg=none unsigned JWT -> 401
+        String algNone = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8))
+                + "." + Base64.getUrlEncoder().withoutPadding().encodeToString("{\"sub\":\"x\"}".getBytes(StandardCharsets.UTF_8))
+                + ".sig";
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET", "/api/v1/cbdc/journeys/audit", algNone, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isUnauthorized());
+
+        // 3. Rogue DPoP key mismatch against cnf.jkt -> 401
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET", "/api/v1/cbdc/journeys/audit", readOnlyToken, ROGUE_EC_KEYPAIR))
+                .andExpect(status().isUnauthorized());
+
+        // 4. jti replay -> second call 401
+        String fixedJti = UUID.randomUUID().toString();
+        String dpop = buildDpopProof("GET", "http://localhost/api/v1/cbdc/journeys/audit", readOnlyToken, CLIENT_EC_KEYPAIR, fixedJti);
+        mockMvc.perform(get("/api/v1/cbdc/journeys/audit")
+                        .header("Authorization", "DPoP " + readOnlyToken)
+                        .header("DPoP", dpop)
+                        .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/cbdc/journeys/audit")
+                        .header("Authorization", "DPoP " + readOnlyToken)
+                        .header("DPoP", dpop)
+                        .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString()))
+                .andExpect(status().isUnauthorized());
+
+        // 5. @PreAuthorize scope enforcement ignoring spoofed X-RBAC-Scopes -> 403
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/outbox/relay"), "POST",
+                        "/api/v1/cbdc/journeys/outbox/relay", readOnlyToken, CLIENT_EC_KEYPAIR)
+                        .header("X-RBAC-Scopes", "cbdc:journey.execute"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+
+        // 6. Kafka broker failure marks outbox FAILED without marking PUBLISHED
+        when(kafkaTemplate.send(ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("broker down")));
+        String mId = "m-fail-" + UUID.randomUUID().toString().substring(0, 6);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", writeToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-" + mId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "agentId": "agent-rw",
+                                  "holderWalletId": "w-fail-1",
+                                  "currency": "AED",
+                                  "perTxCapMinor": 1000,
+                                  "dailyCapMinor": 5000,
+                                  "hitlThresholdMinor": 500,
+                                  "allowedJourneys": ["CB-J1"],
+                                  "allowedCounterparties": ["LFI-1"],
+                                  "allowedCorridors": ["DOMESTIC"],
+                                  "expiresAt": "%s"
+                                }
+                                """.formatted(Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated());
+        assertThat(outboxRelay.relayPending().failedCount()).isGreaterThanOrEqualTo(1);
+    }
+
+    private MockHttpServletRequestBuilder withDpop(
+            MockHttpServletRequestBuilder builder,
+            String method,
+            String path,
+            String token,
+            KeyPair dpopKey
+    ) throws Exception {
+        String dpop = buildDpopProof(method, "http://localhost" + path, token, dpopKey, UUID.randomUUID().toString());
+        return builder
+                .header("Authorization", "DPoP " + token)
+                .header("DPoP", dpop)
+                .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
+                .accept("application/json");
+    }
+
+    private String issueJwt(String sub, KeyPair dpopKey, String scope, Instant exp) throws Exception {
+        Map<String, Object> header = Map.of("alg", "RS256", "typ", "JWT", "kid", KID);
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("sub", sub);
+        claims.put("iss", ISSUER);
+        claims.put("aud", AUDIENCE);
+        claims.put("exp", exp.getEpochSecond());
+        claims.put("nbf", Instant.now().minusSeconds(5).getEpochSecond());
+        claims.put("scope", scope);
+        claims.put("cnf", Map.of("jkt", ecJkt(dpopKey)));
+
+        String h = b64u(objectMapper.writeValueAsBytes(header));
+        String p = b64u(objectMapper.writeValueAsBytes(claims));
+        Signature sig = Signature.getInstance("SHA256withRSA");
+        sig.initSign(AS_RSA_KEYPAIR.getPrivate());
+        sig.update((h + "." + p).getBytes(StandardCharsets.US_ASCII));
+        return h + "." + p + "." + b64u(sig.sign());
+    }
+
+    private String buildDpopProof(String htm, String htu, String token, KeyPair ecKey, String jti) throws Exception {
+        Map<String, Object> jwk = ecPublicJwk(ecKey);
+        Map<String, Object> header = Map.of("alg", "ES256", "typ", "dpop+jwt", "jwk", jwk);
+        byte[] athHash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
+        Map<String, Object> claims = Map.of(
+                "jti", jti,
+                "htm", htm,
+                "htu", htu,
+                "iat", Instant.now().getEpochSecond(),
+                "ath", b64u(athHash)
+        );
+        String h = b64u(objectMapper.writeValueAsBytes(header));
+        String p = b64u(objectMapper.writeValueAsBytes(claims));
+        Signature sig = Signature.getInstance("SHA256withECDSA");
+        sig.initSign(ecKey.getPrivate());
+        sig.update((h + "." + p).getBytes(StandardCharsets.US_ASCII));
+        return h + "." + p + "." + b64u(sig.sign());
+    }
+
+    private String ecJkt(KeyPair ecKey) throws Exception {
+        Map<String, Object> jwk = ecPublicJwk(ecKey);
+        JsonNode node = objectMapper.valueToTree(jwk);
+        return com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.computeRfc7638Thumbprint(node);
+    }
+
+    private static Map<String, Object> ecPublicJwk(KeyPair ecKey) {
+        ECPublicKey pub = (ECPublicKey) ecKey.getPublic();
+        return Map.of(
+                "kty", "EC",
+                "crv", "P-256",
+                "x", b64u(toFixed32(pub.getW().getAffineX())),
+                "y", b64u(toFixed32(pub.getW().getAffineY()))
+        );
+    }
+
+    private static byte[] toFixed32(BigInteger val) {
+        byte[] raw = val.toByteArray();
+        byte[] out = new byte[32];
+        if (raw.length >= 32) {
+            System.arraycopy(raw, raw.length - 32, out, 0, 32);
+        } else {
+            System.arraycopy(raw, 0, out, 32 - raw.length, raw.length);
+        }
+        return out;
+    }
+
+    private static String b64u(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static KeyPair generateRsaKeyPair() {
+        try {
+            KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+            kpg.initialize(2048);
+            return kpg.generateKeyPair();
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static KeyPair generateEcKeyPair() {
+        try {
+            KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+            kpg.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+            return kpg.generateKeyPair();
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+}
