@@ -106,6 +106,31 @@ class DPoPValidationFilterTest {
         assertThat(called.get()).isTrue();
     }
 
+    @Test
+    void bypassesWhenDisabledOrOptionsPreflight() {
+        DPoPProperties disabled = new DPoPProperties();
+        disabled.setEnabled(false);
+        DPoPValidationFilter disabledFilter = new DPoPValidationFilter(new DPoPTokenValidator(disabled), disabled);
+
+        MockServerWebExchange protectedExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments").build());
+        AtomicReference<Boolean> calledWhenDisabled = new AtomicReference<>(false);
+        disabledFilter.filter(protectedExchange, current -> {
+            calledWhenDisabled.set(true);
+            return current.getResponse().setComplete();
+        }).block();
+        assertThat(calledWhenDisabled.get()).isTrue();
+
+        MockServerWebExchange optionsExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.options("https://gateway.example.test/api/v1/payments").build());
+        AtomicReference<Boolean> calledOnOptions = new AtomicReference<>(false);
+        filter.filter(optionsExchange, current -> {
+            calledOnOptions.set(true);
+            return current.getResponse().setComplete();
+        }).block();
+        assertThat(calledOnOptions.get()).isTrue();
+    }
+
     private static String signAccessToken(String jkt) throws Exception {
         SignedJWT jwt = new SignedJWT(
                 new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(issuerKey.getKeyID()).build(),

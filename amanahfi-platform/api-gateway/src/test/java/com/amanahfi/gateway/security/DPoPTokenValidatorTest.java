@@ -317,6 +317,99 @@ class DPoPTokenValidatorTest {
         assertThat(validator.validateDPoPToken(wrongUri, "DPoP " + accessToken, exchange).block().isValid()).isFalse();
     }
 
+    @Test
+    void normalizesDefaultPortsForwardedHeadersAndPublicBaseUrl() throws Exception {
+        String jkt = ecKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = signAccessToken(jkt);
+        String ath = sha256Base64Url(accessToken);
+
+        String proofDefaultPort = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://api.example.test/api/v1/accounts",
+                Instant.now(), ath, UUID.randomUUID().toString());
+
+        MockServerWebExchange forwardedExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("http://internal-gw:8080/api/v1/accounts")
+                        .header("X-Forwarded-Proto", "HTTPS")
+                        .header("X-Forwarded-Host", "API.EXAMPLE.TEST:443")
+                        .build());
+
+        assertThat(validator.validateDPoPToken(proofDefaultPort, "DPoP " + accessToken, forwardedExchange)
+                .block().isValid()).isTrue();
+
+        DPoPProperties configuredProps = new DPoPProperties();
+        configuredProps.setPublicBaseUrl("https://public.example.test/gateway");
+        configuredProps.setRequireNonce(true);
+        DPoPTokenValidator configuredValidator = new DPoPTokenValidator(configuredProps);
+
+        String proofNoNonce = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://public.example.test/gateway/api/v1/accounts",
+                Instant.now(), ath, UUID.randomUUID().toString());
+        assertThat(configuredValidator.validateDPoPToken(proofNoNonce, "DPoP " + accessToken, forwardedExchange)
+                .block().isValid()).isFalse();
+
+        SignedJWT proofWithNonce = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.ES256).type(new JOSEObjectType("dpop+jwt")).jwk(ecKey.toPublicJWK()).build(),
+                new JWTClaimsSet.Builder()
+                        .jwtID(UUID.randomUUID().toString())
+                        .claim("htm", "GET")
+                        .claim("htu", "https://public.example.test/gateway/api/v1/accounts")
+                        .issueTime(Date.from(Instant.now()))
+                        .claim("ath", ath)
+                        .claim("nonce", "srv-nonce-1")
+                        .build());
+        proofWithNonce.sign(new ECDSASigner(ecKey));
+        assertThat(configuredValidator.validateDPoPToken(proofWithNonce.serialize(), "DPoP " + accessToken, forwardedExchange)
+                .block().isValid()).isTrue();
+    }
+
+    @Test
+    void rejectsMissingClaimsMalformedProofUnsupportedSchemeAndMissingCnf() throws Exception {
+        String jkt = ecKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = signAccessToken(jkt);
+        String ath = sha256Base64Url(accessToken);
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://gateway.example.test/api/v1/payments").build());
+
+        assertThat(validator.validateDPoPToken("not-a-jwt", "DPoP " + accessToken, exchange).block().isValid()).isFalse();
+        assertThat(validator.validateDPoPToken(null, "DPoP " + accessToken, exchange).block().isMissing()).isTrue();
+
+        String validProof = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://gateway.example.test/api/v1/payments",
+                Instant.now(), ath, UUID.randomUUID().toString());
+        assertThat(validator.validateDPoPToken(validProof, "Basic dXNlcjpwYXNz", exchange).block().isValid()).isFalse();
+
+        // Missing ath
+        String missingAth = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://gateway.example.test/api/v1/payments",
+                Instant.now(), null, UUID.randomUUID().toString());
+        assertThat(validator.validateDPoPToken(missingAth, "DPoP " + accessToken, exchange).block().isValid()).isFalse();
+
+        // JWT access token without cnf claim
+        SignedJWT unboundJwt = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(tokenIssuerKey.getKeyID()).build(),
+                new JWTClaimsSet.Builder().subject("cust").issueTime(Date.from(Instant.now())).build());
+        unboundJwt.sign(new RSASSASigner(tokenIssuerKey));
+        String unboundToken = unboundJwt.serialize();
+        String proofForUnbound = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://gateway.example.test/api/v1/payments",
+                Instant.now(), sha256Base64Url(unboundToken), UUID.randomUUID().toString());
+        assertThat(validator.validateDPoPToken(proofForUnbound, "DPoP " + unboundToken, exchange).block().isValid()).isFalse();
+
+        // Opaque token with valid ath succeeds
+        String opaqueToken = "opaque-reference-token-123";
+        String proofForOpaque = signDpopProof(
+                ecKey, JWSAlgorithm.ES256, "dpop+jwt", ecKey.toPublicJWK(),
+                "GET", "https://gateway.example.test/api/v1/payments",
+                Instant.now(), sha256Base64Url(opaqueToken), UUID.randomUUID().toString());
+        assertThat(validator.validateDPoPToken(proofForOpaque, "DPoP " + opaqueToken, exchange).block().isValid()).isTrue();
+    }
+
     private static String signAccessToken(String jkt) throws JOSEException {
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .subject("cust-123")
