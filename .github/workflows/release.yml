@@ -6,6 +6,10 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -16,7 +20,7 @@ env:
 jobs:
   publish:
     name: Publish Release Assets
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, copur-free]
     timeout-minutes: 60
     steps:
       - name: Checkout
