@@ -12,6 +12,7 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 | `atm-directory-service` | `api/openapi/atm-directory-service.yaml` | ATM Directory Service API | `0.1.0` | 1 | public |
 | `banking-metadata-service` | `api/openapi/banking-metadata-service.yaml` | Banking Metadata Enrichment Service API | `0.1.0` | 4 | bearerAuth, dpopAuth |
 | `business-financial-data-service` | `api/openapi/business-financial-data-service.yaml` | Business Financial Data Service API | `0.1.0` | 3 | bearerAuth, dpopAuth |
+| `cbdc-digital-dirham` | `api/openapi/cbdc-digital-dirham.yaml` | CBDC Digital Dirham Service API | `0.1.0` | 6 | bearerAuth, dpopAuth |
 | `compliance-context` | `api/openapi/compliance-context.yaml` | Compliance Context Service API | `1.0.0` | 2 | bearerAuth, dpopAuth |
 | `confirmation-of-payee-service` | `api/openapi/confirmation-of-payee-service.yaml` | Confirmation of Payee Verification Service API | `0.1.0` | 1 | bearerAuth, dpopAuth |
 | `consent-authorization-service` | `api/openapi/consent-authorization-service.yaml` | Consent and Authorization Service API | `0.1.0` | 5 | dpopAuth |
@@ -62,6 +63,22 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 | `GET` | `/open-finance/v1/corporate/accounts` | `listCorporateAccounts` | List corporate accounts | bearerAuth, dpopAuth |
 | `GET` | `/open-finance/v1/corporate/accounts/{masterAccountId}/balances` | `getCorporateBalances` | Retrieve balances | bearerAuth, dpopAuth |
 | `GET` | `/open-finance/v1/corporate/transactions` | `getCorporateTransactions` | Retrieve transactions | bearerAuth, dpopAuth |
+
+## CBDC Digital Dirham Service API (`cbdc-digital-dirham`)
+
+- Contract: `api/openapi/cbdc-digital-dirham.yaml`
+- Version: `0.1.0`
+- Security schemes: bearerAuth, dpopAuth
+- Server base URL: `https://api.sandbox.openfinance.ae`
+
+| Method | Path | Operation ID | Summary | Effective Security |
+|---|---|---|---|---|
+| `POST` | `/api/v1/cbdc/digital-dirham/create-wallet` | `createCbdcWallet` | Open Digital Dirham wallet | bearerAuth, dpopAuth |
+| `POST` | `/api/v1/cbdc/digital-dirham/transfer` | `transferDigitalDirham` | Execute P2P Digital Dirham transfer | bearerAuth, dpopAuth |
+| `GET` | `/api/v1/cbdc/digital-dirham/transfer/{transferId}/status` | `getCbdcTransferStatus` | Get Digital Dirham transfer status | bearerAuth, dpopAuth |
+| `GET` | `/api/v1/cbdc/digital-dirham/wallet/{walletId}/balance` | `getCbdcWalletBalance` | Get Digital Dirham wallet balance | bearerAuth, dpopAuth |
+| `GET` | `/api/v1/cbdc/digital-dirham/wallet/{walletId}/events` | `listCbdcWalletEvents` | List Digital Dirham wallet domain events | bearerAuth, dpopAuth |
+| `POST` | `/api/v1/cbdc/digital-dirham/wallet/{walletId}/freeze` | `freezeCbdcWallet` | Freeze Digital Dirham wallet | bearerAuth, dpopAuth |
 
 ## Compliance Context Service API (`compliance-context`)
 

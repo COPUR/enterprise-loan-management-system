@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'jacoco'
 }
 
 def modulePathPrefix = path.startsWith(':amanahfi-platform:') ? ':amanahfi-platform:' : ':'
@@ -8,23 +9,86 @@ def resolveModulePath = { String moduleName -> "${modulePathPrefix}${moduleName}
 
 dependencies {
     implementation project(resolveModulePath('shared-kernel'))
-    
-    // Spring Boot
+
+    // Spring Boot & Messaging & Cache
+    implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
-    
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'org.springframework.kafka:spring-kafka'
+
     // Database
+    implementation 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
     runtimeOnly 'com.h2database:h2'
-    
+
     // Lombok
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
-    
-    // Testing
+
+    // Testing + Cucumber + Testcontainers
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.kafka:spring-kafka-test'
     testImplementation 'org.mockito:mockito-core'
+    testImplementation 'org.junit.platform:junit-platform-suite'
+    testImplementation platform('io.cucumber:cucumber-bom:7.20.1')
+    testImplementation 'io.cucumber:cucumber-java'
+    testImplementation 'io.cucumber:cucumber-spring'
+    testImplementation 'io.cucumber:cucumber-junit-platform-engine'
+    testImplementation platform('org.testcontainers:testcontainers-bom:2.0.5')
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.testcontainers:testcontainers-kafka'
 }
 
 test {
     useJUnitPlatform()
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp and @mvp-v0.1) and (@p0 or @adm-g)')
+    systemProperty 'cucumber.plugin', 'pretty, json:target/cucumber.json, junit:build/test-results/cucumber-junit.xml'
+    finalizedBy jacocoTestReport
 }
+
+tasks.register('regressionAcceptance', Test) {
+    description = 'Run CBDC MVP acceptance suite against Testcontainers and emit Cucumber JSON'
+    group = 'verification'
+    useJUnitPlatform {
+        includeEngines 'junit-platform-suite'
+    }
+    filter {
+        includeTestsMatching 'com.amanahfi.payments.acceptance.CbdcMvpAcceptanceSuite'
+    }
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp and @mvp-v0.1) and (@p0 or @adm-g)')
+    systemProperty 'cucumber.plugin', 'pretty, json:target/cucumber.json, junit:build/test-results/cucumber-junit.xml'
+    outputs.file(layout.projectDirectory.file('target/cucumber.json'))
+}
+
+jacoco {
+    toolVersion = '0.8.14'
+}
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+jacocoTestCoverageVerification {
+    dependsOn jacocoTestReport
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.85
+            }
+        }
+    }
+}
+
+check.dependsOn jacocoTestCoverageVerification

@@ -1,0 +1,386 @@
+openapi: 3.0.3
+info:
+  title: CBDC Digital Dirham Service API
+  version: 0.1.0
+  description: Digital Dirham CBDC MVP v0.1 wallet onboarding, P2P transfer, freeze, and event audit APIs.
+  license:
+    name: Proprietary
+    url: https://openfinance.example.com/license
+servers:
+  - url: https://api.sandbox.openfinance.ae
+    description: Sandbox
+
+tags:
+  - name: CbdcDigitalDirham
+
+paths:
+  /api/v1/cbdc/digital-dirham/create-wallet:
+    post:
+      tags: [CbdcDigitalDirham]
+      summary: Open Digital Dirham wallet
+      operationId: createCbdcWallet
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+        - $ref: '#/components/parameters/MandateId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWalletRequest'
+      responses:
+        '201':
+          description: Digital Dirham wallet created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalanceResponse'
+        '400':
+          description: Invalid request payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+        '409':
+          description: Wallet already exists
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+
+  /api/v1/cbdc/digital-dirham/wallet/{walletId}/balance:
+    get:
+      tags: [CbdcDigitalDirham]
+      summary: Get Digital Dirham wallet balance
+      operationId: getCbdcWalletBalance
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+        - $ref: '#/components/parameters/WalletId'
+      responses:
+        '200':
+          description: Wallet balance retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalanceResponse'
+        '404':
+          description: Wallet not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+
+  /api/v1/cbdc/digital-dirham/transfer:
+    post:
+      tags: [CbdcDigitalDirham]
+      summary: Execute P2P Digital Dirham transfer
+      operationId: transferDigitalDirham
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+        - $ref: '#/components/parameters/MandateId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferFundsRequest'
+      responses:
+        '200':
+          description: Digital Dirham transfer confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferStatusResponse'
+        '400':
+          description: Invalid transfer parameters
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+        '409':
+          description: Wallet frozen or idempotency parameter mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+        '422':
+          description: Insufficient wallet balance
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+
+  /api/v1/cbdc/digital-dirham/transfer/{transferId}/status:
+    get:
+      tags: [CbdcDigitalDirham]
+      summary: Get Digital Dirham transfer status
+      operationId: getCbdcTransferStatus
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+        - $ref: '#/components/parameters/TransferId'
+      responses:
+        '200':
+          description: Transfer status retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferStatusResponse'
+        '404':
+          description: Transfer not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+
+  /api/v1/cbdc/digital-dirham/wallet/{walletId}/freeze:
+    post:
+      tags: [CbdcDigitalDirham]
+      summary: Freeze Digital Dirham wallet
+      operationId: freezeCbdcWallet
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+        - $ref: '#/components/parameters/MandateId'
+        - $ref: '#/components/parameters/WalletId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezeWalletRequest'
+      responses:
+        '200':
+          description: Wallet frozen
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalanceResponse'
+        '404':
+          description: Wallet not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CbdcProblemResponse'
+
+  /api/v1/cbdc/digital-dirham/wallet/{walletId}/events:
+    get:
+      tags: [CbdcDigitalDirham]
+      summary: List Digital Dirham wallet domain events
+      operationId: listCbdcWalletEvents
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+        - $ref: '#/components/parameters/WalletId'
+      responses:
+        '200':
+          description: Recorded domain events for the wallet
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RecordedCbdcEvent'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    dpopAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: DPoP
+  parameters:
+    Authorization:
+      name: Authorization
+      in: header
+      required: true
+      schema:
+        type: string
+    DPoP:
+      name: DPoP
+      in: header
+      required: true
+      schema:
+        type: string
+    InteractionId:
+      name: X-FAPI-Interaction-ID
+      in: header
+      required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      schema:
+        type: string
+    MandateId:
+      name: X-Mandate-ID
+      in: header
+      required: false
+      schema:
+        type: string
+    WalletId:
+      name: walletId
+      in: path
+      required: true
+      schema:
+        type: string
+    TransferId:
+      name: transferId
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    CreateWalletRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, ownerId, lfiId]
+      properties:
+        walletId:
+          type: string
+        ownerId:
+          type: string
+        lfiId:
+          type: string
+    TransferFundsRequest:
+      type: object
+      additionalProperties: false
+      required: [fromWalletId, toWalletId, amount, currency]
+      properties:
+        fromWalletId:
+          type: string
+        toWalletId:
+          type: string
+        amount:
+          type: string
+          pattern: '^\d+(?:\.\d{1,2})?$'
+        currency:
+          type: string
+          enum: [AED]
+    FreezeWalletRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+    WalletBalanceResponse:
+      type: object
+      required: [walletId, ownerId, lfiId, balance, currency, status]
+      properties:
+        walletId:
+          type: string
+        ownerId:
+          type: string
+        lfiId:
+          type: string
+        balance:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, FROZEN]
+    TransferStatusResponse:
+      type: object
+      required: [transferId, fromWalletId, toWalletId, amount, currency, status, settledAt]
+      properties:
+        transferId:
+          type: string
+        fromWalletId:
+          type: string
+        toWalletId:
+          type: string
+        amount:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [CONFIRMED]
+        settledAt:
+          type: string
+          format: date-time
+    RecordedCbdcEvent:
+      type: object
+      required: [eventId, topic, aggregateId, eventName, ceType, traceparent, occurredAt]
+      properties:
+        eventId:
+          type: string
+        topic:
+          type: string
+        aggregateId:
+          type: string
+        eventName:
+          type: string
+        ceType:
+          type: string
+        mandateId:
+          type: string
+          nullable: true
+        traceparent:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    CbdcProblemResponse:
+      type: object
+      required: [type, title, status, detail, instance, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string

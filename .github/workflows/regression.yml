@@ -1,0 +1,79 @@
+name: CBDC Regression Acceptance
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+      - dev
+      - staging
+  push:
+    branches:
+      - main
+      - master
+      - dev
+      - staging
+  workflow_dispatch:
+
+concurrency:
+  group: regression-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: "26"
+
+jobs:
+  regression:
+    name: CBDC MVP v0.1 & ADM Phase G Regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      - name: Run CBDC MVP v0.1 + ADM Phase G acceptance suite (Testcontainers)
+        run: ./gradlew --no-daemon :amanahfi-platform:payments-context:regressionAcceptance --console=plain
+
+      - name: Compute shippability score by version and TOGAF ADM phase
+        if: always()
+        run: |
+          python3 amanahfi-platform/payments-context/src/test/resources/features/cbdc/tools/score.py \
+            --features amanahfi-platform/payments-context/src/test/resources/features \
+            --gates amanahfi-platform/payments-context/src/test/resources/features/cbdc/gates.json \
+            --by-phase \
+            --md amanahfi-platform/payments-context/build/reports/shippability-score.md \
+            --json amanahfi-platform/payments-context/build/reports/shippability-score.json \
+            amanahfi-platform/payments-context/target/cucumber.json \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Cucumber acceptance and shippability score artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cbdc-regression-acceptance
+          path: |
+            amanahfi-platform/payments-context/target/cucumber.json
+            amanahfi-platform/payments-context/build/test-results/cucumber-junit.xml
+            amanahfi-platform/payments-context/build/reports/shippability-score.md
+            amanahfi-platform/payments-context/build/reports/shippability-score.json
+          if-no-files-found: error
+          retention-days: 7
