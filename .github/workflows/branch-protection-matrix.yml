@@ -5,12 +5,16 @@ on:
   schedule:
     - cron: "0 7 * * 1"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   branch-protection-matrix:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
     timeout-minutes: 20
     steps:
       - name: Checkout
