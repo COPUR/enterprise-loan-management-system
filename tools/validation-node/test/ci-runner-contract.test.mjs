@@ -127,3 +127,76 @@ test("ci.yml oss-vulnerability-scan detects architecture for ARM64 self-hosted r
     ".github/workflows/ci.yml must detect runner architecture via uname -m",
   );
 });
+
+test("ci.yml Gradle jobs write bounded memory settings to GRADLE_USER_HOME/gradle.properties for 3g runners", () => {
+  const ciRaw = readFileSync(path.join(workflowsDir, "ci.yml"), "utf8");
+  const workflow = parseYamlObject(ciRaw);
+  const gradleCommandPattern =
+    /\.\/gradlew\b|validate-coverage-gates\.sh|validate-schema-contract-data-model\.sh/;
+
+  const gradleJobs = Object.entries(workflow.jobs ?? {}).filter(([, job]) =>
+    (job.steps ?? []).some(
+      (step) => typeof step?.run === "string" && gradleCommandPattern.test(step.run),
+    ),
+  );
+
+  assert.ok(gradleJobs.length >= 7, `expected at least 7 Gradle jobs in ci.yml, found ${gradleJobs.length}`);
+
+  for (const [jobId, job] of gradleJobs) {
+    const steps = job.steps ?? [];
+    const setupGradleIdx = steps.findIndex(
+      (step) => typeof step?.uses === "string" && step.uses.startsWith("gradle/actions/setup-gradle@"),
+    );
+    const firstGradleExecIdx = steps.findIndex(
+      (step) => typeof step?.run === "string" && gradleCommandPattern.test(step.run),
+    );
+    const boundedPropsIdx = steps.findIndex(
+      (step) =>
+        typeof step?.run === "string"
+        && /GRADLE_USER_HOME/.test(step.run)
+        && /gradle\.properties/.test(step.run),
+    );
+
+    assert.notEqual(
+      setupGradleIdx,
+      -1,
+      `ci.yml job '${jobId}' must configure gradle/actions/setup-gradle before running Gradle`,
+    );
+    assert.notEqual(
+      boundedPropsIdx,
+      -1,
+      `ci.yml job '${jobId}' must write bounded Gradle settings into $GRADLE_USER_HOME/gradle.properties`,
+    );
+    assert.ok(
+      boundedPropsIdx > setupGradleIdx && boundedPropsIdx < firstGradleExecIdx,
+      `ci.yml job '${jobId}' must write $GRADLE_USER_HOME/gradle.properties after setup-gradle and before Gradle execution`,
+    );
+
+    const stepRun = steps[boundedPropsIdx].run;
+    assert.match(
+      stepRun,
+      /\$\{GRADLE_USER_HOME:-\$\{?HOME\}?\/\.gradle\}/,
+      `ci.yml job '${jobId}' must default GRADLE_USER_HOME to \${HOME}/.gradle when unset`,
+    );
+    assert.match(
+      stepRun,
+      /org\.gradle\.jvmargs=.*-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m/,
+      `ci.yml job '${jobId}' must bound org.gradle.jvmargs to -Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m`,
+    );
+    assert.match(
+      stepRun,
+      /org\.gradle\.parallel=false/,
+      `ci.yml job '${jobId}' must set org.gradle.parallel=false`,
+    );
+    assert.match(
+      stepRun,
+      /org\.gradle\.workers\.max=2/,
+      `ci.yml job '${jobId}' must set org.gradle.workers.max=2`,
+    );
+    assert.match(
+      stepRun,
+      /org\.gradle\.daemon=false/,
+      `ci.yml job '${jobId}' must set org.gradle.daemon=false`,
+    );
+  }
+});

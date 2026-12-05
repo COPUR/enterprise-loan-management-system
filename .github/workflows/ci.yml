@@ -248,6 +248,17 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
+
       - name: Enforce module coverage gates
         env:
           COVERAGE_THRESHOLD: "0.85"
@@ -320,6 +331,17 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
+
       - name: Build artifact for supply-chain gate
         run: ./gradlew --no-daemon :amanahfi-platform:api-gateway:assemble
 
@@ -364,6 +386,17 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
+
       - name: Run runtime OpenAPI contract drift tests
         run: |
           ./gradlew --no-daemon \
@@ -395,6 +428,17 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
+
       - name: Run schema-contract integration tests
         run: |
           tools/validation/validate-schema-contract-data-model.sh
@@ -419,6 +463,17 @@ jobs:
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
 
       - name: Validate service-level OpenAPI contract tests
         run: |
@@ -477,6 +532,17 @@ jobs:
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
 
       - name: Run quality gates
         env:
@@ -571,6 +637,17 @@ jobs:
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
 
       - name: Build artifact to scan
         run: ./gradlew --no-daemon :amanahfi-platform:api-gateway:assemble
