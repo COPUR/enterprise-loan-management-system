@@ -49,7 +49,7 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 1. **`@p0 @e2e @mvp3 @CB-J3-SWEEP` — Incoming transfer above the holding limit is swept back 1:1:**
    - `TIER_3` wallet (`maxHoldingMinor = 5,000,000` / `50,000.00 AED` configured via env/properties) with `49,500.00 AED` balance receives `1,000.00 AED` (`POST /api/v1/cbdc/journeys/wallets/{walletId}/incoming-transfers`): wallet caps at `50,000.00 AED`, excess `500.00 AED` sweeps 1:1 to linked deposit account, total conserved (`GET /wallets/{walletId}/sweep-ledger` records `INCOMING_TRANSFER_CREDIT`, `SWEEP_WALLET_DEBIT`, `SWEEP_DEPOSIT_CREDIT`, and outbox emits `cbdc.transfer.swept.v1`).
 2. **`@p0 @regression @mvp3 @CB-J3-SWEEP` — Replaying the same incoming transfer (`transferId` + `Idempotency-Key`) does not sweep twice:**
-   - Replay returns `idempotentReplay = true` with the original `walletCreditMinor` / `sweptToDepositMinor` and zero second ledger movement.
+   - Replay returns `idempotentReplay = true` with the original `creditedWalletMinor` / `sweptToDepositMinor` and zero second ledger movement.
 3. **`@p0 @regression @mvp3 @CB-J3-SWEEP` — Unlinked wallet refuses incoming transfer excess above holding limit:**
    - Unlinked wallet (`linkedDepositAccountId = null`) exceeding holding limit returns `422` RFC 9457 `application/problem+json` (`code = no_linked_deposit_account`), leaving wallet balance unchanged.
 4. **`@p1 @regression @mvp3 @CB-J3-SWEEP @UC-CB-12` — Compliance `FREEZE` and `UNFREEZE` decisions are scope-guarded and audited:**
@@ -81,7 +81,7 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
   - `CbJ3SweepAuditJourneyAcceptanceTest`: `5 tests completed, 5 failed` (`0/5` passed on baseline before MVP-3 schema/endpoints existed; log: `orders/mvp3-CB-J3-SWEEP-baseline-red.log`).
 - **Embedded Cumulative MVP-3 Check (`./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m" :amanahfi-platform:cbdc-journeys:clean :amanahfi-platform:cbdc-journeys:check --console=plain`):**
   - **Result:** `BUILD SUCCESSFUL` (`23/23` tests passed: `3/3` `CbJ1JourneyAcceptanceTest` + `4/4` `CbJ2FundJourneyAcceptanceTest` + `5/5` `CbJ3SweepAuditJourneyAcceptanceTest` + `3/3` `CbdcJourneysContractsAndUnitTest` + `1/1` `CbdcFlywayBaselineUpgradeTest` + `7/7` `CbdcJourneysIntegrationTest`; `0` failed, `0` skipped).
-  - **JaCoCo (`0.8.14`, `>= 85%` LINE gate):** `LINE 90.70% (2049/2259)`, `INSTRUCTION 89.14% (10461/11735)`, `BRANCH 60.09% (411/684)`, `CLASS 100.00% (89/89)`.
+  - **JaCoCo (`0.8.14`, `>= 85%` LINE gate):** `LINE 89.95% (2068/2299)`, `INSTRUCTION 88.36% (10557/11948)`, `BRANCH 59.63% (421/706)`, `CLASS 100.00% (89/89)`.
   - **Cumulative Regression Manifest:** `amanahfi-platform/cbdc-journeys/regression/MVP-3.manifest`.
 - **Live Docker Compose MVP-3 Smoke Run (`bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`):**
   - **Containers (`cbdc-mvp`):** `cbdc-mvp-cbdc-journeys-1` healthy (`296.6MiB / 512MiB`), `cbdc-mvp-postgres-1` healthy (`44.68MiB / 256MiB`), Flyway `V1`–`V4` `success=t` + Hibernate `ddl-auto=validate`.
@@ -95,7 +95,7 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 |---|---|---|
 | I. Codebase | PASS | Single codebase in `amanahfi-platform/cbdc-journeys`; identical `cbdc-journeys-1.0.0-SNAPSHOT.jar` across embedded/Compose/CI. |
 | II. Dependencies | PASS | Gradle dependencies in `amanahfi-platform/cbdc-journeys/build.gradle`; base images pinned by digest (`eclipse-temurin:26.0.2.1_1-jre-alpine-3.24@sha256:158186ab168dc35e5a8e799f6195eef61d57a86a73348fc3a1188317fc40f01c`, `postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0`). |
-| III. Config | PASS | All environment-varying config (`PORT`, `CBDC_JOURNEYS_DATASOURCE_*`, `CBDC_JOURNEYS_JWT_ISSUER`, `CBDC_JOURNEYS_JWT_AUDIENCE`, `SPRING_APPLICATION_JSON` JWKS SPKI, `CBDC_JOURNEYS_KAFKA_BOOTSTRAP_SERVERS`) injected via env vars (`src/main/resources/application.yml`, `docker-compose.cbdc-mvp.yml`); H2 defaults isolated to `src/test/resources/application.yml`. |
+| III. Config | PASS | All environment-varying config (`PORT`, `CBDC_JOURNEYS_DATASOURCE_*`, `CBDC_JOURNEYS_JWT_ISSUER`, `CBDC_JOURNEYS_JWT_AUDIENCE`, `SPRING_APPLICATION_JSON` JWKS SPKI, `CBDC_JOURNEYS_KAFKA_BOOTSTRAP_SERVERS`, `CBDC_JOURNEYS_TIER_3_*`) injected via env vars (`src/main/resources/application.yml`, `docker-compose.cbdc-mvp.yml`); test H2 overrides isolated to integration tests (`@DynamicPropertySource`). |
 | IV. Backing services | PASS | PostgreSQL and Kafka attached via env-configured coordinates (`CBDC_JOURNEYS_DATASOURCE_URL`, `CBDC_JOURNEYS_KAFKA_BOOTSTRAP_SERVERS`). |
 | V. Build, release, run | PASS | Host `bootJar` packaged into immutable non-root container (`COPY --chown=10001:10001 ${JAR_FILE} /app/app.jar`), launched via `ENTRYPOINT ["java", "-jar", "/app/app.jar"]`. |
 | VI. Processes | PASS | Stateless REST service (`SessionCreationPolicy.STATELESS` in `CbdcJourneysSecurityConfig.java`), persisted state in PostgreSQL. |

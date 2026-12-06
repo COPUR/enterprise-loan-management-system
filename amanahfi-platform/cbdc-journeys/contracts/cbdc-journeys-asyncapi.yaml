@@ -201,10 +201,10 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J4, MANDATE, HITL]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
-          enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, REVOKED]
+          enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
         reason:
           type: string
         agentId:

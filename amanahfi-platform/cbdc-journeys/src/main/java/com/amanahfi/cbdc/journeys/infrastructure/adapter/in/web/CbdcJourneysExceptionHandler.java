@@ -3,7 +3,9 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProblemDetailsResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -55,6 +57,34 @@ public class CbdcJourneysExceptionHandler {
                         409,
                         "Concurrent modification conflict on CBDC ledger state",
                         "optimistic_lock_conflict",
+                        request.getHeader("X-FAPI-Interaction-ID")
+                ));
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ProblemDetailsResponse> handlePessimisticLock(PessimisticLockingFailureException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(new ProblemDetailsResponse(
+                        "https://amanahfi.internal/problems/ledger_lock_conflict",
+                        "Conflict",
+                        409,
+                        "Concurrent lock contention on CBDC ledger state; retry request",
+                        "ledger_lock_conflict",
+                        request.getHeader("X-FAPI-Interaction-ID")
+                ));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ProblemDetailsResponse> handleDataIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(new ProblemDetailsResponse(
+                        "https://amanahfi.internal/problems/data_integrity_conflict",
+                        "Conflict",
+                        409,
+                        "Duplicate or conflicting CBDC ledger identifier",
+                        "data_integrity_conflict",
                         request.getHeader("X-FAPI-Interaction-ID")
                 ));
     }

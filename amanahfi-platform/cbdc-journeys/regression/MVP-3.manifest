@@ -13,9 +13,9 @@ local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx1280m 
 local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
 
 coverage_jacoco:
-  line: "90.70% (2049/2259)"
-  instruction: "89.14% (10461/11735)"
-  branch: "60.09% (411/684)"
+  line: "89.95% (2068/2299)"
+  instruction: "88.36% (10557/11948)"
+  branch: "59.63% (421/706)"
   class: "100.00% (89/89)"
   gate_minimum_line: "85.00%"
   status: PASS

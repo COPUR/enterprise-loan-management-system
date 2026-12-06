@@ -96,8 +96,24 @@ class CbdcJourneysContractsAndUnitTest {
                 "/api/v1/cbdc/journeys/deposits",
                 "/api/v1/cbdc/journeys/deposits/{depositAccountId}",
                 "/api/v1/cbdc/journeys/wallets/{walletId}/fund",
-                "/api/v1/cbdc/journeys/wallets/{walletId}/ledger"
+                "/api/v1/cbdc/journeys/wallets/{walletId}/ledger",
+                "/api/v1/cbdc/journeys/wallets/{walletId}/incoming-transfers",
+                "/api/v1/cbdc/journeys/wallets/{walletId}/freeze-decisions",
+                "/api/v1/cbdc/journeys/wallets/{walletId}/sweep-ledger"
         );
+        Map<String, Object> mandateProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("CreateJourneyMandateRequest")).get("properties");
+        Map<String, Object> allowedJourneysItems = (Map<String, Object>) ((Map<String, Object>) mandateProps.get("allowedJourneys")).get("items");
+        assertThat((List<String>) allowedJourneysItems.get("enum")).contains("CB-J3-SWEEP");
+
+        Map<String, Object> ledgerEntryProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("LedgerEntryResponse")).get("properties");
+        assertThat((List<String>) ((Map<String, Object>) ledgerEntryProps.get("entryType")).get("enum"))
+                .contains("DEPOSIT_DEBIT", "CBDC_WALLET_CREDIT", "INCOMING_TRANSFER_CREDIT", "SWEEP_WALLET_DEBIT", "SWEEP_DEPOSIT_CREDIT");
+        assertThat(((Map<String, Object>) ledgerEntryProps.get("depositAccountId")).get("type"))
+                .isEqualTo(List.of("string", "null"));
+
+        Map<String, Object> auditDecisionProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("AuditDecisionResponse")).get("properties");
+        assertThat(((Map<String, Object>) auditDecisionProps.get("mandateId")).get("type"))
+                .isEqualTo(List.of("string", "null"));
 
         String asyncRaw = Files.readString(base.resolve("cbdc-journeys-asyncapi.yaml"));
         Map<String, Object> asyncapi = new Yaml().load(asyncRaw);
@@ -109,6 +125,11 @@ class CbdcJourneysContractsAndUnitTest {
                     .as("AsyncAPI schema %s additionalProperties", entry.getKey())
                     .isEqualTo(Boolean.FALSE);
         }
+        Map<String, Object> auditPayloadProps = (Map<String, Object>) ((Map<String, Object>) asyncSchemas.get("JourneyAuditPayload")).get("properties");
+        assertThat((List<String>) ((Map<String, Object>) auditPayloadProps.get("journeyCode")).get("enum"))
+                .contains("CB-J3-SWEEP", "COMPLIANCE");
+        assertThat((List<String>) ((Map<String, Object>) auditPayloadProps.get("decision")).get("enum"))
+                .contains("FREEZE", "UNFREEZE", "KYC_PASSED", "KYC_FAILED");
 
         Path manifestPath = base.getParent().resolve("api-manifest.yaml");
         Map<String, Object> manifest = new Yaml().load(Files.readString(manifestPath));

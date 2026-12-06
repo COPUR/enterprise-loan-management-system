@@ -845,7 +845,7 @@ components:
           minItems: 1
           items:
             type: string
-            enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J4]
+            enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4]
         allowedCounterparties:
           type: array
           minItems: 1
@@ -1252,11 +1252,11 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT]
         walletId:
           type: string
         depositAccountId:
-          type: string
+          type: ["string", "null"]
         amountMinor:
           type: integer
         currency:
@@ -1306,7 +1306,7 @@ components:
         agentId:
           type: string
         mandateId:
-          type: string
+          type: ["string", "null"]
         walletId:
           type: string
         traceparent:

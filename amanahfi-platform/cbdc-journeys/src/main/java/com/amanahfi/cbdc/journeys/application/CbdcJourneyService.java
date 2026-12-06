@@ -36,8 +36,11 @@ import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperti
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigInteger;
 import java.time.Clock;
@@ -51,6 +54,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 @Service
 public class CbdcJourneyService {
@@ -73,6 +78,12 @@ public class CbdcJourneyService {
     private final CbdcFundRateLimiter fundRateLimiter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionTemplate = transactionManager == null ? null : new TransactionTemplate(transactionManager);
+    }
 
     @Autowired
     public CbdcJourneyService(
@@ -468,10 +479,10 @@ public class CbdcJourneyService {
         if (postLockReplay.isPresent()) {
             return postLockReplay.get().asReplay();
         }
+        CbdcLedgerWallet wallet = requireWalletForUpdate(walletId);
         CbdcDepositAccount deposit = depositAccountRepository.findByIdForUpdate(depositAccountId)
                 .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
                         "Deposit account not found: " + depositAccountId));
-        CbdcLedgerWallet wallet = requireWalletForUpdate(walletId);
         try {
             mandate.assertOwnedBy(callerSubject);
             mandate.assertWalletMatches(walletId);
@@ -479,7 +490,11 @@ public class CbdcJourneyService {
             mandate.assertUsable(CbdcJourneyCode.CB_J2_FUND, wallet.getLfiCode(), "DOMESTIC", null, now);
             wallet.assertActive();
             wallet.assertCurrency(normCurr);
-            if (!wallet.getLinkedDepositAccountId().equals(depositAccountId)) {
+            if (!wallet.hasLinkedDepositAccount()) {
+                throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
+                        "Wallet " + walletId + " has no linked deposit account");
+            }
+            if (!depositAccountId.equals(wallet.getLinkedDepositAccountId())) {
                 throw new CbdcJourneyDeniedException(422, "deposit_account_mismatch",
                         "Deposit account " + depositAccountId + " is not linked to wallet " + walletId);
             }
@@ -627,7 +642,6 @@ public class CbdcJourneyService {
         }
     }
 
-    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
     public CbdcIncomingTransferResult receiveIncomingTransferWithSweep(
             String callerSubject,
             String walletId,
@@ -642,11 +656,17 @@ public class CbdcJourneyService {
         if (transferId == null || transferId.isBlank()) {
             throw new CbdcJourneyException(400, "invalid_request", "transferId is required");
         }
+        if (currency == null || currency.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "currency is required");
+        }
+        if (amountMinor == null) {
+            throw new CbdcJourneyException(400, "invalid_request", "amountMinor is required");
+        }
         String normTransferId = transferId.trim();
         String normSender = (senderRef == null || senderRef.isBlank()) ? "EXTERNAL-TRANSFER" : senderRef.trim();
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
-        String normCurr = currency.toUpperCase();
+        String normCurr = currency.trim().toUpperCase();
         String scope = "INCOMING_TRANSFER:" + walletId + ":" + callerSubject;
         String reqHash = canonicalHash(Map.of(
                 "walletId", walletId,
@@ -655,6 +675,28 @@ public class CbdcJourneyService {
                 "currency", normCurr,
                 "senderRef", normSender
         ));
+        try {
+            return executeInTx(() -> executeIncomingTransferWithSweepTx(
+                    callerSubject, walletId, normTransferId, amountMinor, normCurr, normSender,
+                    idempotencyKey, scope, reqHash, normTrace, now));
+        } catch (DataIntegrityViolationException ex) {
+            return recoverIncomingTransferConflict(scope, idempotencyKey, normTransferId, reqHash, now);
+        }
+    }
+
+    private CbdcIncomingTransferResult executeIncomingTransferWithSweepTx(
+            String callerSubject,
+            String walletId,
+            String normTransferId,
+            BigInteger amountMinor,
+            String normCurr,
+            String normSender,
+            String idempotencyKey,
+            String scope,
+            String reqHash,
+            String normTrace,
+            Instant now
+    ) {
         Optional<CbdcIncomingTransferResult> replay = checkIdempotency(
                 scope, idempotencyKey, reqHash, now, CbdcIncomingTransferResult.class);
         if (replay.isPresent()) {
@@ -811,6 +853,47 @@ public class CbdcJourneyService {
         }
     }
 
+    private CbdcIncomingTransferResult executeInTx(Supplier<CbdcIncomingTransferResult> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        AtomicReference<CbdcJourneyDeniedException> deniedRef = new AtomicReference<>();
+        CbdcIncomingTransferResult result = transactionTemplate.execute(status -> {
+            try {
+                return action.get();
+            } catch (CbdcJourneyDeniedException denied) {
+                deniedRef.set(denied);
+                return null;
+            }
+        });
+        if (deniedRef.get() != null) {
+            throw deniedRef.get();
+        }
+        return result;
+    }
+
+    private CbdcIncomingTransferResult recoverIncomingTransferConflict(
+            String scope,
+            String idempotencyKey,
+            String normTransferId,
+            String reqHash,
+            Instant now
+    ) {
+        return executeInTx(() -> {
+            Optional<CbdcIncomingTransferResult> transferReplay = checkIncomingTransferReplay(normTransferId, reqHash);
+            if (transferReplay.isPresent()) {
+                return transferReplay.get();
+            }
+            Optional<CbdcIncomingTransferResult> idemReplay = checkIdempotency(
+                    scope, idempotencyKey, reqHash, now, CbdcIncomingTransferResult.class);
+            if (idemReplay.isPresent()) {
+                return idemReplay.get().asReplay();
+            }
+            throw new CbdcJourneyException(409, "idempotency_conflict",
+                    "Concurrent transfer or idempotency conflict for transferId: " + normTransferId);
+        });
+    }
+
     @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
     public CbdcFreezeDecisionResult applyFreezeDecision(
             String officerSubject,
@@ -822,6 +905,9 @@ public class CbdcJourneyService {
     ) {
         if (decision == null || (!"FREEZE".equalsIgnoreCase(decision.trim()) && !"UNFREEZE".equalsIgnoreCase(decision.trim()))) {
             throw new CbdcJourneyException(400, "invalid_request", "decision must be FREEZE or UNFREEZE");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "reason is required");
         }
         String normDecision = decision.trim().toUpperCase();
         String normReason = reason.trim();

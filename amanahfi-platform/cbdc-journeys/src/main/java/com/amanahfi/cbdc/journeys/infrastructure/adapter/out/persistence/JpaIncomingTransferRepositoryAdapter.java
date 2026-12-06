@@ -31,6 +31,6 @@ public class JpaIncomingTransferRepositoryAdapter implements CbdcIncomingTransfe
 
     @Override
     public CbdcIncomingTransfer save(CbdcIncomingTransfer transfer) {
-        return transferJpa.save(CbdcIncomingTransferEntity.fromDomain(transfer)).toDomain();
+        return transferJpa.saveAndFlush(CbdcIncomingTransferEntity.fromDomain(transfer)).toDomain();
     }
 }

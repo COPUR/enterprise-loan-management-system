@@ -1553,6 +1553,119 @@ class CbdcJourneysIntegrationTest {
                         .content("{\"decision\":\"UNFREEZE\",\"reason\":\"CLEARED_REVIEW\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.frozen").value(false));
+
+        // BLOCKER-3 guard: fundWalletFromDeposit on unlinked wallet returns 422 no_linked_deposit_account (never 500 NPE)
+        String mUnlinkedFund = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-muf-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":10000000,"dailyCapMinor":50000000,"hitlThresholdMinor":50000000,"allowedJourneys":["CB-J2-FUND","CB-J3-SWEEP"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(agentId, unlinkedWalletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + unlinkedWalletId + "/fund"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + unlinkedWalletId + "/fund", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-fund-unl-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","depositAccountId":"%s","amountMinor":1000,"currency":"AED"}
+                                """.formatted(mUnlinkedFund, depositId)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("no_linked_deposit_account"));
+
+        // BLOCKER-2 guard: cross-wallet PK collision on transferId (both concurrent and sequential) maps cleanly to 409 idempotency_conflict
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + unlinkedWalletId + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + unlinkedWalletId + "/incoming-transfers", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-xwallet-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"T-CONC-%s","amountMinor":1000,"currency":"AED","senderRef":"PEER-X"}
+                                """.formatted(suffix)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+
+        String raceTransferId = "T-RACE-XW-" + suffix;
+        ExecutorService crossWalletPool = Executors.newFixedThreadPool(2);
+        CountDownLatch crossReady = new CountDownLatch(2);
+        CountDownLatch crossGo = new CountDownLatch(1);
+        Future<Integer> raceA = crossWalletPool.submit(() -> {
+            crossReady.countDown();
+            crossGo.await(5, TimeUnit.SECONDS);
+            try {
+                journeyService.receiveIncomingTransferWithSweep(
+                        agentId, walletId, raceTransferId, BigInteger.valueOf(1000), "AED", "PEER-R",
+                        "idem-race-a-" + suffix, null);
+                return 200;
+            } catch (com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException ex) {
+                return ex.httpStatus();
+            }
+        });
+        Future<Integer> raceB = crossWalletPool.submit(() -> {
+            crossReady.countDown();
+            crossGo.await(5, TimeUnit.SECONDS);
+            try {
+                journeyService.receiveIncomingTransferWithSweep(
+                        agentId, unlinkedWalletId, raceTransferId, BigInteger.valueOf(1000), "AED", "PEER-R",
+                        "idem-race-b-" + suffix, null);
+                return 200;
+            } catch (com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException ex) {
+                return ex.httpStatus();
+            }
+        });
+        assertThat(crossReady.await(5, TimeUnit.SECONDS)).isTrue();
+        crossGo.countDown();
+        List<Integer> raceStatuses = List.of(raceA.get(10, TimeUnit.SECONDS), raceB.get(10, TimeUnit.SECONDS));
+        crossWalletPool.shutdownNow();
+        assertThat(raceStatuses).containsExactlyInAnyOrder(200, 409);
+
+        // BLOCKER-1 guard: canonical lock order (wallet -> deposit) prevents AB-BA deadlock under concurrent fund + sweep
+        String lockDepId = "dep-lock-" + suffix;
+        String lockWalletId = "wal-lock-" + suffix;
+        journeyService.registerDepositAccount(lockDepId, "LFI-FAB", "AED", BigInteger.valueOf(100_000L), "idem-lock-dep-" + suffix, null);
+        String mFundConc = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-mfc-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":10000000,"dailyCapMinor":50000000,"hitlThresholdMinor":50000000,"allowedJourneys":["CB-J1","CB-J2-FUND","CB-J3-SWEEP"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(agentId, lockWalletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                        "/api/v1/cbdc/journeys/wallets", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-wfc-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":"%s","tier":"TIER_3","currency":"AED"}
+                                """.formatted(mFundConc, lockWalletId, lockDepId)))
+                .andExpect(status().isCreated());
+        ExecutorService lockPool = Executors.newFixedThreadPool(2);
+        for (int round = 0; round < 3; round++) {
+            final int r = round;
+            CountDownLatch lockReady = new CountDownLatch(2);
+            CountDownLatch lockGo = new CountDownLatch(1);
+            Future<String> fundFuture = lockPool.submit(() -> {
+                lockReady.countDown();
+                lockGo.await(5, TimeUnit.SECONDS);
+                return journeyService.fundWalletFromDeposit(
+                        agentId, mFundConc, lockWalletId, lockDepId, BigInteger.valueOf(100), "AED",
+                        "idem-lock-f-" + r + "-" + suffix, null).status();
+            });
+            Future<String> sweepFuture = lockPool.submit(() -> {
+                lockReady.countDown();
+                lockGo.await(5, TimeUnit.SECONDS);
+                return journeyService.receiveIncomingTransferWithSweep(
+                        agentId, lockWalletId, "T-LOCK-S-" + r + "-" + suffix, BigInteger.valueOf(500), "AED", "PEER-L",
+                        "idem-lock-s-" + r + "-" + suffix, null).status();
+            });
+            assertThat(lockReady.await(5, TimeUnit.SECONDS)).isTrue();
+            lockGo.countDown();
+            assertThat(fundFuture.get(10, TimeUnit.SECONDS)).isEqualTo("COMPLETED");
+            assertThat(sweepFuture.get(10, TimeUnit.SECONDS)).isEqualTo("COMPLETED");
+        }
+        lockPool.shutdownNow();
     }
 
     private MockHttpServletRequestBuilder withDpop(
