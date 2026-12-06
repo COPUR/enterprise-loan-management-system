@@ -70,7 +70,8 @@ EPHEMERAL_DB_PASS="$(openssl rand -hex 24)"
   printf 'CBDC_JOURNEYS_DATASOURCE_DRIVER=%s\n' "org.postgresql.Driver"
   printf 'CBDC_JOURNEYS_DATASOURCE_USERNAME=%s\n' "${CBDC_DB_USER:-cbdc}"
   printf 'CBDC_JOURNEYS_DATASOURCE_PASSWORD=%s\n' "$EPHEMERAL_DB_PASS"
-  printf 'CBDC_JOURNEYS_JPA_DDL_AUTO=%s\n' "${CBDC_JOURNEYS_JPA_DDL_AUTO:-update}"
+  printf 'CBDC_JOURNEYS_FLYWAY_ENABLED=%s\n' "${CBDC_JOURNEYS_FLYWAY_ENABLED:-true}"
+  printf 'CBDC_JOURNEYS_JPA_DDL_AUTO=%s\n' "${CBDC_JOURNEYS_JPA_DDL_AUTO:-validate}"
   printf 'CBDC_JOURNEYS_OUTBOX_ACK_TIMEOUT_MS=%s\n' "${CBDC_JOURNEYS_OUTBOX_ACK_TIMEOUT_MS:-5000}"
   printf 'CBDC_JOURNEYS_JWT_ISSUER=%s\n' "$CBDC_JWT_ISSUER"
   printf 'CBDC_JOURNEYS_JWT_AUDIENCE=%s\n' "$CBDC_JWT_AUDIENCE"
@@ -119,11 +120,23 @@ export CBDC_JWT_PRIVATE_KEY_PKCS8_B64="$PRIV_PKCS8_B64"
 
 ./gradlew --no-daemon --no-configuration-cache :amanahfi-platform:cbdc-journeys:cbdcJourneyAcceptance --rerun --console=plain
 
-JUNIT_XML="${REPO_ROOT}/amanahfi-platform/cbdc-journeys/build/test-results/cbdc-j1-cucumber-junit.xml"
-TEST_SUMMARY="3/3"
-if [[ -f "$JUNIT_XML" ]]; then
-  TEST_SUMMARY="$(python3 -c 'import sys,xml.etree.ElementTree as ET; r=ET.parse(sys.argv[1]).getroot(); t=int(r.attrib.get("tests",0)); f=int(r.attrib.get("failures",0)); e=int(r.attrib.get("errors",0)); s=int(r.attrib.get("skipped",0)); print(f"{t-f-e-s}/{t} PASSED (failures={f}, errors={e}, skipped={s})")' "$JUNIT_XML")"
-fi
+JUNIT_J1_XML="${REPO_ROOT}/amanahfi-platform/cbdc-journeys/build/test-results/cbdc-j1-cucumber-junit.xml"
+JUNIT_J2_XML="${REPO_ROOT}/amanahfi-platform/cbdc-journeys/build/test-results/cbdc-j2-fund-cucumber-junit.xml"
+TEST_SUMMARY="$(python3 -c '
+import os, sys, xml.etree.ElementTree as ET
+tot = fail = err = skip = 0
+details = []
+for label, p in [("CB-J1", sys.argv[1]), ("CB-J2-FUND", sys.argv[2])]:
+    if os.path.exists(p):
+        r = ET.parse(p).getroot()
+        t = int(r.attrib.get("tests", 0))
+        f = int(r.attrib.get("failures", 0))
+        e = int(r.attrib.get("errors", 0))
+        s = int(r.attrib.get("skipped", 0))
+        tot += t; fail += f; err += e; skip += s
+        details.append(f"{label}={t-f-e-s}/{t}")
+print(f"{tot-fail-err-skip}/{tot} PASSED ({", ".join(details)}, failures={fail}, errors={err}, skipped={skip})")
+' "$JUNIT_J1_XML" "$JUNIT_J2_XML")"
 
 echo ""
 echo "=== CBDC-MVP Live Smoke Summary ==="

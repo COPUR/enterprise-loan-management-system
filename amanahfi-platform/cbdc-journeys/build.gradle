@@ -11,6 +11,8 @@ version = '1.0.0-SNAPSHOT'
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'org.flywaydb:flyway-database-postgresql'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
@@ -51,26 +53,38 @@ jar {
     enabled = true
 }
 
+boolean isCi = providers.environmentVariable('CI')
+    .map { it.equalsIgnoreCase('true') || it == '1' }
+    .getOrElse(false)
+
+tasks.withType(Test).configureEach {
+    if (isCi) {
+        maxParallelForks = 1
+        minHeapSize = '128m'
+        maxHeapSize = '512m'
+        forkEvery = 50
+        jvmArgs '-XX:MaxMetaspaceSize=256m'
+    }
+}
+
 test {
     useJUnitPlatform()
-    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '@mvp and @cbdc')
-    systemProperty 'cucumber.plugin', 'pretty, json:target/cucumber.json, junit:build/test-results/cbdc-j1-cucumber-junit.xml'
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2) and @cbdc')
     finalizedBy jacocoTestReport
 }
 
 tasks.register('cbdcJourneyAcceptance', Test) {
-    description = 'Run CBDC J1 journey acceptance suite (embedded or live via CBDC_BASE_URL) and emit Cucumber JSON and JUnit XML'
+    description = 'Run CBDC J1 & J2-FUND journey acceptance suites (embedded or live via CBDC_BASE_URL) and emit Cucumber JSON and JUnit XML'
     group = 'verification'
     useJUnitPlatform {
         includeEngines 'junit-platform-suite'
     }
     filter {
-        includeTestsMatching 'com.amanahfi.cbdc.journeys.acceptance.CbJ1JourneyAcceptanceTest'
+        includeTestsMatching 'com.amanahfi.cbdc.journeys.acceptance.CbJ*JourneyAcceptanceTest'
     }
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
-    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '@mvp and @cbdc')
-    systemProperty 'cucumber.plugin', 'pretty, json:target/cucumber.json, junit:build/test-results/cbdc-j1-cucumber-junit.xml'
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2) and @cbdc')
     def cbdcBaseUrl = System.getProperty('CBDC_BASE_URL') ?: System.getenv('CBDC_BASE_URL')
     if (cbdcBaseUrl != null && !cbdcBaseUrl.isBlank()) {
         systemProperty 'cucumber.object-factory', 'io.cucumber.core.backend.DefaultObjectFactory'
@@ -88,6 +102,7 @@ tasks.register('cbdcJourneyAcceptance', Test) {
         }
     }
     outputs.file(layout.projectDirectory.file('target/cucumber.json'))
+    outputs.file(layout.projectDirectory.file('target/cucumber-cb-j2-fund.json'))
 }
 
 jacoco {

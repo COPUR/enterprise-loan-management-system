@@ -4,7 +4,6 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcIdempotencyRecord;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
@@ -38,8 +37,7 @@ public class CbdcIdempotencyEntity {
     @Column(name = "error_detail", length = 500)
     private String errorDetail;
 
-    @Lob
-    @Column(name = "response_json")
+    @Column(name = "response_json", columnDefinition = "TEXT")
     private String responseJson;
 
     @Column(name = "created_at", nullable = false)

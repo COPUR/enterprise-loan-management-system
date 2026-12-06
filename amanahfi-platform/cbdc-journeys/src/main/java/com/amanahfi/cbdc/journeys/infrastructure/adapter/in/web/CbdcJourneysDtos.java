@@ -1,14 +1,18 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDepositAccount;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDisbursementMode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -21,7 +25,9 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigInteger;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class CbdcJourneysDtos {
@@ -125,7 +131,26 @@ public final class CbdcJourneysDtos {
             @NotBlank String linkedDepositAccountId,
             @NotNull CbdcWalletTier tier,
             @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
-            @NotNull @Positive BigInteger initialFundMinor
+            @NotNull @PositiveOrZero BigInteger initialFundMinor,
+            @Pattern(regexp = "^(PASSED|FAILED)$") String kycStatus
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record CreateDepositAccountRequest(
+            @NotBlank String depositAccountId,
+            @NotBlank String lfiCode,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @NotNull @PositiveOrZero BigInteger initialBalanceMinor
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record FundWalletFromDepositRequest(
+            @NotBlank String mandateId,
+            @NotBlank String depositAccountId,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency
     ) {
     }
 
@@ -214,10 +239,16 @@ public final class CbdcJourneysDtos {
             BigInteger depositSweptMinor,
             BigInteger offlineBalanceMinor,
             BigInteger offlineCapMinor,
+            BigInteger maxHoldingMinor,
+            BigInteger perTxCapMinor,
             boolean frozen,
             String freezeReason
     ) {
         public static LedgerWalletResponse from(CbdcLedgerWallet w) {
+            return from(w, CbdcTierLimitsProperties.TierLimit.fromEnum(w.getTier()));
+        }
+
+        public static LedgerWalletResponse from(CbdcLedgerWallet w, CbdcTierLimitsProperties.TierLimit limit) {
             return new LedgerWalletResponse(
                     w.getWalletId(),
                     w.getLfiCode(),
@@ -228,9 +259,121 @@ public final class CbdcJourneysDtos {
                     w.getDepositSweptMinor(),
                     w.getOfflineBalanceMinor(),
                     w.getOfflineCapMinor(),
+                    limit.getMaxHoldingMinor(),
+                    limit.getPerTxCapMinor(),
                     w.isFrozen(),
                     w.getFreezeReason()
             );
+        }
+    }
+
+    public record DepositAccountResponse(
+            String depositAccountId,
+            String lfiCode,
+            String currency,
+            BigInteger balanceMinor,
+            long debitCount
+    ) {
+        public static DepositAccountResponse from(CbdcDepositAccount d) {
+            return new DepositAccountResponse(
+                    d.getDepositAccountId(),
+                    d.getLfiCode(),
+                    d.getCurrency(),
+                    d.getBalanceMinor(),
+                    d.getDebitCount()
+            );
+        }
+    }
+
+    public record WalletFundingResponse(
+            String executionId,
+            String journeyCode,
+            String status,
+            String walletId,
+            String depositAccountId,
+            String mandateId,
+            BigInteger debitedDepositMinor,
+            BigInteger creditedWalletMinor,
+            BigInteger walletBalanceAfterMinor,
+            BigInteger depositBalanceAfterMinor,
+            String currency,
+            String auditId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static WalletFundingResponse from(CbdcWalletFundingResult r) {
+            return new WalletFundingResponse(
+                    r.executionId(),
+                    r.journeyCode().wireCode(),
+                    r.status(),
+                    r.walletId(),
+                    r.depositAccountId(),
+                    r.mandateId(),
+                    r.debitedDepositMinor(),
+                    r.creditedWalletMinor(),
+                    r.walletBalanceAfterMinor(),
+                    r.depositBalanceAfterMinor(),
+                    r.currency(),
+                    r.auditId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    public record LedgerEntryResponse(
+            String entryId,
+            String executionId,
+            CbdcLedgerEntry.EntryType entryType,
+            String walletId,
+            String depositAccountId,
+            BigInteger amountMinor,
+            String currency,
+            BigInteger balanceAfterMinor,
+            String traceparent,
+            Instant occurredAt
+    ) {
+        public static LedgerEntryResponse from(CbdcLedgerEntry e) {
+            return new LedgerEntryResponse(
+                    e.entryId(),
+                    e.executionId(),
+                    e.entryType(),
+                    e.walletId(),
+                    e.depositAccountId(),
+                    e.amountMinor(),
+                    e.currency(),
+                    e.balanceAfterMinor(),
+                    e.traceparent(),
+                    e.occurredAt()
+            );
+        }
+    }
+
+    public record TierLimitItem(
+            BigInteger maxHoldingMinor,
+            BigInteger perTxCapMinor,
+            BigInteger dailyCapMinor,
+            BigInteger offlineCapMinor
+    ) {
+        public static TierLimitItem from(CbdcTierLimitsProperties.TierLimit limit) {
+            return new TierLimitItem(
+                    limit.getMaxHoldingMinor(),
+                    limit.getPerTxCapMinor(),
+                    limit.getDailyCapMinor(),
+                    limit.getOfflineCapMinor()
+            );
+        }
+    }
+
+    public record TierLimitsConfigResponse(Map<CbdcWalletTier, TierLimitItem> tiers) {
+        public static TierLimitsConfigResponse from(CbdcTierLimitsProperties props) {
+            Map<CbdcWalletTier, TierLimitItem> map = new EnumMap<>(CbdcWalletTier.class);
+            for (CbdcWalletTier tier : CbdcWalletTier.values()) {
+                map.put(tier, TierLimitItem.from(props.limitFor(tier)));
+            }
+            return new TierLimitsConfigResponse(Map.copyOf(map));
         }
     }
 

@@ -21,6 +21,7 @@ spec:
       version: "3.0.0"
       channels:
         - cbdc.wallet.funded.v1
+        - cbdc.wallet.funding.settled.v1
         - cbdc.payment.settled.v1
         - cbdc.disbursement.settled.v1
         - cbdc.crossborder.pvp.v1
@@ -29,6 +30,7 @@ spec:
   journeys:
     - CB-J1
     - CB-J2
+    - CB-J2-FUND
     - CB-J3
     - CB-J4
   isolation:

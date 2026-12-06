@@ -1,0 +1,3 @@
+840952b51d47c701a977dec328c5b6bcfe7b505df881c3cee133dac7c8e39f05  src/test/resources/features/cbdc_j2_fund_from_deposit_journey.feature
+ca02382580e11ca1f410de31a050e8ebb80b2595b87fb6025bd6d47a92a935cc  src/test/java/com/amanahfi/cbdc/journeys/acceptance/CbJ2FundJourneyAcceptanceTest.java
+ec76280d9b4626a2d5d6f4c6411646bd4277a14f246a122b250781eed6d9f40c  src/test/java/com/amanahfi/cbdc/journeys/acceptance/CbJ2FundFromDepositJourneySteps.java

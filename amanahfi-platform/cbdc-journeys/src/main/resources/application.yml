@@ -17,9 +17,13 @@ spring:
     driver-class-name: ${CBDC_JOURNEYS_DATASOURCE_DRIVER:org.postgresql.Driver}
     username: ${CBDC_JOURNEYS_DATASOURCE_USERNAME:}
     password: ${CBDC_JOURNEYS_DATASOURCE_PASSWORD:}
+  flyway:
+    enabled: ${CBDC_JOURNEYS_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: ${CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE:false}
   jpa:
     hibernate:
-      ddl-auto: ${CBDC_JOURNEYS_JPA_DDL_AUTO:update}
+      ddl-auto: ${CBDC_JOURNEYS_JPA_DDL_AUTO:validate}
     open-in-view: false
   kafka:
     bootstrap-servers: ${CBDC_JOURNEYS_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
@@ -47,6 +51,31 @@ amanahfi:
     journeys:
       outbox:
         ack-timeout-ms: ${CBDC_JOURNEYS_OUTBOX_ACK_TIMEOUT_MS:5000}
+      rate-limit:
+        fund-per-minute: ${CBDC_JOURNEYS_FUND_RATE_LIMIT_PER_MINUTE:60}
+        max-tracked-keys: ${CBDC_JOURNEYS_RATE_LIMIT_MAX_KEYS:10000}
+      tier-limits:
+        tiers:
+          TIER_1:
+            max-holding-minor: ${CBDC_JOURNEYS_TIER_1_MAX_HOLDING_MINOR:50000}
+            per-tx-cap-minor: ${CBDC_JOURNEYS_TIER_1_PER_TX_CAP_MINOR:10000}
+            daily-cap-minor: ${CBDC_JOURNEYS_TIER_1_DAILY_CAP_MINOR:25000}
+            offline-cap-minor: ${CBDC_JOURNEYS_TIER_1_OFFLINE_CAP_MINOR:5000}
+          TIER_2:
+            max-holding-minor: ${CBDC_JOURNEYS_TIER_2_MAX_HOLDING_MINOR:250000}
+            per-tx-cap-minor: ${CBDC_JOURNEYS_TIER_2_PER_TX_CAP_MINOR:50000}
+            daily-cap-minor: ${CBDC_JOURNEYS_TIER_2_DAILY_CAP_MINOR:150000}
+            offline-cap-minor: ${CBDC_JOURNEYS_TIER_2_OFFLINE_CAP_MINOR:25000}
+          TIER_3:
+            max-holding-minor: ${CBDC_JOURNEYS_TIER_3_MAX_HOLDING_MINOR:2500000}
+            per-tx-cap-minor: ${CBDC_JOURNEYS_TIER_3_PER_TX_CAP_MINOR:500000}
+            daily-cap-minor: ${CBDC_JOURNEYS_TIER_3_DAILY_CAP_MINOR:1500000}
+            offline-cap-minor: ${CBDC_JOURNEYS_TIER_3_OFFLINE_CAP_MINOR:100000}
+          TIER_4:
+            max-holding-minor: ${CBDC_JOURNEYS_TIER_4_MAX_HOLDING_MINOR:50000000}
+            per-tx-cap-minor: ${CBDC_JOURNEYS_TIER_4_PER_TX_CAP_MINOR:10000000}
+            daily-cap-minor: ${CBDC_JOURNEYS_TIER_4_DAILY_CAP_MINOR:25000000}
+            offline-cap-minor: ${CBDC_JOURNEYS_TIER_4_OFFLINE_CAP_MINOR:500000}
       security:
         expected-issuer: ${CBDC_JOURNEYS_JWT_ISSUER:}
         expected-audience: ${CBDC_JOURNEYS_JWT_AUDIENCE:}
