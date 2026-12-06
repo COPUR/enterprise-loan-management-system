@@ -204,20 +204,26 @@ dependencies {
     functionalTestImplementation 'org.springframework:spring-web'
 }
 
+boolean isCi = providers.environmentVariable('CI')
+    .map { it.equalsIgnoreCase('true') || it == '1' }
+    .getOrElse(false)
+
 test {
     useJUnitPlatform {
         includeEngines 'junit-jupiter'
     }
     systemProperty 'spring.profiles.active', 'test'
-    maxParallelForks = Runtime.runtime.availableProcessors().intdiv(2) ?: 1
+    maxParallelForks = isCi ? 1 : (Runtime.runtime.availableProcessors().intdiv(2) ?: 1)
+    minHeapSize = isCi ? '128m' : '1g'
+    maxHeapSize = isCi ? '512m' : '2g'
+    if (isCi) {
+        forkEvery = 50
+    }
     
     // JVM arguments for testing
-    jvmArgs = [
-        '-XX:+UseG1GC',
-        '-XX:MaxGCPauseMillis=100',
-        '-Xmx2G',
-        '-Xms1G'
-    ]
+    jvmArgs = isCi
+        ? ['-XX:+UseG1GC', '-XX:MaxGCPauseMillis=100', '-XX:MaxMetaspaceSize=256m']
+        : ['-XX:+UseG1GC', '-XX:MaxGCPauseMillis=100']
     
     // Test system properties
     systemProperty 'testcontainers.reuse.enable', 'true'
@@ -264,14 +270,13 @@ functionalTest {
 // Configure performance testing (task created by banking-testing-conventions) 
 performanceTest {
     systemProperty 'spring.profiles.active', 'performance-test'
+    minHeapSize = isCi ? '256m' : '2g'
+    maxHeapSize = isCi ? '512m' : '4g'
     
     // JVM tuning for performance tests
-    jvmArgs = [
-        '-XX:+UseG1GC',
-        '-XX:+PrintGC',
-        '-Xmx4G',
-        '-Xms2G'
-    ]
+    jvmArgs = isCi
+        ? ['-XX:+UseG1GC', '-XX:MaxMetaspaceSize=256m']
+        : ['-XX:+UseG1GC', '-XX:+PrintGC']
 }
 
 jacocoTestCoverageVerification {
