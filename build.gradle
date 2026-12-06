@@ -161,6 +161,23 @@ allprojects {
     repositories {
         mavenCentral()
     }
+
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.bouncycastle' &&
+                    details.requested.name in [
+                            'bcprov-jdk18on',
+                            'bcpkix-jdk18on',
+                            'bcutil-jdk18on',
+                            'bcprov-jdk15to18',
+                            'bcpkix-jdk15to18',
+                            'bcutil-jdk15to18'
+                    ]) {
+                details.useVersion '1.87'
+                details.because 'Remediate CRITICAL Bouncy Castle CVEs (CVE-2026-8763, CVE-2025-14813)'
+            }
+        }
+    }
 }
 
 subprojects { subproject ->

@@ -14,9 +14,9 @@ dependencies {
     api 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.4'
     
     // Spring context for domain events
-    api 'org.springframework:spring-context:7.0.8'
-    api 'org.springframework:spring-tx:7.0.8'
-    api 'org.springframework.security:spring-security-core:7.1.0'
+    api 'org.springframework:spring-context:7.0.11'
+    api 'org.springframework:spring-tx:7.0.11'
+    api 'org.springframework.security:spring-security-core:7.1.3'
     
     // Web infrastructure for shared kernel (optional dependency)
     compileOnly 'jakarta.servlet:jakarta.servlet-api:6.1.0'
