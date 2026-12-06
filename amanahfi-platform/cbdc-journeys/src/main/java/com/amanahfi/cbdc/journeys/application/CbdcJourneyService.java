@@ -10,6 +10,7 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
@@ -22,6 +23,7 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcDepositAccountRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcHitlApprovalRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIdempotencyRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJourneyMandateRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcKycRecordRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
@@ -54,6 +56,7 @@ public class CbdcJourneyService {
     private static final String CE_SOURCE = "/amanahfi/cbdc/journeys";
 
     private final CbdcJourneyMandateRepository mandateRepository;
+    private final CbdcKycRecordRepository kycRecordRepository;
     private final CbdcLedgerWalletRepository walletRepository;
     private final CbdcDepositAccountRepository depositAccountRepository;
     private final CbdcLedgerEntryRepository ledgerEntryRepository;
@@ -69,6 +72,7 @@ public class CbdcJourneyService {
     @Autowired
     public CbdcJourneyService(
             CbdcJourneyMandateRepository mandateRepository,
+            CbdcKycRecordRepository kycRecordRepository,
             CbdcLedgerWalletRepository walletRepository,
             CbdcDepositAccountRepository depositAccountRepository,
             CbdcLedgerEntryRepository ledgerEntryRepository,
@@ -82,6 +86,7 @@ public class CbdcJourneyService {
             Clock clock
     ) {
         this.mandateRepository = mandateRepository;
+        this.kycRecordRepository = kycRecordRepository;
         this.walletRepository = walletRepository;
         this.depositAccountRepository = depositAccountRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
@@ -187,6 +192,10 @@ public class CbdcJourneyService {
             return getMandate(replayId.get(), callerSubject);
         }
         CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        Optional<String> postLockReplay = checkIdempotencyId(scope, idempotencyKey, reqHash, now);
+        if (postLockReplay.isPresent()) {
+            return getMandate(postLockReplay.get(), callerSubject);
+        }
         try {
             mandate.assertOwnedBy(callerSubject);
             mandate.revoke(reason, now);
@@ -254,6 +263,52 @@ public class CbdcJourneyService {
     }
 
     @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcKycRecord upsertKycRecord(
+            String verifierSubject,
+            String holderSubject,
+            CbdcKycRecord.Status status,
+            String verificationRef,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (holderSubject == null || holderSubject.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "holderSubject is required");
+        }
+        String normalizedHolder = holderSubject.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "UPSERT_KYC:" + normalizedHolder + ":" + verifierSubject;
+        String reqHash = canonicalHash(Map.of(
+                "holderSubject", normalizedHolder,
+                "status", status.name(),
+                "verificationRef", verificationRef.trim()
+        ));
+        Optional<String> replayId = checkIdempotencyId(scope, idempotencyKey, reqHash, now);
+        if (replayId.isPresent()) {
+            return getKycRecord(replayId.get());
+        }
+        CbdcKycRecord record = kycRecordRepository.findBySubject(normalizedHolder)
+                .map(existing -> {
+                    existing.updateVerification(status, verifierSubject, verificationRef, now);
+                    return existing;
+                })
+                .orElseGet(() -> new CbdcKycRecord(normalizedHolder, status, verifierSubject, verificationRef, now, null));
+        CbdcKycRecord saved = kycRecordRepository.save(record);
+        recordAudit(CbdcJourneyCode.CB_J1, "KYC_" + status.name(),
+                "Trusted KYC record updated by " + verifierSubject + " ref=" + saved.getVerificationRef(),
+                verifierSubject, normalizedHolder, normalizedHolder, normTrace, now);
+        saveIdempotencySuccessRaw(scope, idempotencyKey, reqHash, saved.getSubject(), now);
+        return saved;
+    }
+
+    @Transactional(readOnly = true)
+    public CbdcKycRecord getKycRecord(String holderSubject) {
+        return kycRecordRepository.findBySubject(holderSubject)
+                .orElseThrow(() -> new CbdcJourneyException(404, "kyc_record_not_found",
+                        "Trusted KYC record not found for subject: " + holderSubject));
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
     public CbdcJourneyExecutionResult executeCbJ1OnboardingFunding(
             String callerSubject,
             String mandateId,
@@ -263,14 +318,14 @@ public class CbdcJourneyService {
             CbdcWalletTier tier,
             String currency,
             BigInteger initialFundMinor,
-            String kycStatus,
+            String verifiedJwtKycStatus,
             String idempotencyKey,
             String traceparent
     ) {
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
         String normCurr = currency.toUpperCase();
-        String effectiveKyc = (kycStatus == null || kycStatus.isBlank()) ? "PASSED" : kycStatus.trim().toUpperCase();
+        String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
         String scope = "CB_J1:" + mandateId + ":" + callerSubject;
         Map<String, Object> hashMap = new LinkedHashMap<>();
         hashMap.put("mandateId", mandateId);
@@ -287,6 +342,11 @@ public class CbdcJourneyService {
             return replay.get().asReplay();
         }
         CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        Optional<CbdcJourneyExecutionResult> postLockReplay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
         try {
             mandate.assertOwnedBy(callerSubject);
             mandate.assertWalletMatches(walletId);
@@ -294,7 +354,7 @@ public class CbdcJourneyService {
             mandate.assertUsable(CbdcJourneyCode.CB_J1, lfiCode, "DOMESTIC", null, now);
             if (!"PASSED".equals(effectiveKyc)) {
                 throw new CbdcJourneyDeniedException(403, "kyc_verification_failed",
-                        "KYC verification failed (status=" + effectiveKyc + "); wallet opening refused for " + walletId);
+                        "KYC verification failed or missing trusted KYC record (status=" + effectiveKyc + "); wallet opening refused for " + walletId);
             }
             var tierLimit = tierLimitsProperties.limitFor(tier);
             CbdcLedgerWallet wallet = walletRepository.findByIdForUpdate(walletId)
@@ -396,6 +456,11 @@ public class CbdcJourneyService {
             return replay.get().asReplay();
         }
         CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        Optional<CbdcWalletFundingResult> postLockReplay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcWalletFundingResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
         CbdcDepositAccount deposit = depositAccountRepository.findByIdForUpdate(depositAccountId)
                 .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
                         "Deposit account not found: " + depositAccountId));
@@ -518,6 +583,11 @@ public class CbdcJourneyService {
             return replay.get().asReplay();
         }
         CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        Optional<CbdcJourneyExecutionResult> postLockReplay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
         try {
             mandate.assertOwnedBy(callerSubject);
             mandate.assertWalletMatches(sourceWalletId);
@@ -610,6 +680,11 @@ public class CbdcJourneyService {
             return replay.get().asReplay();
         }
         CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        Optional<CbdcJourneyExecutionResult> postLockReplay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
         try {
             mandate.assertOwnedBy(callerSubject);
             mandate.assertWalletMatches(sourceWalletId);
@@ -710,6 +785,11 @@ public class CbdcJourneyService {
             return replay.get().asReplay();
         }
         CbdcJourneyMandate mandate = requireMandateForUpdate(mandateId);
+        Optional<CbdcJourneyExecutionResult> postLockReplay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcJourneyExecutionResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
         try {
             mandate.assertOwnedBy(callerSubject);
             mandate.assertWalletMatches(sourceWalletId);
@@ -879,6 +959,17 @@ public class CbdcJourneyService {
                 .orElseThrow(() -> new CbdcJourneyDeniedException(404, "hitl_not_found", "HITL challenge not found: " + challengeId));
         approval.consumeForExecution(mandateId, fingerprint, now);
         hitlRepository.save(approval);
+    }
+
+    private String resolveTrustedKycStatus(String holderSubject, String verifiedJwtKycStatus) {
+        Optional<CbdcKycRecord> trustedRecord = kycRecordRepository.findBySubject(holderSubject);
+        if (trustedRecord.isPresent()) {
+            return trustedRecord.get().getStatus().name();
+        }
+        if (verifiedJwtKycStatus != null && !verifiedJwtKycStatus.isBlank()) {
+            return verifiedJwtKycStatus.trim().toUpperCase();
+        }
+        return "MISSING";
     }
 
     private CbdcJourneyMandate requireMandateForUpdate(String mandateId) {

@@ -130,7 +130,11 @@ public class CbdcFapi2JwtDpopVerifier {
             throw new BadCredentialsException("Access token missing sub claim");
         }
         String subject = subNode.asText().trim();
-        return new VerifiedPrincipal(subject, verifiedThumbprint, Set.copyOf(scopes), List.copyOf(authorities));
+        JsonNode kycNode = accessClaims.get("kyc_status");
+        String kycStatus = (kycNode != null && kycNode.isTextual() && !kycNode.asText().isBlank())
+                ? kycNode.asText().trim().toUpperCase()
+                : null;
+        return new VerifiedPrincipal(subject, verifiedThumbprint, Set.copyOf(scopes), List.copyOf(authorities), kycStatus);
     }
 
     private JsonNode verifyAccessToken(String token) {
@@ -450,7 +454,16 @@ public class CbdcFapi2JwtDpopVerifier {
             String subject,
             String dpopJkt,
             Set<String> scopes,
-            List<GrantedAuthority> authorities
+            List<GrantedAuthority> authorities,
+            String kycStatus
     ) {
+        public VerifiedPrincipal(
+                String subject,
+                String dpopJkt,
+                Set<String> scopes,
+                List<GrantedAuthority> authorities
+        ) {
+            this(subject, dpopJkt, scopes, authorities, null);
+        }
     }
 }

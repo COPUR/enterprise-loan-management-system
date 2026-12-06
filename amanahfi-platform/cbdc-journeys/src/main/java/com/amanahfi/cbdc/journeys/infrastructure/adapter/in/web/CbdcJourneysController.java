@@ -15,12 +15,14 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.HitlChallengeResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.JourneyExecutionResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.JourneyMandateResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.KycRecordResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LedgerEntryResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LedgerWalletResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OutboxRelayResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ResolveHitlRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.RevokeJourneyMandateRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TierLimitsConfigResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.UpsertKycRecordRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletFundingResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.messaging.KafkaCbdcJourneyOutboxRelay;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
@@ -32,6 +34,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -159,7 +162,7 @@ public class CbdcJourneysController {
                 req.tier(),
                 req.currency(),
                 req.initialFundMinor(),
-                req.kycStatus(),
+                principal.kycStatus(),
                 idempotencyKey,
                 traceparent
         );
@@ -254,6 +257,40 @@ public class CbdcJourneysController {
             throw new CbdcJourneyException(401, "unauthenticated", "Authenticated principal subject is required");
         }
         return principal.subject().trim();
+    }
+
+    @PutMapping("/kyc-records/{subject}")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:kyc.write')")
+    public ResponseEntity<KycRecordResponse> upsertKycRecord(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String subject,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody UpsertKycRecordRequest req
+    ) {
+        var saved = journeyService.upsertKycRecord(
+                requireSubject(principal),
+                subject,
+                req.status(),
+                req.verificationRef(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(KycRecordResponse.from(saved));
+    }
+
+    @GetMapping("/kyc-records/{subject}")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:kyc.read', 'SCOPE_cbdc:kyc.write')")
+    public ResponseEntity<KycRecordResponse> getKycRecord(
+            @PathVariable String subject,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(KycRecordResponse.from(journeyService.getKycRecord(subject)));
     }
 
     @GetMapping("/config/tier-limits")

@@ -313,6 +313,71 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '422':
           $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/kyc-records/{subject}:
+    put:
+      tags: [LedgerAndOutbox]
+      operationId: upsertCbdcKycRecord
+      summary: Record authoritative KYC verification status for a CBDC wallet holder subject
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: subject
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertKycRecordRequest'
+      responses:
+        '200':
+          description: Trusted KYC verification record stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycRecordResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+    get:
+      tags: [LedgerAndOutbox]
+      operationId: getCbdcKycRecord
+      summary: Read authoritative KYC verification status for a CBDC wallet holder subject
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: subject
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Trusted KYC verification record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycRecordResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
   /api/v1/cbdc/journeys/config/tier-limits:
     get:
       tags: [LedgerAndOutbox]
@@ -760,6 +825,37 @@ components:
         kycStatus:
           type: ["string", "null"]
           enum: [PASSED, FAILED, null]
+          deprecated: true
+          description: Deprecated and ignored; KYC status is resolved exclusively from the trusted KYC record or verified JWT claim.
+    UpsertKycRecordRequest:
+      type: object
+      additionalProperties: false
+      required: [status, verificationRef]
+      properties:
+        status:
+          type: string
+          enum: [PASSED, FAILED]
+        verificationRef:
+          type: string
+          minLength: 3
+          maxLength: 128
+    KycRecordResponse:
+      type: object
+      additionalProperties: false
+      required: [subject, status, verifiedBy, verificationRef, updatedAt]
+      properties:
+        subject:
+          type: string
+        status:
+          type: string
+          enum: [PASSED, FAILED]
+        verifiedBy:
+          type: string
+        verificationRef:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
     CreateDepositAccountRequest:
       type: object
       additionalProperties: false

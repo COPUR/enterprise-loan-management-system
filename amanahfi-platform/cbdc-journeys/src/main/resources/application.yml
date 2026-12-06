@@ -20,7 +20,8 @@ spring:
   flyway:
     enabled: ${CBDC_JOURNEYS_FLYWAY_ENABLED:true}
     locations: classpath:db/migration
-    baseline-on-migrate: ${CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE:false}
+    baseline-on-migrate: ${CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE:true}
+    baseline-version: ${CBDC_JOURNEYS_FLYWAY_BASELINE_VERSION:0}
   jpa:
     hibernate:
       ddl-auto: ${CBDC_JOURNEYS_JPA_DDL_AUTO:validate}

@@ -7,6 +7,7 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
@@ -119,6 +120,31 @@ public final class CbdcJourneysDtos {
                     a.getApproverId(),
                     a.isConsumed(),
                     a.getExpiresAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record UpsertKycRecordRequest(
+            @NotNull CbdcKycRecord.Status status,
+            @NotBlank @Size(min = 3, max = 128) String verificationRef
+    ) {
+    }
+
+    public record KycRecordResponse(
+            String subject,
+            CbdcKycRecord.Status status,
+            String verifiedBy,
+            String verificationRef,
+            Instant updatedAt
+    ) {
+        public static KycRecordResponse from(CbdcKycRecord record) {
+            return new KycRecordResponse(
+                    record.getSubject(),
+                    record.getStatus(),
+                    record.getVerifiedBy(),
+                    record.getVerificationRef(),
+                    record.getUpdatedAt()
             );
         }
     }
