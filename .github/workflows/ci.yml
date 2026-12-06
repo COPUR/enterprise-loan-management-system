@@ -526,7 +526,7 @@ jobs:
 
       - name: Run CBDC cumulative regression and coverage gate
         run: |
-          ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx1024m -Xms256m -XX:MaxMetaspaceSize=320m -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200" :amanahfi-platform:cbdc-journeys:check --console=plain
+          ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx768m -Xms128m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200" :amanahfi-platform:cbdc-journeys:check --console=plain
 
   build-and-test:
     name: Build and Test

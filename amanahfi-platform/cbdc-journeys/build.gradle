@@ -58,12 +58,13 @@ boolean isCi = providers.environmentVariable('CI')
     .getOrElse(false)
 
 tasks.withType(Test).configureEach {
+    systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
     if (isCi) {
         maxParallelForks = 1
         minHeapSize = '128m'
-        maxHeapSize = '512m'
+        maxHeapSize = '448m'
         forkEvery = 50
-        jvmArgs '-XX:MaxMetaspaceSize=256m'
+        jvmArgs = ['-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC']
     }
 }
 

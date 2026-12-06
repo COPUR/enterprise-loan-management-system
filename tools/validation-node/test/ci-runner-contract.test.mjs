@@ -277,4 +277,33 @@ test("ci.yml enforces CBDC cumulative regression gate, MVP-3 manifest, and locke
     buildAndTestNeeds.includes("cbdc-cumulative-regression"),
     "build-and-test.needs must include cbdc-cumulative-regression",
   );
+  assert.match(
+    runText,
+    /-Xmx768m\s+-Xms128m\s+-XX:MaxMetaspaceSize=256m/,
+    "cbdc-cumulative-regression must cap single-use daemon heap at -Xmx768m -XX:MaxMetaspaceSize=256m for 3g runners",
+  );
+
+  const cbdcBuild = readFileSync(path.join(repoRoot, "amanahfi-platform", "cbdc-journeys", "build.gradle"), "utf8");
+  assert.match(
+    cbdcBuild,
+    /junit\.jupiter\.execution\.parallel\.enabled',\s*'false'/,
+    "cbdc-journeys/build.gradle must disable concurrent Spring test execution to prevent multi-context heap spikes",
+  );
+  assert.match(
+    cbdcBuild,
+    /maxHeapSize\s*=\s*'448m'/,
+    "cbdc-journeys/build.gradle must cap forked CI test worker heap to 448m",
+  );
+
+  const covScript = readFileSync(path.join(repoRoot, "tools", "validation", "validate-coverage-gates.sh"), "utf8");
+  assert.match(
+    covScript,
+    /-Xmx768m\s+-Xms128m\s+-XX:MaxMetaspaceSize=256m/,
+    "validate-coverage-gates.sh must cap single-use daemon heap at -Xmx768m for 3g runners",
+  );
+  assert.match(
+    covScript,
+    /-Djunit\.jupiter\.execution\.parallel\.enabled=false/,
+    "validate-coverage-gates.sh must run coverage gate tests serially (-Djunit.jupiter.execution.parallel.enabled=false)",
+  );
 });
