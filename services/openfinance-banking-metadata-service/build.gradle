@@ -48,8 +48,11 @@ sourceSets {
     }
 }
 
-test {
+tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    maxParallelForks = 1
+    maxHeapSize = '512m'
+    jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC'
 }
 
 tasks.register('contractTest', Test) {

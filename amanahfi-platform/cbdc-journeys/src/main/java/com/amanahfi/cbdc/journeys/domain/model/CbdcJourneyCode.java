@@ -5,9 +5,11 @@ public enum CbdcJourneyCode {
     CB_J2("CB-J2"),
     CB_J2_FUND("CB-J2-FUND"),
     CB_J3("CB-J3"),
+    CB_J3_SWEEP("CB-J3-SWEEP"),
     CB_J4("CB-J4"),
     MANDATE("MANDATE"),
-    HITL("HITL");
+    HITL("HITL"),
+    COMPLIANCE("COMPLIANCE");
 
     private final String wireCode;
 

@@ -180,7 +180,7 @@ echo "Threshold: ${THRESHOLD}"
 printf 'Tasks:\n%s\n' "${COVERAGE_TASKS[@]}"
 
 set +e
-./gradlew --no-daemon --continue "${COVERAGE_TASKS[@]}"
+./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx768m -Xms128m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200" -Djunit.jupiter.execution.parallel.enabled=false --continue "${COVERAGE_TASKS[@]}"
 GRADLE_EXIT=$?
 set -e
 

@@ -36,8 +36,15 @@ public class CbdcFundRateLimiter {
         if (windows.size() >= maxTrackedKeys) {
             Instant cutoff = now.minus(WINDOW);
             windows.entrySet().removeIf(entry -> entry.getValue().windowStart().isBefore(cutoff));
-            if (windows.size() >= maxTrackedKeys) {
-                windows.clear();
+            while (windows.size() >= maxTrackedKeys) {
+                String oldestKey = windows.entrySet().stream()
+                        .min(java.util.Comparator.comparing(e -> e.getValue().windowStart()))
+                        .map(java.util.Map.Entry::getKey)
+                        .orElse(null);
+                if (oldestKey == null) {
+                    break;
+                }
+                windows.remove(oldestKey);
             }
         }
         String key = (principalSubject == null ? "" : principalSubject) + "|" + (walletId == null ? "" : walletId);

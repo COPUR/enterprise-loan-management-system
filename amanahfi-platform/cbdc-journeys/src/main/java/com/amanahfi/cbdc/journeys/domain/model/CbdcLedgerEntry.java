@@ -13,10 +13,29 @@ public record CbdcLedgerEntry(
         String currency,
         BigInteger balanceAfterMinor,
         String traceparent,
-        Instant occurredAt
+        Instant occurredAt,
+        String transferId
 ) {
+    public CbdcLedgerEntry(
+            String entryId,
+            String executionId,
+            EntryType entryType,
+            String walletId,
+            String depositAccountId,
+            BigInteger amountMinor,
+            String currency,
+            BigInteger balanceAfterMinor,
+            String traceparent,
+            Instant occurredAt
+    ) {
+        this(entryId, executionId, entryType, walletId, depositAccountId, amountMinor, currency, balanceAfterMinor, traceparent, occurredAt, null);
+    }
+
     public enum EntryType {
         DEPOSIT_DEBIT,
-        CBDC_WALLET_CREDIT
+        CBDC_WALLET_CREDIT,
+        INCOMING_TRANSFER_CREDIT,
+        SWEEP_WALLET_DEBIT,
+        SWEEP_DEPOSIT_CREDIT
     }
 }

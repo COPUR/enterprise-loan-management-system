@@ -1,0 +1,148 @@
+# Cumulative Regression Manifest — CBDC (Digital Dirham) MVP-3
+# Rule: CUMULATIVE REGRESSION RULE (MVP-1 + MVP-2 + MVP-3 full feature set & regression suites)
+# Module: amanahfi-platform/cbdc-journeys
+# Milestone: ELMS-53 (CB-J3-SWEEP) + cumulative CB-J2-FUND (ELMS-49) + CB-J1 (ELMS-35)
+# Grader lock: amanahfi-platform/cbdc-journeys/.eval.sha256 (6/6 OK)
+
+milestone: MVP-3
+family: CBDC
+module: amanahfi-platform/cbdc-journeys
+cucumber_tags: "(@mvp or @mvp2 or @mvp3) and @cbdc"
+ci_command: "./gradlew --no-daemon --max-workers=1 :amanahfi-platform:cbdc-journeys:check --console=plain && ./gradlew --no-daemon --max-workers=1 check"
+local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m\" :amanahfi-platform:cbdc-journeys:clean :amanahfi-platform:cbdc-journeys:check --console=plain"
+local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
+
+coverage_jacoco:
+  line: "89.95% (2068/2299)"
+  instruction: "88.36% (10557/11948)"
+  branch: "59.63% (421/706)"
+  class: "100.00% (89/89)"
+  gate_minimum_line: "85.00%"
+  status: PASS
+
+inherited_scenarios_and_tests:
+  # MVP-1 Journeys (@mvp @cbdc @CB-J1)
+  - id: "CB-J1#1: Citizen opens TIER_2 wallet, funds with reverse waterfall sweep, pays merchant via QR, and verifies balance and audit receipt"
+    origin: MVP-1
+    tags: ["@mvp", "@cbdc", "@CB-J1", "@p0", "@smoke"]
+    file: src/test/resources/features/cbdc_j1_citizen_wallet_qr_journey.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J1#2: Unauthenticated citizen request without JWT and DPoP proof is rejected with HTTP 401 problem+json"
+    origin: MVP-1
+    tags: ["@mvp", "@cbdc", "@CB-J1", "@p0", "@security"]
+    file: src/test/resources/features/cbdc_j1_citizen_wallet_qr_journey.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J1#3: Merchant QR payment exceeding TIER_2 per-transaction cap is rejected with HTTP 422 and leaves wallet balance unchanged"
+    origin: MVP-1
+    tags: ["@mvp", "@cbdc", "@CB-J1", "@p0", "@limits"]
+    file: src/test/resources/features/cbdc_j1_citizen_wallet_qr_journey.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+
+  # MVP-2 Journeys (@mvp2 @cbdc @CB-J2-FUND) — Locked Grader v2 (.eval.sha256)
+  - id: "CB-J2-FUND#1: Citizen with TIER_1 wallet and deposit balance funds 1:1 within configured holding limit and retries idempotently"
+    origin: MVP-2
+    tags: ["@mvp2", "@cbdc", "@CB-J2-FUND", "@UC-CB-03", "@p0", "@e2e"]
+    file: src/test/resources/features/cbdc_j2_fund_from_deposit_journey.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J2-FUND#2: Funding a TIER_1 wallet beyond the configured holding limit is refused and nothing moves"
+    origin: MVP-2
+    tags: ["@mvp2", "@cbdc", "@CB-J2-FUND", "@UC-CB-03", "@p0", "@regression"]
+    file: src/test/resources/features/cbdc_j2_fund_from_deposit_journey.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J2-FUND#3: Direct funding without fund scope and failed-KYC wallet onboarding are denied"
+    origin: MVP-2
+    tags: ["@mvp2", "@cbdc", "@CB-J2-FUND", "@UC-CB-03", "@p0", "@security"]
+    file: src/test/resources/features/cbdc_j2_fund_from_deposit_journey.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J2-FUND#4: Untrusted request body kycStatus PASSED without a trusted KYC record is rejected"
+    origin: MVP-2
+    tags: ["@mvp2", "@cbdc", "@CB-J2-FUND", "@UC-CB-03", "@p0", "@security"]
+    file: src/test/resources/features/cbdc_j2_fund_from_deposit_journey.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+
+  # MVP-3 Journeys (@mvp3 @cbdc @CB-J3-SWEEP) — Locked Grader (.eval.sha256)
+  - id: "CB-J3-SWEEP#1: Incoming transfer above the holding limit is swept back"
+    origin: MVP-3
+    tags: ["@mvp", "@mvp3", "@CB-J3-SWEEP", "@cbdc", "@UC-CB-03", "@UC-CB-12", "@p0", "@e2e", "@mvp-v0.3"]
+    file: src/test/resources/features/05_cb_j3_sweep_audit.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J3-SWEEP#2: Replaying the same incoming transfer does not sweep twice"
+    origin: MVP-3
+    tags: ["@mvp", "@mvp3", "@CB-J3-SWEEP", "@cbdc", "@UC-CB-03", "@UC-CB-12", "@p0", "@regression", "@mvp-v0.3"]
+    file: src/test/resources/features/05_cb_j3_sweep_audit.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J3-SWEEP#3: Wallet without a linked deposit refuses the part above the limit"
+    origin: MVP-3
+    tags: ["@mvp", "@mvp3", "@CB-J3-SWEEP", "@cbdc", "@UC-CB-03", "@UC-CB-12", "@p0", "@regression", "@mvp-v0.3"]
+    file: src/test/resources/features/05_cb_j3_sweep_audit.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J3-SWEEP#4: Every freeze decision is audited (FREEZE / SANCTIONS_HIT)"
+    origin: MVP-3
+    tags: ["@mvp", "@mvp3", "@CB-J3-SWEEP", "@cbdc", "@UC-CB-03", "@UC-CB-12", "@p1", "@regression", "@mvp-v0.3", "@UC-CB-12"]
+    file: src/test/resources/features/05_cb_j3_sweep_audit.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+  - id: "CB-J3-SWEEP#5: Every freeze decision is audited (UNFREEZE / CLEARED_REVIEW)"
+    origin: MVP-3
+    tags: ["@mvp", "@mvp3", "@CB-J3-SWEEP", "@cbdc", "@UC-CB-03", "@UC-CB-12", "@p1", "@regression", "@mvp-v0.3", "@UC-CB-12"]
+    file: src/test/resources/features/05_cb_j3_sweep_audit.feature
+    embedded_result: PASS
+    live_compose_result: PASS
+
+  # Unit & Contract Suites
+  - id: "CbdcJourneysContractsAndUnitTest.shouldSatisfyOpenApi31AsyncApi30AndInRepoManifest"
+    origin: MVP-1+MVP-2+MVP-3
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJourneysContractsAndUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysContractsAndUnitTest.shouldEnforceTraceparentHitlDualControlTimeoutAndVerifierFailClosed"
+    origin: MVP-1
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJourneysContractsAndUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysContractsAndUnitTest.shouldEnforceDepositAccountLedgerInvariantsTierLimitsConfigAndRateLimiter"
+    origin: MVP-2+MVP-3
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJourneysContractsAndUnitTest.java
+    embedded_result: PASS
+
+  # Integration & P1 Regression Suites
+  - id: "CbdcJourneysIntegrationTest.shouldExecuteBoundedCbJ1ThroughCbJ4AgentJourneysOnSimulatedLedgerWithOutboxRelay"
+    origin: MVP-1
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldEnforceVersionOptimisticLockAndPessimisticWriteConcurrency"
+    origin: MVP-1
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldRejectInvalidJwtDpopReplayAndInsufficientScopes"
+    origin: MVP-1
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldEnforceCbJ2FundHoldingLimitDepositMismatchInsufficientBalanceAndRateLimit"
+    origin: MVP-2
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldPreventDoubleDebitCreditOnConcurrentSameIdempotencyKeyFundRequests"
+    origin: MVP-2
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldRejectOnboardingWithBodyKycPassedWhenNoTrustedKycRecordExists"
+    origin: MVP-2
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldSweepIncomingExcessOnceConservingBalanceRefuseUnlinkedAndAuditFreezeUnfreeze"
+    origin: MVP-3
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcFlywayBaselineUpgradeTest.shouldBaselineAndMigrateExistingDdlAutoUpdateSchemaUsingApplicationConfig"
+    origin: MVP-2+MVP-3
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcFlywayBaselineUpgradeTest.java
+    embedded_result: PASS

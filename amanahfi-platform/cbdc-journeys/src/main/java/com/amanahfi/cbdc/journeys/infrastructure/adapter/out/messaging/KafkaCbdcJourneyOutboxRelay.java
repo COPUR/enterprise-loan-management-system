@@ -65,7 +65,7 @@ public class KafkaCbdcJourneyOutboxRelay {
     }
 
     private static RecordHeader header(String name, String value) {
-        return new RecordHeader(name, value.getBytes(StandardCharsets.UTF_8));
+        return new RecordHeader(name, (value == null ? "" : value).getBytes(StandardCharsets.UTF_8));
     }
 
     public record RelaySummary(int publishedCount, int failedCount) {

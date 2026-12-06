@@ -58,18 +58,19 @@ boolean isCi = providers.environmentVariable('CI')
     .getOrElse(false)
 
 tasks.withType(Test).configureEach {
+    systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
     if (isCi) {
         maxParallelForks = 1
         minHeapSize = '128m'
-        maxHeapSize = '512m'
+        maxHeapSize = '448m'
         forkEvery = 50
-        jvmArgs '-XX:MaxMetaspaceSize=256m'
+        jvmArgs = ['-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC']
     }
 }
 
 test {
     useJUnitPlatform()
-    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2) and @cbdc')
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3) and @cbdc')
     finalizedBy jacocoTestReport
 }
 
@@ -84,7 +85,7 @@ tasks.register('cbdcJourneyAcceptance', Test) {
     }
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
-    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2) and @cbdc')
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3) and @cbdc')
     def cbdcBaseUrl = System.getProperty('CBDC_BASE_URL') ?: System.getenv('CBDC_BASE_URL')
     if (cbdcBaseUrl != null && !cbdcBaseUrl.isBlank()) {
         systemProperty 'cucumber.object-factory', 'io.cucumber.core.backend.DefaultObjectFactory'
@@ -103,6 +104,7 @@ tasks.register('cbdcJourneyAcceptance', Test) {
     }
     outputs.file(layout.projectDirectory.file('target/cucumber.json'))
     outputs.file(layout.projectDirectory.file('target/cucumber-cb-j2-fund.json'))
+    outputs.file(layout.projectDirectory.file('target/cucumber-cb-j3-sweep.json'))
 }
 
 jacoco {

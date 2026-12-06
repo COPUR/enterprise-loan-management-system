@@ -97,6 +97,31 @@ public class CbdcLedgerWallet {
         return BigInteger.ZERO;
     }
 
+    public boolean hasLinkedDepositAccount() {
+        return linkedDepositAccountId != null && !linkedDepositAccountId.isBlank();
+    }
+
+    public BigInteger receiveIncomingWithSweep(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
+        assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Incoming transfer amountMinor must be positive");
+        }
+        BigInteger cap = configuredMaxHoldingMinor != null ? configuredMaxHoldingMinor : tier.maxHoldingMinor();
+        BigInteger projected = this.balanceMinor.add(amountMinor);
+        if (projected.compareTo(cap) > 0) {
+            BigInteger swept = projected.subtract(cap);
+            if (!hasLinkedDepositAccount()) {
+                throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
+                        "Wallet " + walletId + " has no linked deposit account to sweep excess " + swept);
+            }
+            this.balanceMinor = cap;
+            this.depositSweptMinor = this.depositSweptMinor.add(swept);
+            return swept;
+        }
+        this.balanceMinor = projected;
+        return BigInteger.ZERO;
+    }
+
     public void creditStrictWithinHoldingLimit(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
         assertActive();
         if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
@@ -157,6 +182,15 @@ public class CbdcLedgerWallet {
         assertActive();
         this.frozen = true;
         this.freezeReason = reason;
+    }
+
+    public void unfreeze(String reason) {
+        if (!frozen) {
+            throw new CbdcJourneyDeniedException(422, "wallet_not_frozen",
+                    "Digital Dirham wallet is not frozen: " + walletId);
+        }
+        this.frozen = false;
+        this.freezeReason = null;
     }
 
     public void assertActive() {

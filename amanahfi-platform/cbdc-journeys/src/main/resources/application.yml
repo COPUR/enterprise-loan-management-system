@@ -68,10 +68,10 @@ amanahfi:
             daily-cap-minor: ${CBDC_JOURNEYS_TIER_2_DAILY_CAP_MINOR:150000}
             offline-cap-minor: ${CBDC_JOURNEYS_TIER_2_OFFLINE_CAP_MINOR:25000}
           TIER_3:
-            max-holding-minor: ${CBDC_JOURNEYS_TIER_3_MAX_HOLDING_MINOR:2500000}
-            per-tx-cap-minor: ${CBDC_JOURNEYS_TIER_3_PER_TX_CAP_MINOR:500000}
-            daily-cap-minor: ${CBDC_JOURNEYS_TIER_3_DAILY_CAP_MINOR:1500000}
-            offline-cap-minor: ${CBDC_JOURNEYS_TIER_3_OFFLINE_CAP_MINOR:100000}
+            max-holding-minor: ${CBDC_JOURNEYS_TIER_3_MAX_HOLDING_MINOR:5000000}
+            per-tx-cap-minor: ${CBDC_JOURNEYS_TIER_3_PER_TX_CAP_MINOR:1000000}
+            daily-cap-minor: ${CBDC_JOURNEYS_TIER_3_DAILY_CAP_MINOR:3000000}
+            offline-cap-minor: ${CBDC_JOURNEYS_TIER_3_OFFLINE_CAP_MINOR:250000}
           TIER_4:
             max-holding-minor: ${CBDC_JOURNEYS_TIER_4_MAX_HOLDING_MINOR:50000000}
             per-tx-cap-minor: ${CBDC_JOURNEYS_TIER_4_PER_TX_CAP_MINOR:10000000}

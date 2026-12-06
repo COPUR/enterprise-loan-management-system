@@ -201,10 +201,10 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J4, MANDATE, HITL]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
-          enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, REVOKED]
+          enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
         reason:
           type: string
         agentId:
@@ -212,6 +212,56 @@ components:
         mandateId:
           type: string
         walletId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    IncomingTransferSweptPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, executionId, transferId, walletId, linkedDepositAccountId, receivedMinor, creditedWalletMinor, sweptToDepositMinor, walletBalanceAfterMinor, depositBalanceAfterMinor, currency, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: CB-J3-SWEEP
+        executionId:
+          type: string
+        transferId:
+          type: string
+        walletId:
+          type: string
+        linkedDepositAccountId:
+          type: ["string", "null"]
+        receivedMinor:
+          type: string
+        creditedWalletMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        walletBalanceAfterMinor:
+          type: string
+        depositBalanceAfterMinor:
+          type: ["string", "null"]
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    WalletFreezeAuditedPayload:
+      type: object
+      additionalProperties: false
+      required: [auditId, walletId, decision, reason, actorId, occurredAt]
+      properties:
+        auditId:
+          type: string
+        walletId:
+          type: string
+        decision:
+          type: string
+          enum: [FREEZE, UNFREEZE]
+        reason:
+          type: string
+        actorId:
           type: string
         occurredAt:
           type: string
@@ -252,6 +302,16 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/JourneyAuditPayload'
+    IncomingTransferSwept:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/IncomingTransferSweptPayload'
+    WalletFreezeAudited:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/WalletFreezeAuditedPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -288,6 +348,16 @@ channels:
     messages:
       JourneyAudit:
         $ref: '#/components/messages/JourneyAudit'
+  transferSwept:
+    address: cbdc.transfer.swept.v1
+    messages:
+      IncomingTransferSwept:
+        $ref: '#/components/messages/IncomingTransferSwept'
+  walletFreezeAudited:
+    address: cbdc.wallet.freeze.audited.v1
+    messages:
+      WalletFreezeAudited:
+        $ref: '#/components/messages/WalletFreezeAudited'
 operations:
   publishWalletFunded:
     action: send
@@ -317,3 +387,11 @@ operations:
     action: send
     channel:
       $ref: '#/channels/journeyAudit'
+  publishTransferSwept:
+    action: send
+    channel:
+      $ref: '#/channels/transferSwept'
+  publishWalletFreezeAudited:
+    action: send
+    channel:
+      $ref: '#/channels/walletFreezeAudited'

@@ -216,12 +216,16 @@ subprojects { subproject ->
     // Common test configuration
     test {
         useJUnitPlatform()
+        maxParallelForks = 1
+        maxHeapSize = '512m'
+        jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC'
         testLogging {
             events "passed", "skipped", "failed"
             exceptionFormat = "full"
         }
-        // Enable parallel test execution
-        systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+        // Enable parallel test execution unless overridden
+        systemProperty 'junit.jupiter.execution.parallel.enabled',
+                System.getProperty('junit.jupiter.execution.parallel.enabled', 'true')
         systemProperty 'junit.jupiter.execution.parallel.mode.default', 'concurrent'
         // Required for Mockito/ByteBuddy on Java 26.
         systemProperty 'net.bytebuddy.experimental', 'true'

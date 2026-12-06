@@ -200,3 +200,110 @@ test("ci.yml Gradle jobs write bounded memory settings to GRADLE_USER_HOME/gradl
     );
   }
 });
+
+test("root build.gradle and openfinance service builds bound forked Test JVM heap, metaspace, and forks for 3g runners", () => {
+  const rootBuild = readFileSync(path.join(repoRoot, "build.gradle"), "utf8");
+  assert.match(rootBuild, /maxParallelForks\s*=\s*1/, "root build.gradle must cap test maxParallelForks = 1");
+  assert.match(rootBuild, /maxHeapSize\s*=\s*'(?:384|512)m'/, "root build.gradle must cap test maxHeapSize");
+  assert.match(rootBuild, /-XX:MaxMetaspaceSize=(?:192|256)m/, "root build.gradle must cap test MaxMetaspaceSize");
+
+  const servicesDir = path.join(repoRoot, "services");
+  const serviceDirs = readdirSync(servicesDir).filter((name) => name.startsWith("openfinance-"));
+  assert.equal(serviceDirs.length, 7, "expected 7 openfinance service directories");
+  for (const svc of serviceDirs) {
+    const svcBuild = readFileSync(path.join(servicesDir, svc, "build.gradle"), "utf8");
+    assert.match(
+      svcBuild,
+      /tasks\.withType\(Test\)\.configureEach/,
+      `${svc}/build.gradle must configure all Test tasks (including contractTest) with bounded memory`,
+    );
+    assert.match(svcBuild, /maxParallelForks\s*=\s*1/, `${svc}/build.gradle must cap maxParallelForks = 1`);
+    assert.match(svcBuild, /maxHeapSize\s*=\s*'(?:384|512)m'/, `${svc}/build.gradle must cap maxHeapSize`);
+    assert.match(svcBuild, /-XX:MaxMetaspaceSize=(?:192|256)m/, `${svc}/build.gradle must cap MaxMetaspaceSize`);
+  }
+});
+
+test("coverage gates and service OpenAPI drift steps run single-worker Gradle (--max-workers=1) for 3g runners", () => {
+  const covScript = readFileSync(path.join(repoRoot, "tools", "validation", "validate-coverage-gates.sh"), "utf8");
+  assert.match(
+    covScript,
+    /\.\/gradlew\s+--no-daemon\s+--max-workers=1\b/,
+    "validate-coverage-gates.sh must pass --max-workers=1 to avoid concurrent test worker OOM on 3g runners",
+  );
+
+  const ciRaw = readFileSync(path.join(workflowsDir, "ci.yml"), "utf8");
+  const workflow = parseYamlObject(ciRaw);
+  const driftJob = workflow.jobs?.["openapi-runtime-contract-services"];
+  assert.ok(driftJob, "ci.yml must define openapi-runtime-contract-services");
+  const driftStep = (driftJob.steps ?? []).find(
+    (s) => typeof s?.run === "string" && s.run.includes("openfinance-consent-authorization-service"),
+  );
+  assert.ok(driftStep, "openapi-runtime-contract-services must run service contract tests");
+  const gradleLines = driftStep.run
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("./gradlew"));
+  assert.equal(gradleLines.length, 7, "expected 7 ./gradlew invocations in openapi-runtime-contract-services");
+  for (const line of gradleLines) {
+    assert.match(line, /--max-workers=1\b/, `service drift invocation must pass --max-workers=1: ${line}`);
+  }
+});
+
+test("ci.yml enforces CBDC cumulative regression gate, MVP-3 manifest, and locked grader verification", () => {
+  const ciRaw = readFileSync(path.join(workflowsDir, "ci.yml"), "utf8");
+  const workflow = parseYamlObject(ciRaw);
+  const cbdcJob = workflow.jobs?.["cbdc-cumulative-regression"];
+  assert.ok(cbdcJob, "ci.yml must define cbdc-cumulative-regression job");
+  const runText = (cbdcJob.steps ?? [])
+    .map((s) => s?.run ?? "")
+    .join("\n");
+  assert.match(
+    runText,
+    /amanahfi-platform\/cbdc-journeys\/regression\/MVP-3\.manifest/,
+    "cbdc-cumulative-regression must verify amanahfi-platform/cbdc-journeys/regression/MVP-3.manifest",
+  );
+  assert.match(
+    runText,
+    /shasum -a 256 -c \.eval\.sha256/,
+    "cbdc-cumulative-regression must verify .eval.sha256",
+  );
+  assert.match(
+    runText,
+    /:amanahfi-platform:cbdc-journeys:check/,
+    "cbdc-cumulative-regression must run :amanahfi-platform:cbdc-journeys:check",
+  );
+  const buildAndTestNeeds = workflow.jobs?.["build-and-test"]?.needs ?? [];
+  assert.ok(
+    buildAndTestNeeds.includes("cbdc-cumulative-regression"),
+    "build-and-test.needs must include cbdc-cumulative-regression",
+  );
+  assert.match(
+    runText,
+    /-Xmx768m\s+-Xms128m\s+-XX:MaxMetaspaceSize=256m/,
+    "cbdc-cumulative-regression must cap single-use daemon heap at -Xmx768m -XX:MaxMetaspaceSize=256m for 3g runners",
+  );
+
+  const cbdcBuild = readFileSync(path.join(repoRoot, "amanahfi-platform", "cbdc-journeys", "build.gradle"), "utf8");
+  assert.match(
+    cbdcBuild,
+    /junit\.jupiter\.execution\.parallel\.enabled',\s*'false'/,
+    "cbdc-journeys/build.gradle must disable concurrent Spring test execution to prevent multi-context heap spikes",
+  );
+  assert.match(
+    cbdcBuild,
+    /maxHeapSize\s*=\s*'448m'/,
+    "cbdc-journeys/build.gradle must cap forked CI test worker heap to 448m",
+  );
+
+  const covScript = readFileSync(path.join(repoRoot, "tools", "validation", "validate-coverage-gates.sh"), "utf8");
+  assert.match(
+    covScript,
+    /-Xmx768m\s+-Xms128m\s+-XX:MaxMetaspaceSize=256m/,
+    "validate-coverage-gates.sh must cap single-use daemon heap at -Xmx768m for 3g runners",
+  );
+  assert.match(
+    covScript,
+    /-Djunit\.jupiter\.execution\.parallel\.enabled=false/,
+    "validate-coverage-gates.sh must run coverage gate tests serially (-Djunit.jupiter.execution.parallel.enabled=false)",
+  );
+});
