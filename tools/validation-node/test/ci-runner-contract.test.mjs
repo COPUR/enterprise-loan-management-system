@@ -200,3 +200,70 @@ test("ci.yml Gradle jobs write bounded memory settings to GRADLE_USER_HOME/gradl
     );
   }
 });
+
+test("Gradle build scripts cap test worker memory and parallelism under CI for 3g runners", () => {
+  const rootBuild = readFileSync(path.join(repoRoot, "build.gradle"), "utf8");
+  assert.match(
+    rootBuild,
+    /environmentVariable\(['"]CI['"]\)/,
+    "build.gradle must check CI via configuration-cache-safe providers.environmentVariable('CI')",
+  );
+  assert.match(rootBuild, /maxParallelForks\s*=\s*1/, "build.gradle must cap maxParallelForks = 1 in CI");
+  assert.match(rootBuild, /maxHeapSize\s*=\s*['"]512m['"]/, "build.gradle must cap maxHeapSize = '512m' in CI");
+  assert.match(rootBuild, /forkEvery\s*=\s*50/, "build.gradle must set forkEvery = 50 in CI");
+  assert.match(
+    rootBuild,
+    /junit\.jupiter\.execution\.parallel\.enabled',\s*['"]false['"]/,
+    "build.gradle must disable concurrent JUnit execution in CI",
+  );
+
+  const baseConv = readFileSync(
+    path.join(repoRoot, "buildSrc/src/main/groovy/banking-base-conventions.gradle"),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    baseConv,
+    /^\s*maxHeapSize\s*=\s*["']2g["']/m,
+    "banking-base-conventions.gradle must gate maxHeapSize on CI instead of unconditionally allocating 2g",
+  );
+
+  const testingConv = readFileSync(
+    path.join(repoRoot, "buildSrc/src/main/groovy/banking-testing-conventions.gradle"),
+    "utf8",
+  );
+  assert.match(
+    testingConv,
+    /maxParallelForks\s*=\s*isCi\s*\?\s*1\s*:/,
+    "banking-testing-conventions.gradle must gate maxParallelForks on isCi",
+  );
+  assert.doesNotMatch(
+    testingConv,
+    /['"]-Xmx2g['"]/,
+    "banking-testing-conventions.gradle must not hardcode '-Xmx2g' in jvmArgs",
+  );
+
+  const ofApp = readFileSync(
+    path.join(repoRoot, "open-finance-context/open-finance-application/build.gradle"),
+    "utf8",
+  );
+  assert.match(
+    ofApp,
+    /maxParallelForks\s*=\s*isCi\s*\?\s*1\s*:/,
+    "open-finance-application/build.gradle must gate maxParallelForks on isCi",
+  );
+
+  const ofInfra = readFileSync(
+    path.join(repoRoot, "open-finance-context/open-finance-infrastructure/build.gradle"),
+    "utf8",
+  );
+  assert.match(
+    ofInfra,
+    /maxParallelForks\s*=\s*isCi\s*\?\s*1\s*:/,
+    "open-finance-infrastructure/build.gradle must gate maxParallelForks on isCi",
+  );
+  assert.doesNotMatch(
+    ofInfra,
+    /['"]-Xmx[24]G['"]/,
+    "open-finance-infrastructure/build.gradle must use minHeapSize/maxHeapSize gated on isCi instead of hardcoded -Xmx2G/-Xmx4G",
+  );
+});

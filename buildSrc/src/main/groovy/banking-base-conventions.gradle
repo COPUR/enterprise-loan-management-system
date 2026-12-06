@@ -36,6 +36,10 @@ dependencies {
 }
 
 // Compiler configuration - Consistent across all modules
+boolean isCi = providers.environmentVariable('CI')
+    .map { it.equalsIgnoreCase('true') || it == '1' }
+    .getOrElse(false)
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.compilerArgs.addAll([
@@ -46,7 +50,7 @@ tasks.withType(JavaCompile).configureEach {
     
     // Configuration cache safe logging
     options.fork = true
-    options.forkOptions.jvmArgs.addAll(['-Xms256m', '-Xmx512m'])
+    options.forkOptions.jvmArgs.addAll(isCi ? ['-Xms128m', '-Xmx384m'] : ['-Xms256m', '-Xmx512m'])
 }
 
 // Basic test configuration - Configuration cache safe
@@ -54,8 +58,8 @@ test {
     useJUnitPlatform()
     
     // Memory configuration
-    minHeapSize = "512m"
-    maxHeapSize = "2g"
+    minHeapSize = isCi ? "128m" : "512m"
+    maxHeapSize = isCi ? "512m" : "2g"
     
     // Deterministic configuration
     systemProperty 'junit.jupiter.execution.parallel.enabled', 'false' // Start simple

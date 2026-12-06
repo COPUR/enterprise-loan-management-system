@@ -32,17 +32,6 @@ configurations.configureEach {
             'org.junit.platform:junit-platform-engine:6.1.3',
             'org.junit.platform:junit-platform-launcher:6.1.3'
     )
-    resolutionStrategy.eachDependency { details ->
-        if (details.requested.group == 'org.springframework') {
-            details.useVersion '7.0.8'
-            details.because 'This module targets Spring Boot 4 and Spring Framework 7 resilience APIs'
-        }
-        if (details.requested.group == 'org.springframework.security' &&
-                details.requested.name != 'spring-security-rsa') {
-            details.useVersion '7.0.6'
-            details.because 'Keep Spring Security aligned with the Spring Boot 4.1.0 dependency set'
-        }
-    }
 }
 
 configurations.named('testImplementation') {
@@ -215,20 +204,26 @@ dependencies {
     functionalTestImplementation 'org.springframework:spring-web'
 }
 
+boolean isCi = providers.environmentVariable('CI')
+    .map { it.equalsIgnoreCase('true') || it == '1' }
+    .getOrElse(false)
+
 test {
     useJUnitPlatform {
         includeEngines 'junit-jupiter'
     }
     systemProperty 'spring.profiles.active', 'test'
-    maxParallelForks = Runtime.runtime.availableProcessors().intdiv(2) ?: 1
+    maxParallelForks = isCi ? 1 : (Runtime.runtime.availableProcessors().intdiv(2) ?: 1)
+    minHeapSize = isCi ? '128m' : '1g'
+    maxHeapSize = isCi ? '512m' : '2g'
+    if (isCi) {
+        forkEvery = 50
+    }
     
     // JVM arguments for testing
-    jvmArgs = [
-        '-XX:+UseG1GC',
-        '-XX:MaxGCPauseMillis=100',
-        '-Xmx2G',
-        '-Xms1G'
-    ]
+    jvmArgs = isCi
+        ? ['-XX:+UseG1GC', '-XX:MaxGCPauseMillis=100', '-XX:MaxMetaspaceSize=256m']
+        : ['-XX:+UseG1GC', '-XX:MaxGCPauseMillis=100']
     
     // Test system properties
     systemProperty 'testcontainers.reuse.enable', 'true'
@@ -275,14 +270,13 @@ functionalTest {
 // Configure performance testing (task created by banking-testing-conventions) 
 performanceTest {
     systemProperty 'spring.profiles.active', 'performance-test'
+    minHeapSize = isCi ? '256m' : '2g'
+    maxHeapSize = isCi ? '512m' : '4g'
     
     // JVM tuning for performance tests
-    jvmArgs = [
-        '-XX:+UseG1GC',
-        '-XX:+PrintGC',
-        '-Xmx4G',
-        '-Xms2G'
-    ]
+    jvmArgs = isCi
+        ? ['-XX:+UseG1GC', '-XX:MaxMetaspaceSize=256m']
+        : ['-XX:+UseG1GC', '-XX:+PrintGC']
 }
 
 jacocoTestCoverageVerification {
