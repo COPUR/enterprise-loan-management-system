@@ -22,16 +22,19 @@ spec:
       channels:
         - cbdc.wallet.funded.v1
         - cbdc.wallet.funding.settled.v1
+        - cbdc.transfer.swept.v1
         - cbdc.payment.settled.v1
         - cbdc.disbursement.settled.v1
         - cbdc.crossborder.pvp.v1
         - cbdc.wallet.frozen.v1
+        - cbdc.wallet.freeze.audited.v1
         - cbdc.journey.audit.v1
   journeys:
     - CB-J1
     - CB-J2
     - CB-J2-FUND
     - CB-J3
+    - CB-J3-SWEEP
     - CB-J4
   isolation:
     zeroCrossFamilyRuntime: true

@@ -95,7 +95,7 @@ docker compose -p "$COMPOSE_PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" u
 echo "[3/4] Waiting for ${CBDC_BASE_URL}/actuator/health UP..."
 HEALTH_URL="${CBDC_BASE_URL}/actuator/health"
 READY=false
-for _ in $(seq 1 45); do
+for _ in $(seq 1 300); do
   BODY="$(curl -fsS --max-time 2 "$HEALTH_URL" 2>/dev/null || true)"
   if printf '%s' "$BODY" | grep -q '"UP"'; then
     READY=true
@@ -122,11 +122,12 @@ export CBDC_JWT_PRIVATE_KEY_PKCS8_B64="$PRIV_PKCS8_B64"
 
 JUNIT_J1_XML="${REPO_ROOT}/amanahfi-platform/cbdc-journeys/build/test-results/cbdc-j1-cucumber-junit.xml"
 JUNIT_J2_XML="${REPO_ROOT}/amanahfi-platform/cbdc-journeys/build/test-results/cbdc-j2-fund-cucumber-junit.xml"
+JUNIT_J3_XML="${REPO_ROOT}/amanahfi-platform/cbdc-journeys/build/test-results/cbdc-j3-sweep-cucumber-junit.xml"
 TEST_SUMMARY="$(python3 -c '
 import os, sys, xml.etree.ElementTree as ET
 tot = fail = err = skip = 0
 details = []
-for label, p in [("CB-J1", sys.argv[1]), ("CB-J2-FUND", sys.argv[2])]:
+for label, p in [("CB-J1", sys.argv[1]), ("CB-J2-FUND", sys.argv[2]), ("CB-J3-SWEEP", sys.argv[3])]:
     if os.path.exists(p):
         r = ET.parse(p).getroot()
         t = int(r.attrib.get("tests", 0))
@@ -136,7 +137,7 @@ for label, p in [("CB-J1", sys.argv[1]), ("CB-J2-FUND", sys.argv[2])]:
         tot += t; fail += f; err += e; skip += s
         details.append(f"{label}={t-f-e-s}/{t}")
 print(f"{tot-fail-err-skip}/{tot} PASSED ({", ".join(details)}, failures={fail}, errors={err}, skipped={skip})")
-' "$JUNIT_J1_XML" "$JUNIT_J2_XML")"
+' "$JUNIT_J1_XML" "$JUNIT_J2_XML" "$JUNIT_J3_XML")"
 
 echo ""
 echo "=== CBDC-MVP Live Smoke Summary ==="

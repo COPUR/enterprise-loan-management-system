@@ -3,7 +3,9 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDepositAccount;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDisbursementMode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcFreezeDecisionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcIncomingTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
@@ -278,7 +280,7 @@ public final class CbdcJourneysDtos {
             return new LedgerWalletResponse(
                     w.getWalletId(),
                     w.getLfiCode(),
-                    w.getLinkedDepositAccountId(),
+                    w.getLinkedDepositAccountId() == null ? "" : w.getLinkedDepositAccountId(),
                     w.getTier(),
                     w.getCurrency(),
                     w.getBalanceMinor(),
@@ -289,6 +291,153 @@ public final class CbdcJourneysDtos {
                     limit.getPerTxCapMinor(),
                     w.isFrozen(),
                     w.getFreezeReason()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record OpenWalletRequest(
+            @NotBlank String mandateId,
+            @NotBlank String walletId,
+            @NotBlank String lfiCode,
+            String linkedDepositAccountId,
+            @NotNull CbdcWalletTier tier,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency
+    ) {
+    }
+
+    public record WalletRegistrationResponse(
+            String walletId,
+            String lfiCode,
+            String linkedDepositAccountId,
+            boolean depositLinked,
+            CbdcWalletTier tier,
+            String currency,
+            BigInteger balanceMinor,
+            BigInteger maxHoldingMinor,
+            boolean frozen
+    ) {
+        public static WalletRegistrationResponse from(CbdcLedgerWallet w, CbdcTierLimitsProperties.TierLimit limit) {
+            return new WalletRegistrationResponse(
+                    w.getWalletId(),
+                    w.getLfiCode(),
+                    w.getLinkedDepositAccountId(),
+                    w.hasLinkedDepositAccount(),
+                    w.getTier(),
+                    w.getCurrency(),
+                    w.getBalanceMinor(),
+                    limit.getMaxHoldingMinor(),
+                    w.isFrozen()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record IncomingTransferRequest(
+            @NotBlank @Size(min = 3, max = 128) String transferId,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            String senderRef
+    ) {
+    }
+
+    public record IncomingTransferResponse(
+            String executionId,
+            String transferId,
+            String walletId,
+            String linkedDepositAccountId,
+            String status,
+            BigInteger receivedMinor,
+            BigInteger creditedWalletMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger walletBalanceAfterMinor,
+            BigInteger depositBalanceAfterMinor,
+            String currency,
+            String auditId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static IncomingTransferResponse from(CbdcIncomingTransferResult r) {
+            return new IncomingTransferResponse(
+                    r.executionId(),
+                    r.transferId(),
+                    r.walletId(),
+                    r.linkedDepositAccountId(),
+                    r.status(),
+                    r.receivedMinor(),
+                    r.creditedWalletMinor(),
+                    r.sweptToDepositMinor(),
+                    r.walletBalanceAfterMinor(),
+                    r.depositBalanceAfterMinor(),
+                    r.currency(),
+                    r.auditId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record FreezeDecisionRequest(
+            @NotBlank @Pattern(regexp = "^(FREEZE|UNFREEZE)$") String decision,
+            @NotBlank @Size(min = 3, max = 256) String reason
+    ) {
+    }
+
+    public record WalletFreezeDecisionResponse(
+            String auditId,
+            String walletId,
+            String decision,
+            String reason,
+            boolean frozen,
+            String actorId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static WalletFreezeDecisionResponse from(CbdcFreezeDecisionResult r) {
+            return new WalletFreezeDecisionResponse(
+                    r.auditId(),
+                    r.walletId(),
+                    r.decision(),
+                    r.reason(),
+                    r.frozen(),
+                    r.actorId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    public record SweepLedgerEntryResponse(
+            String entryId,
+            String executionId,
+            String transferId,
+            CbdcLedgerEntry.EntryType entryType,
+            String walletId,
+            String depositAccountId,
+            BigInteger amountMinor,
+            String currency,
+            BigInteger balanceAfterMinor,
+            String traceparent,
+            Instant occurredAt
+    ) {
+        public static SweepLedgerEntryResponse from(CbdcLedgerEntry e) {
+            return new SweepLedgerEntryResponse(
+                    e.entryId(),
+                    e.executionId(),
+                    e.transferId(),
+                    e.entryType(),
+                    e.walletId(),
+                    e.depositAccountId(),
+                    e.amountMinor(),
+                    e.currency(),
+                    e.balanceAfterMinor(),
+                    e.traceparent(),
+                    e.occurredAt()
             );
         }
     }

@@ -1382,6 +1382,179 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
     }
 
+    @Test
+    void shouldSweepIncomingExcessOnceConservingBalanceRefuseUnlinkedAndAuditFreezeUnfreeze() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String agentId = "agent-j3s-" + suffix;
+        String walletId = "wal-j3s-" + suffix;
+        String unlinkedWalletId = "wal-j3s-unl-" + suffix;
+        String depositId = "dep-j3s-" + suffix;
+
+        String holderScopes = "cbdc:mandate.write cbdc:mandate.read cbdc:journey.execute cbdc:journey.read cbdc:wallet.fund cbdc:wallet.read cbdc:wallet.credit";
+        String holderToken = issueJwt(agentId, CLIENT_EC_KEYPAIR, holderScopes, Instant.now().plusSeconds(300));
+        String kycToken = issueJwt("kyc-j3s-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write", Instant.now().plusSeconds(300));
+        String officerToken = issueJwt("officer-j3s-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:compliance.freeze cbdc:journey.read", Instant.now().plusSeconds(300));
+
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + agentId), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + agentId, kycToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-kyc-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"status\":\"PASSED\",\"verificationRef\":\"eid-j3s-1\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-dep-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"AED","initialBalanceMinor":0}
+                                """.formatted(depositId)))
+                .andExpect(status().isCreated());
+
+        String mLinked = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-ml-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":10000000,"dailyCapMinor":50000000,"hitlThresholdMinor":50000000,"allowedJourneys":["CB-J1","CB-J3-SWEEP"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(agentId, walletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                        "/api/v1/cbdc/journeys/wallets", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-wl-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":"%s","tier":"TIER_3","currency":"AED"}
+                                """.formatted(mLinked, walletId, depositId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.depositLinked").value(true));
+
+        // Seed 4_950_000 (49500.00 AED), then incoming 100_000 (1000.00 AED) -> cap 5_000_000 + sweep 50_000
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/incoming-transfers", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-t1-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"T-SEED-%s","amountMinor":4950000,"currency":"AED","senderRef":"PEER-A"}
+                                """.formatted(suffix)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sweptToDepositMinor").value(0));
+
+        // Concurrent replay on same transferId (even with different Idempotency-Key) settles exactly once
+        String sharedXferId = "T-CONC-" + suffix;
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Boolean>> replayFlags = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            final String idem = "idem-j3s-conc-" + i + "-" + suffix;
+            replayFlags.add(pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
+                return journeyService.receiveIncomingTransferWithSweep(
+                        agentId, walletId, sharedXferId, BigInteger.valueOf(100_000L), "AED", "PEER-B", idem, null
+                ).idempotentReplay();
+            }));
+        }
+        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+        go.countDown();
+        List<Boolean> results = new ArrayList<>();
+        for (Future<Boolean> f : replayFlags) {
+            results.add(f.get(10, TimeUnit.SECONDS));
+        }
+        pool.shutdownNow();
+        assertThat(results).containsExactlyInAnyOrder(false, true);
+        assertThat(walletRepository.findById(walletId).orElseThrow().getBalanceMinor())
+                .isEqualByComparingTo(BigInteger.valueOf(5_000_000L));
+        assertThat(depositAccountRepository.findById(depositId).orElseThrow().getBalanceMinor())
+                .isEqualByComparingTo(BigInteger.valueOf(50_000L));
+
+        // Conflicting payload on same transferId -> 409 idempotency_conflict
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/incoming-transfers", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-conflict-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","amountMinor":200000,"currency":"AED","senderRef":"PEER-B"}
+                                """.formatted(sharedXferId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+
+        // Sweep ledger lists INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + walletId + "/sweep-ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/sweep-ledger", holderToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4));
+
+        // Unlinked wallet refuses excess with 422 no_linked_deposit_account
+        String mUnlinked = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-mu-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":10000000,"dailyCapMinor":50000000,"hitlThresholdMinor":50000000,"allowedJourneys":["CB-J1","CB-J3-SWEEP"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(agentId, unlinkedWalletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                        "/api/v1/cbdc/journeys/wallets", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-wu-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":null,"tier":"TIER_3","currency":"AED"}
+                                """.formatted(mUnlinked, unlinkedWalletId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.depositLinked").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + unlinkedWalletId + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + unlinkedWalletId + "/incoming-transfers", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-u-over-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"T-UNL-OVER-%s","amountMinor":5050000,"currency":"AED","senderRef":"PEER-C"}
+                                """.formatted(suffix)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("no_linked_deposit_account"));
+        assertThat(walletRepository.findById(unlinkedWalletId).orElseThrow().getBalanceMinor())
+                .isEqualByComparingTo(BigInteger.ZERO);
+
+        // Compliance freeze-decisions: requires SCOPE_cbdc:compliance.freeze; FREEZE & UNFREEZE audited; UNFREEZE when not frozen -> 422
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions", holderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-frz-noscope-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"decision\":\"FREEZE\",\"reason\":\"SANCTIONS_HIT\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions", officerToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-unfrz-early-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"decision\":\"UNFREEZE\",\"reason\":\"CLEARED_REVIEW\"}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("wallet_not_frozen"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions", officerToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-frz-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"decision\":\"FREEZE\",\"reason\":\"SANCTIONS_HIT\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.frozen").value(true));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/freeze-decisions", officerToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j3s-unfrz-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"decision\":\"UNFREEZE\",\"reason\":\"CLEARED_REVIEW\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.frozen").value(false));
+    }
+
     private MockHttpServletRequestBuilder withDpop(
             MockHttpServletRequestBuilder builder,
             String method,

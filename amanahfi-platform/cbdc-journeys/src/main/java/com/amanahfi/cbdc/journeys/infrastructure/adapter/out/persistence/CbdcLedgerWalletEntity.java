@@ -23,7 +23,7 @@ public class CbdcLedgerWalletEntity {
     @Column(name = "lfi_code", nullable = false, length = 64)
     private String lfiCode;
 
-    @Column(name = "linked_deposit_account_id", nullable = false, length = 128)
+    @Column(name = "linked_deposit_account_id", length = 128)
     private String linkedDepositAccountId;
 
     @Enumerated(EnumType.STRING)

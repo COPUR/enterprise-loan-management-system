@@ -1,6 +1,6 @@
 # DELIVERABLE — CBDC (Digital Dirham `CB-J1..J4` MVP)
 
-**Card:** `ELMS-35` (Journey EPIC) / `ELMS-44` (`CB-J1..J4` E2E Acceptance Suite) / `ELMS-49` (`[MVP2-CBDC]` `CB-J2-FUND`)  
+**Card:** `ELMS-35` (Journey EPIC) / `ELMS-44` (`CB-J1..J4` E2E Acceptance Suite) / `ELMS-49` (`[MVP2-CBDC]` `CB-J2-FUND`) / `ELMS-53` (`[MVP3-CBDC]` `CB-J3-SWEEP`)  
 **Module:** `amanahfi-platform/cbdc-journeys`  
 **Service URL (Local Docker Compose):** `http://127.0.0.1:18085/actuator/health` (`{"groups":["liveness","readiness"],"status":"UP"}`)  
 **Compose Project:** `cbdc-mvp` (`amanahfi-platform/cbdc-journeys/docker-compose.cbdc-mvp.yml`)  
@@ -42,6 +42,21 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 
 ---
 
+## 1B. MVP-3 User-Level Journey Scope (`CB-J3-SWEEP` Incoming Transfer Holding-Limit Sweep & Audited Compliance Freezes)
+
+Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + RFC 9449 ES256 DPoP path (`amanahfi-platform/cbdc-journeys/src/test/resources/features/05_cb_j3_sweep_audit.feature`, locked via `.eval.sha256` with `6/6 OK` including inherited `CB-J2-FUND`):
+
+1. **`@p0 @e2e @mvp3 @CB-J3-SWEEP` — Incoming transfer above the holding limit is swept back 1:1:**
+   - `TIER_3` wallet (`maxHoldingMinor = 5,000,000` / `50,000.00 AED` configured via env/properties) with `49,500.00 AED` balance receives `1,000.00 AED` (`POST /api/v1/cbdc/journeys/wallets/{walletId}/incoming-transfers`): wallet caps at `50,000.00 AED`, excess `500.00 AED` sweeps 1:1 to linked deposit account, total conserved (`GET /wallets/{walletId}/sweep-ledger` records `INCOMING_TRANSFER_CREDIT`, `SWEEP_WALLET_DEBIT`, `SWEEP_DEPOSIT_CREDIT`, and outbox emits `cbdc.transfer.swept.v1`).
+2. **`@p0 @regression @mvp3 @CB-J3-SWEEP` — Replaying the same incoming transfer (`transferId` + `Idempotency-Key`) does not sweep twice:**
+   - Replay returns `idempotentReplay = true` with the original `walletCreditMinor` / `sweptToDepositMinor` and zero second ledger movement.
+3. **`@p0 @regression @mvp3 @CB-J3-SWEEP` — Unlinked wallet refuses incoming transfer excess above holding limit:**
+   - Unlinked wallet (`linkedDepositAccountId = null`) exceeding holding limit returns `422` RFC 9457 `application/problem+json` (`code = no_linked_deposit_account`), leaving wallet balance unchanged.
+4. **`@p1 @regression @mvp3 @CB-J3-SWEEP @UC-CB-12` — Compliance `FREEZE` and `UNFREEZE` decisions are scope-guarded and audited:**
+   - `POST /api/v1/cbdc/journeys/wallets/{walletId}/freeze-decisions` (requiring `SCOPE_cbdc:compliance.freeze`) transitions wallet status and writes immutable `cbdc_journey_audits` records (`decision = "FREEZE"` / `"UNFREEZE"`, verified via `GET /api/v1/cbdc/journeys/audit`) plus outbox event `cbdc.wallet.freeze.audited.v1`.
+
+---
+
 ## 2. TDD RED -> GREEN Verification Evidence
 
 - **TDD RED (MVP-1 `CB-J1` before production wiring):**
@@ -62,6 +77,15 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 - **Live Docker Compose Smoke Run (`bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`):**
   - **Containers (`cbdc-mvp`):** `cbdc-mvp-cbdc-journeys-1` healthy (`309.7MiB / 512MiB`), `cbdc-mvp-postgres-1` healthy (`43.67MiB / 256MiB`), Flyway `V1`, `V2` & `V3` `success=t` + Hibernate `ddl-auto=validate`.
   - **Live Acceptance (`CBDC_BASE_URL=http://127.0.0.1:18085`):** `7/7` scenarios PASSED (`CB-J1=3/3`, `CB-J2-FUND=4/4`, `failures=0`, `errors=0`, `skipped=0`) over live HTTP with ephemeral RS256 JWT + ES256 DPoP proofs.
+- **TDD RED (MVP-3 `CB-J3-SWEEP` baseline on locked grader):**
+  - `CbJ3SweepAuditJourneyAcceptanceTest`: `5 tests completed, 5 failed` (`0/5` passed on baseline before MVP-3 schema/endpoints existed; log: `orders/mvp3-CB-J3-SWEEP-baseline-red.log`).
+- **Embedded Cumulative MVP-3 Check (`./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m" :amanahfi-platform:cbdc-journeys:clean :amanahfi-platform:cbdc-journeys:check --console=plain`):**
+  - **Result:** `BUILD SUCCESSFUL` (`23/23` tests passed: `3/3` `CbJ1JourneyAcceptanceTest` + `4/4` `CbJ2FundJourneyAcceptanceTest` + `5/5` `CbJ3SweepAuditJourneyAcceptanceTest` + `3/3` `CbdcJourneysContractsAndUnitTest` + `1/1` `CbdcFlywayBaselineUpgradeTest` + `7/7` `CbdcJourneysIntegrationTest`; `0` failed, `0` skipped).
+  - **JaCoCo (`0.8.14`, `>= 85%` LINE gate):** `LINE 90.70% (2049/2259)`, `INSTRUCTION 89.14% (10461/11735)`, `BRANCH 60.09% (411/684)`, `CLASS 100.00% (89/89)`.
+  - **Cumulative Regression Manifest:** `amanahfi-platform/cbdc-journeys/regression/MVP-3.manifest`.
+- **Live Docker Compose MVP-3 Smoke Run (`bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`):**
+  - **Containers (`cbdc-mvp`):** `cbdc-mvp-cbdc-journeys-1` healthy (`296.6MiB / 512MiB`), `cbdc-mvp-postgres-1` healthy (`44.68MiB / 256MiB`), Flyway `V1`–`V4` `success=t` + Hibernate `ddl-auto=validate`.
+  - **Live Acceptance (`CBDC_BASE_URL=http://127.0.0.1:18085`):** `12/12` scenarios PASSED (`CB-J1=3/3`, `CB-J2-FUND=4/4`, `CB-J3-SWEEP=5/5`, `failures=0`, `errors=0`, `skipped=0`) over live HTTP with ephemeral RS256 JWT + ES256 DPoP proofs.
 
 ---
 
@@ -80,4 +104,4 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 | IX. Disposability | PASS | Exec-form `ENTRYPOINT`, `server.shutdown: graceful` (`20s` drain), Postgres volume persistence. |
 | X. Dev/prod parity | PASS | Compose runs `postgres:17.11-alpine` with PostgreSQL JDBC driver (`org.postgresql:postgresql` runtimeOnly; `com.h2database:h2` testRuntimeOnly). |
 | XI. Logs | PASS | Stdout/stderr console logging only; W3C `traceparent` + `X-FAPI-Interaction-ID` propagated. |
-| XII. Admin processes | PASS | Flyway auto-migration (`V1__cbdc_journeys_baseline.sql`, `V2__cbdc_deposit_accounts_and_ledger_entries.sql`, `V3__cbdc_kyc_records.sql`) with `CBDC_JOURNEYS_FLYWAY_ENABLED=true`, `CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE=true` (`baseline-version: 0` for upgrading existing `ddl-auto: update` MVP-1 schemas), and `CBDC_JOURNEYS_JPA_DDL_AUTO=validate`. |
+| XII. Admin processes | PASS | Flyway auto-migration (`V1__cbdc_journeys_baseline.sql`, `V2__cbdc_deposit_accounts_and_ledger_entries.sql`, `V3__cbdc_kyc_records.sql`, `V4__cbdc_sweep_audit_and_unlinked_wallets.sql`) with `CBDC_JOURNEYS_FLYWAY_ENABLED=true`, `CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE=true` (`baseline-version: 0` for upgrading existing `ddl-auto: update` schemas), and `CBDC_JOURNEYS_JPA_DDL_AUTO=validate`. |

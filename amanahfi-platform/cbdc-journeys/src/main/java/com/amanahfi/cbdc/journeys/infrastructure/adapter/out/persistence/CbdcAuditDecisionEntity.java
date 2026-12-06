@@ -8,10 +8,12 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Immutable;
 
 import java.time.Instant;
 
 @Entity
+@Immutable
 @Table(name = "cbdc_journey_audits")
 public class CbdcAuditDecisionEntity {
 
@@ -32,7 +34,7 @@ public class CbdcAuditDecisionEntity {
     @Column(name = "agent_id", nullable = false, length = 128)
     private String agentId;
 
-    @Column(name = "mandate_id", nullable = false, length = 128)
+    @Column(name = "mandate_id", length = 128)
     private String mandateId;
 
     @Column(name = "wallet_id", nullable = false, length = 128)

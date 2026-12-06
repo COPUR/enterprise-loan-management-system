@@ -18,7 +18,8 @@ import java.time.Instant;
         indexes = {
                 @Index(name = "idx_cbdc_ledger_wallet_time", columnList = "wallet_id,occurred_at,entry_id"),
                 @Index(name = "idx_cbdc_ledger_execution", columnList = "execution_id"),
-                @Index(name = "idx_cbdc_ledger_deposit_time", columnList = "deposit_account_id,occurred_at")
+                @Index(name = "idx_cbdc_ledger_deposit_time", columnList = "deposit_account_id,occurred_at"),
+                @Index(name = "idx_cbdc_ledger_transfer", columnList = "transfer_id")
         }
 )
 public class CbdcLedgerEntryEntity {
@@ -37,7 +38,7 @@ public class CbdcLedgerEntryEntity {
     @Column(name = "wallet_id", nullable = false, length = 128)
     private String walletId;
 
-    @Column(name = "deposit_account_id", nullable = false, length = 128)
+    @Column(name = "deposit_account_id", length = 128)
     private String depositAccountId;
 
     @Column(name = "amount_minor", nullable = false, precision = 38, scale = 0)
@@ -55,6 +56,9 @@ public class CbdcLedgerEntryEntity {
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
 
+    @Column(name = "transfer_id", length = 128)
+    private String transferId;
+
     protected CbdcLedgerEntryEntity() {
     }
 
@@ -70,6 +74,7 @@ public class CbdcLedgerEntryEntity {
         e.balanceAfterMinor = entry.balanceAfterMinor();
         e.traceparent = entry.traceparent();
         e.occurredAt = entry.occurredAt();
+        e.transferId = entry.transferId();
         return e;
     }
 
@@ -84,7 +89,8 @@ public class CbdcLedgerEntryEntity {
                 currency,
                 balanceAfterMinor,
                 traceparent,
-                occurredAt
+                occurredAt,
+                transferId
         );
     }
 }

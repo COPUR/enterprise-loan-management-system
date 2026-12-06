@@ -499,6 +499,151 @@ paths:
           $ref: '#/components/responses/ProblemUnprocessable'
         '429':
           $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/journeys/wallets:
+    post:
+      tags: [LedgerAndOutbox]
+      operationId: openCbdcWallet
+      summary: Open a Digital Dirham wallet (linked to a deposit account or unlinked) after trusted KYC verification
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenWalletRequest'
+      responses:
+        '201':
+          description: Wallet opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/wallets/{walletId}/incoming-transfers:
+    post:
+      tags: [Journeys]
+      operationId: receiveCbdcIncomingTransferWithSweep
+      summary: Credit incoming transfer to wallet and sweep excess above tier holding limit back to linked deposit 1:1
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncomingTransferRequest'
+      responses:
+        '200':
+          description: Incoming transfer settled (with automatic excess sweep when linked)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncomingTransferResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/journeys/wallets/{walletId}/freeze-decisions:
+    post:
+      tags: [LedgerAndOutbox]
+      operationId: applyCbdcWalletFreezeDecision
+      summary: Apply audited compliance FREEZE or UNFREEZE decision to a Digital Dirham wallet
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezeDecisionRequest'
+      responses:
+        '200':
+          description: Compliance freeze/unfreeze decision applied and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletFreezeDecisionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/wallets/{walletId}/sweep-ledger:
+    get:
+      tags: [LedgerAndOutbox]
+      operationId: listCbdcWalletSweepLedger
+      summary: List incoming transfer and reverse-waterfall sweep ledger entries for a wallet
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Incoming and sweep ledger entries ordered most recent first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SweepLedgerEntryResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
   /api/v1/cbdc/journeys/wallets/{walletId}/ledger:
     get:
       tags: [LedgerAndOutbox]
@@ -1178,6 +1323,172 @@ components:
           type: integer
         failedCount:
           type: integer
+    OpenWalletRequest:
+      type: object
+      additionalProperties: false
+      required: [mandateId, walletId, lfiCode, tier, currency]
+      properties:
+        mandateId:
+          type: string
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        linkedDepositAccountId:
+          type: ["string", "null"]
+        tier:
+          type: string
+          enum: [TIER_1, TIER_2, TIER_3, TIER_4]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+    WalletRegistrationResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, lfiCode, linkedDepositAccountId, depositLinked, tier, currency, balanceMinor, maxHoldingMinor, frozen]
+      properties:
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        linkedDepositAccountId:
+          type: ["string", "null"]
+        depositLinked:
+          type: boolean
+        tier:
+          type: string
+        currency:
+          type: string
+        balanceMinor:
+          type: integer
+        maxHoldingMinor:
+          type: integer
+        frozen:
+          type: boolean
+    IncomingTransferRequest:
+      type: object
+      additionalProperties: false
+      required: [transferId, amountMinor, currency]
+      properties:
+        transferId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        senderRef:
+          type: ["string", "null"]
+    IncomingTransferResponse:
+      type: object
+      additionalProperties: false
+      required: [executionId, transferId, walletId, linkedDepositAccountId, status, receivedMinor, creditedWalletMinor, sweptToDepositMinor, walletBalanceAfterMinor, depositBalanceAfterMinor, currency, auditId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        executionId:
+          type: string
+        transferId:
+          type: string
+        walletId:
+          type: string
+        linkedDepositAccountId:
+          type: ["string", "null"]
+        status:
+          type: string
+          const: COMPLETED
+        receivedMinor:
+          type: integer
+        creditedWalletMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        walletBalanceAfterMinor:
+          type: integer
+        depositBalanceAfterMinor:
+          type: ["integer", "null"]
+        currency:
+          type: string
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    FreezeDecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, reason]
+      properties:
+        decision:
+          type: string
+          enum: [FREEZE, UNFREEZE]
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 256
+    WalletFreezeDecisionResponse:
+      type: object
+      additionalProperties: false
+      required: [auditId, walletId, decision, reason, frozen, actorId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        auditId:
+          type: string
+        walletId:
+          type: string
+        decision:
+          type: string
+          enum: [FREEZE, UNFREEZE]
+        reason:
+          type: string
+        frozen:
+          type: boolean
+        actorId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    SweepLedgerEntryResponse:
+      type: object
+      additionalProperties: false
+      required: [entryId, executionId, transferId, entryType, walletId, depositAccountId, amountMinor, currency, balanceAfterMinor, traceparent, occurredAt]
+      properties:
+        entryId:
+          type: string
+        executionId:
+          type: string
+        transferId:
+          type: ["string", "null"]
+        entryType:
+          type: string
+          enum: [INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT]
+        walletId:
+          type: string
+        depositAccountId:
+          type: ["string", "null"]
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        balanceAfterMinor:
+          type: integer
+        traceparent:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
     ProblemDetails:
       type: object
       additionalProperties: false

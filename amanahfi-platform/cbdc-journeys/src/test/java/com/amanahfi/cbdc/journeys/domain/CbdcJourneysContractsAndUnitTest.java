@@ -319,5 +319,32 @@ class CbdcJourneysContractsAndUnitTest {
         assertThatThrownBy(() -> limiter.checkAndConsume("user-1", "wal-1"))
                 .isInstanceOf(CbdcJourneyException.class)
                 .hasMessageContaining("rate limit");
+
+        // MVP-3 domain invariants: incoming sweep, unlinked refusal, freeze/unfreeze
+        CbdcLedgerWallet linkedWallet = CbdcLedgerWallet.openAtLfi(
+                "WAL-SWP-1", "LFI-FAB", "DEP-SWP-1", CbdcWalletTier.TIER_3, "AED");
+        assertThat(linkedWallet.hasLinkedDepositAccount()).isTrue();
+        assertThat(linkedWallet.receiveIncomingWithSweep(BigInteger.valueOf(4_950_000L), BigInteger.valueOf(5_000_000L)))
+                .isEqualByComparingTo(BigInteger.ZERO);
+        assertThat(linkedWallet.receiveIncomingWithSweep(BigInteger.valueOf(100_000L), BigInteger.valueOf(5_000_000L)))
+                .isEqualByComparingTo(BigInteger.valueOf(50_000L));
+        assertThat(linkedWallet.getBalanceMinor()).isEqualByComparingTo(BigInteger.valueOf(5_000_000L));
+        assertThat(linkedWallet.getDepositSweptMinor()).isEqualByComparingTo(BigInteger.valueOf(50_000L));
+
+        CbdcLedgerWallet unlinkedWallet = CbdcLedgerWallet.openAtLfi(
+                "WAL-UNL-1", "LFI-FAB", null, CbdcWalletTier.TIER_3, "AED");
+        assertThat(unlinkedWallet.hasLinkedDepositAccount()).isFalse();
+        assertThatThrownBy(() -> unlinkedWallet.receiveIncomingWithSweep(BigInteger.valueOf(5_000_001L), BigInteger.valueOf(5_000_000L)))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .hasMessageContaining("no linked deposit account");
+        assertThat(unlinkedWallet.getBalanceMinor()).isEqualByComparingTo(BigInteger.ZERO);
+
+        assertThatThrownBy(() -> unlinkedWallet.unfreeze("NOT_FROZEN"))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .hasMessageContaining("not frozen");
+        unlinkedWallet.freeze("AML_CHECK");
+        assertThat(unlinkedWallet.isFrozen()).isTrue();
+        unlinkedWallet.unfreeze("CLEARED");
+        assertThat(unlinkedWallet.isFrozen()).isFalse();
     }
 }
