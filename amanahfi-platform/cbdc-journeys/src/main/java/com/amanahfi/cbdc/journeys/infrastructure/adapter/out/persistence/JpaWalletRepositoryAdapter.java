@@ -1,0 +1,15 @@
+package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
+
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
+import org.springframework.stereotype.Component;
+import java.util.Optional;
+
+@Component
+public class JpaWalletRepositoryAdapter implements CbdcLedgerWalletRepository {
+    private final SpringDataCbdcLedgerWalletRepository jpa;
+    public JpaWalletRepositoryAdapter(SpringDataCbdcLedgerWalletRepository jpa) { this.jpa = jpa; }
+    @Override public CbdcLedgerWallet save(CbdcLedgerWallet w) { return jpa.save(CbdcLedgerWalletEntity.fromDomain(w)).toDomain(); }
+    @Override public Optional<CbdcLedgerWallet> findByIdForUpdate(String id) { return jpa.findByIdForUpdate(id).map(CbdcLedgerWalletEntity::toDomain); }
+    @Override public Optional<CbdcLedgerWallet> findById(String id) { return jpa.findById(id).map(CbdcLedgerWalletEntity::toDomain); }
+}

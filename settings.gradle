@@ -87,6 +87,7 @@ include 'amanahfi-platform:murabaha-context'
 include 'amanahfi-platform:compliance-context'
 include 'amanahfi-platform:api-gateway'
 include 'amanahfi-platform:event-streaming'
+include 'amanahfi-platform:cbdc-journeys'
 
 // Masrufi Framework (Islamic Finance Core)
 include 'masrufi-framework'

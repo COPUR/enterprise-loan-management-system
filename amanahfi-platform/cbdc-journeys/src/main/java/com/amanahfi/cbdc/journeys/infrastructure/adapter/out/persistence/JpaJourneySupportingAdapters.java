@@ -1,0 +1,85 @@
+package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
+
+import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcIdempotencyRecord;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIdempotencyRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Optional;
+
+@Component
+public class JpaJourneySupportingAdapters implements
+        CbdcAuditDecisionRepository,
+        CbdcIdempotencyRepository,
+        CbdcOutboxRepository {
+
+    private final SpringDataCbdcAuditDecisionRepository auditJpa;
+    private final SpringDataCbdcIdempotencyRepository idempotencyJpa;
+    private final SpringDataCbdcOutboxRepository outboxJpa;
+
+    public JpaJourneySupportingAdapters(
+            SpringDataCbdcAuditDecisionRepository auditJpa,
+            SpringDataCbdcIdempotencyRepository idempotencyJpa,
+            SpringDataCbdcOutboxRepository outboxJpa
+    ) {
+        this.auditJpa = auditJpa;
+        this.idempotencyJpa = idempotencyJpa;
+        this.outboxJpa = outboxJpa;
+    }
+
+    @Override
+    public CbdcAuditDecision save(CbdcAuditDecision decision) {
+        return auditJpa.save(CbdcAuditDecisionEntity.fromDomain(decision)).toDomain();
+    }
+
+    @Override
+    public List<CbdcAuditDecision> findAllOrdered() {
+        return auditJpa.findAllByOrderByOccurredAtAsc().stream()
+                .map(CbdcAuditDecisionEntity::toDomain)
+                .toList();
+    }
+
+    @Override
+    public Optional<CbdcIdempotencyRecord> find(String operation, String idempotencyKey) {
+        return idempotencyJpa.findById(CbdcIdempotencyEntity.compositeKey(operation, idempotencyKey))
+                .map(CbdcIdempotencyEntity::toDomain);
+    }
+
+    @Override
+    public void save(CbdcIdempotencyRecord record) {
+        idempotencyJpa.save(CbdcIdempotencyEntity.fromDomain(record));
+    }
+
+    @Override
+    public CbdcOutboxEvent save(CbdcOutboxEvent event) {
+        return outboxJpa.save(CbdcOutboxEntity.fromDomain(event)).toDomain();
+    }
+
+    @Override
+    public List<CbdcOutboxEvent> findPendingOrFailed() {
+        return outboxJpa.findByDeliveryStatusInOrderByCeTimeAsc(
+                        List.of(CbdcOutboxEvent.DeliveryStatus.PENDING, CbdcOutboxEvent.DeliveryStatus.FAILED))
+                .stream()
+                .map(CbdcOutboxEntity::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<CbdcOutboxEvent> findAll() {
+        return outboxJpa.findAllByOrderByCeTimeAsc().stream()
+                .map(CbdcOutboxEntity::toDomain)
+                .toList();
+    }
+
+    @Override
+    public void markDelivery(String ceId, CbdcOutboxEvent.DeliveryStatus status) {
+        outboxJpa.findById(ceId).ifPresent(entity -> {
+            entity.setDeliveryStatus(status);
+            outboxJpa.save(entity);
+        });
+    }
+}

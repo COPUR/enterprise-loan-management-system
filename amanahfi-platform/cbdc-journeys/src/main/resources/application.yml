@@ -1,0 +1,55 @@
+server:
+  address: 0.0.0.0
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: amanahfi-cbdc-journeys
+  lifecycle:
+    timeout-per-shutdown-phase: ${CBDC_JOURNEYS_SHUTDOWN_TIMEOUT:20s}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  datasource:
+    url: ${CBDC_JOURNEYS_DATASOURCE_URL:}
+    driver-class-name: ${CBDC_JOURNEYS_DATASOURCE_DRIVER:org.postgresql.Driver}
+    username: ${CBDC_JOURNEYS_DATASOURCE_USERNAME:}
+    password: ${CBDC_JOURNEYS_DATASOURCE_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: ${CBDC_JOURNEYS_JPA_DDL_AUTO:update}
+    open-in-view: false
+  kafka:
+    bootstrap-servers: ${CBDC_JOURNEYS_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      auto-startup: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  health:
+    redis:
+      enabled: false
+    diskspace:
+      enabled: false
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+amanahfi:
+  cbdc:
+    journeys:
+      outbox:
+        ack-timeout-ms: ${CBDC_JOURNEYS_OUTBOX_ACK_TIMEOUT_MS:5000}
+      security:
+        expected-issuer: ${CBDC_JOURNEYS_JWT_ISSUER:}
+        expected-audience: ${CBDC_JOURNEYS_JWT_AUDIENCE:}
+        max-dpop-iat-skew-seconds: 60
+        jti-ttl-seconds: 300
+        jti-cache-max-entries: 10000

@@ -1,0 +1,837 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: AmanahFi Digital Dirham Agent Journeys (CB-J1..J4) API
+  version: 1.0.0
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+  description: >
+    Family-local CBDC agent choreography API implementing Digital Dirham journeys CB-J1..J4 (ELMS-35)
+    inside the AmanahFi CBDC bounded context. Enforces FAPI 2.0 ES256/RS256 JWT + RFC 9449 DPoP
+    (cnf.jkt + single-use jti replay protection), @PreAuthorize scope enforcement, 24h SHA-256
+    Idempotency-Key replay and pre-throw denial persistence, single-use parameter-bound HITL approvals,
+    LFI KYC tier waterfall/reverse-waterfall limits, mBridge do-no-harm corridor checks, and
+    CloudEvents 1.0 transactional outbox delivery.
+servers:
+  - url: https://cbdc-journeys.amanahfi.internal
+    description: AmanahFi Digital Dirham family-local Agent Journeys service
+tags:
+  - name: Mandates
+    description: Family-local CBDC agent mandate registration, query, and <5s revocation
+  - name: HITL
+    description: Single-use parameter-bound dual-control HITL challenge resolution
+  - name: Journeys
+    description: Executable Digital Dirham agent journeys CB-J1 through CB-J4 on simulated ledger
+  - name: LedgerAndOutbox
+    description: Simulated CBDC wallet inspection, decision audit trail, and Kafka outbox relay
+paths:
+  /api/v1/cbdc/journeys/mandates:
+    post:
+      tags: [Mandates]
+      operationId: createCbdcJourneyMandate
+      summary: Register a bounded CBDC agent mandate with per-tx/daily caps, allow-lists, and HITL threshold
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJourneyMandateRequest'
+      responses:
+        '201':
+          description: CBDC journey mandate registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyMandateResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+  /api/v1/cbdc/journeys/mandates/{mandateId}:
+    get:
+      tags: [Mandates]
+      operationId: getCbdcJourneyMandate
+      summary: Retrieve CBDC journey mandate state and rolling minor-unit spend
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MandateIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: CBDC journey mandate state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyMandateResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/journeys/mandates/{mandateId}/revoke:
+    post:
+      tags: [Mandates]
+      operationId: revokeCbdcJourneyMandate
+      summary: Immediately revoke a CBDC agent mandate (<5s barrier)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MandateIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeJourneyMandateRequest'
+      responses:
+        '200':
+          description: Mandate revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyMandateResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+  /api/v1/cbdc/journeys/hitl/{challengeId}/resolve:
+    post:
+      tags: [HITL]
+      operationId: resolveCbdcHitlApproval
+      summary: Resolve a single-use parameter-bound dual-control HITL challenge
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ChallengeIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveHitlRequest'
+      responses:
+        '200':
+          description: HITL decision recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HitlChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/cb-j1/onboarding-funding:
+    post:
+      tags: [Journeys]
+      operationId: executeCbJ1OnboardingFunding
+      summary: CB-J1 open tiered Digital Dirham wallet at LFI, fund from deposit, and sweep over-limit back (reverse waterfall)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CbJ1OnboardingFundingRequest'
+      responses:
+        '200':
+          description: CB-J1 wallet provisioned and funded (with reverse waterfall sweep if over tier limit)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyExecutionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/cb-j2/pay:
+    post:
+      tags: [Journeys]
+      operationId: executeCbJ2Pay
+      summary: CB-J2 merchant QR payment, P2P wallet transfer, or offline fallback sync within caps
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CbJ2PayRequest'
+      responses:
+        '200':
+          description: CB-J2 payment settled or offline sync verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyExecutionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/cb-j3/disbursements:
+    post:
+      tags: [Journeys]
+      operationId: executeCbJ3Disbursement
+      summary: CB-J3 programmable conditional escrow/voucher release or G2P payroll bulk credit with dual-control HITL
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CbJ3DisbursementRequest'
+      responses:
+        '200':
+          description: CB-J3 programmable or G2P disbursement settled (or HITL challenge issued)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyExecutionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/cb-j4/cross-border-pvp:
+    post:
+      tags: [Journeys]
+      operationId: executeCbJ4CrossBorderPvp
+      summary: CB-J4 mBridge atomic cross-border PvP FX settlement with do-no-harm corridor check, sanctions freeze, and HITL gate
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CbJ4CrossBorderPvpRequest'
+      responses:
+        '200':
+          description: CB-J4 mBridge PvP settled (or HITL challenge issued)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyExecutionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/wallets/{walletId}:
+    get:
+      tags: [LedgerAndOutbox]
+      operationId: getCbdcLedgerWallet
+      summary: Inspect simulated Digital Dirham wallet balance, KYC tier, swept waterfall total, and freeze status
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Simulated CBDC wallet ledger view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerWalletResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/journeys/audit:
+    get:
+      tags: [LedgerAndOutbox]
+      operationId: listCbdcJourneyAudits
+      summary: List immutable audit decisions emitted per CB-J1..J4 execution
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: List of CBDC journey audit decisions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditDecisionResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/journeys/outbox/relay:
+    post:
+      tags: [LedgerAndOutbox]
+      operationId: relayCbdcJourneyOutbox
+      summary: Synchronously publish pending CloudEvents 1.0 outbox records to family-local Kafka
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Outbox relay summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxRelayResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    dpopAuth:
+      type: apiKey
+      in: header
+      name: DPoP
+  parameters:
+    MandateIdPath:
+      name: mandateId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 128
+    ChallengeIdPath:
+      name: challengeId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 128
+    WalletIdPath:
+      name: walletId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 128
+    DPoP:
+      name: DPoP
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+    FapiInteractionId:
+      name: X-FAPI-Interaction-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$'
+  schemas:
+    CreateJourneyMandateRequest:
+      type: object
+      additionalProperties: false
+      required: [agentId, holderWalletId, currency, perTxCapMinor, dailyCapMinor, hitlThresholdMinor, allowedJourneys, allowedCounterparties, allowedCorridors, expiresAt]
+      properties:
+        agentId:
+          type: string
+          minLength: 3
+        holderWalletId:
+          type: string
+          minLength: 3
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        perTxCapMinor:
+          type: integer
+          minimum: 1
+        dailyCapMinor:
+          type: integer
+          minimum: 1
+        hitlThresholdMinor:
+          type: integer
+          minimum: 0
+        allowedJourneys:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [CB-J1, CB-J2, CB-J3, CB-J4]
+        allowedCounterparties:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        allowedCorridors:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+    JourneyMandateResponse:
+      type: object
+      additionalProperties: false
+      required: [mandateId, agentId, holderWalletId, status, currency, perTxCapMinor, dailyCapMinor, dailySpentMinor, hitlThresholdMinor, allowedJourneys, allowedCounterparties, allowedCorridors, expiresAt, revokedAt]
+      properties:
+        mandateId:
+          type: string
+        agentId:
+          type: string
+        holderWalletId:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED, EXPIRED]
+        currency:
+          type: string
+        perTxCapMinor:
+          type: integer
+        dailyCapMinor:
+          type: integer
+        dailySpentMinor:
+          type: integer
+        hitlThresholdMinor:
+          type: integer
+        allowedJourneys:
+          type: array
+          items:
+            type: string
+        allowedCounterparties:
+          type: array
+          items:
+            type: string
+        allowedCorridors:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: ["string", "null"]
+    RevokeJourneyMandateRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 256
+    ResolveHitlRequest:
+      type: object
+      additionalProperties: false
+      required: [approve]
+      properties:
+        approve:
+          type: boolean
+        note:
+          type: ["string", "null"]
+    HitlChallengeResponse:
+      type: object
+      additionalProperties: false
+      required: [challengeId, journeyCode, mandateId, actionFingerprint, status, initiatorAgentId, approverId, consumed, expiresAt]
+      properties:
+        challengeId:
+          type: string
+        journeyCode:
+          type: string
+        mandateId:
+          type: string
+        actionFingerprint:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED, TIMED_OUT_DENIED]
+        initiatorAgentId:
+          type: string
+        approverId:
+          type: ["string", "null"]
+        consumed:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+    CbJ1OnboardingFundingRequest:
+      type: object
+      additionalProperties: false
+      required: [mandateId, walletId, lfiCode, linkedDepositAccountId, tier, currency, initialFundMinor]
+      properties:
+        mandateId:
+          type: string
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        linkedDepositAccountId:
+          type: string
+        tier:
+          type: string
+          enum: [TIER_1, TIER_2, TIER_3, TIER_4]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        initialFundMinor:
+          type: integer
+          minimum: 1
+    CbJ2PayRequest:
+      type: object
+      additionalProperties: false
+      required: [mandateId, sourceWalletId, targetId, rail, amountMinor, currency]
+      properties:
+        mandateId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetId:
+          type: string
+        rail:
+          type: string
+          enum: [QR_MERCHANT, P2P, OFFLINE_SYNC]
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        hitlChallengeId:
+          type: ["string", "null"]
+    CbJ3DisbursementRequest:
+      type: object
+      additionalProperties: false
+      required: [mandateId, sourceWalletId, mode, recipientWalletIds, perRecipientMinor, currency, conditionMet]
+      properties:
+        mandateId:
+          type: string
+        sourceWalletId:
+          type: string
+        mode:
+          type: string
+          enum: [ESCROW_RELEASE, VOUCHER, G2P_PAYROLL]
+        recipientWalletIds:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        perRecipientMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        conditionMet:
+          type: boolean
+        hitlChallengeId:
+          type: ["string", "null"]
+    CbJ4CrossBorderPvpRequest:
+      type: object
+      additionalProperties: false
+      required: [mandateId, sourceWalletId, counterpartyId, sourceCurrency, targetCurrency, sourceAmountMinor, fxRateBps, corridor]
+      properties:
+        mandateId:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyId:
+          type: string
+        sourceCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        targetCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        sourceAmountMinor:
+          type: integer
+          minimum: 1
+        fxRateBps:
+          type: integer
+          minimum: 1
+        corridor:
+          type: string
+        hitlChallengeId:
+          type: ["string", "null"]
+    JourneyExecutionResponse:
+      type: object
+      additionalProperties: false
+      required: [executionId, journeyCode, status, walletId, mandateId, settledMinor, sweptToDepositMinor, targetAmountMinor, currency, hitlChallengeId, auditId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        executionId:
+          type: string
+        journeyCode:
+          type: string
+          enum: [CB-J1, CB-J2, CB-J3, CB-J4]
+        status:
+          type: string
+          enum: [COMPLETED, HITL_REQUIRED]
+        walletId:
+          type: string
+        mandateId:
+          type: string
+        settledMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        currency:
+          type: string
+        hitlChallengeId:
+          type: ["string", "null"]
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    LedgerWalletResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, lfiCode, linkedDepositAccountId, tier, currency, balanceMinor, depositSweptMinor, offlineBalanceMinor, offlineCapMinor, frozen, freezeReason]
+      properties:
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        linkedDepositAccountId:
+          type: string
+        tier:
+          type: string
+        currency:
+          type: string
+        balanceMinor:
+          type: integer
+        depositSweptMinor:
+          type: integer
+        offlineBalanceMinor:
+          type: integer
+        offlineCapMinor:
+          type: integer
+        frozen:
+          type: boolean
+        freezeReason:
+          type: ["string", "null"]
+    AuditDecisionResponse:
+      type: object
+      additionalProperties: false
+      required: [auditId, journeyCode, decision, reason, agentId, mandateId, walletId, traceparent, occurredAt]
+      properties:
+        auditId:
+          type: string
+        journeyCode:
+          type: string
+        decision:
+          type: string
+        reason:
+          type: string
+        agentId:
+          type: string
+        mandateId:
+          type: string
+        walletId:
+          type: string
+        traceparent:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    OutboxRelayResponse:
+      type: object
+      additionalProperties: false
+      required: [publishedCount, failedCount]
+      properties:
+        publishedCount:
+          type: integer
+        failedCount:
+          type: integer
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, detail, code, interactionId]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+        interactionId:
+          type: ["string", "null"]
+  responses:
+    ProblemBadRequest:
+      description: Bad request
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemUnauthorized:
+      description: Unauthorized
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemForbidden:
+      description: Forbidden
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemNotFound:
+      description: Not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemConflict:
+      description: Conflict
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemUnprocessable:
+      description: Unprocessable entity
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'

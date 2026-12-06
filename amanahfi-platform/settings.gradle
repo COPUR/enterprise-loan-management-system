@@ -17,6 +17,7 @@ include 'accounts-context'
 include 'payments-context'
 include 'murabaha-context'
 include 'compliance-context'
+include 'cbdc-journeys'
 
 // Shared Kernel
 include 'shared-kernel'
