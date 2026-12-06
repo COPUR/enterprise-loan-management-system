@@ -29,3 +29,10 @@ Feature: CB-J2-FUND Citizen Wallet 1:1 Funding from Deposit and Holding Limit En
     Then the direct funding is denied with HTTP 403 problem+json code "forbidden" and nothing moves
     When a citizen with failed KYC attempts to open a "TIER_1" wallet at "LFI-FAB"
     Then wallet onboarding is refused with HTTP 403 problem+json code "kyc_verification_failed" and no wallet exists
+
+  @p0 @security @mvp2 @CB-J2-FUND
+  Scenario: Untrusted request body kycStatus PASSED without a trusted KYC record is rejected
+    Given the CBDC funding service is healthy and returns configured tier limits
+    And an authenticated citizen opens an empty "TIER_1" wallet at "LFI-FAB" with a funded linked deposit account
+    When an unverified citizen with no KYC record attempts to open a "TIER_1" wallet at "LFI-FAB" passing body kycStatus "PASSED"
+    Then unverified wallet onboarding is refused with HTTP 403 problem+json code "kyc_verification_failed" and no wallet exists

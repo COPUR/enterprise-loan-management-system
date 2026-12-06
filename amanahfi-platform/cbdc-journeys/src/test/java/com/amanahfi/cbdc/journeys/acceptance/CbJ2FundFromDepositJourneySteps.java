@@ -40,6 +40,8 @@ public class CbJ2FundFromDepositJourneySteps {
             "cbdc:mandate.write cbdc:mandate.read cbdc:journey.execute cbdc:journey.read cbdc:wallet.fund cbdc:wallet.read";
     private static final String READ_ONLY_SCOPES =
             "cbdc:mandate.read cbdc:journey.read cbdc:wallet.read";
+    private static final String KYC_VERIFIER_SCOPES =
+            "cbdc:kyc.write cbdc:kyc.read";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
 
@@ -55,10 +57,12 @@ public class CbJ2FundFromDepositJourneySteps {
     private String citizenSubject;
     private String walletId;
     private String failedKycWalletId;
+    private String unverifiedKycWalletId;
     private String depositAccountId;
     private String mandateId;
     private String fullAccessToken;
     private String readOnlyAccessToken;
+    private String kycVerifierToken;
     private BigInteger tier1MaxHoldingMinor;
     private BigInteger depositInitialBalanceMinor;
     private BigInteger lastFundAmountMinor;
@@ -90,9 +94,11 @@ public class CbJ2FundFromDepositJourneySteps {
         this.citizenSubject = "citizen-j2-" + suffix;
         this.walletId = "wallet-j2-" + suffix;
         this.failedKycWalletId = "wallet-j2-kyc-fail-" + suffix;
+        this.unverifiedKycWalletId = "wallet-j2-unverified-" + suffix;
         this.depositAccountId = "DEP-J2-" + suffix;
         this.fullAccessToken = issueRs256Jwt(this.citizenSubject, FUND_JOURNEY_SCOPES);
         this.readOnlyAccessToken = issueRs256Jwt(this.citizenSubject, READ_ONLY_SCOPES);
+        this.kycVerifierToken = issueRs256Jwt("kyc-verifier-" + suffix, KYC_VERIFIER_SCOPES);
 
         HttpResponse<String> limitsRes = sendAuthenticatedGet("/api/v1/cbdc/journeys/config/tier-limits", this.fullAccessToken);
         assertThat(limitsRes.statusCode())
@@ -152,6 +158,8 @@ public class CbJ2FundFromDepositJourneySteps {
                 .as("POST /deposits status; body=%s", depositRes.body())
                 .isEqualTo(201);
 
+        provisionTrustedKyc(this.citizenSubject, "PASSED", "eid-kyc-pass-" + UUID.randomUUID());
+
         Map<String, Object> openBody = new LinkedHashMap<>();
         openBody.put("mandateId", this.mandateId);
         openBody.put("walletId", this.walletId);
@@ -160,7 +168,6 @@ public class CbJ2FundFromDepositJourneySteps {
         openBody.put("tier", tierName);
         openBody.put("currency", "AED");
         openBody.put("initialFundMinor", 0);
-        openBody.put("kycStatus", "PASSED");
 
         HttpResponse<String> openRes = sendAuthenticatedPost(
                 "/api/v1/cbdc/journeys/cb-j1/onboarding-funding",
@@ -333,6 +340,8 @@ public class CbJ2FundFromDepositJourneySteps {
         assertThat(mandateRes.statusCode()).isEqualTo(201);
         String failedMandateId = objectMapper.readTree(mandateRes.body()).path("mandateId").asText();
 
+        provisionTrustedKyc(failedKycSubject, "FAILED", "eid-kyc-fail-" + UUID.randomUUID());
+
         Map<String, Object> openBody = new LinkedHashMap<>();
         openBody.put("mandateId", failedMandateId);
         openBody.put("walletId", this.failedKycWalletId);
@@ -341,7 +350,6 @@ public class CbJ2FundFromDepositJourneySteps {
         openBody.put("tier", tierName);
         openBody.put("currency", "AED");
         openBody.put("initialFundMinor", 0);
-        openBody.put("kycStatus", "FAILED");
 
         HttpResponse<String> openRes = sendAuthenticatedPost(
                 "/api/v1/cbdc/journeys/cb-j1/onboarding-funding",
@@ -362,6 +370,83 @@ public class CbJ2FundFromDepositJourneySteps {
         assertThat(getWalletRes.statusCode())
                 .as("Expected wallet %s not to exist after failed KYC", this.failedKycWalletId)
                 .isEqualTo(404);
+    }
+
+    @When("an unverified citizen with no KYC record attempts to open a {string} wallet at {string} passing body kycStatus {string}")
+    public void anUnverifiedCitizenWithNoKycRecordAttemptsToOpenWalletPassingBodyKyc(
+            String tierName,
+            String lfiCode,
+            String bodyKycStatus
+    ) throws Exception {
+        String unverifiedSubject = "citizen-unverified-" + UUID.randomUUID().toString().substring(0, 8);
+        String unverifiedToken = issueRs256Jwt(unverifiedSubject, FUND_JOURNEY_SCOPES);
+        BigInteger mandateCap = this.tier1MaxHoldingMinor.multiply(BigInteger.TWO);
+
+        Map<String, Object> mandateBody = new LinkedHashMap<>();
+        mandateBody.put("agentId", unverifiedSubject);
+        mandateBody.put("holderWalletId", this.unverifiedKycWalletId);
+        mandateBody.put("currency", "AED");
+        mandateBody.put("perTxCapMinor", mandateCap);
+        mandateBody.put("dailyCapMinor", mandateCap);
+        mandateBody.put("hitlThresholdMinor", mandateCap);
+        mandateBody.put("allowedJourneys", Set.of("CB-J1", "CB-J2-FUND"));
+        mandateBody.put("allowedCounterparties", Set.of(lfiCode));
+        mandateBody.put("allowedCorridors", Set.of("DOMESTIC"));
+        mandateBody.put("expiresAt", Instant.now().plusSeconds(3600).toString());
+
+        HttpResponse<String> mandateRes = sendAuthenticatedPost(
+                "/api/v1/cbdc/journeys/mandates",
+                objectMapper.writeValueAsString(mandateBody),
+                unverifiedToken,
+                "idem-j2-unver-m-" + UUID.randomUUID()
+        );
+        assertThat(mandateRes.statusCode()).isEqualTo(201);
+        String unverifiedMandateId = objectMapper.readTree(mandateRes.body()).path("mandateId").asText();
+
+        Map<String, Object> openBody = new LinkedHashMap<>();
+        openBody.put("mandateId", unverifiedMandateId);
+        openBody.put("walletId", this.unverifiedKycWalletId);
+        openBody.put("lfiCode", lfiCode);
+        openBody.put("linkedDepositAccountId", this.depositAccountId);
+        openBody.put("tier", tierName);
+        openBody.put("currency", "AED");
+        openBody.put("initialFundMinor", 0);
+        openBody.put("kycStatus", bodyKycStatus);
+
+        HttpResponse<String> openRes = sendAuthenticatedPost(
+                "/api/v1/cbdc/journeys/cb-j1/onboarding-funding",
+                objectMapper.writeValueAsString(openBody),
+                unverifiedToken,
+                "idem-j2-unver-o-" + UUID.randomUUID()
+        );
+        recordResponse(openRes);
+    }
+
+    @Then("unverified wallet onboarding is refused with HTTP {int} problem+json code {string} and no wallet exists")
+    public void unverifiedWalletOnboardingRefusedAndNoWalletExists(int expectedStatus, String expectedCode) throws Exception {
+        assertProblemJson(expectedStatus, expectedCode);
+        HttpResponse<String> getWalletRes = sendAuthenticatedGet(
+                "/api/v1/cbdc/journeys/wallets/" + this.unverifiedKycWalletId,
+                this.fullAccessToken
+        );
+        assertThat(getWalletRes.statusCode())
+                .as("Expected wallet %s not to exist without trusted KYC record", this.unverifiedKycWalletId)
+                .isEqualTo(404);
+    }
+
+    private void provisionTrustedKyc(String subject, String status, String verificationRef) throws Exception {
+        Map<String, Object> kycBody = new LinkedHashMap<>();
+        kycBody.put("status", status);
+        kycBody.put("verificationRef", verificationRef);
+        HttpResponse<String> res = sendAuthenticatedPut(
+                "/api/v1/cbdc/journeys/kyc-records/" + subject,
+                objectMapper.writeValueAsString(kycBody),
+                this.kycVerifierToken,
+                "idem-j2-kyc-" + UUID.randomUUID()
+        );
+        assertThat(res.statusCode())
+                .as("PUT /kyc-records/%s status; body=%s", subject, res.body())
+                .isEqualTo(200);
     }
 
     private HttpResponse<String> sendFundRequest(BigInteger amountMinor, String token, String idempotencyKey) throws Exception {
@@ -431,6 +516,23 @@ public class CbJ2FundFromDepositJourneySteps {
                 .header("Idempotency-Key", idempotencyKey)
                 .header("traceparent", generateTraceparent())
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                .build();
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private HttpResponse<String> sendAuthenticatedPut(String path, String jsonBody, String token, String idempotencyKey) throws Exception {
+        String url = resolveBaseUrl() + path;
+        String dpopProof = buildDpopProof("PUT", url, token);
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(REQUEST_TIMEOUT)
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("Authorization", "DPoP " + token)
+                .header("DPoP", dpopProof)
+                .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
+                .header("Idempotency-Key", idempotencyKey)
+                .header("traceparent", generateTraceparent())
+                .PUT(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
                 .build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
