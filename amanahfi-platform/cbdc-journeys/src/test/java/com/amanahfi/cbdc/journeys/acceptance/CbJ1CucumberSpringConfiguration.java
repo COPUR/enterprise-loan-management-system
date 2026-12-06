@@ -36,6 +36,13 @@ public class CbJ1CucumberSpringConfiguration {
     @DynamicPropertySource
     static void configureEmbeddedSecurity(DynamicPropertyRegistry registry) {
         String spki = Base64.getEncoder().encodeToString(EPHEMERAL_RSA_KEYPAIR.getPublic().getEncoded());
+        registry.add("spring.datasource.url", () ->
+                "jdbc:h2:mem:cbdc_journeys;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE");
+        registry.add("spring.datasource.driver-class-name", () -> "org.h2.Driver");
+        registry.add("spring.datasource.username", () -> "sa");
+        registry.add("spring.datasource.password", () -> "");
+        registry.add("spring.data.redis.host", () -> "127.0.0.1");
+        registry.add("spring.data.redis.port", () -> "1");
         registry.add("amanahfi.cbdc.journeys.security.trusted-public-keys-spki." + EPHEMERAL_KID, () -> spki);
         registry.add("amanahfi.cbdc.journeys.security.expected-issuer", () -> EPHEMERAL_ISSUER);
         registry.add("amanahfi.cbdc.journeys.security.expected-audience", () -> EPHEMERAL_AUDIENCE);

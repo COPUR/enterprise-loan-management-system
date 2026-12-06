@@ -80,6 +80,13 @@ class CbdcJourneysIntegrationTest {
     @DynamicPropertySource
     static void configureTrust(DynamicPropertyRegistry registry) {
         String spki = Base64.getEncoder().encodeToString(AS_RSA_KEYPAIR.getPublic().getEncoded());
+        registry.add("spring.datasource.url", () ->
+                "jdbc:h2:mem:cbdc_journeys;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE");
+        registry.add("spring.datasource.driver-class-name", () -> "org.h2.Driver");
+        registry.add("spring.datasource.username", () -> "sa");
+        registry.add("spring.datasource.password", () -> "");
+        registry.add("spring.data.redis.host", () -> "127.0.0.1");
+        registry.add("spring.data.redis.port", () -> "1");
         registry.add("amanahfi.cbdc.journeys.security.trusted-public-keys-spki." + KID, () -> spki);
         registry.add("amanahfi.cbdc.journeys.security.expected-issuer", () -> ISSUER);
         registry.add("amanahfi.cbdc.journeys.security.expected-audience", () -> AUDIENCE);
