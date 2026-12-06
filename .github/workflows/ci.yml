@@ -477,13 +477,56 @@ jobs:
 
       - name: Validate service-level OpenAPI contract tests
         run: |
-          ./gradlew -p services/openfinance-consent-authorization-service --no-daemon test --tests "*ConsentAuthorizationOpenApiContractTest"
-          ./gradlew -p services/openfinance-confirmation-of-payee-service --no-daemon test --tests "*ConfirmationOfPayeeOpenApiContractTest"
-          ./gradlew -p services/openfinance-personal-financial-data-service --no-daemon test --tests "*PersonalFinancialDataOpenApiContractTest"
-          ./gradlew -p services/openfinance-business-financial-data-service --no-daemon test --tests "*BusinessFinancialDataOpenApiContractTest"
-          ./gradlew -p services/openfinance-atm-directory-service --no-daemon test --tests "*AtmDirectoryOpenApiContractTest"
-          ./gradlew -p services/openfinance-open-products-service --no-daemon test --tests "*OpenProductsOpenApiContractTest"
-          ./gradlew -p services/openfinance-banking-metadata-service --no-daemon contractTest
+          GRADLE_ARGS="-Xmx1024m -Xms256m -XX:MaxMetaspaceSize=320m -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
+          ./gradlew -p services/openfinance-consent-authorization-service --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="${GRADLE_ARGS}" test --tests "*ConsentAuthorizationOpenApiContractTest"
+          ./gradlew -p services/openfinance-confirmation-of-payee-service --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="${GRADLE_ARGS}" test --tests "*ConfirmationOfPayeeOpenApiContractTest"
+          ./gradlew -p services/openfinance-personal-financial-data-service --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="${GRADLE_ARGS}" test --tests "*PersonalFinancialDataOpenApiContractTest"
+          ./gradlew -p services/openfinance-business-financial-data-service --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="${GRADLE_ARGS}" test --tests "*BusinessFinancialDataOpenApiContractTest"
+          ./gradlew -p services/openfinance-atm-directory-service --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="${GRADLE_ARGS}" test --tests "*AtmDirectoryOpenApiContractTest"
+          ./gradlew -p services/openfinance-open-products-service --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="${GRADLE_ARGS}" test --tests "*OpenProductsOpenApiContractTest"
+          ./gradlew -p services/openfinance-banking-metadata-service --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="${GRADLE_ARGS}" contractTest
+
+  cbdc-cumulative-regression:
+    name: CBDC Cumulative Regression (MVP-3)
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
+    timeout-minutes: 30
+    needs: repository-governance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
+
+      - name: Verify MVP-3 manifest and locked grader checksums
+        run: |
+          test -f amanahfi-platform/cbdc-journeys/regression/MVP-3.manifest
+          grep -q 'cucumber_tags: "(@mvp or @mvp2 or @mvp3) and @cbdc"' amanahfi-platform/cbdc-journeys/regression/MVP-3.manifest
+          (cd amanahfi-platform/cbdc-journeys && shasum -a 256 -c .eval.sha256)
+
+      - name: Run CBDC cumulative regression and coverage gate
+        run: |
+          ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx1024m -Xms256m -XX:MaxMetaspaceSize=320m -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200" :amanahfi-platform:cbdc-journeys:check --console=plain
 
   build-and-test:
     name: Build and Test
@@ -505,6 +548,7 @@ jobs:
       - openapi-runtime-contract
       - schema-contract-data-model
       - openapi-runtime-contract-services
+      - cbdc-cumulative-regression
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -548,7 +592,7 @@ jobs:
         env:
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: ./gradlew --no-daemon check
+        run: ./gradlew --no-daemon --max-workers=1 check
 
       - name: Publish test telemetry summary
         if: always()

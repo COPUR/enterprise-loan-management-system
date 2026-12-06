@@ -8,7 +8,7 @@ milestone: MVP-3
 family: CBDC
 module: amanahfi-platform/cbdc-journeys
 cucumber_tags: "(@mvp or @mvp2 or @mvp3) and @cbdc"
-ci_command: "./gradlew --no-daemon check"
+ci_command: "./gradlew --no-daemon --max-workers=1 :amanahfi-platform:cbdc-journeys:check --console=plain && ./gradlew --no-daemon --max-workers=1 check"
 local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m\" :amanahfi-platform:cbdc-journeys:clean :amanahfi-platform:cbdc-journeys:check --console=plain"
 local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
 
