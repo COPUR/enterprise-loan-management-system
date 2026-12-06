@@ -2,10 +2,13 @@ package com.amanahfi.cbdc.journeys.integration;
 
 import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcDepositAccountRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysExceptionHandler;
@@ -61,6 +64,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -111,6 +115,12 @@ class CbdcJourneysIntegrationTest {
     private CbdcLedgerWalletRepository walletRepository;
 
     @Autowired
+    private CbdcDepositAccountRepository depositAccountRepository;
+
+    @Autowired
+    private CbdcLedgerEntryRepository ledgerEntryRepository;
+
+    @Autowired
     private CbdcJourneysExceptionHandler exceptionHandler;
 
     @MockitoBean
@@ -134,11 +144,22 @@ class CbdcJourneysIntegrationTest {
 
         String scopes = "cbdc:mandate.write cbdc:mandate.read cbdc:journey.execute cbdc:journey.read cbdc:journey.hitl";
         String token = issueJwt("agent-treasury-1", CLIENT_EC_KEYPAIR, scopes, Instant.now().plusSeconds(600));
+        String kycVerifierToken = issueJwt("kyc-verifier-1", SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write cbdc:kyc.read", Instant.now().plusSeconds(600));
         String otherAgentToken = issueJwt("agent-rogue-2", ROGUE_EC_KEYPAIR, scopes, Instant.now().plusSeconds(600));
         String supervisorToken = issueJwt("supervisor-cbdc-2", SUPERVISOR_EC_KEYPAIR, "cbdc:journey.hitl", Instant.now().plusSeconds(600));
         String walletId = "wallet-cbdc-" + UUID.randomUUID().toString().substring(0, 8);
         String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
         Instant mandateExp = Instant.now().plusSeconds(7200);
+
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/agent-treasury-1"), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/agent-treasury-1", kycVerifierToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-kyc-treasury-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {"status":"PASSED","verificationRef":"eid-treasury-1"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PASSED"));
 
         // Principal-to-agent mismatch on createMandate -> 403
         String createMandateBody = """
@@ -729,6 +750,8 @@ class CbdcJourneysIntegrationTest {
     void shouldEnforceVersionOptimisticLockAndPessimisticWriteConcurrency() throws Exception {
         String agent = "agent-conc-1";
         String wId = "wallet-conc-" + UUID.randomUUID().toString().substring(0, 8);
+        journeyService.upsertKycRecord(
+                "kyc-verifier-conc", agent, CbdcKycRecord.Status.PASSED, "eid-conc-1", "idem-kyc-" + wId, null);
         var mandate = journeyService.createMandate(
                 agent,
                 agent,
@@ -882,6 +905,483 @@ class CbdcJourneysIntegrationTest {
         assertThat(outboxRelay.relayPending().failedCount()).isGreaterThanOrEqualTo(1);
     }
 
+    @Test
+    void shouldEnforceCbJ2FundHoldingLimitDepositMismatchInsufficientBalanceAndRateLimit() throws Exception {
+        String agentId = "agent-j2f-" + UUID.randomUUID().toString().substring(0, 8);
+        String walletId = "wal-j2f-" + UUID.randomUUID().toString().substring(0, 8);
+        String depositId = "dep-j2f-" + UUID.randomUUID().toString().substring(0, 8);
+        String otherDepositId = "dep-other-" + UUID.randomUUID().toString().substring(0, 8);
+
+        String scopes = "cbdc:mandate.write cbdc:mandate.read cbdc:journey.execute cbdc:journey.read cbdc:wallet.fund cbdc:wallet.read";
+        String token = issueJwt(agentId, CLIENT_EC_KEYPAIR, scopes, Instant.now().plusSeconds(300));
+        String kycVerifierToken = issueJwt("kyc-verifier-j2f", SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write cbdc:kyc.read", Instant.now().plusSeconds(300));
+        String noFundToken = issueJwt(agentId, CLIENT_EC_KEYPAIR, "cbdc:journey.read cbdc:wallet.read", Instant.now().plusSeconds(300));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/config/tier-limits"), "GET",
+                        "/api/v1/cbdc/journeys/config/tier-limits", token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tiers.TIER_1.maxHoldingMinor").value(50000));
+
+        String mandateResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-m-" + agentId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "agentId": "%s",
+                                  "holderWalletId": "%s",
+                                  "currency": "AED",
+                                  "perTxCapMinor": 100000,
+                                  "dailyCapMinor": 200000,
+                                  "hitlThresholdMinor": 100000,
+                                  "allowedJourneys": ["CB-J1", "CB-J2-FUND"],
+                                  "allowedCounterparties": ["LFI-FAB"],
+                                  "allowedCorridors": ["DOMESTIC"],
+                                  "expiresAt": "%s"
+                                }
+                                """.formatted(agentId, walletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String mandateId = objectMapper.readTree(mandateResp).path("mandateId").asText();
+
+        String depPayload = """
+                {
+                  "depositAccountId": "%s",
+                  "lfiCode": "LFI-FAB",
+                  "currency": "AED",
+                  "initialBalanceMinor": 60000
+                }
+                """.formatted(depositId);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dep-" + depositId)
+                        .contentType("application/json")
+                        .content(depPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.balanceMinor").value(60000));
+
+        // Duplicate registration with new Idempotency-Key -> 409 deposit_already_exists
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dep-dup-" + depositId)
+                        .contentType("application/json")
+                        .content(depPayload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("deposit_already_exists"));
+
+        // Register smaller unlinked deposit for mismatch test
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dep-" + otherDepositId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "depositAccountId": "%s",
+                                  "lfiCode": "LFI-FAB",
+                                  "currency": "AED",
+                                  "initialBalanceMinor": 5000
+                                }
+                                """.formatted(otherDepositId)))
+                .andExpect(status().isCreated());
+
+        // Citizen token without cbdc:kyc.write cannot self-approve KYC -> 403 forbidden
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + agentId), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + agentId, token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-kyc-self-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {"status":"PASSED","verificationRef":"self-spoof-1"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+
+        // Trusted KYC record set to FAILED overrides caller body kycStatus=PASSED -> 403 kyc_verification_failed
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + agentId), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + agentId, kycVerifierToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-kyc-fail-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {"status":"FAILED","verificationRef":"eid-fail-1"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j1/onboarding-funding"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j1/onboarding-funding", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-open-fail-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "walletId": "%s",
+                                  "lfiCode": "LFI-FAB",
+                                  "linkedDepositAccountId": "%s",
+                                  "tier": "TIER_1",
+                                  "currency": "AED",
+                                  "initialFundMinor": 0,
+                                  "kycStatus": "PASSED"
+                                }
+                                """.formatted(mandateId, walletId, depositId)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("kyc_verification_failed"));
+
+        // Trusted KYC verifier updates record to PASSED -> GET confirms PASSED, wallet opening succeeds
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + agentId), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + agentId, kycVerifierToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-kyc-pass-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {"status":"PASSED","verificationRef":"eid-pass-1"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PASSED"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/kyc-records/" + agentId), "GET",
+                        "/api/v1/cbdc/journeys/kyc-records/" + agentId, kycVerifierToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PASSED"));
+
+        // Open TIER_1 wallet at 0
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j1/onboarding-funding"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j1/onboarding-funding", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-open-ok-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "walletId": "%s",
+                                  "lfiCode": "LFI-FAB",
+                                  "linkedDepositAccountId": "%s",
+                                  "tier": "TIER_1",
+                                  "currency": "AED",
+                                  "initialFundMinor": 0
+                                }
+                                """.formatted(mandateId, walletId, depositId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settledMinor").value(0));
+
+        // Scope check -> 403 forbidden
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/fund"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/fund", noFundToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-noscope-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "depositAccountId": "%s",
+                                  "amountMinor": 1000,
+                                  "currency": "AED"
+                                }
+                                """.formatted(mandateId, depositId)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+
+        // Unlinked deposit account -> 422 deposit_account_mismatch
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/fund"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/fund", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-mismatch-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "depositAccountId": "%s",
+                                  "amountMinor": 1000,
+                                  "currency": "AED"
+                                }
+                                """.formatted(mandateId, otherDepositId)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("deposit_account_mismatch"));
+
+        // Fund 45000 (within TIER_1 50000 cap) -> 200 COMPLETED
+        String fundBody = """
+                {
+                  "mandateId": "%s",
+                  "depositAccountId": "%s",
+                  "amountMinor": 45000,
+                  "currency": "AED"
+                }
+                """.formatted(mandateId, depositId);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/fund"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/fund", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-fund-45k-" + walletId)
+                        .contentType("application/json")
+                        .content(fundBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.journeyCode").value("CB-J2-FUND"))
+                .andExpect(jsonPath("$.walletBalanceAfterMinor").value(45000))
+                .andExpect(jsonPath("$.depositBalanceAfterMinor").value(15000))
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        // Idempotent replay -> 200 idempotentReplay=true
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/fund"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/fund", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-fund-45k-" + walletId)
+                        .contentType("application/json")
+                        .content(fundBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        // Exceeds TIER_1 50000 cap -> 422 holding_limit_exceeded
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/fund"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/fund", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-fund-over-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "depositAccountId": "%s",
+                                  "amountMinor": 6000,
+                                  "currency": "AED"
+                                }
+                                """.formatted(mandateId, depositId)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("holding_limit_exceeded"));
+
+        // Second fund of 20000 (within TIER_1? wait 45k + 5k = 50k; let's open a second small deposit? deposit now has 15000 left; wait: to hit insufficient_deposit_balance let's fund 1000? no deposit=15000, remaining headroom=5000 -> can't exceed 15000 without exceeding holding limit unless TIER_2! Good catch: test insufficient_deposit_balance on a fresh TIER_2 wallet linked to otherDepositId (balance 5000) with fund 10000!)
+        String wal2 = "wal2-insuff-" + UUID.randomUUID().toString().substring(0, 6);
+        String m2Resp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-m2-" + wal2)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "agentId": "%s",
+                                  "holderWalletId": "%s",
+                                  "currency": "AED",
+                                  "perTxCapMinor": 100000,
+                                  "dailyCapMinor": 200000,
+                                  "hitlThresholdMinor": 100000,
+                                  "allowedJourneys": ["CB-J1", "CB-J2-FUND"],
+                                  "allowedCounterparties": ["LFI-FAB"],
+                                  "allowedCorridors": ["DOMESTIC"],
+                                  "expiresAt": "%s"
+                                }
+                                """.formatted(agentId, wal2, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String mandate2Id = objectMapper.readTree(m2Resp).path("mandateId").asText();
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j1/onboarding-funding"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j1/onboarding-funding", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-open2-" + wal2)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "walletId": "%s",
+                                  "lfiCode": "LFI-FAB",
+                                  "linkedDepositAccountId": "%s",
+                                  "tier": "TIER_2",
+                                  "currency": "AED",
+                                  "initialFundMinor": 0
+                                }
+                                """.formatted(mandate2Id, wal2, otherDepositId)))
+                .andExpect(status().isOk());
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wal2 + "/fund"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wal2 + "/fund", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-insuff-" + wal2)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "depositAccountId": "%s",
+                                  "amountMinor": 10000,
+                                  "currency": "AED"
+                                }
+                                """.formatted(mandate2Id, otherDepositId)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("insufficient_deposit_balance"));
+
+        // Inspect ledger entries + deposit + 404 deposit
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + walletId + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/ledger", token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/deposits/" + depositId), "GET",
+                        "/api/v1/cbdc/journeys/deposits/" + depositId, token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.debitCount").value(1));
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/deposits/non-existent-dep"), "GET",
+                        "/api/v1/cbdc/journeys/deposits/non-existent-dep", token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("deposit_not_found"));
+    }
+
+    @Test
+    void shouldPreventDoubleDebitCreditOnConcurrentSameIdempotencyKeyFundRequests() throws Exception {
+        String agentId = "agent-j2f-conc-" + UUID.randomUUID().toString().substring(0, 8);
+        String walletId = "wal-j2f-conc-" + UUID.randomUUID().toString().substring(0, 8);
+        var depositId = "dep-j2f-conc-" + UUID.randomUUID().toString().substring(0, 8);
+        journeyService.upsertKycRecord(
+                "kyc-verifier-conc-f", agentId, CbdcKycRecord.Status.PASSED, "eid-conc-f-1", "idem-kyc-cf-" + walletId, null);
+
+        var mandate = journeyService.createMandate(
+                agentId,
+                agentId,
+                walletId,
+                "AED",
+                BigInteger.valueOf(100_000),
+                BigInteger.valueOf(200_000),
+                BigInteger.valueOf(100_000),
+                Set.of(CbdcJourneyCode.CB_J1, CbdcJourneyCode.CB_J2_FUND),
+                Set.of("LFI-FAB"),
+                Set.of("DOMESTIC"),
+                Instant.now().plusSeconds(3600),
+                "idem-conc-f-m-" + walletId,
+                null
+        );
+        journeyService.registerDepositAccount(
+                depositId,
+                "LFI-FAB",
+                "AED",
+                BigInteger.valueOf(100_000),
+                "idem-conc-f-d-" + depositId,
+                agentId
+        );
+        journeyService.executeCbJ1OnboardingFunding(
+                agentId,
+                mandate.getMandateId(),
+                walletId,
+                "LFI-FAB",
+                depositId,
+                CbdcWalletTier.TIER_2,
+                "AED",
+                BigInteger.ZERO,
+                "idem-conc-f-o-" + walletId,
+                null
+        );
+
+        String sharedIdemKey = "idem-conc-shared-" + UUID.randomUUID();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Boolean>> futures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
+                var result = journeyService.fundWalletFromDeposit(
+                        agentId,
+                        mandate.getMandateId(),
+                        walletId,
+                        depositId,
+                        BigInteger.valueOf(20_000),
+                        "AED",
+                        sharedIdemKey,
+                        null
+                );
+                return result.idempotentReplay();
+            }));
+        }
+        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+        go.countDown();
+        List<Boolean> replays = new ArrayList<>();
+        for (Future<Boolean> f : futures) {
+            replays.add(f.get(10, TimeUnit.SECONDS));
+        }
+        pool.shutdownNow();
+
+        assertThat(replays).containsExactlyInAnyOrder(false, true);
+        assertThat(walletRepository.findById(walletId).orElseThrow().getBalanceMinor())
+                .isEqualByComparingTo(BigInteger.valueOf(20_000));
+        var deposit = depositAccountRepository.findById(depositId).orElseThrow();
+        assertThat(deposit.getBalanceMinor()).isEqualByComparingTo(BigInteger.valueOf(80_000));
+        assertThat(deposit.getDebitCount()).isEqualTo(1L);
+        assertThat(ledgerEntryRepository.findByWalletIdOrderByOccurredAtDesc(walletId)).hasSize(2);
+    }
+
+    @Test
+    void shouldRejectOnboardingWithBodyKycPassedWhenNoTrustedKycRecordExists() throws Exception {
+        String agentId = "agent-nokyc-" + UUID.randomUUID().toString().substring(0, 8);
+        String walletId = "wal-nokyc-" + UUID.randomUUID().toString().substring(0, 8);
+        String scopes = "cbdc:mandate.write cbdc:mandate.read cbdc:journey.execute cbdc:journey.read cbdc:wallet.fund cbdc:wallet.read";
+        String token = issueJwt(agentId, CLIENT_EC_KEYPAIR, scopes, Instant.now().plusSeconds(300));
+
+        String mandateResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-m-" + agentId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "agentId": "%s",
+                                  "holderWalletId": "%s",
+                                  "currency": "AED",
+                                  "perTxCapMinor": 100000,
+                                  "dailyCapMinor": 200000,
+                                  "hitlThresholdMinor": 100000,
+                                  "allowedJourneys": ["CB-J1", "CB-J2-FUND"],
+                                  "allowedCounterparties": ["LFI-FAB"],
+                                  "allowedCorridors": ["DOMESTIC"],
+                                  "expiresAt": "%s"
+                                }
+                                """.formatted(agentId, walletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String mandateId = objectMapper.readTree(mandateResp).path("mandateId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j1/onboarding-funding"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j1/onboarding-funding", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-nokyc-open-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "walletId": "%s",
+                                  "lfiCode": "LFI-FAB",
+                                  "linkedDepositAccountId": "DEP-NOKYC-1",
+                                  "tier": "TIER_1",
+                                  "currency": "AED",
+                                  "initialFundMinor": 0,
+                                  "kycStatus": "PASSED"
+                                }
+                                """.formatted(mandateId, walletId)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("kyc_verification_failed"));
+
+        // Verified JWT kyc_status=PASSED claim succeeds even without a DB KYC record
+        String jwtSubject = "agent-jwt-kyc-" + UUID.randomUUID().toString().substring(0, 8);
+        String jwtWalletId = "wal-jwt-kyc-" + UUID.randomUUID().toString().substring(0, 8);
+        String jwtKycToken = issueJwtWithKycClaim(jwtSubject, CLIENT_EC_KEYPAIR, scopes, Instant.now().plusSeconds(300), "PASSED");
+        String jwtMandateResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", jwtKycToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-m-" + jwtSubject)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "agentId": "%s",
+                                  "holderWalletId": "%s",
+                                  "currency": "AED",
+                                  "perTxCapMinor": 100000,
+                                  "dailyCapMinor": 200000,
+                                  "hitlThresholdMinor": 100000,
+                                  "allowedJourneys": ["CB-J1", "CB-J2-FUND"],
+                                  "allowedCounterparties": ["LFI-FAB"],
+                                  "allowedCorridors": ["DOMESTIC"],
+                                  "expiresAt": "%s"
+                                }
+                                """.formatted(jwtSubject, jwtWalletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String jwtMandateId = objectMapper.readTree(jwtMandateResp).path("mandateId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/cb-j1/onboarding-funding"), "POST",
+                        "/api/v1/cbdc/journeys/cb-j1/onboarding-funding", jwtKycToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-jwt-kyc-open-" + jwtWalletId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "mandateId": "%s",
+                                  "walletId": "%s",
+                                  "lfiCode": "LFI-FAB",
+                                  "linkedDepositAccountId": "DEP-JWT-KYC-1",
+                                  "tier": "TIER_1",
+                                  "currency": "AED",
+                                  "initialFundMinor": 0
+                                }
+                                """.formatted(jwtMandateId, jwtWalletId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+    }
+
     private MockHttpServletRequestBuilder withDpop(
             MockHttpServletRequestBuilder builder,
             String method,
@@ -898,6 +1398,10 @@ class CbdcJourneysIntegrationTest {
     }
 
     private String issueJwt(String sub, KeyPair dpopKey, String scope, Instant exp) throws Exception {
+        return issueJwtWithKycClaim(sub, dpopKey, scope, exp, null);
+    }
+
+    private String issueJwtWithKycClaim(String sub, KeyPair dpopKey, String scope, Instant exp, String kycStatus) throws Exception {
         Map<String, Object> header = Map.of("alg", "RS256", "typ", "JWT", "kid", KID);
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put("sub", sub);
@@ -906,6 +1410,9 @@ class CbdcJourneysIntegrationTest {
         claims.put("exp", exp.getEpochSecond());
         claims.put("nbf", Instant.now().minusSeconds(5).getEpochSecond());
         claims.put("scope", scope);
+        if (kycStatus != null) {
+            claims.put("kyc_status", kycStatus);
+        }
         claims.put("cnf", Map.of("jkt", ecJkt(dpopKey)));
 
         String h = b64u(objectMapper.writeValueAsBytes(header));

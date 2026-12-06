@@ -1,6 +1,6 @@
 # DELIVERABLE — CBDC (Digital Dirham `CB-J1..J4` MVP)
 
-**Card:** `ELMS-35` (Journey EPIC) / `ELMS-44` (`CB-J1..J4` E2E Acceptance Suite)  
+**Card:** `ELMS-35` (Journey EPIC) / `ELMS-44` (`CB-J1..J4` E2E Acceptance Suite) / `ELMS-49` (`[MVP2-CBDC]` `CB-J2-FUND`)  
 **Module:** `amanahfi-platform/cbdc-journeys`  
 **Service URL (Local Docker Compose):** `http://127.0.0.1:18085/actuator/health` (`{"groups":["liveness","readiness"],"status":"UP"}`)  
 **Compose Project:** `cbdc-mvp` (`amanahfi-platform/cbdc-journeys/docker-compose.cbdc-mvp.yml`)  
@@ -26,16 +26,42 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 
 ---
 
+## 1A. MVP-2 User-Level Journey Scope (`CB-J2-FUND` Direct Deposit -> CBDC Wallet 1:1 & Holding-Limit Refusal)
+
+Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + RFC 9449 ES256 DPoP path (`amanahfi-platform/cbdc-journeys/src/test/resources/features/cbdc_j2_fund_from_deposit_journey.feature`, locked via `.eval.sha256`):
+
+1. **`@p0 @e2e @mvp2 @CB-J2-FUND` — 1:1 deposit-to-wallet funding within configured holding limit & idempotent retry:**
+   - Reads configured `TIER_1` limits via `GET /api/v1/cbdc/journeys/config/tier-limits` (ADR-018 Twelve-Factor placeholder limits).
+   - Opens empty `TIER_1` wallet, registers linked deposit (`POST /api/v1/cbdc/journeys/deposits`), funds 1:1 (`POST /api/v1/cbdc/journeys/wallets/{walletId}/fund` with `SCOPE_cbdc:wallet.fund`), verifies wallet credited 1:1, deposit debited once (`debitCount = 1`), paired `DEPOSIT_DEBIT` + `CBDC_WALLET_CREDIT` entries (`GET /wallets/{walletId}/ledger`), and `idempotentReplay = true` on `Idempotency-Key` retry.
+2. **`@p0 @regression @mvp2 @CB-J2-FUND` — Strict holding-limit refusal with zero movement:**
+   - Funding beyond `tiers.TIER_1.maxHoldingMinor` returns `422` RFC 9457 `application/problem+json` (`code = holding_limit_exceeded`), leaving wallet balance, deposit balance, and `debitCount` unchanged.
+3. **`@p0 @security @mvp2 @CB-J2-FUND` — Missing fund scope & failed KYC guards:**
+   - Funding without `cbdc:wallet.fund` scope returns `403` `forbidden` with zero movement; onboarding when the trusted KYC record (`PUT /api/v1/cbdc/journeys/kyc-records/{subject}` with `SCOPE_cbdc:kyc.write`) is `FAILED` returns `403` `kyc_verification_failed` without creating a wallet.
+4. **`@p0 @security @mvp2 @CB-J2-FUND` — Fail-closed trusted KYC guard against untrusted request body `kycStatus`:**
+   - Onboarding for a subject with no trusted KYC record or verified JWT `kyc_status` claim returns `403` `kyc_verification_failed` even when the caller sends `kycStatus: "PASSED"` in the request body; no wallet is created.
+
+---
+
 ## 2. TDD RED -> GREEN Verification Evidence
 
-- **TDD RED (`:amanahfi-platform:cbdc-journeys:cbdcJourneyAcceptance` before production wiring):**
+- **TDD RED (MVP-1 `CB-J1` before production wiring):**
   - `3 tests completed, 3 failed` (`AssertionFailedError at CbJ1CitizenWalletQrJourneySteps.java:75` — `/actuator/health` unexposed/unpermitted).
-- **Embedded Full Module Check (`./gradlew --no-daemon --no-build-cache --no-configuration-cache :amanahfi-platform:cbdc-journeys:clean :amanahfi-platform:cbdc-journeys:check :amanahfi-platform:cbdc-journeys:bootJar`):**
-  - **Result:** `BUILD SUCCESSFUL` (`8/8` tests passed: `3/3` Cucumber `CbJ1JourneyAcceptanceTest` + `2/2` `CbdcJourneysContractsAndUnitTest` + `3/3` `CbdcJourneysIntegrationTest`; `0` failed, `0` skipped).
-  - **JaCoCo (`0.8.14`, `>= 85%` LINE gate):** `LINE 88.32% (1285/1455)`, `INSTRUCTION 86.72% (6460/7449)`, `BRANCH 56.19% (254/452)`, `METHOD 93.38% (254/272)`, `CLASS 100.00% (53/53)`.
-- **Live Docker Compose Smoke Run (`amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`):**
-  - **Containers (`cbdc-mvp`):** `cbdc-mvp-cbdc-journeys-1` healthy (`284MiB / 512MiB`), `cbdc-mvp-postgres-1` healthy (`41.7MiB / 256MiB`).
-  - **Live Acceptance (`CBDC_BASE_URL=http://127.0.0.1:18085`):** `3/3` scenarios PASSED (`0` failed, `0` skipped) over live HTTP with ephemeral RS256 JWT + ES256 DPoP proofs.
+- **TDD RED (MVP-2 `CB-J2-FUND` baseline on locked grader v2 + P1 regression tests):**
+  - `CbJ2FundJourneyAcceptanceTest`: `4 tests completed, 4 failed` (`0/4` passed before `PUT /kyc-records/{subject}` existed).
+  - P1 #1 (`shouldPreventDoubleDebitCreditOnConcurrentSameIdempotencyKeyFundRequests`): failed (`[false, false]` instead of `[false, true]`).
+  - P1 #2 (`shouldRejectOnboardingWithBodyKycPassedWhenNoTrustedKycRecordExists`): failed (`200` instead of `403`).
+  - P1 #3 (`shouldBaselineAndMigrateExistingDdlAutoUpdateSchemaUsingApplicationConfig`): failed (`FlywayException: Found non-empty schema(s) "PUBLIC" but no schema history table`).
+  - Locked grader v2 `.eval.sha256` (`chmod 444`):
+    - `0a84b455ed8762a75dac8b11afa5bc43dcd97a997ec6cde49c8a56a1995579b5  src/test/resources/features/cbdc_j2_fund_from_deposit_journey.feature`
+    - `ca02382580e11ca1f410de31a050e8ebb80b2595b87fb6025bd6d47a92a935cc  src/test/java/com/amanahfi/cbdc/journeys/acceptance/CbJ2FundJourneyAcceptanceTest.java`
+    - `8b928aa96b02fa641b8e74e81ee22d4a53b8d148b3826e95d1afb641700d2790  src/test/java/com/amanahfi/cbdc/journeys/acceptance/CbJ2FundFromDepositJourneySteps.java`
+- **Embedded Full Module Check (`./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx1280m -Xms256m" :amanahfi-platform:cbdc-journeys:clean :amanahfi-platform:cbdc-journeys:check --console=plain`):**
+  - **Result:** `BUILD SUCCESSFUL` (`17/17` tests passed: `3/3` Cucumber `CbJ1JourneyAcceptanceTest` + `4/4` Cucumber `CbJ2FundJourneyAcceptanceTest` + `3/3` `CbdcJourneysContractsAndUnitTest` + `1/1` `CbdcFlywayBaselineUpgradeTest` + `6/6` `CbdcJourneysIntegrationTest`; `0` failed, `0` skipped).
+  - **JaCoCo (`0.8.14`, `>= 85%` LINE gate):** `LINE 90.37% (1746/1932)`, `INSTRUCTION 88.63% (8765/9889)`, `BRANCH 58.05% (346/596)`.
+  - **Cumulative Regression Manifest:** `amanahfi-platform/cbdc-journeys/regression/MVP-2.manifest`.
+- **Live Docker Compose Smoke Run (`bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`):**
+  - **Containers (`cbdc-mvp`):** `cbdc-mvp-cbdc-journeys-1` healthy (`309.7MiB / 512MiB`), `cbdc-mvp-postgres-1` healthy (`43.67MiB / 256MiB`), Flyway `V1`, `V2` & `V3` `success=t` + Hibernate `ddl-auto=validate`.
+  - **Live Acceptance (`CBDC_BASE_URL=http://127.0.0.1:18085`):** `7/7` scenarios PASSED (`CB-J1=3/3`, `CB-J2-FUND=4/4`, `failures=0`, `errors=0`, `skipped=0`) over live HTTP with ephemeral RS256 JWT + ES256 DPoP proofs.
 
 ---
 
@@ -54,4 +80,4 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 | IX. Disposability | PASS | Exec-form `ENTRYPOINT`, `server.shutdown: graceful` (`20s` drain), Postgres volume persistence. |
 | X. Dev/prod parity | PASS | Compose runs `postgres:17.11-alpine` with PostgreSQL JDBC driver (`org.postgresql:postgresql` runtimeOnly; `com.h2database:h2` testRuntimeOnly). |
 | XI. Logs | PASS | Stdout/stderr console logging only; W3C `traceparent` + `X-FAPI-Interaction-ID` propagated. |
-| XII. Admin processes | N-A | Schema lifecycle uses JPA `ddl-auto` (`CBDC_JOURNEYS_JPA_DDL_AUTO`) for MVP; any future migration job runs as a one-off container from the same image. |
+| XII. Admin processes | PASS | Flyway auto-migration (`V1__cbdc_journeys_baseline.sql`, `V2__cbdc_deposit_accounts_and_ledger_entries.sql`, `V3__cbdc_kyc_records.sql`) with `CBDC_JOURNEYS_FLYWAY_ENABLED=true`, `CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE=true` (`baseline-version: 0` for upgrading existing `ddl-auto: update` MVP-1 schemas), and `CBDC_JOURNEYS_JPA_DDL_AUTO=validate`. |

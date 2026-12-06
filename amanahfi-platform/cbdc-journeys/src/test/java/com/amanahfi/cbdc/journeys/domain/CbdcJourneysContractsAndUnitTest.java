@@ -1,14 +1,24 @@
 package com.amanahfi.cbdc.journeys.domain;
 
 import com.amanahfi.cbdc.journeys.CbdcJourneysApplication;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDepositAccount;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.CbdcDepositAccountEntity;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.CbdcJourneyMandateEntity;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.CbdcLedgerEntryEntity;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2SecurityProperties;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -75,11 +85,19 @@ class CbdcJourneysContractsAndUnitTest {
                 "/api/v1/cbdc/journeys/cb-j1/onboarding-funding",
                 "/api/v1/cbdc/journeys/cb-j2/pay",
                 "/api/v1/cbdc/journeys/cb-j3/disbursements",
-                "/api/v1/cbdc/journeys/cb-j4/cross-border-pvp")) {
+                "/api/v1/cbdc/journeys/cb-j4/cross-border-pvp",
+                "/api/v1/cbdc/journeys/wallets/{walletId}/fund")) {
             Map<String, Object> postOp = (Map<String, Object>) ((Map<String, Object>) paths.get(jPath)).get("post");
             Map<String, Object> responses = (Map<String, Object>) postOp.get("responses");
             assertThat(responses).as("404 response documented on %s", jPath).containsKey("404");
         }
+        assertThat(paths).containsKeys(
+                "/api/v1/cbdc/journeys/config/tier-limits",
+                "/api/v1/cbdc/journeys/deposits",
+                "/api/v1/cbdc/journeys/deposits/{depositAccountId}",
+                "/api/v1/cbdc/journeys/wallets/{walletId}/fund",
+                "/api/v1/cbdc/journeys/wallets/{walletId}/ledger"
+        );
 
         String asyncRaw = Files.readString(base.resolve("cbdc-journeys-asyncapi.yaml"));
         Map<String, Object> asyncapi = new Yaml().load(asyncRaw);
@@ -231,5 +249,75 @@ class CbdcJourneysContractsAndUnitTest {
                 .hasMessageContaining("missing sub");
 
         assertThat(new CbdcJourneysApplication().cbdcJourneysKafkaTemplate("localhost:9092")).isNotNull();
+    }
+
+    @Test
+    void shouldEnforceDepositAccountLedgerInvariantsTierLimitsConfigAndRateLimiter() {
+        CbdcDepositAccount dep = CbdcDepositAccount.open("DEP-UNIT-1", "LFI-FAB", "aed", BigInteger.valueOf(50000));
+        assertThat(dep.getCurrency()).isEqualTo("AED");
+        dep.credit(BigInteger.valueOf(10000));
+        assertThat(dep.getBalanceMinor()).isEqualTo(BigInteger.valueOf(60000));
+        dep.debit(BigInteger.valueOf(20000));
+        assertThat(dep.getBalanceMinor()).isEqualTo(BigInteger.valueOf(40000));
+        assertThat(dep.getDebitCount()).isEqualTo(1L);
+        assertThatThrownBy(() -> dep.assertCurrency("USD"))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .hasMessageContaining("currency");
+        assertThatThrownBy(() -> dep.debit(BigInteger.valueOf(50000)))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .hasMessageContaining("Insufficient");
+        assertThatThrownBy(() -> dep.debit(BigInteger.ZERO))
+                .isInstanceOf(CbdcJourneyException.class);
+        assertThatThrownBy(() -> dep.credit(BigInteger.ZERO))
+                .isInstanceOf(CbdcJourneyException.class);
+        assertThatThrownBy(() -> CbdcDepositAccount.open("", "LFI-FAB", "AED", BigInteger.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CbdcDepositAccount.open("DEP-2", "", "AED", BigInteger.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CbdcDepositAccount.open("DEP-2", "LFI-FAB", "AED", BigInteger.valueOf(-1)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        CbdcDepositAccount depRoundTrip = CbdcDepositAccountEntity.fromDomain(dep).toDomain();
+        assertThat(depRoundTrip.getDepositAccountId()).isEqualTo("DEP-UNIT-1");
+        assertThat(depRoundTrip.getDebitCount()).isEqualTo(1L);
+
+        CbdcLedgerWallet wallet = CbdcLedgerWallet.openAtLfi("WAL-UNIT-1", "LFI-FAB", "DEP-UNIT-1", CbdcWalletTier.TIER_1, "AED");
+        wallet.creditStrictWithinHoldingLimit(BigInteger.valueOf(30000), BigInteger.valueOf(50000));
+        assertThat(wallet.getBalanceMinor()).isEqualTo(BigInteger.valueOf(30000));
+        assertThatThrownBy(() -> wallet.creditStrictWithinHoldingLimit(BigInteger.valueOf(20001), BigInteger.valueOf(50000)))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .hasMessageContaining("holding limit");
+        assertThat(wallet.getBalanceMinor()).isEqualTo(BigInteger.valueOf(30000));
+
+        CbdcLedgerEntry entry = new CbdcLedgerEntry(
+                "ent-1", "exec-1", CbdcLedgerEntry.EntryType.CBDC_WALLET_CREDIT,
+                "WAL-UNIT-1", "DEP-UNIT-1", BigInteger.valueOf(30000), "AED",
+                BigInteger.valueOf(30000), "00-11111111111111111111111111111111-1111111111111111-01", NOW
+        );
+        assertThat(CbdcLedgerEntryEntity.fromDomain(entry).toDomain()).isEqualTo(entry);
+
+        CbdcWalletFundingResult fundingResult = new CbdcWalletFundingResult(
+                "exec-1", CbdcJourneyCode.CB_J2_FUND, "COMPLETED", "WAL-UNIT-1", "DEP-UNIT-1",
+                "mandate-1", BigInteger.TEN, BigInteger.TEN, BigInteger.TEN, BigInteger.TEN,
+                "AED", "aud-1", "00-11111111111111111111111111111111-1111111111111111-01", false, NOW
+        );
+        assertThat(fundingResult.asReplay().idempotentReplay()).isTrue();
+
+        CbdcTierLimitsProperties props = new CbdcTierLimitsProperties();
+        CbdcTierLimitsProperties.TierLimit customTier1 = new CbdcTierLimitsProperties.TierLimit();
+        customTier1.setMaxHoldingMinor(BigInteger.valueOf(75000));
+        customTier1.setPerTxCapMinor(BigInteger.valueOf(15000));
+        customTier1.setDailyCapMinor(BigInteger.valueOf(30000));
+        customTier1.setOfflineCapMinor(BigInteger.valueOf(7000));
+        props.setTiers(Map.of(CbdcWalletTier.TIER_1, customTier1));
+        assertThat(props.limitFor(CbdcWalletTier.TIER_1).getMaxHoldingMinor()).isEqualTo(BigInteger.valueOf(75000));
+        assertThat(props.limitFor(CbdcWalletTier.TIER_2).getMaxHoldingMinor()).isEqualTo(CbdcWalletTier.TIER_2.maxHoldingMinor());
+
+        CbdcFundRateLimiter limiter = new CbdcFundRateLimiter(2, 100, Clock.fixed(NOW, ZoneOffset.UTC));
+        limiter.checkAndConsume("user-1", "wal-1");
+        limiter.checkAndConsume("user-1", "wal-1");
+        assertThatThrownBy(() -> limiter.checkAndConsume("user-1", "wal-1"))
+                .isInstanceOf(CbdcJourneyException.class)
+                .hasMessageContaining("rate limit");
     }
 }

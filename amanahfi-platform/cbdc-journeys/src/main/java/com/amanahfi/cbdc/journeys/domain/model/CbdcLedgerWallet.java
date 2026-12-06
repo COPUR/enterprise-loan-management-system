@@ -52,6 +52,17 @@ public class CbdcLedgerWallet {
             CbdcWalletTier tier,
             String currency
     ) {
+        return openAtLfi(walletId, lfiCode, linkedDepositAccountId, tier, currency, tier.offlineCapMinor());
+    }
+
+    public static CbdcLedgerWallet openAtLfi(
+            String walletId,
+            String lfiCode,
+            String linkedDepositAccountId,
+            CbdcWalletTier tier,
+            String currency,
+            BigInteger configuredOfflineCapMinor
+    ) {
         return new CbdcLedgerWallet(
                 walletId,
                 lfiCode,
@@ -61,7 +72,7 @@ public class CbdcLedgerWallet {
                 BigInteger.ZERO,
                 BigInteger.ZERO,
                 BigInteger.ZERO,
-                tier.offlineCapMinor(),
+                configuredOfflineCapMinor,
                 false,
                 null,
                 null
@@ -69,9 +80,13 @@ public class CbdcLedgerWallet {
     }
 
     public BigInteger fundWithReverseWaterfall(BigInteger amountMinor) {
+        return fundWithReverseWaterfall(amountMinor, tier.maxHoldingMinor());
+    }
+
+    public BigInteger fundWithReverseWaterfall(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
         assertActive();
         BigInteger total = balanceMinor.add(amountMinor);
-        BigInteger cap = tier.maxHoldingMinor();
+        BigInteger cap = configuredMaxHoldingMinor != null ? configuredMaxHoldingMinor : tier.maxHoldingMinor();
         if (total.compareTo(cap) > 0) {
             BigInteger swept = total.subtract(cap);
             this.balanceMinor = cap;
@@ -82,9 +97,30 @@ public class CbdcLedgerWallet {
         return BigInteger.ZERO;
     }
 
-    public void debitForTransfer(BigInteger amountMinor, boolean enforceTierPerTx) {
+    public void creditStrictWithinHoldingLimit(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
         assertActive();
-        if (enforceTierPerTx && amountMinor.compareTo(tier.perTxCapMinor()) > 0) {
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Funding amountMinor must be positive");
+        }
+        BigInteger cap = configuredMaxHoldingMinor != null ? configuredMaxHoldingMinor : tier.maxHoldingMinor();
+        BigInteger projected = this.balanceMinor.add(amountMinor);
+        if (projected.compareTo(cap) > 0) {
+            throw new CbdcJourneyDeniedException(422, "holding_limit_exceeded",
+                    "Funding rejected: wallet balance " + this.balanceMinor
+                            + " plus amount " + amountMinor + " (" + projected
+                            + ") exceeds " + this.tier.name() + " holding limit " + cap);
+        }
+        this.balanceMinor = projected;
+    }
+
+    public void debitForTransfer(BigInteger amountMinor, boolean enforceTierPerTx) {
+        debitForTransfer(amountMinor, enforceTierPerTx, tier.perTxCapMinor());
+    }
+
+    public void debitForTransfer(BigInteger amountMinor, boolean enforceTierPerTx, BigInteger configuredPerTxCapMinor) {
+        assertActive();
+        BigInteger perTxCap = configuredPerTxCapMinor != null ? configuredPerTxCapMinor : tier.perTxCapMinor();
+        if (enforceTierPerTx && amountMinor.compareTo(perTxCap) > 0) {
             throw new CbdcJourneyDeniedException(422, "tier_per_tx_limit_exceeded",
                     "Amount exceeds LFI wallet tier per-transaction cap");
         }

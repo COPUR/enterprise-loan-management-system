@@ -3,6 +3,7 @@ package com.amanahfi.cbdc.journeys.domain.model;
 public enum CbdcJourneyCode {
     CB_J1("CB-J1"),
     CB_J2("CB-J2"),
+    CB_J2_FUND("CB-J2-FUND"),
     CB_J3("CB-J3"),
     CB_J4("CB-J4"),
     MANDATE("MANDATE"),

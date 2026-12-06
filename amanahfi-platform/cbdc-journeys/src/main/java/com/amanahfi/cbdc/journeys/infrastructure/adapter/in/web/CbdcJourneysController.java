@@ -8,14 +8,22 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ2PayRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ3DisbursementRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CbJ4CrossBorderPvpRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CreateDepositAccountRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.CreateJourneyMandateRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.DepositAccountResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.FundWalletFromDepositRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.HitlChallengeResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.JourneyExecutionResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.JourneyMandateResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.KycRecordResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LedgerEntryResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LedgerWalletResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OutboxRelayResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ResolveHitlRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.RevokeJourneyMandateRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TierLimitsConfigResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.UpsertKycRecordRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletFundingResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.messaging.KafkaCbdcJourneyOutboxRelay;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
 import jakarta.validation.Valid;
@@ -26,6 +34,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -153,6 +162,7 @@ public class CbdcJourneysController {
                 req.tier(),
                 req.currency(),
                 req.initialFundMinor(),
+                principal.kycStatus(),
                 idempotencyKey,
                 traceparent
         );
@@ -249,15 +259,129 @@ public class CbdcJourneysController {
         return principal.subject().trim();
     }
 
-    @GetMapping("/wallets/{walletId}")
-    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
-    public ResponseEntity<LedgerWalletResponse> getWallet(
+    @PutMapping("/kyc-records/{subject}")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:kyc.write')")
+    public ResponseEntity<KycRecordResponse> upsertKycRecord(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String subject,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody UpsertKycRecordRequest req
+    ) {
+        var saved = journeyService.upsertKycRecord(
+                requireSubject(principal),
+                subject,
+                req.status(),
+                req.verificationRef(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(KycRecordResponse.from(saved));
+    }
+
+    @GetMapping("/kyc-records/{subject}")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:kyc.read', 'SCOPE_cbdc:kyc.write')")
+    public ResponseEntity<KycRecordResponse> getKycRecord(
+            @PathVariable String subject,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(KycRecordResponse.from(journeyService.getKycRecord(subject)));
+    }
+
+    @GetMapping("/config/tier-limits")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund')")
+    public ResponseEntity<TierLimitsConfigResponse> getTierLimits(
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(TierLimitsConfigResponse.from(journeyService.getTierLimitsProperties()));
+    }
+
+    @PostMapping("/deposits")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:wallet.fund')")
+    public ResponseEntity<DepositAccountResponse> registerDeposit(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @Valid @RequestBody CreateDepositAccountRequest req
+    ) {
+        var deposit = journeyService.registerDepositAccount(
+                req.depositAccountId(),
+                req.lfiCode(),
+                req.currency(),
+                req.initialBalanceMinor(),
+                idempotencyKey,
+                requireSubject(principal)
+        );
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(DepositAccountResponse.from(deposit));
+    }
+
+    @GetMapping("/deposits/{depositAccountId}")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<DepositAccountResponse> getDeposit(
+            @PathVariable String depositAccountId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(DepositAccountResponse.from(journeyService.getDepositAccount(depositAccountId)));
+    }
+
+    @PostMapping("/wallets/{walletId}/fund")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:wallet.fund')")
+    public ResponseEntity<WalletFundingResponse> fundWalletFromDeposit(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String walletId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody FundWalletFromDepositRequest req
+    ) {
+        var result = journeyService.fundWalletFromDeposit(
+                requireSubject(principal),
+                req.mandateId(),
+                walletId,
+                req.depositAccountId(),
+                req.amountMinor(),
+                req.currency(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(WalletFundingResponse.from(result));
+    }
+
+    @GetMapping("/wallets/{walletId}/ledger")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<List<LedgerEntryResponse>> getWalletLedger(
             @PathVariable String walletId,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId
     ) {
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
-                .body(LedgerWalletResponse.from(journeyService.getWallet(walletId)));
+                .body(journeyService.listWalletLedger(walletId).stream().map(LedgerEntryResponse::from).toList());
+    }
+
+    @GetMapping("/wallets/{walletId}")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund')")
+    public ResponseEntity<LedgerWalletResponse> getWallet(
+            @PathVariable String walletId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        var wallet = journeyService.getWallet(walletId);
+        var limit = journeyService.getTierLimitsProperties().limitFor(wallet.getTier());
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(LedgerWalletResponse.from(wallet, limit));
     }
 
     @GetMapping("/audit")

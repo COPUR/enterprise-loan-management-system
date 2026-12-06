@@ -40,6 +40,7 @@ public class CbJ1CitizenWalletQrJourneySteps {
 
     private static final String ALL_JOURNEY_SCOPES =
             "cbdc:mandate.write cbdc:mandate.read cbdc:journey.execute cbdc:journey.read";
+    private static final String KYC_VERIFIER_SCOPES = "cbdc:kyc.write cbdc:kyc.read";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
 
@@ -92,6 +93,19 @@ public class CbJ1CitizenWalletQrJourneySteps {
         this.citizenSubject = "citizen-" + suffix;
         this.walletId = "wallet-j1-" + suffix;
         this.accessToken = issueRs256Jwt(this.citizenSubject, ALL_JOURNEY_SCOPES);
+        String kycVerifierToken = issueRs256Jwt("kyc-verifier-" + suffix, KYC_VERIFIER_SCOPES);
+
+        Map<String, Object> kycBody = new LinkedHashMap<>();
+        kycBody.put("status", "PASSED");
+        kycBody.put("verificationRef", "eid-j1-" + suffix);
+        HttpResponse<String> kycResponse = sendAuthenticatedPut(
+                "/api/v1/cbdc/journeys/kyc-records/" + this.citizenSubject,
+                objectMapper.writeValueAsString(kycBody),
+                kycVerifierToken
+        );
+        assertThat(kycResponse.statusCode())
+                .as("PUT /kyc-records/%s status; body=%s", this.citizenSubject, kycResponse.body())
+                .isEqualTo(200);
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("agentId", this.citizenSubject);
@@ -315,6 +329,23 @@ public class CbJ1CitizenWalletQrJourneySteps {
                 .header("Idempotency-Key", "idem-cbj1-" + UUID.randomUUID())
                 .header("traceparent", generateTraceparent())
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                .build();
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private HttpResponse<String> sendAuthenticatedPut(String path, String jsonBody, String token) throws Exception {
+        String url = resolveBaseUrl() + path;
+        String dpopProof = buildDpopProof("PUT", url, token);
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(REQUEST_TIMEOUT)
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("Authorization", "DPoP " + token)
+                .header("DPoP", dpopProof)
+                .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
+                .header("Idempotency-Key", "idem-cbj1-kyc-" + UUID.randomUUID())
+                .header("traceparent", generateTraceparent())
+                .PUT(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
                 .build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }

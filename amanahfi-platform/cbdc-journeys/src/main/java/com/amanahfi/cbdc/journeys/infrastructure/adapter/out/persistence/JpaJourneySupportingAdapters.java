@@ -6,6 +6,8 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIdempotencyRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -20,6 +22,9 @@ public class JpaJourneySupportingAdapters implements
     private final SpringDataCbdcAuditDecisionRepository auditJpa;
     private final SpringDataCbdcIdempotencyRepository idempotencyJpa;
     private final SpringDataCbdcOutboxRepository outboxJpa;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public JpaJourneySupportingAdapters(
             SpringDataCbdcAuditDecisionRepository auditJpa,
@@ -45,8 +50,12 @@ public class JpaJourneySupportingAdapters implements
 
     @Override
     public Optional<CbdcIdempotencyRecord> find(String operation, String idempotencyKey) {
-        return idempotencyJpa.findById(CbdcIdempotencyEntity.compositeKey(operation, idempotencyKey))
-                .map(CbdcIdempotencyEntity::toDomain);
+        Optional<CbdcIdempotencyEntity> entity = idempotencyJpa.findById(
+                CbdcIdempotencyEntity.compositeKey(operation, idempotencyKey));
+        if (entity.isPresent() && entityManager != null) {
+            entityManager.detach(entity.get());
+        }
+        return entity.map(CbdcIdempotencyEntity::toDomain);
     }
 
     @Override
