@@ -22,6 +22,7 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LedgerEntryResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LedgerWalletResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OpenWalletRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OutboxEventResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OutboxRelayResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ResolveHitlRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.RevokeJourneyMandateRequest;
@@ -45,7 +46,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -59,15 +62,18 @@ public class CbdcJourneysController {
 
     private final CbdcJourneyService journeyService;
     private final KafkaCbdcJourneyOutboxRelay outboxRelay;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public CbdcJourneysController(
             CbdcJourneyService journeyService,
             KafkaCbdcJourneyOutboxRelay outboxRelay,
+            ObjectMapper objectMapper,
             Clock clock
     ) {
         this.journeyService = journeyService;
         this.outboxRelay = outboxRelay;
+        this.objectMapper = objectMapper;
         this.clock = clock;
     }
 
@@ -485,6 +491,22 @@ public class CbdcJourneysController {
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(journeyService.listAudits().stream().map(AuditDecisionResponse::from).toList());
+    }
+
+    @GetMapping("/outbox")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.transfer')")
+    public ResponseEntity<List<OutboxEventResponse>> listOutbox(
+            @RequestParam(required = false) String topic,
+            @RequestParam(required = false) String ceType,
+            @RequestParam(required = false) String transferId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        var events = journeyService.listOutboxEvents(topic, ceType, transferId).stream()
+                .map(e -> OutboxEventResponse.from(e, objectMapper))
+                .toList();
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(events);
     }
 
     @PostMapping("/outbox/relay")

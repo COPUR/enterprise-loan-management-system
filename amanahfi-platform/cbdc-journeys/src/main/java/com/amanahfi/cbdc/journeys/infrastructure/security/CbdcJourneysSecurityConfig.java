@@ -101,7 +101,7 @@ public class CbdcJourneysSecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
-                        .requestMatchers("/api/v1/cbdc/journeys/**").authenticated()
+                        .requestMatchers("/api/v1/cbdc/journeys/**", "/api/v1/cbdc/digital-dirham/**").authenticated()
                         .anyRequest().denyAll()
                 )
                 .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class)

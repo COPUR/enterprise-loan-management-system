@@ -1668,6 +1668,127 @@ class CbdcJourneysIntegrationTest {
         lockPool.shutdownNow();
     }
 
+    @Test
+    void shouldExecuteConcurrentReciprocalP2pDeadlockFreeEnforceScopeAndConflictRecovery() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String agentId = "agent-j4p-" + suffix;
+        String wA = "wal-j4p-a-" + suffix;
+        String wB = "wal-j4p-b-" + suffix;
+        String transferScopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read";
+        String transferToken = issueJwt(agentId, CLIENT_EC_KEYPAIR, transferScopes, Instant.now().plusSeconds(300));
+        String readOnlyToken = issueJwt(agentId, CLIENT_EC_KEYPAIR, "cbdc:wallet.read", Instant.now().plusSeconds(300));
+        String kycToken = issueJwt("kyc-j4p-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write", Instant.now().plusSeconds(300));
+
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + agentId), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + agentId, kycToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j4p-kyc-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"status\":\"PASSED\",\"verificationRef\":\"eid-j4p-1\"}"))
+                .andExpect(status().isOk());
+
+        for (String w : List.of(wA, wB)) {
+            String mId = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                            "/api/v1/cbdc/journeys/mandates", transferToken, CLIENT_EC_KEYPAIR)
+                            .header(IDEMPOTENCY_HEADER, "idem-j4p-m-" + w)
+                            .contentType("application/json")
+                            .content("""
+                                    {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":10000000,"dailyCapMinor":50000000,"hitlThresholdMinor":50000000,"allowedJourneys":["CB-J1","CB-J4-P2P"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                    """.formatted(agentId, w, Instant.now().plusSeconds(3600))))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+
+            mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                            "/api/v1/cbdc/journeys/wallets", transferToken, CLIENT_EC_KEYPAIR)
+                            .header(IDEMPOTENCY_HEADER, "idem-j4p-w-" + w)
+                            .contentType("application/json")
+                            .content("""
+                                    {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":null,"tier":"TIER_3","currency":"AED"}
+                                    """.formatted(mId, w)))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + w + "/incoming-transfers"), "POST",
+                            "/api/v1/cbdc/journeys/wallets/" + w + "/incoming-transfers", transferToken, CLIENT_EC_KEYPAIR)
+                            .header(IDEMPOTENCY_HEADER, "idem-j4p-seed-" + w)
+                            .contentType("application/json")
+                            .content("""
+                                    {"transferId":"T-SEED-%s","amountMinor":50000,"currency":"AED","senderRef":"SEED"}
+                                    """.formatted(w)))
+                    .andExpect(status().isOk());
+        }
+
+        // Scope guard & self-transfer & 404 guards
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/transfer", readOnlyToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j4p-noscope-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","targetWalletId":"%s","amountMinor":1000,"currency":"AED"}
+                                """.formatted(wA, wB)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/wallet/" + wA + "/freeze"), "POST",
+                        "/api/v1/cbdc/digital-dirham/wallet/" + wA + "/freeze", transferToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j4p-frz-noscope-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"reason\":\"NO_SCOPE\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/transfer", transferToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j4p-self-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","targetWalletId":"%s","amountMinor":1000,"currency":"AED"}
+                                """.formatted(wA, wA)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("self_transfer_not_allowed"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/transfer/MISSING-" + suffix + "/status"), "GET",
+                        "/api/v1/cbdc/digital-dirham/transfer/MISSING-" + suffix + "/status", transferToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("transfer_not_found"));
+
+        // Reciprocal concurrent transfers wA -> wB and wB -> wA must finish deadlock-free and conserve total balance (100_000)
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<String> ab = pool.submit(() -> {
+            ready.countDown();
+            go.await(5, TimeUnit.SECONDS);
+            return journeyService.executeP2pTransfer(
+                    agentId, wA, wB, BigInteger.valueOf(7_000L), "AED", "T-AB-" + suffix, "idem-ab-" + suffix, null).status();
+        });
+        Future<String> ba = pool.submit(() -> {
+            ready.countDown();
+            go.await(5, TimeUnit.SECONDS);
+            return journeyService.executeP2pTransfer(
+                    agentId, wB, wA, BigInteger.valueOf(3_000L), "AED", "T-BA-" + suffix, "idem-ba-" + suffix, null).status();
+        });
+        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+        go.countDown();
+        assertThat(ab.get(10, TimeUnit.SECONDS)).isEqualTo("CONFIRMED");
+        assertThat(ba.get(10, TimeUnit.SECONDS)).isEqualTo("CONFIRMED");
+        pool.shutdownNow();
+
+        BigInteger balA = walletRepository.findById(wA).orElseThrow().getBalanceMinor();
+        BigInteger balB = walletRepository.findById(wB).orElseThrow().getBalanceMinor();
+        assertThat(balA).isEqualByComparingTo(BigInteger.valueOf(46_000L));
+        assertThat(balB).isEqualByComparingTo(BigInteger.valueOf(54_000L));
+        assertThat(balA.add(balB)).isEqualByComparingTo(BigInteger.valueOf(100_000L));
+
+        // Conflicting payload on already processed transferId -> 409 idempotency_conflict
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/transfer", transferToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-j4p-conflict-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","targetWalletId":"%s","amountMinor":999,"currency":"AED","transferId":"T-AB-%s"}
+                                """.formatted(wA, wB, suffix)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+    }
+
     private MockHttpServletRequestBuilder withDpop(
             MockHttpServletRequestBuilder builder,
             String method,

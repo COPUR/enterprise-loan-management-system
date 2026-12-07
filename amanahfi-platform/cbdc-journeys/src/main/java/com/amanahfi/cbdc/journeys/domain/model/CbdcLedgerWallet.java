@@ -200,6 +200,13 @@ public class CbdcLedgerWallet {
         }
     }
 
+    public void assertActiveForP2p(String role) {
+        if (frozen) {
+            throw new CbdcJourneyDeniedException(409, "wallet_frozen",
+                    "Digital Dirham " + role + " wallet " + walletId + " is frozen: " + freezeReason);
+        }
+    }
+
     public String getWalletId() { return walletId; }
     public String getLfiCode() { return lfiCode; }
     public String getLinkedDepositAccountId() { return linkedDepositAccountId; }

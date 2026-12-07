@@ -36,6 +36,8 @@ public record CbdcLedgerEntry(
         CBDC_WALLET_CREDIT,
         INCOMING_TRANSFER_CREDIT,
         SWEEP_WALLET_DEBIT,
-        SWEEP_DEPOSIT_CREDIT
+        SWEEP_DEPOSIT_CREDIT,
+        P2P_DEBIT,
+        P2P_CREDIT
     }
 }

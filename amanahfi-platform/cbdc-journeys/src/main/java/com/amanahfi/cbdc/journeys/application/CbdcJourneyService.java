@@ -17,6 +17,8 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
@@ -31,6 +33,7 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcKycRecordRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -73,6 +76,7 @@ public class CbdcJourneyService {
     private final CbdcAuditDecisionRepository auditRepository;
     private final CbdcIdempotencyRepository idempotencyRepository;
     private final CbdcIncomingTransferRepository incomingTransferRepository;
+    private final CbdcP2pTransferRepository p2pTransferRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
@@ -96,6 +100,7 @@ public class CbdcJourneyService {
             CbdcAuditDecisionRepository auditRepository,
             CbdcIdempotencyRepository idempotencyRepository,
             CbdcIncomingTransferRepository incomingTransferRepository,
+            CbdcP2pTransferRepository p2pTransferRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
             CbdcFundRateLimiter fundRateLimiter,
@@ -111,6 +116,7 @@ public class CbdcJourneyService {
         this.auditRepository = auditRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.incomingTransferRepository = incomingTransferRepository;
+        this.p2pTransferRepository = p2pTransferRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
         this.fundRateLimiter = fundRateLimiter;
@@ -853,12 +859,12 @@ public class CbdcJourneyService {
         }
     }
 
-    private CbdcIncomingTransferResult executeInTx(Supplier<CbdcIncomingTransferResult> action) {
+    private <T> T executeInTx(Supplier<T> action) {
         if (transactionTemplate == null) {
             return action.get();
         }
         AtomicReference<CbdcJourneyDeniedException> deniedRef = new AtomicReference<>();
-        CbdcIncomingTransferResult result = transactionTemplate.execute(status -> {
+        T result = transactionTemplate.execute(status -> {
             try {
                 return action.get();
             } catch (CbdcJourneyDeniedException denied) {
@@ -870,6 +876,310 @@ public class CbdcJourneyService {
             throw deniedRef.get();
         }
         return result;
+    }
+
+    public CbdcP2pTransferResult executeP2pTransfer(
+            String callerSubject,
+            String sourceWalletId,
+            String targetWalletId,
+            BigInteger amountMinor,
+            String currency,
+            String transferId,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        fundRateLimiter.checkAndConsume(callerSubject, sourceWalletId);
+        if (sourceWalletId == null || sourceWalletId.isBlank() || targetWalletId == null || targetWalletId.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "sourceWalletId and targetWalletId are required");
+        }
+        if (currency == null || currency.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "currency is required");
+        }
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "P2P transfer amountMinor must be positive");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        String normSource = sourceWalletId.trim();
+        String normTarget = targetWalletId.trim();
+        if (normSource.equals(normTarget)) {
+            throw new CbdcJourneyDeniedException(422, "self_transfer_not_allowed",
+                    "Source and target wallet cannot be the same: " + normSource);
+        }
+        String normIdem = idempotencyKey.trim();
+        String normTransferId = (transferId == null || transferId.isBlank()) ? normIdem : transferId.trim();
+        String normCurr = currency.trim().toUpperCase();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_J4_P2P:" + normSource + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "sourceWalletId", normSource,
+                "targetWalletId", normTarget,
+                "transferId", normTransferId,
+                "amountMinor", amountMinor.toString(),
+                "currency", normCurr
+        ));
+        try {
+            return executeInTx(() -> executeP2pTransferTx(
+                    callerSubject, normSource, normTarget, normTransferId, amountMinor, normCurr,
+                    normIdem, scope, reqHash, normTrace, now));
+        } catch (DataIntegrityViolationException ex) {
+            return recoverP2pTransferConflict(scope, normIdem, normSource, normTransferId, reqHash, now);
+        }
+    }
+
+    private CbdcP2pTransferResult executeP2pTransferTx(
+            String callerSubject,
+            String normSource,
+            String normTarget,
+            String normTransferId,
+            BigInteger amountMinor,
+            String normCurr,
+            String normIdem,
+            String scope,
+            String reqHash,
+            String normTrace,
+            Instant now
+    ) {
+        Optional<CbdcP2pTransferResult> idemReplay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcP2pTransferResult.class);
+        if (idemReplay.isPresent()) {
+            return idemReplay.get().asReplay();
+        }
+        Optional<CbdcP2pTransferResult> xferReplay = checkP2pTransferReplay(normSource, normIdem, normTransferId, reqHash);
+        if (xferReplay.isPresent()) {
+            return xferReplay.get();
+        }
+
+        // Lexicographical lock ordering across distinct wallets eliminates P2P AB-BA deadlocks.
+        String firstId = normSource.compareTo(normTarget) < 0 ? normSource : normTarget;
+        String secondId = normSource.compareTo(normTarget) < 0 ? normTarget : normSource;
+        CbdcLedgerWallet firstWallet = requireWalletForUpdate(firstId);
+        CbdcLedgerWallet secondWallet = requireWalletForUpdate(secondId);
+        CbdcLedgerWallet sourceWallet = firstId.equals(normSource) ? firstWallet : secondWallet;
+        CbdcLedgerWallet targetWallet = firstId.equals(normSource) ? secondWallet : firstWallet;
+        CbdcDepositAccount linkedDeposit = targetWallet.hasLinkedDepositAccount()
+                ? depositAccountRepository.findByIdForUpdate(targetWallet.getLinkedDepositAccountId())
+                .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
+                        "Linked deposit account not found: " + targetWallet.getLinkedDepositAccountId()))
+                : null;
+
+        Optional<CbdcP2pTransferResult> postLockIdem = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcP2pTransferResult.class);
+        if (postLockIdem.isPresent()) {
+            return postLockIdem.get().asReplay();
+        }
+        Optional<CbdcP2pTransferResult> postLockXfer = checkP2pTransferReplay(normSource, normIdem, normTransferId, reqHash);
+        if (postLockXfer.isPresent()) {
+            return postLockXfer.get();
+        }
+
+        try {
+            sourceWallet.assertActiveForP2p("source");
+            targetWallet.assertActiveForP2p("target");
+            sourceWallet.assertCurrency(normCurr);
+            targetWallet.assertCurrency(normCurr);
+
+            BigInteger sourcePerTxCap = tierLimitsProperties.limitFor(sourceWallet.getTier()).getPerTxCapMinor();
+            sourceWallet.debitForTransfer(amountMinor, true, sourcePerTxCap);
+
+            BigInteger targetMaxHolding = tierLimitsProperties.limitFor(targetWallet.getTier()).getMaxHoldingMinor();
+            BigInteger sweptMinor = targetWallet.receiveIncomingWithSweep(amountMinor, targetMaxHolding);
+            BigInteger creditedTargetMinor = amountMinor.subtract(sweptMinor);
+
+            walletRepository.save(sourceWallet);
+            walletRepository.save(targetWallet);
+
+            String execId = "exec-j4p-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-p2d-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.P2P_DEBIT,
+                    normSource,
+                    null,
+                    amountMinor,
+                    normCurr,
+                    sourceWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    normTransferId
+            ));
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-p2c-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.P2P_CREDIT,
+                    normTarget,
+                    null,
+                    creditedTargetMinor,
+                    normCurr,
+                    targetWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    normTransferId
+            ));
+            if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                linkedDeposit.credit(sweptMinor);
+                depositAccountRepository.save(linkedDeposit);
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                        normTarget,
+                        linkedDeposit.getDepositAccountId(),
+                        sweptMinor,
+                        normCurr,
+                        linkedDeposit.getBalanceMinor(),
+                        normTrace,
+                        now,
+                        normTransferId
+                ));
+            }
+
+            String auditId = recordAudit(
+                    CbdcJourneyCode.CB_J4_P2P,
+                    "APPROVED",
+                    "P2P transfer " + normTransferId + " confirmed (" + normSource + " -> " + normTarget + ", amount=" + amountMinor + ")",
+                    callerSubject,
+                    null,
+                    normSource,
+                    normTrace,
+                    now
+            );
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("eventName", "DigitalDirhamTransactionConfirmedEvent");
+            payload.put("journeyCode", "CB-J4-P2P");
+            payload.put("executionId", execId);
+            payload.put("transferId", normTransferId);
+            payload.put("sourceWalletId", normSource);
+            payload.put("targetWalletId", normTarget);
+            payload.put("amountMinor", amountMinor.toString());
+            payload.put("creditedTargetMinor", creditedTargetMinor.toString());
+            payload.put("sweptToDepositMinor", sweptMinor.toString());
+            payload.put("currency", normCurr);
+            payload.put("status", "CONFIRMED");
+            payload.put("occurredAt", now.toString());
+            String eventId = appendOutbox("cbdc.p2p.confirmed.v1", "com.amanahfi.cbdc.p2p.confirmed.v1",
+                    normSource, normTrace, now, payload);
+
+            CbdcP2pTransferResult result = new CbdcP2pTransferResult(
+                    execId,
+                    normTransferId,
+                    normSource,
+                    normTarget,
+                    amountMinor,
+                    creditedTargetMinor,
+                    sweptMinor,
+                    sourceWallet.getBalanceMinor(),
+                    targetWallet.getBalanceMinor(),
+                    normCurr,
+                    "CONFIRMED",
+                    auditId,
+                    eventId,
+                    normTrace,
+                    false,
+                    now
+            );
+            p2pTransferRepository.save(new CbdcP2pTransfer(
+                    normTransferId,
+                    execId,
+                    normSource,
+                    normTarget,
+                    normIdem,
+                    amountMinor,
+                    normCurr,
+                    "CONFIRMED",
+                    eventId,
+                    auditId,
+                    normTrace,
+                    reqHash,
+                    toJson(result),
+                    now
+            ));
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_J4_P2P, "DENIED", denied.getMessage(), callerSubject, null, normSource, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    private CbdcP2pTransferResult recoverP2pTransferConflict(
+            String scope,
+            String normIdem,
+            String normSource,
+            String normTransferId,
+            String reqHash,
+            Instant now
+    ) {
+        return executeInTx(() -> {
+            Optional<CbdcP2pTransferResult> xferReplay = checkP2pTransferReplay(normSource, normIdem, normTransferId, reqHash);
+            if (xferReplay.isPresent()) {
+                return xferReplay.get();
+            }
+            Optional<CbdcP2pTransferResult> idemReplay = checkIdempotency(
+                    scope, normIdem, reqHash, now, CbdcP2pTransferResult.class);
+            if (idemReplay.isPresent()) {
+                return idemReplay.get().asReplay();
+            }
+            throw new CbdcJourneyException(409, "idempotency_conflict",
+                    "Concurrent P2P transfer or idempotency conflict for transferId: " + normTransferId);
+        });
+    }
+
+    private Optional<CbdcP2pTransferResult> checkP2pTransferReplay(
+            String senderWalletId,
+            String idempotencyKey,
+            String transferId,
+            String reqHash
+    ) {
+        Optional<CbdcP2pTransfer> byId = p2pTransferRepository.findByTransferId(transferId);
+        if (byId.isPresent()) {
+            CbdcP2pTransfer rec = byId.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "transferId already processed with different request payload: " + transferId);
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcP2pTransferResult.class).asReplay());
+        }
+        Optional<CbdcP2pTransfer> bySenderIdem = p2pTransferRepository.findBySenderWalletIdAndIdempotencyKey(senderWalletId, idempotencyKey);
+        if (bySenderIdem.isPresent()) {
+            CbdcP2pTransfer rec = bySenderIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different request payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcP2pTransferResult.class).asReplay());
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public CbdcP2pTransfer getP2pTransfer(String transferId) {
+        return p2pTransferRepository.findByTransferId(transferId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "transfer_not_found",
+                        "P2P transfer not found: " + transferId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<CbdcOutboxEvent> listOutboxEvents(String topic, String ceType, String transferId) {
+        return outboxRepository.findAll().stream()
+                .filter(e -> topic == null || topic.isBlank() || topic.equals(e.topic()))
+                .filter(e -> ceType == null || ceType.isBlank() || ceType.equals(e.ceType()))
+                .filter(e -> {
+                    if (transferId == null || transferId.isBlank()) {
+                        return true;
+                    }
+                    try {
+                        var tree = objectMapper.readTree(e.payloadJson());
+                        return transferId.equals(tree.path("transferId").asText(""));
+                    } catch (JsonProcessingException ex) {
+                        return false;
+                    }
+                })
+                .toList();
     }
 
     private CbdcIncomingTransferResult recoverIncomingTransferConflict(
@@ -1461,7 +1771,7 @@ public class CbdcJourneyService {
         return auditId;
     }
 
-    private void appendOutbox(
+    private String appendOutbox(
             String topic,
             String ceType,
             String mandateId,
@@ -1469,8 +1779,9 @@ public class CbdcJourneyService {
             Instant now,
             Map<String, Object> payload
     ) {
+        String ceId = "evt-" + UUID.randomUUID().toString().substring(0, 14);
         outboxRepository.save(new CbdcOutboxEvent(
-                "evt-" + UUID.randomUUID().toString().substring(0, 14),
+                ceId,
                 topic,
                 ceType,
                 "1.0",
@@ -1481,6 +1792,7 @@ public class CbdcJourneyService {
                 toJson(payload),
                 CbdcOutboxEvent.DeliveryStatus.PENDING
         ));
+        return ceId;
     }
 
     private Optional<String> checkIdempotencyId(

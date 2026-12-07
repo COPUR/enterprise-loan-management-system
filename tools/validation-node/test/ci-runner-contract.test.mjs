@@ -249,7 +249,7 @@ test("coverage gates and service OpenAPI drift steps run single-worker Gradle (-
   }
 });
 
-test("ci.yml enforces CBDC cumulative regression gate, MVP-3 manifest, and locked grader verification", () => {
+test("ci.yml enforces CBDC cumulative regression gate, MVP-4 manifest, and locked grader verification", () => {
   const ciRaw = readFileSync(path.join(workflowsDir, "ci.yml"), "utf8");
   const workflow = parseYamlObject(ciRaw);
   const cbdcJob = workflow.jobs?.["cbdc-cumulative-regression"];
@@ -259,8 +259,13 @@ test("ci.yml enforces CBDC cumulative regression gate, MVP-3 manifest, and locke
     .join("\n");
   assert.match(
     runText,
-    /amanahfi-platform\/cbdc-journeys\/regression\/MVP-3\.manifest/,
-    "cbdc-cumulative-regression must verify amanahfi-platform/cbdc-journeys/regression/MVP-3.manifest",
+    /amanahfi-platform\/cbdc-journeys\/regression\/MVP-4\.manifest/,
+    "cbdc-cumulative-regression must verify amanahfi-platform/cbdc-journeys/regression/MVP-4.manifest",
+  );
+  assert.match(
+    runText,
+    /\(@mvp or @mvp2 or @mvp3 or @mvp4\) and @cbdc/,
+    "cbdc-cumulative-regression must verify cumulative @mvp..@mvp4 tags in MVP-4.manifest",
   );
   assert.match(
     runText,
