@@ -144,6 +144,27 @@
           "name": "audit.read",
           "description": "Read audit decisions"
         }
+      ],
+      "${CBDC_IAM_DASHBOARD_CLIENT_ID}": [
+        {
+          "name": "viewer",
+          "description": "Read-only view of releases, pipelines and gates",
+          "composite": false,
+          "clientRole": true
+        },
+        {
+          "name": "release-manager",
+          "description": "Approves and triggers releases; includes viewer",
+          "composite": true,
+          "composites": {
+            "client": {
+              "${CBDC_IAM_DASHBOARD_CLIENT_ID}": [
+                "viewer"
+              ]
+            }
+          },
+          "clientRole": true
+        }
       ]
     }
   },
@@ -175,6 +196,26 @@
       "realmRoles": [
         "cbdc-admin"
       ]
+    },
+    {
+      "name": "release-managers",
+      "path": "/release-managers",
+      "clientRoles": {
+        "${CBDC_IAM_DASHBOARD_CLIENT_ID}": [
+          "release-manager"
+        ]
+      },
+      "subGroups": []
+    },
+    {
+      "name": "release-viewers",
+      "path": "/release-viewers",
+      "clientRoles": {
+        "${CBDC_IAM_DASHBOARD_CLIENT_ID}": [
+          "viewer"
+        ]
+      },
+      "subGroups": []
     }
   ],
   "clientScopes": [
@@ -557,6 +598,41 @@
         "basic",
         "roles",
         "${CBDC_IAM_API_CLIENT_ID}-audience"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "${CBDC_IAM_DASHBOARD_CLIENT_ID}",
+      "name": "Release orchestrator dashboard",
+      "description": "Local orchestrator dashboard: public OIDC client, authorization code + PKCE S256 via PAR; client roles viewer and release-manager only, no wallet access",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "frontchannelLogout": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "${CBDC_IAM_DASHBOARD_REDIRECT_URI}"
+      ],
+      "webOrigins": [
+        "${CBDC_IAM_DASHBOARD_WEB_ORIGIN}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "require.pushed.authorization.requests": "true",
+        "post.logout.redirect.uris": "${CBDC_IAM_DASHBOARD_WEB_ORIGIN}",
+        "use.refresh.tokens": "true",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "access.token.lifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "acr"
       ],
       "optionalClientScopes": []
     }

@@ -9,6 +9,7 @@ flowchart LR
   subgraph Channels
     APP["cbdc-wallet-app<br/>public client<br/>code + PKCE S256 + PAR + DPoP"]
     SVC["internal services<br/>cbdc-internal-services<br/>private_key_jwt + DPoP"]
+    DASH["release dashboard<br/>release-dashboard<br/>PKCE S256 + PAR; viewer / release-manager"]
     OPS["staff console<br/>operator / auditor / admin<br/>MFA (loa2+)"]
   end
   subgraph IdP["Keycloak 26.8 cluster (realm cbdc)"]
@@ -30,6 +31,7 @@ flowchart LR
   end
   APP -->|PAR + auth code| KC
   SVC -->|client credentials| KC
+  DASH -->|PAR + auth code (PKCE)| KC
   OPS -->|auth code + OTP/WebAuthn| KC
   KC --- PG
   KC --> EV --> SIEM
@@ -65,7 +67,7 @@ sequenceDiagram
 | Item | Setting |
 |---|---|
 | Realm | `cbdc`, `sslRequired=external` locally (`all` in production via env override), self-registration off, login by username only |
-| Clients | `cbdc-wallet-api` (confidential, Authorization Services, no user flows), `cbdc-wallet-app` (public, PKCE S256, PAR required, DPoP), `cbdc-internal-services` (service account, `client-jwt`, DPoP, `cbdc.fapi2=true`) |
+| Clients | `cbdc-wallet-api` (confidential, Authorization Services, no user flows), `cbdc-wallet-app` (public, PKCE S256, PAR required, DPoP), `cbdc-internal-services` (service account, `client-jwt`, DPoP, `cbdc.fapi2=true`), `release-dashboard` (local orchestrator dashboard: public, PKCE S256, PAR, exact redirect; client roles `viewer` and `release-manager`, where `release-manager` includes `viewer`; groups `release-viewers` and `release-managers`; no wallet access) |
 | Client scopes | `basic` (sub, auth_time), `roles` (realm + client roles), `acr`, `cbdc-wallet-api-audience`, API scopes `cbdc:wallet.read`, `cbdc:wallet.transfer` (optional, consented), `cbdc:journey.read`. No `profile` or `email` scopes |
 | Realm roles (duties) | `wallet-owner` → client roles `wallet.read` + `wallet.transfer`; `cbdc-operator` → `outbox.read` + `wallet.read`; `cbdc-auditor` → `audit.read` + `wallet.read`; `cbdc-admin` → none |
 | Groups | `/customers`, `/cbdc-operations`, `/cbdc-audit`, `/cbdc-iam-admins` (roles are granted through groups only) |

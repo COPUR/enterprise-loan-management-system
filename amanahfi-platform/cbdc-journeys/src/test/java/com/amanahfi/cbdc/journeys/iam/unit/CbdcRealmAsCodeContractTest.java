@@ -167,4 +167,51 @@ class CbdcRealmAsCodeContractTest {
         String loaMap = realm.path("attributes").path("acr.loa.map").asText();
         assertThat(loaMap).contains("loa1").contains("loa2").contains("loa3");
     }
+
+    /** The local orchestrator dashboard is an OIDC client of this realm with viewer and release-manager roles. */
+    @Test
+    void releaseDashboardIsAnOidcClientWithViewerAndReleaseManagerRoles() {
+        Map<String, String> d = IamConfigLoader.defaults();
+        String id = d.get("CBDC_IAM_DASHBOARD_CLIENT_ID");
+        assertThat(id).isEqualTo("release-dashboard");
+        JsonNode c = client(id);
+        assertThat(c.path("publicClient").asBoolean()).isTrue();
+        assertThat(c.path("standardFlowEnabled").asBoolean()).isTrue();
+        assertThat(c.path("implicitFlowEnabled").asBoolean()).isFalse();
+        assertThat(c.path("directAccessGrantsEnabled").asBoolean()).isFalse();
+        assertThat(c.path("serviceAccountsEnabled").asBoolean()).isFalse();
+        assertThat(c.path("fullScopeAllowed").asBoolean()).isFalse();
+        assertThat(c.path("attributes").path("pkce.code.challenge.method").asText()).isEqualTo("S256");
+        assertThat(c.path("attributes").path("require.pushed.authorization.requests").asText()).isEqualTo("true");
+        assertThat(c.path("redirectUris").toString()).contains(d.get("CBDC_IAM_DASHBOARD_REDIRECT_URI")).doesNotContain("*");
+        assertThat(c.path("webOrigins").toString()).contains(d.get("CBDC_IAM_DASHBOARD_WEB_ORIGIN")).doesNotContain("*");
+        assertThat(c.path("defaultClientScopes").toString()).doesNotContain("cbdc:").doesNotContain("-audience");
+        assertThat(raw).contains("\"clientId\": \"${CBDC_IAM_DASHBOARD_CLIENT_ID}\"");
+
+        JsonNode roles = realm.path("roles").path("client").path(id);
+        List<String> names = new ArrayList<>();
+        roles.forEach(r -> names.add(r.path("name").asText()));
+        assertThat(names).containsExactlyInAnyOrder("viewer", "release-manager");
+        for (JsonNode r : roles) {
+            if (r.path("name").asText().equals("release-manager")) {
+                assertThat(r.path("composite").asBoolean()).isTrue();
+                assertThat(r.path("composites").path("client").path(id).toString()).contains("viewer");
+            }
+        }
+        // Group-based assignment, and no wallet roles for dashboard users.
+        assertThat(group("release-managers").path("clientRoles").path(id).toString()).contains("release-manager");
+        assertThat(group("release-viewers").path("clientRoles").path(id).toString()).contains("viewer");
+        for (JsonNode m : realm.path("scopeMappings")) {
+            assertThat(m.path("client").asText()).isNotEqualTo(id);
+        }
+    }
+
+    private static JsonNode group(String name) {
+        for (JsonNode g : realm.path("groups")) {
+            if (name.equals(g.path("name").asText())) {
+                return g;
+            }
+        }
+        throw new AssertionError("group not found: " + name);
+    }
 }

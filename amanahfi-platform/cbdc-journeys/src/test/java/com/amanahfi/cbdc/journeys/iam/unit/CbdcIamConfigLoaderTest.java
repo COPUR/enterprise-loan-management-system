@@ -42,6 +42,9 @@ class CbdcIamConfigLoaderTest {
                 .containsEntry("CBDC_IAM_AUDIENCE", "cbdc-wallet-api")
                 .containsEntry("CBDC_JOURNEYS_JWT_ISSUER", "http://127.0.0.1:18180/realms/cbdc")
                 .containsEntry("CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID", "cbdc-wallet-api")
+                .containsEntry("CBDC_IAM_DASHBOARD_CLIENT_ID", "release-dashboard")
+                .containsEntry("CBDC_IAM_DASHBOARD_REDIRECT_URI", "http://127.0.0.1:4310/oidc/callback")
+                .containsEntry("CBDC_IAM_DASHBOARD_WEB_ORIGIN", "http://127.0.0.1:4310")
                 .containsEntry("CBDC_IAM_ACCESS_TOKEN_LIFESPAN", "300")
                 .containsEntry("CBDC_WALLET_API_CLIENT_SECRET", "***")
                 .containsEntry("CBDC_IAM_DB_PASSWORD", "***");
@@ -67,13 +70,15 @@ class CbdcIamConfigLoaderTest {
         env.put("CBDC_IAM_STEP_UP_ACR_VALUES", "loa1,loa2");
         env.put("CBDC_IAM_ALLOWED_ALGORITHMS", "RS256,HS256");
         env.put("CBDC_IAM_KEYCLOAK_IMAGE", "quay.io/keycloak/keycloak:latest");
+        env.put("CBDC_IAM_DASHBOARD_REDIRECT_URI", "http://127.0.0.1:4310/*");
         env.put("CBDC_WALLET_API_CLIENT_SECRET", "short");
         IamConfigLoader.Result r = IamConfigLoader.run("--check", env);
         assertThat(r.exitCode()).isEqualTo(2);
         assertThat(r.stderr()).contains("CBDC_IAM_ACCESS_TOKEN_LIFESPAN must be between 60 and 300")
                 .contains("CBDC_IAM_SSL_REQUIRED").contains("must not accept loa1")
                 .contains("CBDC_IAM_ALLOWED_ALGORITHMS").contains("pinned by digest")
-                .contains("at least 32 characters").doesNotContain("short");
+                .contains("at least 32 characters").contains("CBDC_IAM_DASHBOARD_REDIRECT_URI must be an exact URL")
+                .doesNotContain("short");
     }
 
     @Test

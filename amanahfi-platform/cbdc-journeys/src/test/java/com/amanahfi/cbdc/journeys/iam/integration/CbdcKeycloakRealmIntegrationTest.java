@@ -234,6 +234,28 @@ class CbdcKeycloakRealmIntegrationTest {
                 .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString()).accept("application/json"));
     }
 
+    /** The local release dashboard imports as a PKCE+PAR public client whose release-manager role includes viewer. */
+    @Test
+    void releaseDashboardClientImportsWithViewerAndReleaseManagerRoles() {
+        String dash = IAM.get("CBDC_IAM_DASHBOARD_CLIENT_ID");
+        try (Keycloak admin = keycloak.getKeycloakAdminClient()) {
+            var clients = admin.realm(REALM).clients();
+            var c = clients.findByClientId(dash).getFirst();
+            assertThat(c.isPublicClient()).isTrue();
+            assertThat(c.isDirectAccessGrantsEnabled()).isFalse();
+            assertThat(c.getRedirectUris()).containsExactly(IAM.get("CBDC_IAM_DASHBOARD_REDIRECT_URI"));
+            assertThat(c.getAttributes()).containsEntry("pkce.code.challenge.method", "S256")
+                    .containsEntry("require.pushed.authorization.requests", "true");
+            var roles = clients.get(c.getId()).roles();
+            assertThat(roles.list().stream().map(r -> r.getName()).toList())
+                    .containsExactlyInAnyOrder("viewer", "release-manager");
+            assertThat(roles.get("release-manager").getRoleComposites().stream().map(r -> r.getName()).toList())
+                    .contains("viewer");
+            assertThat(admin.realm(REALM).groups().groups().stream().map(g -> g.getName()).toList())
+                    .contains("release-managers", "release-viewers");
+        }
+    }
+
     @Test
     void realmImportPublishesPs256SigningKeysAndHardenedSettings() throws Exception {
         HttpResponse<String> wk = HttpClient.newHttpClient().send(HttpRequest.newBuilder(

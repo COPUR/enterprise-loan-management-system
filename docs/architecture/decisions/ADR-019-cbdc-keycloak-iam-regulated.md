@@ -19,11 +19,16 @@ authentication. Ali decided on 9 Dec 2026: **a wallet is a non-shareable value o
 1. **Keycloak is the identity provider** (version 26.8.2, image pinned by digest). One realm, `cbdc`, held as code in
    `amanahfi-platform/cbdc-journeys/iam/keycloak/realm-cbdc.json`. The file holds no secrets, users or keys: client
    secrets and URLs are `${ENV}` placeholders resolved at import from the vault/env.
-2. **Three clients.** `cbdc-wallet-api` is the confidential resource server and holds the Authorization Services model.
+2. **Three CBDC clients plus the release dashboard.** `cbdc-wallet-api` is the confidential resource server and holds the Authorization Services model.
    `cbdc-wallet-app` is a public web/mobile client using the authorization code flow with PKCE S256, PAR required and
    DPoP-bound tokens, with no password grant or implicit flow. `cbdc-internal-services` is a service account that
    authenticates with `private_key_jwt` and gets DPoP-bound tokens. The realm client policy `cbdc-fapi-2-dpop` applies
    Keycloak's built-in `fapi-2-dpop-security-profile` to clients marked `cbdc.fapi2=true`.
+   `release-dashboard` (`CBDC_IAM_DASHBOARD_CLIENT_ID`) is the local orchestrator dashboard: a public OIDC client with
+   the authorization code flow, PKCE S256 and PAR, an exact redirect URI (`CBDC_IAM_DASHBOARD_REDIRECT_URI`, wildcards
+   rejected by the loader) and `fullScopeAllowed=false`. Its client roles are `viewer` and `release-manager`
+   (`release-manager` includes `viewer`), assigned through the groups `release-viewers` and `release-managers`. It gets no
+   wallet roles, scopes or API audience. It is also the baseline's example of a non-CBDC project adopting the realm.
 3. **Roles.** The realm duty roles are `wallet-owner`, `cbdc-operator`, `cbdc-auditor` (read-only) and `cbdc-admin`.
    They are composites of fine-grained client roles on `cbdc-wallet-api` (`wallet.read`, `wallet.transfer`,
    `outbox.read`, `audit.read`). Roles are assigned through groups (`customers`, `cbdc-operations`, `cbdc-audit`,

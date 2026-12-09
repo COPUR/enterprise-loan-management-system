@@ -21,7 +21,8 @@
 cbdc_iam__non_secret_vars=(
   CBDC_IAM_ENABLED CBDC_IAM_KEYCLOAK_IMAGE CBDC_IAM_PORT CBDC_IAM_KEYCLOAK_URL CBDC_IAM_REALM
   CBDC_IAM_ISSUER_URI CBDC_IAM_JWK_SET_URI CBDC_IAM_API_CLIENT_ID CBDC_IAM_APP_CLIENT_ID
-  CBDC_IAM_SERVICES_CLIENT_ID CBDC_IAM_AUDIENCE CBDC_IAM_SSL_REQUIRED
+  CBDC_IAM_SERVICES_CLIENT_ID CBDC_IAM_DASHBOARD_CLIENT_ID CBDC_IAM_DASHBOARD_REDIRECT_URI
+  CBDC_IAM_DASHBOARD_WEB_ORIGIN CBDC_IAM_AUDIENCE CBDC_IAM_SSL_REQUIRED
   CBDC_IAM_ACCESS_TOKEN_LIFESPAN CBDC_IAM_ACCESS_CODE_LIFESPAN CBDC_IAM_SSO_IDLE_TIMEOUT
   CBDC_IAM_SSO_MAX_LIFESPAN CBDC_IAM_BRUTE_FORCE_FAILURES CBDC_IAM_STEP_UP_THRESHOLD_MINOR
   CBDC_IAM_STEP_UP_ACR_VALUES CBDC_IAM_ALLOWED_ALGORITHMS CBDC_IAM_DB_NAME CBDC_IAM_DB_USER
@@ -49,6 +50,10 @@ cbdc_iam_load_defaults() {
   : "${CBDC_IAM_API_CLIENT_ID:=cbdc-wallet-api}"
   : "${CBDC_IAM_APP_CLIENT_ID:=cbdc-wallet-app}"
   : "${CBDC_IAM_SERVICES_CLIENT_ID:=cbdc-internal-services}"
+  # Local orchestrator release dashboard (OIDC public client, PKCE S256 + PAR; roles viewer, release-manager)
+  : "${CBDC_IAM_DASHBOARD_CLIENT_ID:=release-dashboard}"
+  : "${CBDC_IAM_DASHBOARD_WEB_ORIGIN:=http://127.0.0.1:4310}"
+  : "${CBDC_IAM_DASHBOARD_REDIRECT_URI:=${CBDC_IAM_DASHBOARD_WEB_ORIGIN}/oidc/callback}"
   : "${CBDC_IAM_AUDIENCE:=${CBDC_IAM_API_CLIENT_ID}}"
   : "${CBDC_IAM_SSL_REQUIRED:=external}"
   : "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN:=300}"
@@ -85,12 +90,15 @@ cbdc_iam_validate() {
   cbdc_iam__errors=0
   [[ "$CBDC_IAM_ENABLED" =~ ^(true|false)$ ]] || cbdc_iam__err "CBDC_IAM_ENABLED must be true or false"
   [[ "$CBDC_IAM_REALM" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || cbdc_iam__err "CBDC_IAM_REALM must be lower-case kebab (got '$CBDC_IAM_REALM')"
-  for v in CBDC_IAM_API_CLIENT_ID CBDC_IAM_APP_CLIENT_ID CBDC_IAM_SERVICES_CLIENT_ID CBDC_IAM_AUDIENCE; do
+  for v in CBDC_IAM_API_CLIENT_ID CBDC_IAM_APP_CLIENT_ID CBDC_IAM_SERVICES_CLIENT_ID CBDC_IAM_DASHBOARD_CLIENT_ID CBDC_IAM_AUDIENCE; do
     [[ "${!v}" =~ ^[a-z][a-z0-9-]{2,62}$ ]] || cbdc_iam__err "$v must be a lower-case client id (got '${!v}')"
   done
   [[ "$CBDC_IAM_KEYCLOAK_IMAGE" == *@sha256:* ]] || cbdc_iam__err "CBDC_IAM_KEYCLOAK_IMAGE must be pinned by digest"
   cbdc_iam__url CBDC_IAM_KEYCLOAK_URL; cbdc_iam__url CBDC_IAM_ISSUER_URI; cbdc_iam__url CBDC_IAM_JWK_SET_URI
   [[ "$CBDC_IAM_ISSUER_URI" == */realms/"$CBDC_IAM_REALM" ]] || cbdc_iam__err "CBDC_IAM_ISSUER_URI must end with /realms/$CBDC_IAM_REALM"
+  for v in CBDC_IAM_DASHBOARD_REDIRECT_URI CBDC_IAM_DASHBOARD_WEB_ORIGIN; do
+    if [[ "${!v}" == *"*"* ]]; then cbdc_iam__err "$v must be an exact URL (no wildcards)"; else cbdc_iam__url "$v"; fi
+  done
   [ "$CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID" = "$CBDC_IAM_API_CLIENT_ID" ] \
     || cbdc_iam__err "CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID must equal CBDC_IAM_API_CLIENT_ID (one role source)"
   [[ "$CBDC_IAM_SSL_REQUIRED" =~ ^(external|all)$ ]] || cbdc_iam__err "CBDC_IAM_SSL_REQUIRED must be external or all (never none)"
