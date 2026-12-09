@@ -2,6 +2,8 @@ package com.amanahfi.cbdc.journeys.integration;
 
 import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
@@ -1802,6 +1804,204 @@ class CbdcJourneysIntegrationTest {
                 .header("DPoP", dpop)
                 .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
                 .accept("application/json");
+    }
+
+    // ---- ELMS #160 P1/P2 review fixes: wallet ownership (JWT sub), Keycloak-style RBAC, scoped outbox/status ----
+
+    private void provisionKycPassed(String subject, String suffix) throws Exception {
+        String kycToken = issueJwt("kyc-own-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write", Instant.now().plusSeconds(300));
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + subject), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + subject, kycToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-own-kyc-" + subject)
+                        .contentType("application/json")
+                        .content("{\"status\":\"PASSED\",\"verificationRef\":\"eid-own-1\"}"))
+                .andExpect(status().isOk());
+    }
+
+    private void openOwnedWallet(String token, String agentId, String walletId, String tier, String depositId) throws Exception {
+        String mId = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-own-m-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":10000000,"dailyCapMinor":50000000,"hitlThresholdMinor":50000000,"allowedJourneys":["CB-J1","CB-J4-P2P"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(agentId, walletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+        String deposit = depositId == null ? "null" : "\"" + depositId + "\"";
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                        "/api/v1/cbdc/journeys/wallets", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-own-w-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":%s,"tier":"%s","currency":"AED"}
+                                """.formatted(mId, walletId, deposit, tier)))
+                .andExpect(status().isCreated());
+    }
+
+    private void seedIncoming(String token, String walletId, long amountMinor) throws Exception {
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + walletId + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/incoming-transfers", token, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-own-seed-" + walletId)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"T-SEED-%s","amountMinor":%d,"currency":"AED","senderRef":"SEED"}
+                                """.formatted(walletId, amountMinor)))
+                .andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions postTransfer(
+            String token, String idem, String source, String target, long amountMinor, String transferId) throws Exception {
+        String tid = transferId == null ? "" : ",\"transferId\":\"" + transferId.replace("\t", "\\t") + "\"";
+        return mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/transfer", token, CLIENT_EC_KEYPAIR)
+                .header(IDEMPOTENCY_HEADER, idem)
+                .contentType("application/json")
+                .content("{\"sourceWalletId\":\"%s\",\"targetWalletId\":\"%s\",\"amountMinor\":%d,\"currency\":\"AED\"%s}"
+                        .formatted(source, target, amountMinor, tid)));
+    }
+
+    @Test
+    void shouldBindP2pTransfersToSourceWalletOwnerAndScopeOutboxAndStatusByKeycloakRoles() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String owner = "agent-own-" + suffix;
+        String rogue = "agent-rog-" + suffix;
+        String wA = "wal-own-a-" + suffix;
+        String wB = "wal-own-b-" + suffix;
+        String wR = "wal-own-r-" + suffix;
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read";
+        String ownerToken = issueJwtWithRoles(owner, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String rogueToken = issueJwtWithRoles(rogue, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String ownerRoleOnlyToken = issueJwtWithRoles(owner, CLIENT_EC_KEYPAIR, "cbdc:wallet.read", List.of("wallet-owner"), null);
+        String realmOperatorToken = issueJwtWithRoles("ops-realm-" + suffix, CLIENT_EC_KEYPAIR, "cbdc:journey.read", List.of("cbdc-operator"), null);
+        String clientOperatorToken = issueJwtWithRoles("ops-client-" + suffix, CLIENT_EC_KEYPAIR, "cbdc:journey.read", List.of(), List.of("cbdc-operator"));
+
+        provisionKycPassed(owner, suffix);
+        provisionKycPassed(rogue, suffix);
+        openOwnedWallet(ownerToken, owner, wA, "TIER_3", null);
+        openOwnedWallet(ownerToken, owner, wB, "TIER_3", null);
+        openOwnedWallet(rogueToken, rogue, wR, "TIER_3", null);
+        seedIncoming(ownerToken, wA, 50_000L);
+
+        assertThat(walletRepository.findById(wA).orElseThrow().isOwnedBy(owner)).isTrue();
+        assertThat(walletRepository.findById(wR).orElseThrow().isOwnedBy(rogue)).isTrue();
+
+        // P1(a): another user with transfer rights cannot debit a wallet whose id they know
+        postTransfer(rogueToken, "idem-own-rogue-" + suffix, wA, wR, 1_000L, "T-ROGUE-" + suffix)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
+        assertThatThrownBy(() -> journeyService.executeP2pTransfer(
+                rogue, wA, wR, BigInteger.valueOf(1_000L), "AED", "T-ROGUE-SVC-" + suffix, "idem-own-rogue-svc-" + suffix, null))
+                .isInstanceOfSatisfying(CbdcJourneyDeniedException.class, ex -> assertThat(ex.httpStatus()).isEqualTo(403));
+        assertThat(walletRepository.findById(wA).orElseThrow().getBalanceMinor()).isEqualByComparingTo(BigInteger.valueOf(50_000L));
+        assertThat(walletRepository.findById(wR).orElseThrow().getBalanceMinor()).isEqualByComparingTo(BigInteger.ZERO);
+
+        // owner succeeds (legacy scope path) and via the Keycloak wallet-owner role alone
+        String ownTransfer = "T-OWN-" + suffix;
+        postTransfer(ownerToken, "idem-own-ok-" + suffix, wA, wB, 2_000L, ownTransfer)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        postTransfer(ownerRoleOnlyToken, "idem-own-role-" + suffix, wA, wB, 1_000L, "T-OWN-ROLE-" + suffix)
+                .andExpect(status().isCreated());
+        assertThat(walletRepository.findById(wA).orElseThrow().getBalanceMinor()).isEqualByComparingTo(BigInteger.valueOf(47_000L));
+
+        // P1(b): outbox reads need the cbdc-operator role
+        for (String nonOperator : List.of(ownerToken, rogueToken)) {
+            mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox"), "GET",
+                            "/api/v1/cbdc/journeys/outbox", nonOperator, CLIENT_EC_KEYPAIR))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("forbidden"));
+        }
+        for (String operator : List.of(realmOperatorToken, clientOperatorToken)) {
+            mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox").param("transferId", ownTransfer), "GET",
+                            "/api/v1/cbdc/journeys/outbox", operator, CLIENT_EC_KEYPAIR))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].payload.transferId").value(ownTransfer));
+        }
+
+        // transfer status is visible to a party of the transfer or an operator only
+        String statusPath = "/api/v1/cbdc/digital-dirham/transfer/" + ownTransfer + "/status";
+        mockMvc.perform(withDpop(get(statusPath), "GET", statusPath, rogueToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("transfer_access_denied"));
+        for (String allowed : List.of(ownerToken, realmOperatorToken)) {
+            mockMvc.perform(withDpop(get(statusPath), "GET", statusPath, allowed, CLIENT_EC_KEYPAIR))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.transferId").value(ownTransfer));
+        }
+    }
+
+    @Test
+    void shouldReportPartialSweepInTransferStatusAndRejectWhitespaceTransferIdBeforeMovingMoney() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String owner = "agent-swp-" + suffix;
+        String wS = "wal-swp-s-" + suffix;
+        String wT = "wal-swp-t-" + suffix;
+        String depositId = "dep-swp-" + suffix;
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read cbdc:wallet.fund";
+        String ownerToken = issueJwtWithRoles(owner, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+
+        provisionKycPassed(owner, suffix);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-swp-dep-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"AED","initialBalanceMinor":0}
+                                """.formatted(depositId)))
+                .andExpect(status().isCreated());
+        openOwnedWallet(ownerToken, owner, wS, "TIER_3", null);
+        openOwnedWallet(ownerToken, owner, wT, "TIER_1", depositId);
+        seedIncoming(ownerToken, wS, 50_000L);
+        seedIncoming(ownerToken, wT, 45_000L);
+
+        // TIER_1 cap 50_000: 8_000 in -> 5_000 credited, 3_000 swept to the linked deposit
+        String sweepTransfer = "T-SWP-" + suffix;
+        postTransfer(ownerToken, "idem-swp-ok-" + suffix, wS, wT, 8_000L, sweepTransfer)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.creditedTargetMinor").value(5_000))
+                .andExpect(jsonPath("$.sweptToDepositMinor").value(3_000));
+        String statusPath = "/api/v1/cbdc/digital-dirham/transfer/" + sweepTransfer + "/status";
+        mockMvc.perform(withDpop(get(statusPath), "GET", statusPath, ownerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amountMinor").value(8_000))
+                .andExpect(jsonPath("$.creditedTargetMinor").value(5_000))
+                .andExpect(jsonPath("$.sweptToDepositMinor").value(3_000))
+                .andExpect(jsonPath("$.sourceBalanceAfterMinor").value(42_000))
+                .andExpect(jsonPath("$.targetBalanceAfterMinor").value(50_000));
+
+        // a transferId with internal whitespace is rejected before any money moves
+        postTransfer(ownerToken, "idem-swp-ws-" + suffix, wS, wT, 1_000L, "T BAD " + suffix)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_transfer_id"));
+        assertThatThrownBy(() -> journeyService.executeP2pTransfer(
+                owner, wS, wT, BigInteger.valueOf(1_000L), "AED", " T\tTAB-" + suffix, "idem-swp-tab-" + suffix, null))
+                .isInstanceOfSatisfying(CbdcJourneyException.class, ex -> assertThat(ex.code()).isEqualTo("invalid_transfer_id"));
+        assertThat(walletRepository.findById(wS).orElseThrow().getBalanceMinor()).isEqualByComparingTo(BigInteger.valueOf(42_000L));
+        assertThat(walletRepository.findById(wT).orElseThrow().getBalanceMinor()).isEqualByComparingTo(BigInteger.valueOf(50_000L));
+        assertThat(depositAccountRepository.findById(depositId).orElseThrow().getBalanceMinor()).isEqualByComparingTo(BigInteger.valueOf(3_000L));
+    }
+
+    private String issueJwtWithRoles(String sub, KeyPair dpopKey, String scope, List<String> realmRoles, List<String> clientRoles) throws Exception {
+        Map<String, Object> header = Map.of("alg", "RS256", "typ", "JWT", "kid", KID);
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("sub", sub);
+        claims.put("iss", ISSUER);
+        claims.put("aud", AUDIENCE);
+        claims.put("exp", Instant.now().plusSeconds(300).getEpochSecond());
+        claims.put("nbf", Instant.now().minusSeconds(5).getEpochSecond());
+        claims.put("scope", scope);
+        claims.put("realm_access", Map.of("roles", realmRoles));
+        if (clientRoles != null) {
+            claims.put("resource_access", Map.of(AUDIENCE, Map.of("roles", clientRoles), "other-client", Map.of("roles", List.of("cbdc-operator-not-here"))));
+        }
+        claims.put("cnf", Map.of("jkt", ecJkt(dpopKey)));
+        String h = b64u(objectMapper.writeValueAsBytes(header));
+        String p = b64u(objectMapper.writeValueAsBytes(claims));
+        Signature sig = Signature.getInstance("SHA256withRSA");
+        sig.initSign(AS_RSA_KEYPAIR.getPrivate());
+        sig.update((h + "." + p).getBytes(StandardCharsets.US_ASCII));
+        return h + "." + p + "." + b64u(sig.sign());
     }
 
     private String issueJwt(String sub, KeyPair dpopKey, String scope, Instant exp) throws Exception {
