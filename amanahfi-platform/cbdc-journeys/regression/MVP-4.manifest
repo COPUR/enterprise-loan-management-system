@@ -13,9 +13,9 @@ local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx768m -
 local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
 
 coverage_jacoco:
-  line: "90.05% (ELMS #160 review fix, config validation, insert-only transfer records, known-role authorities, 9 Dec 2026; was 89.52%)"
-  instruction: "88.89% (was 88.15%)"
-  branch: "63.54% (was 59.28%)"
+  line: "90.91% (ELMS #160 review fix, config validation, insert-only transfer records, known-role authorities, 9 Dec 2026; was 89.52%)"
+  instruction: "89.82% (was 88.15%)"
+  branch: "64.81% (was 59.28%)"
   class: "100.00% (104/104)"
   gate_minimum_line: "85.00%"
   status: PASS
@@ -283,4 +283,17 @@ inherited_scenarios_and_tests:
   - id: "CbdcVerifierCredentialGuardsUnitTest.wellFormedCredentialsReachTokenVerificationAndFailThereNotInTheGuards"
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcVerifierCredentialGuardsUnitTest.java
+    embedded_result: PASS
+  # CodeQL alerts 12-15 (9 Dec 2026): JOSE to DER bounded before length math
+  - id: "CbdcJoseSignatureDerUnitTest.validSignaturesRoundTripToTheCanonicalDerEncoding"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcJoseSignatureDerUnitTest.extremeValuesStayWithinShortFormDerLengths"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcJoseSignatureDerUnitTest.anySignatureLengthOtherThan64BytesIsRejectedBeforeAnyLengthMath"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
     embedded_result: PASS
