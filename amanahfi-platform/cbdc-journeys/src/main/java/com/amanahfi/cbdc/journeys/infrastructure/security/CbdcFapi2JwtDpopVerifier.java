@@ -392,10 +392,11 @@ public class CbdcFapi2JwtDpopVerifier {
         }
         byte[] r = unsignedBytes(joseSignature, 0);
         byte[] s = unsignedBytes(joseSignature, ES256_COORDINATE_BYTES);
-        int sequenceBytes = 2 + r.length + 2 + s.length;
-        if (r.length > MAX_DER_INTEGER_BYTES || s.length > MAX_DER_INTEGER_BYTES || sequenceBytes > 127) {
+        if (r.length > MAX_DER_INTEGER_BYTES || s.length > MAX_DER_INTEGER_BYTES) {
             throw new IllegalArgumentException("ES256 signature integers out of range");
         }
+        // both lengths are now within 1..33, so the sum is at most 70 (short-form DER length)
+        int sequenceBytes = 2 + r.length + 2 + s.length;
         java.io.ByteArrayOutputStream der = new java.io.ByteArrayOutputStream(sequenceBytes + 2);
         der.write(0x30);
         der.write(sequenceBytes);
