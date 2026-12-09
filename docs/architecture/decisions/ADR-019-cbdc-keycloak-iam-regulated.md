@@ -1,6 +1,6 @@
 # ADR-019: Keycloak IAM for CBDC Wallets (Authentication, RBAC, Resource Ownership, Step-up)
 
-- **Status:** Accepted. Approved by Ali Çopur 9 Dec 2026 (09:16 Dubai)
+- **Status:** Accepted. Approved by the repository owner 9 Dec 2026 (09:16 Dubai)
 - **Date:** 2026-12-09
 - **Context:** `COPUR/enterprise-loan-management-system` (`amanahfi-platform/cbdc-journeys`), builds on PR #160 (CB-J4-P2P) and ADR-018
 - **Architecture:** [`docs/architecture/CBDC_KEYCLOAK_IAM_ARCHITECTURE.md`](../CBDC_KEYCLOAK_IAM_ARCHITECTURE.md)
@@ -149,7 +149,7 @@ appendix names public repositories only and counts private ones.
 - Production needs a clustered Keycloak (2 or more nodes) on HA Postgres, a FAPI-compliant front channel for the
   public app (see open decisions) and SIEM wiring for events.
 
-## Approved decisions (Ali Çopur, 9 Dec 2026, 09:16 Dubai)
+## Approved decisions (repository owner, 9 Dec 2026, 09:16 Dubai)
 
 | # | Decision | Realm and config implementation in this PR |
 |---|---|---|
