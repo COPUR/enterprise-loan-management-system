@@ -1,0 +1,34 @@
+name: architect-approval
+
+# Required check `architect-approval-on-head`: the PR's CURRENT head SHA must carry cicd-devsecops + at least 2 BDAT
+# architect verdicts (security or technology too for auth/token/RBAC/secret/CI/gate changes). Verdicts on older commits
+# never count. Push to master: audits that the merge went through the chief-orchestrator merge gate (status merged-via-gate).
+# Shared tool, verdict format and single-identity limitation: COPUR/fintechbankx-platform-delivery-iac-cicd-templates
+# docs/delivery/architect-approval-on-head.md. Free-only CI.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  issue_comment:
+    types: [created, edited, deleted]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  statuses: write
+
+concurrency:
+  group: architect-approval-${{ github.event.pull_request.number || github.event.issue.number || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  architect-approval:
+    uses: COPUR/fintechbankx-platform-delivery-iac-cicd-templates/.github/workflows/architect-approval-on-head.yml@abb09d99481307aba2efb71a192bd7e10cb10955
+    with:
+      templates-ref: abb09d99481307aba2efb71a192bd7e10cb10955
+      runner: "copur-free"
