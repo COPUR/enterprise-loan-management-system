@@ -11,7 +11,7 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (want '$3'
 check "default is 4096"        "$(env -u CODEQL_RAM_MB bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 4096
 check "override 3584 accepted" "$(CODEQL_RAM_MB=3584 bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 3584
 for bad in 2048 4097 abc "" "4096; id" -1; do
-  out="$(CODEQL_RAM_MB="$bad" bash -c ". '$init'; echo \$CODEQL_RAM_MB" 2>/dev/null)"; rc=$?
+  out="$(CODEQL_RAM_MB="$bad" bash -c ". '$init' || exit 7; echo \$CODEQL_RAM_MB" 2>/dev/null)"; rc=$?
   if [ "$bad" = "" ]; then check "empty falls back to default" "$out" 4096; else
     if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects '$bad'"; else echo "FAIL accepts '$bad' (rc=$rc out='$out')"; fail=1; fi
   fi
