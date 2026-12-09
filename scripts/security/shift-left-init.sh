@@ -28,6 +28,9 @@ export SHIFT_LEFT_TOOLS_DIR="${SHIFT_LEFT_TOOLS_DIR:-$HOME/.cache/shift-left/bin
 : "${SHIFT_LEFT_DOCKER_BIN:=docker}"; export SHIFT_LEFT_DOCKER_BIN
 : "${SHIFT_LEFT_FOXGUARD_BIN:=foxguard}"; export SHIFT_LEFT_FOXGUARD_BIN
 : "${SHIFT_LEFT_ZEROSEC_BIN:=0security}"; export SHIFT_LEFT_ZEROSEC_BIN
+: "${CODEQL_RAM_MB:=4096}"; export CODEQL_RAM_MB   # CodeQL --ram (MB), sized for the 6 GiB copur-free-elms runner container (~60%: 3584..4096; Ali approved 3g->6g, 9 Dec 2026)
+case "$CODEQL_RAM_MB" in ''|*[!0-9]*) echo "shift-left: CODEQL_RAM_MB must be an integer (MB)" >&2; return 2 2>/dev/null || exit 2;; esac
+if [ "$CODEQL_RAM_MB" -lt 3584 ] || [ "$CODEQL_RAM_MB" -gt 4096 ]; then echo "shift-left: CODEQL_RAM_MB=$CODEQL_RAM_MB outside 3584..4096" >&2; return 2 2>/dev/null || exit 2; fi
 export PATH="$SHIFT_LEFT_TOOLS_DIR:$PATH"
 _sl_dir="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/scripts/security"   # shell-agnostic (bash in CI/hooks, zsh on the Mac)
 python3 "$_sl_dir/shiftleft.py" config >/dev/null || { echo "shift-left: invalid configuration" >&2; return 2 2>/dev/null || exit 2; }
