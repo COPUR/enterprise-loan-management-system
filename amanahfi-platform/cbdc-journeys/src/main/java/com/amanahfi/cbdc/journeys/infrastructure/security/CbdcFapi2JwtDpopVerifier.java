@@ -137,8 +137,8 @@ public class CbdcFapi2JwtDpopVerifier {
         for (String scope : scopes) {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
         }
-        for (String role : roleClaimsMapper.rolesFrom(accessClaims)) {
-            authorities.add(new SimpleGrantedAuthority(CbdcRoles.authority(role)));
+        for (String grantedRole : CbdcRoles.grantedAuthoritiesFor(roleClaimsMapper.rolesFrom(accessClaims))) {
+            authorities.add(new SimpleGrantedAuthority(grantedRole));
         }
 
         JsonNode subNode = accessClaims.get("sub");
@@ -480,6 +480,17 @@ public class CbdcFapi2JwtDpopVerifier {
                 List<GrantedAuthority> authorities
         ) {
             this(subject, dpopJkt, scopes, authorities, null);
+        }
+
+        /** True when this verified principal holds the given known role (see {@link CbdcRoles}). */
+        public boolean hasRole(String role) {
+            String granted = CbdcRoles.authority(role);
+            for (GrantedAuthority a : authorities) {
+                if (granted.equals(a.getAuthority())) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }
