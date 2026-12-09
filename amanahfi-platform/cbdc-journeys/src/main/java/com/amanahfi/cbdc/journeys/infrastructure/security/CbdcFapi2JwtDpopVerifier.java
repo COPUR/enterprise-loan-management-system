@@ -49,6 +49,7 @@ public class CbdcFapi2JwtDpopVerifier {
     private final CbdcFapi2SecurityProperties properties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final CbdcRoleClaimsMapper roleClaimsMapper;
     private final ConcurrentHashMap<String, Instant> seenJtis = new ConcurrentHashMap<>();
 
     public CbdcFapi2JwtDpopVerifier(
@@ -56,9 +57,21 @@ public class CbdcFapi2JwtDpopVerifier {
             ObjectMapper objectMapper,
             Clock clock
     ) {
+        this(properties, objectMapper, clock, null);
+    }
+
+    public CbdcFapi2JwtDpopVerifier(
+            CbdcFapi2SecurityProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            CbdcRoleClaimsMapper roleClaimsMapper
+    ) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.roleClaimsMapper = roleClaimsMapper != null
+                ? roleClaimsMapper
+                : new KeycloakRoleClaimsMapper(properties.effectiveKeycloakClientId());
     }
 
     public VerifiedPrincipal verify(HttpServletRequest request) {
@@ -123,6 +136,9 @@ public class CbdcFapi2JwtDpopVerifier {
         List<GrantedAuthority> authorities = new ArrayList<>();
         for (String scope : scopes) {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
+        }
+        for (String role : roleClaimsMapper.rolesFrom(accessClaims)) {
+            authorities.add(new SimpleGrantedAuthority(CbdcRoles.authority(role)));
         }
 
         JsonNode subNode = accessClaims.get("sub");

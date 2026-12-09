@@ -21,7 +21,9 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTransferIdPolicy;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletOwner;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcDepositAccountRepository;
@@ -382,8 +384,9 @@ public class CbdcJourneyService {
             }
             var tierLimit = tierLimitsProperties.limitFor(tier);
             CbdcLedgerWallet wallet = walletRepository.findByIdForUpdate(walletId)
-                    .orElseGet(() -> CbdcLedgerWallet.openAtLfi(
-                            walletId, lfiCode, linkedDepositAccountId, tier, normCurr, tierLimit.getOfflineCapMinor()));
+                    .orElseGet(() -> CbdcLedgerWallet.openOwnedAtLfi(
+                            CbdcWalletOwner.of(mandate.getAgentId()), walletId, lfiCode, linkedDepositAccountId, tier,
+                            normCurr, tierLimit.getOfflineCapMinor()));
             wallet.assertCurrency(normCurr);
             BigInteger sweptMinor = wallet.fundWithReverseWaterfall(initialFundMinor, tierLimit.getMaxHoldingMinor());
             walletRepository.save(wallet);
@@ -634,8 +637,9 @@ public class CbdcJourneyService {
                         "Digital Dirham wallet already exists: " + walletId);
             }
             var tierLimit = tierLimitsProperties.limitFor(tier);
-            CbdcLedgerWallet saved = walletRepository.save(CbdcLedgerWallet.openAtLfi(
-                    walletId, lfiCode, normDeposit, tier, normCurr, tierLimit.getOfflineCapMinor()));
+            CbdcLedgerWallet saved = walletRepository.save(CbdcLedgerWallet.openOwnedAtLfi(
+                    CbdcWalletOwner.of(callerSubject), walletId, lfiCode, normDeposit, tier, normCurr,
+                    tierLimit.getOfflineCapMinor()));
             recordAudit(CbdcJourneyCode.CB_J1, "APPROVED",
                     "Wallet opened (depositLinked=" + saved.hasLinkedDepositAccount() + ")",
                     callerSubject, mandateId, walletId, normTrace, now);
@@ -908,7 +912,8 @@ public class CbdcJourneyService {
                     "Source and target wallet cannot be the same: " + normSource);
         }
         String normIdem = idempotencyKey.trim();
-        String normTransferId = (transferId == null || transferId.isBlank()) ? normIdem : transferId.trim();
+        String normTransferId = CbdcTransferIdPolicy.normalize(
+                (transferId == null || transferId.isBlank()) ? normIdem : transferId);
         String normCurr = currency.trim().toUpperCase();
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
@@ -976,6 +981,7 @@ public class CbdcJourneyService {
         }
 
         try {
+            sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
             targetWallet.assertActiveForP2p("target");
             sourceWallet.assertCurrency(normCurr);
@@ -1161,6 +1167,25 @@ public class CbdcJourneyService {
         return p2pTransferRepository.findByTransferId(transferId)
                 .orElseThrow(() -> new CbdcJourneyException(404, "transfer_not_found",
                         "P2P transfer not found: " + transferId));
+    }
+
+    /**
+     * Status read scoped to the parties of the transfer: the owner of the source or target wallet,
+     * or a caller holding the operator role. Reports the stored settlement result (credited and
+     * swept amounts), not just the requested amount.
+     */
+    @Transactional(readOnly = true)
+    public CbdcP2pTransferResult getP2pTransferResultFor(String callerSubject, boolean operator, String transferId) {
+        CbdcP2pTransfer transfer = getP2pTransfer(transferId);
+        if (!operator) {
+            boolean party = walletRepository.findById(transfer.senderWalletId()).map(w -> w.isOwnedBy(callerSubject)).orElse(false)
+                    || walletRepository.findById(transfer.recipientWalletId()).map(w -> w.isOwnedBy(callerSubject)).orElse(false);
+            if (!party) {
+                throw new CbdcJourneyException(403, "transfer_access_denied",
+                        "Authenticated caller is not a party to this transfer");
+            }
+        }
+        return fromJson(transfer.responseJson(), CbdcP2pTransferResult.class);
     }
 
     @Transactional(readOnly = true)

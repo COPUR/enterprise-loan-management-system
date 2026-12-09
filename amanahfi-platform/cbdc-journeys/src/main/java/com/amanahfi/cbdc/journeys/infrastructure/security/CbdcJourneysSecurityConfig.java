@@ -29,12 +29,18 @@ import java.util.Map;
 public class CbdcJourneysSecurityConfig {
 
     @Bean
+    public CbdcRoleClaimsMapper cbdcRoleClaimsMapper(CbdcFapi2SecurityProperties properties) {
+        return new KeycloakRoleClaimsMapper(properties.effectiveKeycloakClientId());
+    }
+
+    @Bean
     public CbdcFapi2JwtDpopVerifier cbdcFapi2JwtDpopVerifier(
             CbdcFapi2SecurityProperties properties,
             ObjectMapper objectMapper,
-            Clock clock
+            Clock clock,
+            CbdcRoleClaimsMapper cbdcRoleClaimsMapper
     ) {
-        return new CbdcFapi2JwtDpopVerifier(properties, objectMapper, clock);
+        return new CbdcFapi2JwtDpopVerifier(properties, objectMapper, clock, cbdcRoleClaimsMapper);
     }
 
     @Bean

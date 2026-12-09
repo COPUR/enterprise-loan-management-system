@@ -5,6 +5,8 @@ import java.math.BigInteger;
 public class CbdcLedgerWallet {
 
     private final String walletId;
+    /** Non-shareable owner value object; assigned once at opening, never reassigned. Null only for legacy unbound rows. */
+    private final CbdcWalletOwner owner;
     private final String lfiCode;
     private final String linkedDepositAccountId;
     private CbdcWalletTier tier;
@@ -31,6 +33,27 @@ public class CbdcLedgerWallet {
             String freezeReason,
             Long version
     ) {
+        this(null,
+                walletId, lfiCode, linkedDepositAccountId, tier, currency, balanceMinor, depositSweptMinor,
+                offlineBalanceMinor, offlineCapMinor, frozen, freezeReason, version);
+    }
+
+    public CbdcLedgerWallet(
+            CbdcWalletOwner owner,
+            String walletId,
+            String lfiCode,
+            String linkedDepositAccountId,
+            CbdcWalletTier tier,
+            String currency,
+            BigInteger balanceMinor,
+            BigInteger depositSweptMinor,
+            BigInteger offlineBalanceMinor,
+            BigInteger offlineCapMinor,
+            boolean frozen,
+            String freezeReason,
+            Long version
+    ) {
+        this.owner = owner;
         this.walletId = walletId;
         this.lfiCode = lfiCode;
         this.linkedDepositAccountId = linkedDepositAccountId;
@@ -77,6 +100,52 @@ public class CbdcLedgerWallet {
                 null,
                 null
         );
+    }
+
+    /** Opens a wallet bound to exactly one owner (the authenticated subject that holds the mandate). */
+    public static CbdcLedgerWallet openOwnedAtLfi(
+            CbdcWalletOwner owner,
+            String walletId,
+            String lfiCode,
+            String linkedDepositAccountId,
+            CbdcWalletTier tier,
+            String currency,
+            BigInteger configuredOfflineCapMinor
+    ) {
+        if (owner == null) {
+            throw new IllegalArgumentException("Wallet owner is required");
+        }
+        return new CbdcLedgerWallet(
+                owner,
+                walletId,
+                lfiCode,
+                linkedDepositAccountId,
+                tier,
+                currency,
+                BigInteger.ZERO,
+                BigInteger.ZERO,
+                BigInteger.ZERO,
+                configuredOfflineCapMinor,
+                false,
+                null,
+                null
+        );
+    }
+
+    public boolean isOwnedBy(String callerSubject) {
+        return owner != null && owner.isSubject(callerSubject);
+    }
+
+    /** RBAC/ABAC guard: only the single owner may act on the wallet; unbound legacy wallets fail closed. */
+    public void assertOwnedBy(String callerSubject) {
+        if (owner == null) {
+            throw new CbdcJourneyDeniedException(403, "wallet_owner_unbound",
+                    "Wallet has no bound owner; operation refused");
+        }
+        if (!owner.isSubject(callerSubject)) {
+            throw new CbdcJourneyDeniedException(403, "wallet_ownership_violation",
+                    "Authenticated caller does not own the source wallet");
+        }
     }
 
     public BigInteger fundWithReverseWaterfall(BigInteger amountMinor) {
@@ -208,6 +277,7 @@ public class CbdcLedgerWallet {
     }
 
     public String getWalletId() { return walletId; }
+    public CbdcWalletOwner getOwner() { return owner; }
     public String getLfiCode() { return lfiCode; }
     public String getLinkedDepositAccountId() { return linkedDepositAccountId; }
     public CbdcWalletTier getTier() { return tier; }

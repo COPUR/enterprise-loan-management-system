@@ -7,6 +7,7 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletActionRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletFreezeDecisionResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcRoles;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -32,7 +33,7 @@ public class CbdcDigitalDirhamController {
     }
 
     @PostMapping("/transfer")
-    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:wallet.transfer', 'SCOPE_cbdc:journey.execute')")
+    @PreAuthorize("hasAnyAuthority('ROLE_wallet-owner', 'SCOPE_cbdc:wallet.transfer', 'SCOPE_cbdc:journey.execute')")
     public ResponseEntity<P2pTransferResponse> transferP2p(
             @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
@@ -62,15 +63,17 @@ public class CbdcDigitalDirhamController {
     }
 
     @GetMapping("/transfer/{transferId}/status")
-    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:wallet.transfer', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
+    @PreAuthorize("hasAnyAuthority('ROLE_wallet-owner', 'ROLE_cbdc-operator', 'SCOPE_cbdc:wallet.transfer', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
     public ResponseEntity<P2pTransferResponse> getTransferStatus(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @PathVariable String transferId,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId
     ) {
-        var transfer = journeyService.getP2pTransfer(transferId);
+        var result = journeyService.getP2pTransferResultFor(
+                requireSubject(principal), hasRole(principal, CbdcRoles.CBDC_OPERATOR), transferId);
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
-                .body(P2pTransferResponse.from(transfer));
+                .body(P2pTransferResponse.from(result));
     }
 
     @PostMapping("/wallet/{walletId}/freeze")
@@ -111,6 +114,11 @@ public class CbdcDigitalDirhamController {
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(WalletFreezeDecisionResponse.from(result));
+    }
+
+    private static boolean hasRole(VerifiedPrincipal principal, String role) {
+        String authority = CbdcRoles.authority(role);
+        return principal != null && principal.authorities().stream().anyMatch(a -> authority.equals(a.getAuthority()));
     }
 
     private static String requireSubject(VerifiedPrincipal principal) {

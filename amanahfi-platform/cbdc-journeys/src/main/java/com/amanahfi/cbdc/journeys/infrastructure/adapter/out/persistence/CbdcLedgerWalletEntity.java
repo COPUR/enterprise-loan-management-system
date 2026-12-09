@@ -1,6 +1,7 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletOwner;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,6 +20,9 @@ public class CbdcLedgerWalletEntity {
     @Id
     @Column(name = "wallet_id", length = 128)
     private String walletId;
+
+    @Column(name = "owner_subject", length = 255, updatable = false)
+    private String ownerSubject;
 
     @Column(name = "lfi_code", nullable = false, length = 64)
     private String lfiCode;
@@ -60,6 +64,7 @@ public class CbdcLedgerWalletEntity {
     public static CbdcLedgerWalletEntity fromDomain(CbdcLedgerWallet w) {
         CbdcLedgerWalletEntity e = new CbdcLedgerWalletEntity();
         e.walletId = w.getWalletId();
+        e.ownerSubject = w.getOwner() == null ? null : w.getOwner().subject();
         e.lfiCode = w.getLfiCode();
         e.linkedDepositAccountId = w.getLinkedDepositAccountId();
         e.tier = w.getTier();
@@ -76,6 +81,7 @@ public class CbdcLedgerWalletEntity {
 
     public CbdcLedgerWallet toDomain() {
         return new CbdcLedgerWallet(
+                ownerSubject == null ? null : CbdcWalletOwner.of(ownerSubject),
                 walletId, lfiCode, linkedDepositAccountId, tier, currency,
                 balanceMinor, depositSweptMinor, offlineBalanceMinor, offlineCapMinor,
                 frozen, freezeReason, version

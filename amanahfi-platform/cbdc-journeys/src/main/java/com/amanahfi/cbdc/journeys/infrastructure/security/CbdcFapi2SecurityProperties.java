@@ -11,6 +11,8 @@ public class CbdcFapi2SecurityProperties {
     private Map<String, String> trustedPublicKeysSpki = new LinkedHashMap<>();
     private String expectedIssuer = "";
     private String expectedAudience = "";
+    /** Keycloak client id whose resource_access roles count; defaults to the expected audience. */
+    private String keycloakClientId = "";
     private long maxDpopIatSkewSeconds = 60L;
     private long jtiTtlSeconds = 300L;
     private int jtiCacheMaxEntries = 10_000;
@@ -61,5 +63,17 @@ public class CbdcFapi2SecurityProperties {
 
     public void setJtiCacheMaxEntries(int jtiCacheMaxEntries) {
         this.jtiCacheMaxEntries = jtiCacheMaxEntries;
+    }
+
+    public String getKeycloakClientId() {
+        return keycloakClientId;
+    }
+
+    public void setKeycloakClientId(String keycloakClientId) {
+        this.keycloakClientId = keycloakClientId;
+    }
+
+    public String effectiveKeycloakClientId() {
+        return (keycloakClientId == null || keycloakClientId.isBlank()) ? expectedAudience : keycloakClientId;
     }
 }
