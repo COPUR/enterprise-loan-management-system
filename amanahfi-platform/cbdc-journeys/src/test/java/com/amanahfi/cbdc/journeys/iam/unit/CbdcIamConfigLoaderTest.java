@@ -29,6 +29,8 @@ class CbdcIamConfigLoaderTest {
         env.put("CBDC_WALLET_APP_REDIRECT_URI", "https://wallet.cbdc.test/callback");
         env.put("CBDC_WALLET_APP_WEB_ORIGIN", "https://wallet.cbdc.test");
         env.put("CBDC_INTERNAL_SERVICES_JWKS_URL", "https://internal.cbdc.test/jwks");
+        env.put("CBDC_WALLET_WEB_BFF_REDIRECT_URI", "https://wallet.cbdc.test/bff/callback");
+        env.put("CBDC_WALLET_WEB_BFF_JWKS_URL", "https://wallet.cbdc.test/bff/jwks");
         return env;
     }
 
@@ -43,6 +45,11 @@ class CbdcIamConfigLoaderTest {
                 .containsEntry("CBDC_JOURNEYS_JWT_ISSUER", "http://127.0.0.1:18180/realms/cbdc")
                 .containsEntry("CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID", "cbdc-wallet-api")
                 .containsEntry("CBDC_IAM_DASHBOARD_CLIENT_ID", "release-dashboard")
+                .containsEntry("CBDC_IAM_WEB_BFF_CLIENT_ID", "cbdc-wallet-web-bff")
+                .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_MINOR", "100000")
+                .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_TIER_1_MINOR", "100000")
+                .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_TIER_2_MINOR", "100000")
+                .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_TIER_3_MINOR", "100000")
                 .containsEntry("CBDC_IAM_DASHBOARD_REDIRECT_URI", "http://127.0.0.1:4310/oidc/callback")
                 .containsEntry("CBDC_IAM_DASHBOARD_WEB_ORIGIN", "http://127.0.0.1:4310")
                 .containsEntry("CBDC_IAM_ACCESS_TOKEN_LIFESPAN", "300")
@@ -53,7 +60,8 @@ class CbdcIamConfigLoaderTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"CBDC_IAM_DB_PASSWORD", "CBDC_IAM_BOOTSTRAP_ADMIN_PASSWORD", "CBDC_WALLET_API_CLIENT_SECRET",
-            "CBDC_WALLET_APP_REDIRECT_URI", "CBDC_INTERNAL_SERVICES_JWKS_URL"})
+            "CBDC_WALLET_APP_REDIRECT_URI", "CBDC_INTERNAL_SERVICES_JWKS_URL", "CBDC_WALLET_WEB_BFF_REDIRECT_URI",
+            "CBDC_WALLET_WEB_BFF_JWKS_URL"})
     void missingRequiredVariableFailsAndIsNamed(String missing) {
         Map<String, String> env = completeEnv();
         env.remove(missing);
@@ -71,6 +79,7 @@ class CbdcIamConfigLoaderTest {
         env.put("CBDC_IAM_ALLOWED_ALGORITHMS", "RS256,HS256");
         env.put("CBDC_IAM_KEYCLOAK_IMAGE", "quay.io/keycloak/keycloak:latest");
         env.put("CBDC_IAM_DASHBOARD_REDIRECT_URI", "http://127.0.0.1:4310/*");
+        env.put("CBDC_IAM_STEP_UP_THRESHOLD_TIER_2_MINOR", "-5");
         env.put("CBDC_WALLET_API_CLIENT_SECRET", "short");
         IamConfigLoader.Result r = IamConfigLoader.run("--check", env);
         assertThat(r.exitCode()).isEqualTo(2);
@@ -78,6 +87,7 @@ class CbdcIamConfigLoaderTest {
                 .contains("CBDC_IAM_SSL_REQUIRED").contains("must not accept loa1")
                 .contains("CBDC_IAM_ALLOWED_ALGORITHMS").contains("pinned by digest")
                 .contains("at least 32 characters").contains("CBDC_IAM_DASHBOARD_REDIRECT_URI must be an exact URL")
+                .contains("CBDC_IAM_STEP_UP_THRESHOLD_TIER_2_MINOR")
                 .doesNotContain("short");
     }
 
@@ -97,6 +107,9 @@ class CbdcIamConfigLoaderTest {
         assertThat(String.valueOf(p.isEnabled())).isEqualTo(d.get("CBDC_IAM_ENABLED"));
         assertThat(p.getResourceClientId()).isEqualTo(d.get("CBDC_IAM_API_CLIENT_ID"));
         assertThat(String.valueOf(p.getStepUpThresholdMinor())).isEqualTo(d.get("CBDC_IAM_STEP_UP_THRESHOLD_MINOR"));
+        for (String tier : java.util.List.of("TIER_1", "TIER_2", "TIER_3")) {
+            assertThat(String.valueOf(p.stepUpThresholdFor(tier))).isEqualTo(d.get("CBDC_IAM_STEP_UP_THRESHOLD_" + tier + "_MINOR"));
+        }
         assertThat(String.join(",", p.getStepUpAcrValues())).isEqualTo(d.get("CBDC_IAM_STEP_UP_ACR_VALUES"));
         assertThat(String.join(",", p.getAllowedAlgorithms())).isEqualTo(d.get("CBDC_IAM_ALLOWED_ALGORITHMS"));
 
@@ -104,6 +117,9 @@ class CbdcIamConfigLoaderTest {
         assertThat(yml).containsEntry("CBDC_IAM_ENABLED", d.get("CBDC_IAM_ENABLED"))
                 .containsEntry("CBDC_IAM_API_CLIENT_ID", d.get("CBDC_IAM_API_CLIENT_ID"))
                 .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_MINOR", d.get("CBDC_IAM_STEP_UP_THRESHOLD_MINOR"))
+                .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_TIER_1_MINOR", d.get("CBDC_IAM_STEP_UP_THRESHOLD_TIER_1_MINOR"))
+                .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_TIER_2_MINOR", d.get("CBDC_IAM_STEP_UP_THRESHOLD_TIER_2_MINOR"))
+                .containsEntry("CBDC_IAM_STEP_UP_THRESHOLD_TIER_3_MINOR", d.get("CBDC_IAM_STEP_UP_THRESHOLD_TIER_3_MINOR"))
                 .containsEntry("CBDC_IAM_STEP_UP_ACR_VALUES", d.get("CBDC_IAM_STEP_UP_ACR_VALUES"))
                 .containsEntry("CBDC_IAM_ALLOWED_ALGORITHMS", d.get("CBDC_IAM_ALLOWED_ALGORITHMS"));
     }
@@ -116,7 +132,13 @@ class CbdcIamConfigLoaderTest {
                     root.get("amanahfi")).get("cbdc")).get("journeys")).get("iam");
             Map<String, String> out = new HashMap<>();
             Pattern p = Pattern.compile("^\\$\\{([A-Z0-9_]+):([^}]*)}$");
-            for (Object v : iam.values()) {
+            java.util.Deque<Object> todo = new java.util.ArrayDeque<>(iam.values());
+            while (!todo.isEmpty()) {
+                Object v = todo.pop();
+                if (v instanceof Map<?, ?> nested) {
+                    todo.addAll(nested.values());
+                    continue;
+                }
                 Matcher m = p.matcher(String.valueOf(v));
                 if (m.matches()) {
                     out.put(m.group(1), m.group(2));

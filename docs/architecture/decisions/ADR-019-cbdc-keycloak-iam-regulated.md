@@ -1,6 +1,6 @@
 # ADR-019: Keycloak IAM for CBDC Wallets (Authentication, RBAC, Resource Ownership, Step-up)
 
-- **Status:** Proposed (needs Ali's approval)
+- **Status:** Accepted. Approved by Ali Çopur 9 Dec 2026 (09:16 Dubai)
 - **Date:** 2026-12-09
 - **Context:** `COPUR/enterprise-loan-management-system` (`amanahfi-platform/cbdc-journeys`), builds on PR #160 (CB-J4-P2P) and ADR-018
 - **Architecture:** [`docs/architecture/CBDC_KEYCLOAK_IAM_ARCHITECTURE.md`](../CBDC_KEYCLOAK_IAM_ARCHITECTURE.md)
@@ -54,7 +54,7 @@ authentication. Ali decided on 9 Dec 2026: **a wallet is a non-shareable value o
    - **Four-eyes role grants:** `FourEyesRoleGrantPolicy` requires a second, MFA-authenticated `cbdc-admin`, forbids
      self-grants, and refuses any grant that would break segregation of duties.
 7. **Step-up (RFC 9470).**
-   - **When:** for transfers above `CBDC_IAM_STEP_UP_THRESHOLD_MINOR` (placeholder default 100000 fils = 1,000 AED), and
+   - **When:** for transfers above `CBDC_IAM_STEP_UP_THRESHOLD_MINOR` (default 100000 fils = 1,000 AED; per wallet tier via `CBDC_IAM_STEP_UP_THRESHOLD_TIER_<n>_MINOR`), and
      for every call made with a staff role.
    - **What:** the token must carry `acr` `loa2` or `loa3` (realm `acr.loa.map`).
    - **Otherwise:** the API returns 401 with
@@ -90,7 +90,7 @@ authentication. Ali decided on 9 Dec 2026: **a wallet is a non-shareable value o
 | Control | Implementation |
 |---|---|
 | Strong customer authentication / MFA | `acr` LoA map, step-up above threshold, MFA for all staff roles, TOTP HmacSHA256 policy |
-| Sender-constrained tokens | DPoP (`dpop.bound.access.tokens`, `cnf.jkt`, `ath`, `htm`, `htu`, jti replay cache); mTLS binding is the alternative (decision needed) |
+| Sender-constrained tokens | DPoP for the public mobile client and the web BFF (`dpop.bound.access.tokens`, `cnf.jkt`, `ath`, `htm`, `htu`, jti replay cache); mTLS certificate-bound tokens for internal services (`tls.client.certificate.bound.access.tokens`) |
 | Short-lived tokens, refresh rotation | access 300 s, code 60 s, refresh rotation (`revokeRefreshToken`, reuse 0), SSO idle 15 min / max 4 h |
 | Least privilege | `fullScopeAllowed=false`, explicit scope mappings, the app can carry only `wallet-owner` |
 | Segregation of duties, four-eyes | domain rules plus tests; admin grants need a second admin |
@@ -149,11 +149,15 @@ appendix names public repositories only and counts private ones.
 - Production needs a clustered Keycloak (2 or more nodes) on HA Postgres, a FAPI-compliant front channel for the
   public app (see open decisions) and SIEM wiring for events.
 
-## Open decisions for Ali
+## Approved decisions (Ali Çopur, 9 Dec 2026, 09:16 Dubai)
 
-1. DPoP (current) or mTLS-bound tokens for internal services (or both).
-2. The step-up threshold amount (placeholder 1,000 AED) and whether it follows the wallet tier.
-3. Keycloak hosting in production: self-managed on Kubernetes (Keycloak Operator) or a managed Red Hat build of Keycloak.
-4. Strict FAPI 2.0 requires confidential clients. Should the web channel use a BFF (a confidential client), keeping
-   the public PKCE+PAR+DPoP client for native mobile only?
-5. Should the auditor keep read access to wallets (current), or see audit only?
+| # | Decision | Realm and config implementation in this PR |
+|---|---|---|
+| 1 | mTLS for internal services; DPoP for public and mobile clients | `cbdc-internal-services` has `tls.client.certificate.bound.access.tokens=true` and `cbdc.fapi2.binding=mtls`, under the new client policy `cbdc-fapi-2-mtls` (`fapi-2-security-profile`). The mobile app and the web BFF have `cbdc.fapi2.binding=dpop`, under `cbdc-fapi-2-dpop` (`fapi-2-dpop-security-profile`). |
+| 2 | Step-up by wallet tier, default 1,000 AED | The loader defines `CBDC_IAM_STEP_UP_THRESHOLD_MINOR=100000` plus `CBDC_IAM_STEP_UP_THRESHOLD_TIER_{1,2,3}_MINOR` (each defaults to 1,000 AED; negatives rejected). Spring binds `step-up-threshold-by-tier`, and `CbdcIamProperties.stepUpThresholdFor(tier)` resolves the value. The next step is to pass the source wallet's tier into `CbdcAccessPolicy` (the property and the tests are in place). |
+| 3 | Keycloak Operator on Kubernetes in production | Recorded under HA/DR in the architecture doc: 2 or more replicas, HA Postgres, realm import from this realm-as-code through a `KeycloakRealmImport` CR, secrets from the vault. Locally, the compose `iam` profile is unchanged. |
+| 4 | A BFF for the web app (strict FAPI 2.0) | New confidential client `cbdc-wallet-web-bff` (`CBDC_IAM_WEB_BFF_CLIENT_ID`): `private_key_jwt` with PS256 and a JWKS URL (`CBDC_WALLET_WEB_BFF_JWKS_URL`), code + PKCE S256 via PAR, DPoP, exact redirect (`CBDC_WALLET_WEB_BFF_REDIRECT_URI`), `fullScopeAllowed=false`. The public `cbdc-wallet-app` stays, for native mobile only. |
+| 5 | Auditors keep read-only wallet access, and it is audited | Unchanged PDP rule (an auditor may read and never transfer). Every auditor read is an `allow` decision recorded with actor, resource and reason in the audit stream (Keycloak events plus application audit). |
+
+Merge order: this PR merges after #160. Once #160 is on master, this PR is retargeted to master and merged normally
+when every check is green.

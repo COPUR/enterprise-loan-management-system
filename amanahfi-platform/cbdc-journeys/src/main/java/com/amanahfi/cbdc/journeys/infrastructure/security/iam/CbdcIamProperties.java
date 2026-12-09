@@ -3,7 +3,10 @@ package com.amanahfi.cbdc.journeys.infrastructure.security.iam;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -19,6 +22,8 @@ public class CbdcIamProperties {
     private String jwkSetUri = "";
     private String resourceClientId = "cbdc-wallet-api";
     private long stepUpThresholdMinor = 100_000L;
+    /** ADR-019 Accepted: per wallet tier (TIER_1..TIER_3); a missing tier uses {@link #stepUpThresholdMinor}. */
+    private Map<String, Long> stepUpThresholdByTier = new LinkedHashMap<>();
     private List<String> stepUpAcrValues = new ArrayList<>(List.of("loa2", "loa3"));
     private List<String> allowedAlgorithms = new ArrayList<>(List.of("PS256", "ES256"));
 
@@ -32,6 +37,23 @@ public class CbdcIamProperties {
     public void setResourceClientId(String resourceClientId) { this.resourceClientId = resourceClientId; }
     public long getStepUpThresholdMinor() { return stepUpThresholdMinor; }
     public void setStepUpThresholdMinor(long stepUpThresholdMinor) { this.stepUpThresholdMinor = stepUpThresholdMinor; }
+    public Map<String, Long> getStepUpThresholdByTier() { return stepUpThresholdByTier; }
+    public void setStepUpThresholdByTier(Map<String, Long> byTier) {
+        this.stepUpThresholdByTier = new LinkedHashMap<>();
+        if (byTier != null) {
+            byTier.forEach((k, v) -> this.stepUpThresholdByTier.put(k.trim().toUpperCase(Locale.ROOT), v));
+        }
+    }
+
+    /** Step-up threshold (minor units) for a wallet tier, falling back to the default threshold. */
+    public long stepUpThresholdFor(String tier) {
+        if (tier == null) {
+            return stepUpThresholdMinor;
+        }
+        Long t = stepUpThresholdByTier.get(tier.trim().toUpperCase(Locale.ROOT));
+        return t == null ? stepUpThresholdMinor : t;
+    }
+
     public List<String> getStepUpAcrValues() { return stepUpAcrValues; }
     public void setStepUpAcrValues(List<String> stepUpAcrValues) { this.stepUpAcrValues = new ArrayList<>(stepUpAcrValues); }
     public List<String> getAllowedAlgorithms() { return allowedAlgorithms; }
@@ -73,6 +95,11 @@ public class CbdcIamProperties {
         if (resourceClientId == null || resourceClientId.isBlank()) {
             errors.add("CBDC_IAM_API_CLIENT_ID must not be blank");
         }
+        stepUpThresholdByTier.forEach((tier, v) -> {
+            if (v == null || v < 0) {
+                errors.add("CBDC_IAM_STEP_UP_THRESHOLD_" + tier + "_MINOR must be >= 0");
+            }
+        });
         if (stepUpThresholdMinor < 0) {
             errors.add("CBDC_IAM_STEP_UP_THRESHOLD_MINOR must be >= 0");
         }

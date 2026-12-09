@@ -122,4 +122,20 @@ class CbdcIamStartupValidationTest {
                         "amanahfi.cbdc.journeys.security.keycloak-client-id=other-client")
                 .run(ctx -> assertThat(ctx.getStartupFailure()).rootCause().hasMessageContaining("CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID"));
     }
+
+    /** ADR-019 Accepted: step-up threshold per wallet tier, falling back to the 1,000 AED default; negatives rejected. */
+    @Test
+    void stepUpThresholdFollowsTheWalletTier() {
+        CbdcIamProperties p = new CbdcIamProperties();
+        p.setIssuerUri("https://iam.cbdc.test/realms/cbdc");
+        assertThat(p.stepUpThresholdFor("TIER_1")).isEqualTo(100_000L);
+        assertThat(p.stepUpThresholdFor(null)).isEqualTo(100_000L);
+        p.setStepUpThresholdByTier(java.util.Map.of("TIER_1", 50_000L, "TIER_3", 500_000L));
+        assertThat(p.stepUpThresholdFor("TIER_1")).isEqualTo(50_000L);
+        assertThat(p.stepUpThresholdFor("tier_3")).isEqualTo(500_000L);
+        assertThat(p.stepUpThresholdFor("TIER_2")).isEqualTo(100_000L);
+        p.setStepUpThresholdByTier(java.util.Map.of("TIER_2", -1L));
+        assertThat(p.validationErrors("https://iam.cbdc.test/realms/cbdc", "cbdc-wallet-api")).singleElement()
+                .asString().contains("CBDC_IAM_STEP_UP_THRESHOLD_TIER_2_MINOR");
+    }
 }

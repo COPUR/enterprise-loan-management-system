@@ -11,13 +11,13 @@ keycloak_it_command: "./gradlew --no-daemon :amanahfi-platform:cbdc-journeys:key
 test_counts:
   before_original_base_63a3250a: {unit: 3, integration: 9, cucumber_acceptance: 19, total: 31}
   before_pr160_head_0ef99de9: {unit: 15, integration: 11, cucumber_acceptance: 19, total: 45}
-  after_test_task: {inherited_unchanged: 45, iam_unit: 76, iam_functional: 12, iam_integration_jpa: 4, total: 137, failed: 0}
-  after_keycloak_it_task: {iam_integration_real_keycloak: 8, failed: 0}
+  after_test_task: {inherited_unchanged: 45, iam_unit: 82, iam_functional: 12, iam_integration_jpa: 4, total: 143, failed: 0}
+  after_keycloak_it_task: {iam_integration_real_keycloak: 9, failed: 0}
 
 coverage_jacoco_no_exclusions:
   before_original_base_63a3250a: {line: "89.52% (2297/2566)", branch: "59.28% (479/808)", instruction: "88.15% (11905/13506)", class: "100.00% (99/99)"}
-  after: {line: "91.32% (2756/3018)", branch: "69.54% (806/1159)", instruction: "90.51% (14265/15761)", class: "100.00% (123/123)"}
-  new_iam_code: {line: "98.45% (317/322)", branch: "89.56% (223/249)", instruction: "98.61% (1564/1586)"}
+  after: {line: "91.36% (2770/3032)", branch: "69.55% (813/1169)", instruction: "90.54% (14333/15831)", class: "100.00% (123/123)"}
+  new_iam_code: {line: "98.51% (331/336)", branch: "89.19% (231/259)", instruction: "98.67% (1634/1656)"}
   gate_minimum_line: "85.00%"
 tests:
   - id: "functional.CbdcKeycloakRbacFunctionalTest#highValueTransferWithStepUpPassesTheGuard()"
@@ -158,6 +158,12 @@ tests:
   - id: "unit.CbdcIamConfigLoaderTest#[5] missing = "CBDC_INTERNAL_SERVICES_JWKS_URL""
     task: test
     result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#[6] missing = "CBDC_WALLET_WEB_BFF_REDIRECT_URI""
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#[7] missing = "CBDC_WALLET_WEB_BFF_JWKS_URL""
+    task: test
+    result: PASS
   - id: "unit.CbdcIamConfigLoaderTest#defaultsModeNeedsNoSecrets()"
     task: test
     result: PASS
@@ -200,6 +206,9 @@ tests:
   - id: "unit.CbdcIamStartupValidationTest#enabledWithCompleteConfigStartsWithKeycloakDecoder()"
     task: test
     result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#stepUpThresholdFollowsTheWalletTier()"
+    task: test
+    result: PASS
   - id: "unit.CbdcIamStartupValidationTest#validationListsEveryProblem()"
     task: test
     result: PASS
@@ -218,10 +227,16 @@ tests:
   - id: "unit.CbdcRealmAsCodeContractTest#bruteForceAndPasswordPolicyAreOn()"
     task: test
     result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#fapi2PoliciesSplitByTokenBinding()"
+    task: test
+    result: PASS
   - id: "unit.CbdcRealmAsCodeContractTest#userAndAdminEventsAreAudited()"
     task: test
     result: PASS
   - id: "unit.CbdcRealmAsCodeContractTest#everyConfigurableValueIsALoaderPlaceholder()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#webChannelIsAConfidentialFapi2BffClient()"
     task: test
     result: PASS
   - id: "unit.CbdcRealmAsCodeContractTest#tokenLifetimesAreShortAndRefreshTokensRotate()"
@@ -231,6 +246,9 @@ tests:
     task: test
     result: PASS
   - id: "unit.CbdcRealmAsCodeContractTest#releaseDashboardIsAnOidcClientWithViewerAndReleaseManagerRoles()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#composePassesEveryRealmPlaceholderToKeycloak()"
     task: test
     result: PASS
   - id: "unit.CbdcRealmAsCodeContractTest#rolesCompositesAndGroupsMatchTheModel()"
@@ -318,5 +336,8 @@ tests:
     task: keycloakIntegrationTest
     result: PASS
   - id: "integration.CbdcKeycloakRealmIntegrationTest#ownerTokenIsAcceptedButOutboxIsOperatorOnly()"
+    task: keycloakIntegrationTest
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#bffAndMtlsServiceClientsImportWithFapi2Bindings()"
     task: keycloakIntegrationTest
     result: PASS

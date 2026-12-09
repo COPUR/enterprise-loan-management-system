@@ -30,7 +30,7 @@ class CbdcRealmAsCodeContractTest {
         Map<String, String> values = new HashMap<>(IamConfigLoader.defaults());
         // Required, no-default values (secrets and deployment URLs) stay as placeholders in the resolved model.
         for (String required : List.of("CBDC_WALLET_API_CLIENT_SECRET", "CBDC_WALLET_APP_REDIRECT_URI",
-                "CBDC_WALLET_APP_WEB_ORIGIN", "CBDC_INTERNAL_SERVICES_JWKS_URL")) {
+                "CBDC_WALLET_APP_WEB_ORIGIN", "CBDC_INTERNAL_SERVICES_JWKS_URL", "CBDC_WALLET_WEB_BFF_REDIRECT_URI", "CBDC_WALLET_WEB_BFF_JWKS_URL")) {
             values.put(required, "${" + required + "}");
         }
         realm = new ObjectMapper().readTree(IamConfigLoader.resolve(raw, values));
@@ -63,7 +63,7 @@ class CbdcRealmAsCodeContractTest {
         java.util.regex.Matcher m = Pattern.compile("\\$\\{([A-Z0-9_]+)}").matcher(raw);
         java.util.Set<String> loaderKnown = new java.util.HashSet<>(IamConfigLoader.defaults().keySet());
         loaderKnown.addAll(List.of("CBDC_WALLET_API_CLIENT_SECRET", "CBDC_WALLET_APP_REDIRECT_URI",
-                "CBDC_WALLET_APP_WEB_ORIGIN", "CBDC_INTERNAL_SERVICES_JWKS_URL"));
+                "CBDC_WALLET_APP_WEB_ORIGIN", "CBDC_INTERNAL_SERVICES_JWKS_URL", "CBDC_WALLET_WEB_BFF_REDIRECT_URI", "CBDC_WALLET_WEB_BFF_JWKS_URL"));
         while (m.find()) {
             assertThat(loaderKnown).as("placeholder defined by iam-config.sh").contains(m.group(1));
         }
@@ -149,7 +149,11 @@ class CbdcRealmAsCodeContractTest {
         assertThat(svc.path("serviceAccountsEnabled").asBoolean()).isTrue();
         assertThat(svc.path("standardFlowEnabled").asBoolean()).isFalse();
         assertThat(svc.path("clientAuthenticatorType").asText()).isEqualTo("client-jwt");
-        assertThat(svc.path("attributes").path("dpop.bound.access.tokens").asText()).isEqualTo("true");
+        // ADR-019 Accepted (9 Dec 2026): internal services use mTLS certificate-bound tokens, not DPoP.
+        assertThat(svc.path("attributes").path("tls.client.certificate.bound.access.tokens").asText()).isEqualTo("true");
+        assertThat(svc.path("attributes").path("dpop.bound.access.tokens").asText()).isNotEqualTo("true");
+        assertThat(svc.path("attributes").path("cbdc.fapi2.binding").asText()).isEqualTo("mtls");
+        assertThat(app.path("attributes").path("cbdc.fapi2.binding").asText()).isEqualTo("dpop");
     }
 
     @Test
@@ -213,5 +217,55 @@ class CbdcRealmAsCodeContractTest {
             }
         }
         throw new AssertionError("group not found: " + name);
+    }
+
+    /** ADR-019 Accepted: the web channel is a confidential BFF (strict FAPI 2.0); the public client is mobile-only. */
+    @Test
+    void webChannelIsAConfidentialFapi2BffClient() {
+        Map<String, String> d = IamConfigLoader.defaults();
+        JsonNode bff = client(d.get("CBDC_IAM_WEB_BFF_CLIENT_ID"));
+        assertThat(d.get("CBDC_IAM_WEB_BFF_CLIENT_ID")).isEqualTo("cbdc-wallet-web-bff");
+        assertThat(bff.path("publicClient").asBoolean()).isFalse();
+        assertThat(bff.path("clientAuthenticatorType").asText()).isEqualTo("client-jwt");
+        assertThat(bff.path("standardFlowEnabled").asBoolean()).isTrue();
+        assertThat(bff.path("directAccessGrantsEnabled").asBoolean()).isFalse();
+        assertThat(bff.path("implicitFlowEnabled").asBoolean()).isFalse();
+        assertThat(bff.path("fullScopeAllowed").asBoolean()).isFalse();
+        JsonNode a = bff.path("attributes");
+        assertThat(a.path("pkce.code.challenge.method").asText()).isEqualTo("S256");
+        assertThat(a.path("require.pushed.authorization.requests").asText()).isEqualTo("true");
+        assertThat(a.path("dpop.bound.access.tokens").asText()).isEqualTo("true");
+        assertThat(a.path("cbdc.fapi2.binding").asText()).isEqualTo("dpop");
+        assertThat(a.path("token.endpoint.auth.signing.alg").asText()).isEqualTo("PS256");
+        assertThat(a.path("jwks.url").asText()).isEqualTo("${CBDC_WALLET_WEB_BFF_JWKS_URL}");
+        assertThat(texts(bff.path("redirectUris"))).containsExactly("${CBDC_WALLET_WEB_BFF_REDIRECT_URI}");
+        assertThat(client(d.get("CBDC_IAM_APP_CLIENT_ID")).path("description").asText()).containsIgnoringCase("mobile");
+    }
+
+    /** Two FAPI 2.0 client policies: DPoP-bound (public mobile + BFF) and mTLS-bound (internal services). */
+    @Test
+    void fapi2PoliciesSplitByTokenBinding() {
+        Map<String, String> profileByBinding = new HashMap<>();
+        for (JsonNode pol : realm.path("clientPolicies").path("policies")) {
+            String attrs = pol.path("conditions").get(0).path("configuration").path("attributes").asText();
+            profileByBinding.put(attrs.contains("\"mtls\"") ? "mtls" : attrs.contains("\"dpop\"") ? "dpop" : "other",
+                    pol.path("profiles").get(0).asText());
+        }
+        assertThat(profileByBinding).containsEntry("dpop", "fapi-2-dpop-security-profile")
+                .containsEntry("mtls", "fapi-2-security-profile").doesNotContainKey("other");
+    }
+
+    /** The local compose stack must pass every realm placeholder to Keycloak, or the import fails at runtime. */
+    @Test
+    void composePassesEveryRealmPlaceholderToKeycloak() throws Exception {
+        String compose = Files.readString(Path.of("iam/keycloak/docker-compose.iam.yml"));
+        java.util.regex.Matcher m = Pattern.compile("\\$\\{([A-Z0-9_]+)}").matcher(raw);
+        java.util.Set<String> missing = new java.util.TreeSet<>();
+        while (m.find()) {
+            if (!compose.contains("      " + m.group(1) + ": ${" + m.group(1) + ":?")) {
+                missing.add(m.group(1));
+            }
+        }
+        assertThat(missing).as("realm placeholders not passed by docker-compose.iam.yml").isEmpty();
     }
 }

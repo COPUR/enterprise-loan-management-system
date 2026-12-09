@@ -532,8 +532,8 @@
     },
     {
       "clientId": "${CBDC_IAM_APP_CLIENT_ID}",
-      "name": "CBDC wallet web/mobile app",
-      "description": "Public client: authorization code + PKCE S256 via PAR, DPoP-bound tokens",
+      "name": "CBDC wallet mobile app",
+      "description": "Native mobile public client: authorization code + PKCE S256 via PAR, DPoP-bound tokens (web uses the BFF)",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,
@@ -558,6 +558,52 @@
         "client_credentials.use_refresh_token": "false",
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false",
+        "access.token.lifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}",
+        "cbdc.fapi2.binding": "dpop"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "acr",
+        "${CBDC_IAM_API_CLIENT_ID}-audience",
+        "cbdc:wallet.read",
+        "cbdc:journey.read"
+      ],
+      "optionalClientScopes": [
+        "cbdc:wallet.transfer"
+      ]
+    },
+    {
+      "clientId": "${CBDC_IAM_WEB_BFF_CLIENT_ID}",
+      "name": "CBDC wallet web BFF",
+      "description": "Backend-for-frontend for the web channel: confidential client, private_key_jwt, code + PKCE S256 via PAR, DPoP-bound tokens; strict FAPI 2.0",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "frontchannelLogout": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "${CBDC_WALLET_WEB_BFF_REDIRECT_URI}"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "use.jwks.url": "true",
+        "jwks.url": "${CBDC_WALLET_WEB_BFF_JWKS_URL}",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "pkce.code.challenge.method": "S256",
+        "require.pushed.authorization.requests": "true",
+        "dpop.bound.access.tokens": "true",
+        "cbdc.fapi2": "true",
+        "cbdc.fapi2.binding": "dpop",
+        "use.refresh.tokens": "true",
+        "post.logout.redirect.uris": "${CBDC_WALLET_WEB_BFF_REDIRECT_URI}",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
         "access.token.lifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}"
       },
       "defaultClientScopes": [
@@ -575,7 +621,7 @@
     {
       "clientId": "${CBDC_IAM_SERVICES_CLIENT_ID}",
       "name": "CBDC internal services (service account)",
-      "description": "Machine-to-machine; private_key_jwt client auth, DPoP-bound tokens",
+      "description": "Machine-to-machine; private_key_jwt client auth, mTLS certificate-bound tokens (ADR-019 Accepted)",
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-jwt",
@@ -588,11 +634,12 @@
         "use.jwks.url": "true",
         "jwks.url": "${CBDC_INTERNAL_SERVICES_JWKS_URL}",
         "token.endpoint.auth.signing.alg": "PS256",
-        "dpop.bound.access.tokens": "true",
         "cbdc.fapi2": "true",
         "access.token.lifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}",
         "oauth2.device.authorization.grant.enabled": "false",
-        "oidc.ciba.grant.enabled": "false"
+        "oidc.ciba.grant.enabled": "false",
+        "tls.client.certificate.bound.access.tokens": "true",
+        "cbdc.fapi2.binding": "mtls"
       },
       "defaultClientScopes": [
         "basic",
@@ -643,12 +690,25 @@
       "roles": [
         "wallet-owner"
       ]
+    },
+    {
+      "client": "${CBDC_IAM_WEB_BFF_CLIENT_ID}",
+      "roles": [
+        "wallet-owner"
+      ]
     }
   ],
   "clientScopeMappings": {
     "${CBDC_IAM_API_CLIENT_ID}": [
       {
         "client": "${CBDC_IAM_APP_CLIENT_ID}",
+        "roles": [
+          "wallet.read",
+          "wallet.transfer"
+        ]
+      },
+      {
+        "client": "${CBDC_IAM_WEB_BFF_CLIENT_ID}",
         "roles": [
           "wallet.read",
           "wallet.transfer"
@@ -660,20 +720,38 @@
     "policies": [
       {
         "name": "cbdc-fapi-2-dpop",
-        "description": "FAPI 2.0 Security Profile with DPoP for confidential CBDC clients marked cbdc.fapi2=true",
+        "description": "FAPI 2.0 Security Profile with DPoP for clients marked cbdc.fapi2.binding=dpop (mobile app, web BFF)",
         "enabled": true,
         "conditions": [
           {
             "condition": "client-attributes",
             "configuration": {
               "is_negative_logic": false,
-              "attributes": "[{\"key\":\"cbdc.fapi2\",\"value\":\"true\"}]",
+              "attributes": "[{\"key\":\"cbdc.fapi2.binding\",\"value\":\"dpop\"}]",
               "type": "AND"
             }
           }
         ],
         "profiles": [
           "fapi-2-dpop-security-profile"
+        ]
+      },
+      {
+        "name": "cbdc-fapi-2-mtls",
+        "description": "FAPI 2.0 Security Profile with mTLS certificate-bound tokens for internal services (cbdc.fapi2.binding=mtls)",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is_negative_logic": false,
+              "attributes": "[{\"key\":\"cbdc.fapi2.binding\",\"value\":\"mtls\"}]",
+              "type": "AND"
+            }
+          }
+        ],
+        "profiles": [
+          "fapi-2-security-profile"
         ]
       }
     ]

@@ -94,6 +94,8 @@ class CbdcKeycloakRealmIntegrationTest {
                 .withEnv("CBDC_WALLET_APP_REDIRECT_URI", "https://wallet.cbdc.test/callback")
                 .withEnv("CBDC_WALLET_APP_WEB_ORIGIN", "https://wallet.cbdc.test")
                 .withEnv("CBDC_INTERNAL_SERVICES_JWKS_URL", "https://internal.cbdc.test/jwks")
+                .withEnv("CBDC_WALLET_WEB_BFF_REDIRECT_URI", "https://wallet.cbdc.test/bff/callback")
+                .withEnv("CBDC_WALLET_WEB_BFF_JWKS_URL", "https://wallet.cbdc.test/bff/jwks")
                 .withEnv("JAVA_OPTS_KC_HEAP", "-XX:MaxRAMPercentage=70")
                 .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withMemory(1024L * 1024 * 1024));
         keycloak.start();
@@ -253,6 +255,22 @@ class CbdcKeycloakRealmIntegrationTest {
                     .contains("viewer");
             assertThat(admin.realm(REALM).groups().groups().stream().map(g -> g.getName()).toList())
                     .contains("release-managers", "release-viewers");
+        }
+    }
+
+    /** ADR-019 Accepted: BFF is confidential + DPoP; internal services are mTLS-bound under the FAPI 2.0 profile. */
+    @Test
+    void bffAndMtlsServiceClientsImportWithFapi2Bindings() {
+        try (Keycloak admin = keycloak.getKeycloakAdminClient()) {
+            var clients = admin.realm(REALM).clients();
+            var bff = clients.findByClientId(IAM.get("CBDC_IAM_WEB_BFF_CLIENT_ID")).getFirst();
+            assertThat(bff.isPublicClient()).isFalse();
+            assertThat(bff.getClientAuthenticatorType()).isEqualTo("client-jwt");
+            assertThat(bff.getAttributes()).containsEntry("dpop.bound.access.tokens", "true");
+            var svc = clients.findByClientId(IAM.get("CBDC_IAM_SERVICES_CLIENT_ID")).getFirst();
+            assertThat(svc.getAttributes()).containsEntry("tls.client.certificate.bound.access.tokens", "true");
+            var policies = admin.realm(REALM).clientPoliciesPoliciesResource().getPolicies().getPolicies();
+            assertThat(policies).anySatisfy(p -> assertThat(p.getProfiles()).contains("fapi-2-security-profile"));
         }
     }
 

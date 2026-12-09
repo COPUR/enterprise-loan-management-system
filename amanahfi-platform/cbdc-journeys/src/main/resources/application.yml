@@ -95,5 +95,9 @@ amanahfi:
         jwk-set-uri: ${CBDC_IAM_JWK_SET_URI:}
         resource-client-id: ${CBDC_IAM_API_CLIENT_ID:cbdc-wallet-api}
         step-up-threshold-minor: ${CBDC_IAM_STEP_UP_THRESHOLD_MINOR:100000}
+        step-up-threshold-by-tier:
+          TIER_1: ${CBDC_IAM_STEP_UP_THRESHOLD_TIER_1_MINOR:100000}
+          TIER_2: ${CBDC_IAM_STEP_UP_THRESHOLD_TIER_2_MINOR:100000}
+          TIER_3: ${CBDC_IAM_STEP_UP_THRESHOLD_TIER_3_MINOR:100000}
         step-up-acr-values: ${CBDC_IAM_STEP_UP_ACR_VALUES:loa2,loa3}
         allowed-algorithms: ${CBDC_IAM_ALLOWED_ALGORITHMS:PS256,ES256}

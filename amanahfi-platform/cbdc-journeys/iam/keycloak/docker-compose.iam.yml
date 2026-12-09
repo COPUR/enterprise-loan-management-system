@@ -58,6 +58,12 @@ services:
       CBDC_WALLET_APP_REDIRECT_URI: ${CBDC_WALLET_APP_REDIRECT_URI:?load iam-config.sh}
       CBDC_WALLET_APP_WEB_ORIGIN: ${CBDC_WALLET_APP_WEB_ORIGIN:?load iam-config.sh}
       CBDC_INTERNAL_SERVICES_JWKS_URL: ${CBDC_INTERNAL_SERVICES_JWKS_URL:?load iam-config.sh}
+      CBDC_IAM_DASHBOARD_CLIENT_ID: ${CBDC_IAM_DASHBOARD_CLIENT_ID:?load iam-config.sh}
+      CBDC_IAM_DASHBOARD_REDIRECT_URI: ${CBDC_IAM_DASHBOARD_REDIRECT_URI:?load iam-config.sh}
+      CBDC_IAM_DASHBOARD_WEB_ORIGIN: ${CBDC_IAM_DASHBOARD_WEB_ORIGIN:?load iam-config.sh}
+      CBDC_IAM_WEB_BFF_CLIENT_ID: ${CBDC_IAM_WEB_BFF_CLIENT_ID:?load iam-config.sh}
+      CBDC_WALLET_WEB_BFF_REDIRECT_URI: ${CBDC_WALLET_WEB_BFF_REDIRECT_URI:?load iam-config.sh}
+      CBDC_WALLET_WEB_BFF_JWKS_URL: ${CBDC_WALLET_WEB_BFF_JWKS_URL:?load iam-config.sh}
     volumes:
       - ./realm-cbdc.json:/opt/keycloak/data/import/realm-cbdc.json:ro
     healthcheck:
