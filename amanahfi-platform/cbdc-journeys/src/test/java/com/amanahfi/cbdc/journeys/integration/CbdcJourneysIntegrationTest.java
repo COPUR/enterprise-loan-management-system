@@ -9,7 +9,11 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcIncomingTransfer;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcDepositAccountRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIncomingTransferRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
@@ -25,6 +29,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
@@ -115,6 +120,12 @@ class CbdcJourneysIntegrationTest {
 
     @Autowired
     private CbdcLedgerWalletRepository walletRepository;
+
+    @Autowired
+    private CbdcIncomingTransferRepository incomingTransferRepository;
+
+    @Autowired
+    private CbdcP2pTransferRepository p2pTransferRepository;
 
     @Autowired
     private CbdcDepositAccountRepository depositAccountRepository;
@@ -2099,4 +2110,40 @@ class CbdcJourneysIntegrationTest {
             throw new IllegalStateException(ex);
         }
     }
+
+    private static final String RACE_TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+    @Test
+    void shouldInsertIncomingTransferRecordOnceAndNeverOverwriteAnExistingTransferId() {
+        String transferId = "T-DUP-IN-" + UUID.randomUUID().toString().substring(0, 8);
+        Instant now = Instant.now();
+        incomingTransferRepository.save(new CbdcIncomingTransfer(transferId, "exec-a", "wal-a", "PEER-A",
+                BigInteger.valueOf(1000), BigInteger.valueOf(1000), BigInteger.ZERO, "AED", "COMPLETED",
+                "aud-a", RACE_TRACE, "hash-a", "{}", now));
+
+        assertThatThrownBy(() -> incomingTransferRepository.save(new CbdcIncomingTransfer(transferId, "exec-b", "wal-b", "PEER-B",
+                BigInteger.valueOf(1000), BigInteger.valueOf(1000), BigInteger.ZERO, "AED", "COMPLETED",
+                "aud-b", RACE_TRACE, "hash-b", "{}", now)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        CbdcIncomingTransfer stored = incomingTransferRepository.findByTransferId(transferId).orElseThrow();
+        assertThat(stored.targetWalletId()).isEqualTo("wal-a");
+        assertThat(stored.requestHash()).isEqualTo("hash-a");
+    }
+
+    @Test
+    void shouldInsertP2pTransferRecordOnceAndNeverOverwriteAnExistingTransferId() {
+        String transferId = "T-DUP-P2P-" + UUID.randomUUID().toString().substring(0, 8);
+        Instant now = Instant.now();
+        p2pTransferRepository.save(new CbdcP2pTransfer(transferId, "exec-a", "wal-sa", "wal-ra", "idem-a-" + transferId,
+                BigInteger.valueOf(500), "AED", "COMPLETED", "evt-a", "aud-a", RACE_TRACE, "hash-a", "{}", now));
+
+        assertThatThrownBy(() -> p2pTransferRepository.save(new CbdcP2pTransfer(transferId, "exec-b", "wal-sb", "wal-rb", "idem-b-" + transferId,
+                BigInteger.valueOf(500), "AED", "COMPLETED", "evt-b", "aud-b", RACE_TRACE, "hash-b", "{}", now)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(p2pTransferRepository.findBySenderWalletIdAndIdempotencyKey("wal-sa", "idem-a-" + transferId)).isPresent();
+        assertThat(p2pTransferRepository.findBySenderWalletIdAndIdempotencyKey("wal-sb", "idem-b-" + transferId)).isEmpty();
+    }
+
 }
