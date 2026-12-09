@@ -82,29 +82,9 @@ public class CbdcFapi2JwtDpopVerifier {
                 || properties.getExpectedAudience() == null || properties.getExpectedAudience().isBlank()) {
             throw new BadCredentialsException("CBDC journeys JWT expectedIssuer/expectedAudience are not configured (fail-closed)");
         }
-        String interactionId = request.getHeader("X-FAPI-Interaction-ID");
-        if (interactionId == null || interactionId.isBlank()) {
-            throw new BadCredentialsException("X-FAPI-Interaction-ID header is required");
-        }
-        try {
-            UUID.fromString(interactionId.trim());
-        } catch (IllegalArgumentException ex) {
-            throw new BadCredentialsException("X-FAPI-Interaction-ID must be a valid UUID", ex);
-        }
-
-        String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (authHeader == null || !authHeader.startsWith("DPoP ")) {
-            throw new BadCredentialsException("Authorization header with DPoP scheme is required");
-        }
-        String accessToken = authHeader.substring("DPoP ".length()).trim();
-        if (accessToken.isEmpty()) {
-            throw new BadCredentialsException("Access token is empty");
-        }
-
-        String dpopHeader = request.getHeader("DPoP");
-        if (dpopHeader == null || dpopHeader.isBlank()) {
-            throw new BadCredentialsException("DPoP proof header is required");
-        }
+        RequestCredentials credentials = requireRequestCredentials(request);
+        String accessToken = credentials.accessToken();
+        String dpopHeader = credentials.dpopProof();
 
         JsonNode accessClaims = verifyAccessToken(accessToken);
         String cnfJkt = accessClaims.path("cnf").path("jkt").asText("").trim();
@@ -151,6 +131,37 @@ public class CbdcFapi2JwtDpopVerifier {
                 ? kycNode.asText().trim().toUpperCase()
                 : null;
         return new VerifiedPrincipal(subject, verifiedThumbprint, Set.copyOf(scopes), List.copyOf(authorities), kycStatus);
+    }
+
+    /** Presented credentials after the fail-closed request guards (all rejections happen here, nothing else runs). */
+    private record RequestCredentials(String accessToken, String dpopProof) {
+    }
+
+    private static RequestCredentials requireRequestCredentials(HttpServletRequest request) {
+        String interactionId = request.getHeader("X-FAPI-Interaction-ID");
+        if (interactionId == null || interactionId.isBlank()) {
+            throw new BadCredentialsException("X-FAPI-Interaction-ID header is required");
+        }
+        try {
+            UUID.fromString(interactionId.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new BadCredentialsException("X-FAPI-Interaction-ID must be a valid UUID", ex);
+        }
+
+        String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (authHeader == null || !authHeader.startsWith("DPoP ")) {
+            throw new BadCredentialsException("Authorization header with DPoP scheme is required");
+        }
+        String accessToken = authHeader.substring("DPoP ".length()).trim();
+        if (accessToken.isEmpty()) {
+            throw new BadCredentialsException("Access token is empty");
+        }
+
+        String dpopHeader = request.getHeader("DPoP");
+        if (dpopHeader == null || dpopHeader.isBlank()) {
+            throw new BadCredentialsException("DPoP proof header is required");
+        }
+        return new RequestCredentials(accessToken, dpopHeader);
     }
 
     private JsonNode verifyAccessToken(String token) {
