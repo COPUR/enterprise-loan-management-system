@@ -13,8 +13,8 @@ local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx768m -
 local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
 
 coverage_jacoco:
-  line: "89.66% (ELMS #160 review fix + config validation, 9 Dec 2026; was 89.52%)"
-  instruction: "88.59% (was 88.15%)"
+  line: "89.63% (ELMS #160 review fix + config validation + insert-only transfer records, 9 Dec 2026; was 89.52%)"
+  instruction: "88.57% (was 88.15%)"
   branch: "62.50% (was 59.28%)"
   class: "100.00% (104/104)"
   gate_minimum_line: "85.00%"
@@ -252,4 +252,13 @@ inherited_scenarios_and_tests:
   - id: "CbdcSecurityConfigValidationUnitTest.applicationStartsWithCompleteConfigOrWhenFailFastIsExplicitlyDisabled"
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  # transferId race fix (9 Dec 2026): transfer records are insert-only; a duplicate transferId raises, never overwrites
+  - id: "CbdcJourneysIntegrationTest.shouldInsertIncomingTransferRecordOnceAndNeverOverwriteAnExistingTransferId"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldInsertP2pTransferRecordOnceAndNeverOverwriteAnExistingTransferId"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
     embedded_result: PASS
