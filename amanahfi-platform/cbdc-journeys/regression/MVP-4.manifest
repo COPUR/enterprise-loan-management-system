@@ -13,10 +13,10 @@ local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx768m -
 local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
 
 coverage_jacoco:
-  line: "89.55% (ELMS #160 review fix, 9 Dec 2026; was 89.52%)"
-  instruction: "88.49% (was 88.15%)"
-  branch: "61.72% (was 59.28%)"
-  class: "100.00% (99/99)"
+  line: "89.66% (ELMS #160 review fix + config validation, 9 Dec 2026; was 89.52%)"
+  instruction: "88.59% (was 88.15%)"
+  branch: "62.50% (was 59.28%)"
+  class: "100.00% (104/104)"
   gate_minimum_line: "85.00%"
   status: PASS
 
@@ -231,4 +231,25 @@ inherited_scenarios_and_tests:
   - id: "CbdcJourneysIntegrationTest.shouldReportPartialSweepInTransferStatusAndRejectWhitespaceTransferIdBeforeMovingMoney"
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  # Single config loader rule (9 Dec 2026): security settings loaded from application.yml and validated at startup
+  - id: "CbdcSecurityConfigValidationUnitTest.missingRequiredVariablesAreNamedByTheirEnvironmentKeys"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.invalidValuesAreRejected"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.completeConfigurationPassesAndClientDefaultsToAudience"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.applicationRefusesToStartWhenARequiredVariableIsMissing"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.applicationStartsWithCompleteConfigOrWhenFailFastIsExplicitlyDisabled"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
     embedded_result: PASS

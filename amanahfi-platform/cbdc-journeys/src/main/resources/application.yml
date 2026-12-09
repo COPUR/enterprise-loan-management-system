@@ -82,6 +82,8 @@ amanahfi:
         expected-audience: ${CBDC_JOURNEYS_JWT_AUDIENCE:}
         # Keycloak client whose resource_access.<client>.roles are honoured (defaults to expected-audience)
         keycloak-client-id: ${CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID:}
-        max-dpop-iat-skew-seconds: 60
-        jti-ttl-seconds: 300
-        jti-cache-max-entries: 10000
+        max-dpop-iat-skew-seconds: ${CBDC_JOURNEYS_DPOP_IAT_SKEW_SECONDS:60}
+        jti-ttl-seconds: ${CBDC_JOURNEYS_JTI_TTL_SECONDS:300}
+        jti-cache-max-entries: ${CBDC_JOURNEYS_JTI_CACHE_MAX_ENTRIES:10000}
+        # Startup refuses missing/invalid security settings (validated in CbdcFapi2SecurityProperties)
+        fail-fast-on-missing-config: ${CBDC_JOURNEYS_SECURITY_FAIL_FAST:true}
