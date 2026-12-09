@@ -108,7 +108,7 @@ AuthN plus RBAC is mandatory in every project. This ADR's design is the reusable
 | Realm template | `iam/keycloak/realm-cbdc.json` (placeholders only) | Copy, rename the placeholder prefix, keep the hardening: lifetimes, refresh rotation, lockout, password policy, events, FAPI client policy, `fullScopeAllowed=false`, PS256 |
 | Config loader | `iam/keycloak/iam-config.sh` | Same structure: defaults, validation, required secrets, `--check` in CI, `--print` masked |
 | Generic role model | `wallet-owner`, `cbdc-operator`, `cbdc-auditor`, `cbdc-admin` | `<resource>-owner` (owns its resource, `sub` is the owner), `<domain>-operator` (runs operations, cannot act as owner), `<domain>-auditor` (read-only), `<domain>-admin` (role grants with four-eyes). Composites map realm roles to fine-grained client roles (`<resource>.read`, `<resource>.write`) |
-| Resource-server integration | `KeycloakJwtDecoderFactory` (issuer, audience, `sub`, allowed algorithms), `KeycloakRoleConverter` (`realm_access` + `resource_access.<client>`), `CbdcAuthorizationPort` with a pure local PDP, step-up exception and RFC 9470 401 handler | Copy the four classes behind the project's own port; non-Java services use their OIDC library with the same checks and the same role claims |
+| Resource-server integration | `KeycloakJwtDecoderFactory` (issuer, audience, `sub`, allowed algorithms), one role mapper (`KeycloakRoleClaimsMapper` in the DPoP filter, `KeycloakRoleConverter` for plain resource servers; both read `realm_access` + `resource_access.<client>`), `CbdcAuthorizationPort` with a pure local PDP, step-up exception and RFC 9470 401 handler | Copy the four classes behind the project's own port; non-Java services use their OIDC library with the same checks and the same role claims |
 | Tests | unit (PDP, SoD, converter, validation), functional with signed mock JWTs, Testcontainers Keycloak integration, realm contract test, loader test | Same five suites. Negative cases (wrong issuer, audience, key, algorithm, expiry, missing role, non-owner) are required |
 | Local stack | `iam/keycloak/docker-compose.iam.yml` and `iam-up.sh` (about 0.6 GB, started only when needed) | One shared local Keycloak can host one realm per project |
 
@@ -125,8 +125,17 @@ appendix names public repositories only and counts private ones.
 
 ## Consequences
 
-- PR #160 and this work must agree on one port. On rebase, #160's minimal RBAC moves behind `CbdcAuthorizationPort`,
-  and `AuditBackedWalletOwnershipAdapter` is replaced by the wallet's own owner field.
+- Reconciled with PR #160 (merged into this branch at its head `0ef99de9`):
+  - **One role source.** Roles come only from #160's `CbdcRoleClaimsMapper` (`KeycloakRoleClaimsMapper`:
+    `realm_access.roles` plus `resource_access.<client>.roles`). The loader sets `CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID`
+    to `CBDC_IAM_API_CLIENT_ID`, and startup fails if they differ. `KeycloakRoleConverter` stays as the baseline's
+    reusable converter for plain (non-DPoP) Spring resource servers.
+  - **Ownership.** The wallet's persisted `owner_subject` (#160 V6) is authoritative. The audit-record lookup is
+    only a fallback for legacy wallets with no bound owner, and it fails closed on ambiguity.
+  - **Two enforcement layers.** #160's `@PreAuthorize` role checks deny first (for example, the outbox returns 403
+    `forbidden` to non-operators); the local PDP behind `CbdcAuthorizationPort` then adds ownership, SoD and step-up.
+  - **Fail-fast config.** #160's validator no longer requires static SPKI keys when IAM is on, because keys come
+    from the realm JWKS.
 - The real Keycloak integration tests need Docker. They run in `keycloakIntegrationTest` on the self-hosted Mac runner,
   outside the cumulative `test` task.
 - Keycloak has no built-in four-eyes approval for role grants. `FourEyesRoleGrantPolicy` is the tested rule. It must be

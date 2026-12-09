@@ -20,11 +20,6 @@ import java.util.LinkedHashSet;
 public class CbdcIamConfiguration {
 
     @Bean
-    public KeycloakRoleConverter keycloakRoleConverter(CbdcIamProperties props) {
-        return new KeycloakRoleConverter(props.getResourceClientId());
-    }
-
-    @Bean
     public CbdcAccessPolicy cbdcAccessPolicy(CbdcIamProperties props) {
         return new CbdcAccessPolicy(BigInteger.valueOf(props.getStepUpThresholdMinor()),
                 new LinkedHashSet<>(props.getStepUpAcrValues()));
@@ -38,7 +33,8 @@ public class CbdcIamConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "amanahfi.cbdc.journeys.iam", name = "enabled", havingValue = "true")
     public JwtDecoder cbdcKeycloakJwtDecoder(CbdcIamProperties props, CbdcFapi2SecurityProperties security) {
-        var errors = props.validationErrors(security.getExpectedIssuer(), security.getExpectedAudience());
+        var errors = props.validationErrors(security.getExpectedIssuer(), security.getExpectedAudience(),
+                security.effectiveKeycloakClientId());
         if (!errors.isEmpty()) {
             throw new IllegalStateException("Invalid IAM configuration (see iam/keycloak/iam-config.sh): " + String.join("; ", errors));
         }

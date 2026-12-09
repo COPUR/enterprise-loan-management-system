@@ -1,5 +1,5 @@
 # Regression Manifest: ADR-019 Keycloak IAM (authN + RBAC, ownership, step-up, SoD, single config loader)
-# Rule: cumulative; every MVP-1..MVP-4 test in MVP-4.manifest stays green, none deleted, skipped or weakened.
+# Rule: cumulative. Every MVP-1..MVP-4 test in MVP-4.manifest (including #160 head 0ef99de9) stays green; none deleted, skipped or weakened.
 # Module: amanahfi-platform/cbdc-journeys
 
 milestone: IAM-ADR-019
@@ -9,14 +9,15 @@ ci_command: "./gradlew --no-daemon :amanahfi-platform:cbdc-journeys:check --cons
 keycloak_it_command: "./gradlew --no-daemon :amanahfi-platform:cbdc-journeys:keycloakIntegrationTest --console=plain"
 
 test_counts:
-  before: {unit: 3, integration: 9, cucumber_acceptance: 19, total: 31}
-  after_test_task: {legacy_unchanged: 31, iam_unit: 73, iam_functional: 12, iam_integration_jpa: 3, total: 119}
-  after_keycloak_it_task: {iam_integration_real_keycloak: 7}
+  before_original_base_63a3250a: {unit: 3, integration: 9, cucumber_acceptance: 19, total: 31}
+  before_pr160_head_0ef99de9: {unit: 15, integration: 11, cucumber_acceptance: 19, total: 45}
+  after_test_task: {inherited_unchanged: 45, iam_unit: 75, iam_functional: 12, iam_integration_jpa: 4, total: 136, failed: 0}
+  after_keycloak_it_task: {iam_integration_real_keycloak: 7, failed: 0}
 
 coverage_jacoco_no_exclusions:
-  before: {line: "89.52% (2297/2566)", branch: "59.28% (479/808)", instruction: "88.15% (11905/13506)", class: "100.00% (99/99)"}
-  after: {line: "91.30% (2654/2907)", branch: "67.23% (712/1059)", instruction: "90.16% (13686/15180)", class: "100.00% (118/118)"}
-  new_iam_packages: {line: "98.51% (265/269)", branch: "91.48% (204/223)", instruction: "98.97% (1342/1356)"}
+  before_original_base_63a3250a: {line: "89.52% (2297/2566)", branch: "59.28% (479/808)", instruction: "88.15% (11905/13506)", class: "100.00% (99/99)"}
+  after: {line: "91.32% (2756/3018)", branch: "69.54% (806/1159)", instruction: "90.51% (14265/15761)", class: "100.00% (123/123)"}
+  new_iam_code: {line: "98.45% (317/322)", branch: "89.56% (223/249)", instruction: "98.61% (1564/1586)"}
   gate_minimum_line: "85.00%"
 
 tests:
@@ -54,6 +55,9 @@ tests:
     task: test
     result: PASS
   - id: "functional.CbdcKeycloakRbacFunctionalTest#operatorWithMfaReadsOutbox()"
+    task: test
+    result: PASS
+  - id: "integration.CbdcWalletOwnershipAdapterIntegrationTest#persistedOwnerSubjectIsAuthoritativeOverAuditHistory()"
     task: test
     result: PASS
   - id: "integration.CbdcWalletOwnershipAdapterIntegrationTest#ownerIsTheSubjectThatOpenedTheWallet()"
@@ -183,6 +187,12 @@ tests:
     task: test
     result: PASS
   - id: "unit.CbdcIamStartupValidationTest#disabledNeedsNothingAndHasNoKeycloakDecoder()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#roleClientMustMatchTheIamApiClient()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#keycloakJwksReplacesStaticKeysInTheFailFastValidator()"
     task: test
     result: PASS
   - id: "unit.CbdcIamStartupValidationTest#enabledWithoutAudienceFails()"

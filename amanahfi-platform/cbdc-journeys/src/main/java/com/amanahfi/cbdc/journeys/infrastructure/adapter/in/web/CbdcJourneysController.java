@@ -501,7 +501,7 @@ public class CbdcJourneysController {
     }
 
     @GetMapping("/outbox")
-    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.transfer')")
+    @PreAuthorize("hasAuthority('ROLE_cbdc-operator')")
     public ResponseEntity<List<OutboxEventResponse>> listOutbox(
             @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestParam(required = false) String topic,

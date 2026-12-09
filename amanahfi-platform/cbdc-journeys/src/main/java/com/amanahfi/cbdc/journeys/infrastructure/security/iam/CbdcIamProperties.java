@@ -52,7 +52,16 @@ public class CbdcIamProperties {
 
     /** Every configuration problem, each naming the environment variable to fix. Empty means valid. */
     public List<String> validationErrors(String expectedIssuer, String expectedAudience) {
+        return validationErrors(expectedIssuer, expectedAudience, null);
+    }
+
+    /** @param roleClientId the client whose {@code resource_access} roles the #160 role mapper reads (null skips the check) */
+    public List<String> validationErrors(String expectedIssuer, String expectedAudience, String roleClientId) {
         List<String> errors = new ArrayList<>();
+        if (roleClientId != null && resourceClientId != null && !resourceClientId.isBlank()
+                && !roleClientId.equals(resourceClientId)) {
+            errors.add("CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID must equal CBDC_IAM_API_CLIENT_ID (one role source)");
+        }
         if (expectedIssuer == null || expectedIssuer.isBlank() || effectiveJwkSetUri().isBlank()) {
             errors.add("issuer is required: set CBDC_JOURNEYS_JWT_ISSUER and CBDC_IAM_ISSUER_URI (or CBDC_IAM_JWK_SET_URI)");
         } else if (!issuerUri.isBlank() && !issuerUri.replaceAll("/+$", "").equals(expectedIssuer.replaceAll("/+$", ""))) {

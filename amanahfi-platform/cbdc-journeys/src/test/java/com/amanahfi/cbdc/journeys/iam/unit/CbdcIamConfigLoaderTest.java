@@ -41,6 +41,7 @@ class CbdcIamConfigLoaderTest {
                 .containsEntry("CBDC_IAM_ISSUER_URI", "http://127.0.0.1:18180/realms/cbdc")
                 .containsEntry("CBDC_IAM_AUDIENCE", "cbdc-wallet-api")
                 .containsEntry("CBDC_JOURNEYS_JWT_ISSUER", "http://127.0.0.1:18180/realms/cbdc")
+                .containsEntry("CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID", "cbdc-wallet-api")
                 .containsEntry("CBDC_IAM_ACCESS_TOKEN_LIFESPAN", "300")
                 .containsEntry("CBDC_WALLET_API_CLIENT_SECRET", "***")
                 .containsEntry("CBDC_IAM_DB_PASSWORD", "***");

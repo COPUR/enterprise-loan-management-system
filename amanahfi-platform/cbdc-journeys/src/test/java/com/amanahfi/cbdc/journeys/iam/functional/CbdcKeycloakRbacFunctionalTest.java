@@ -145,7 +145,8 @@ class CbdcKeycloakRbacFunctionalTest {
     void nonOperatorGets403OnOutbox() throws Exception {
         getAs("/api/v1/cbdc/journeys/outbox", owner("alice"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("outbox_requires_operator"));
+                // #160's @PreAuthorize(ROLE_cbdc-operator) denies first; the PDP reason is covered in CbdcAccessPolicyUnitTest.
+                .andExpect(jsonPath("$.code").value("forbidden"));
         String auditor = TOKENS.token("aud-1").realmRoles("cbdc-auditor").acr("loa2").build();
         getAs("/api/v1/cbdc/journeys/outbox", auditor).andExpect(status().isForbidden());
     }

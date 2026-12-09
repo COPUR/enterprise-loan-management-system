@@ -9,7 +9,6 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
-import com.amanahfi.cbdc.journeys.infrastructure.security.iam.KeycloakRoleConverter;
 
 import java.math.BigInteger;
 import java.net.URI;
@@ -52,9 +51,9 @@ public class CbdcFapi2JwtDpopVerifier {
     private final CbdcFapi2SecurityProperties properties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final CbdcRoleClaimsMapper roleClaimsMapper;
     private final ConcurrentHashMap<String, Instant> seenJtis = new ConcurrentHashMap<>();
     private final JwtDecoder keycloakJwtDecoder;
-    private final KeycloakRoleConverter roleConverter;
 
     public CbdcFapi2JwtDpopVerifier(
             CbdcFapi2SecurityProperties properties,
@@ -64,22 +63,35 @@ public class CbdcFapi2JwtDpopVerifier {
         this(properties, objectMapper, clock, null, null);
     }
 
+    /** #160: roles from the given claims mapper (Keycloak realm_access + resource_access by default). */
+    public CbdcFapi2JwtDpopVerifier(
+            CbdcFapi2SecurityProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            CbdcRoleClaimsMapper roleClaimsMapper
+    ) {
+        this(properties, objectMapper, clock, roleClaimsMapper, null);
+    }
+
     /**
      * ADR-019: when a Keycloak {@link JwtDecoder} is present, the access token signature, issuer, audience
      * and lifetime are validated by Spring Security against the realm JWKS; DPoP binding is still enforced here.
+     * Roles always come from the one role mapper (#160 {@link CbdcRoleClaimsMapper}).
      */
     public CbdcFapi2JwtDpopVerifier(
             CbdcFapi2SecurityProperties properties,
             ObjectMapper objectMapper,
             Clock clock,
-            JwtDecoder keycloakJwtDecoder,
-            KeycloakRoleConverter roleConverter
+            CbdcRoleClaimsMapper roleClaimsMapper,
+            JwtDecoder keycloakJwtDecoder
     ) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.roleClaimsMapper = roleClaimsMapper != null
+                ? roleClaimsMapper
+                : new KeycloakRoleClaimsMapper(properties.effectiveKeycloakClientId());
         this.keycloakJwtDecoder = keycloakJwtDecoder;
-        this.roleConverter = roleConverter;
     }
 
     public VerifiedPrincipal verify(HttpServletRequest request) {
@@ -145,12 +157,10 @@ public class CbdcFapi2JwtDpopVerifier {
         for (String scope : scopes) {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
         }
-        Set<String> roles = Set.of();
-        if (roleConverter != null) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> claimMap = objectMapper.convertValue(accessClaims, Map.class);
-            roles = Set.copyOf(roleConverter.roleNames(claimMap));
-            authorities.addAll(roleConverter.authorities(claimMap));
+        // One role source for every mode: the #160 role mapper (realm_access + resource_access.<client>).
+        Set<String> roles = Set.copyOf(roleClaimsMapper.rolesFrom(accessClaims));
+        for (String role : roles) {
+            authorities.add(new SimpleGrantedAuthority(CbdcRoles.authority(role)));
         }
         JsonNode acrNode = accessClaims.get("acr");
         String acr = (acrNode != null && acrNode.isTextual() && !acrNode.asText().isBlank()) ? acrNode.asText().trim() : null;

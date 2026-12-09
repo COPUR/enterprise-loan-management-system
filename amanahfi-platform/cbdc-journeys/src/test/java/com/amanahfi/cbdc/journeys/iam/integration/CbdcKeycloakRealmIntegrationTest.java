@@ -285,8 +285,9 @@ class CbdcKeycloakRealmIntegrationTest {
     @Test
     void ownerTokenIsAcceptedButOutboxIsOperatorOnly() throws Exception {
         getAs("/api/v1/cbdc/journeys/outbox", userToken("cbdc-it-only", "it-alice"))
+                // #160's @PreAuthorize(ROLE_cbdc-operator) denies first; the PDP reason is covered in CbdcAccessPolicyUnitTest.
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("outbox_requires_operator"));
+                .andExpect(jsonPath("$.code").value("forbidden"));
     }
 
     @Test

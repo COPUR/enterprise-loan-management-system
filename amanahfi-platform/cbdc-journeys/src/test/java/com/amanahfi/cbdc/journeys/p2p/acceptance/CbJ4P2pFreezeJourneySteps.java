@@ -59,6 +59,7 @@ public class CbJ4P2pFreezeJourneySteps {
     private String holderToken;
     private String kycVerifierToken;
     private String complianceToken;
+    private String operatorToken;
 
     private final Map<String, String> walletIds = new HashMap<>();
     private final Map<String, String> walletStates = new HashMap<>();
@@ -97,6 +98,8 @@ public class CbJ4P2pFreezeJourneySteps {
         this.holderToken = issueRs256Jwt(this.citizenSubject, HOLDER_SCOPES);
         this.kycVerifierToken = issueRs256Jwt("kyc-verifier-j4-" + this.runSuffix, KYC_VERIFIER_SCOPES);
         this.complianceToken = issueRs256Jwt("compliance-officer-j4-" + this.runSuffix, COMPLIANCE_SCOPES);
+        // ELMS #160 P1(b): outbox reads are operator-only (Keycloak realm role cbdc-operator)
+        this.operatorToken = issueRs256Jwt("cbdc-operator-j4-" + this.runSuffix, "cbdc:journey.read", java.util.List.of("cbdc-operator"));
 
         provisionTrustedKyc(this.citizenSubject, "PASSED", "eid-j4-" + this.runSuffix);
     }
@@ -242,7 +245,7 @@ public class CbJ4P2pFreezeJourneySteps {
         String actualTransferId = transferIds.get(transferAlias);
         HttpResponse<String> outboxRes = sendAuthenticatedGet(
                 "/api/v1/cbdc/journeys/outbox?topic=cbdc.p2p.confirmed.v1&transferId=" + actualTransferId,
-                this.holderToken
+                this.operatorToken
         );
         assertThat(outboxRes.statusCode())
                 .as("GET /outbox for transfer %s; body=%s", actualTransferId, outboxRes.body())
@@ -529,6 +532,10 @@ public class CbJ4P2pFreezeJourneySteps {
     }
 
     private String issueRs256Jwt(String subject, String scope) throws Exception {
+        return issueRs256Jwt(subject, scope, java.util.List.of());
+    }
+
+    private String issueRs256Jwt(String subject, String scope, java.util.List<String> realmRoles) throws Exception {
         String kid;
         String issuer;
         String audience;
@@ -555,6 +562,9 @@ public class CbJ4P2pFreezeJourneySteps {
         claims.put("exp", now.plusSeconds(600).getEpochSecond());
         claims.put("nbf", now.minusSeconds(5).getEpochSecond());
         claims.put("scope", scope);
+        if (!realmRoles.isEmpty()) {
+            claims.put("realm_access", Map.of("roles", realmRoles));
+        }
         claims.put("cnf", Map.of("jkt", ecThumbprint(this.dpopEcKeyPair)));
 
         String encodedHeader = b64u(objectMapper.writeValueAsBytes(header));

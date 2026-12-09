@@ -2,6 +2,7 @@ package com.amanahfi.cbdc.journeys.iam.unit;
 
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcWalletOwnershipPort;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2SecurityProperties;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcSecurityConfigValidator;
 import com.amanahfi.cbdc.journeys.infrastructure.security.iam.CbdcIamConfiguration;
 import com.amanahfi.cbdc.journeys.infrastructure.security.iam.CbdcIamProperties;
 import org.junit.jupiter.api.Test;
@@ -88,5 +89,37 @@ class CbdcIamStartupValidationTest {
         ok.setStepUpAcrValues(List.of("loa1"));
         assertThat(ok.validationErrors("https://iam.cbdc.test/realms/cbdc", "cbdc-wallet-api")).singleElement()
                 .asString().contains("loa1");
+    }
+
+    /** #160 fail-fast validator: static SPKI keys are required only when Keycloak JWKS (IAM) is off. */
+    @Test
+    void keycloakJwksReplacesStaticKeysInTheFailFastValidator() {
+        ApplicationContextRunner withValidator = runner.withUserConfiguration(CbdcSecurityConfigValidator.class);
+        withValidator.withPropertyValues("amanahfi.cbdc.journeys.iam.enabled=true",
+                        "amanahfi.cbdc.journeys.iam.issuer-uri=https://iam.cbdc.test/realms/cbdc",
+                        "amanahfi.cbdc.journeys.security.expected-issuer=https://iam.cbdc.test/realms/cbdc",
+                        "amanahfi.cbdc.journeys.security.expected-audience=cbdc-wallet-api")
+                .run(ctx -> assertThat(ctx).hasNotFailed());
+        withValidator.withPropertyValues(
+                        "amanahfi.cbdc.journeys.security.expected-issuer=https://iam.cbdc.test/realms/cbdc",
+                        "amanahfi.cbdc.journeys.security.expected-audience=cbdc-wallet-api")
+                .run(ctx -> assertThat(ctx.getStartupFailure()).rootCause().hasMessageContaining("CBDC_JWT_PUBLIC_KEY_SPKI"));
+    }
+
+    /** One role source: the #160 role mapper's client must be the IAM API client, or startup fails. */
+    @Test
+    void roleClientMustMatchTheIamApiClient() {
+        CbdcIamProperties p = new CbdcIamProperties();
+        p.setIssuerUri("https://iam.cbdc.test/realms/cbdc");
+        String iss = "https://iam.cbdc.test/realms/cbdc";
+        assertThat(p.validationErrors(iss, "cbdc-wallet-api", "cbdc-wallet-api")).isEmpty();
+        assertThat(p.validationErrors(iss, "cbdc-wallet-api", "other-client")).singleElement().asString()
+                .contains("CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID").contains("CBDC_IAM_API_CLIENT_ID");
+        runner.withPropertyValues("amanahfi.cbdc.journeys.iam.enabled=true",
+                        "amanahfi.cbdc.journeys.iam.issuer-uri=" + iss,
+                        "amanahfi.cbdc.journeys.security.expected-issuer=" + iss,
+                        "amanahfi.cbdc.journeys.security.expected-audience=cbdc-wallet-api",
+                        "amanahfi.cbdc.journeys.security.keycloak-client-id=other-client")
+                .run(ctx -> assertThat(ctx.getStartupFailure()).rootCause().hasMessageContaining("CBDC_JOURNEYS_KEYCLOAK_CLIENT_ID"));
     }
 }

@@ -2,7 +2,7 @@
 # Rule: CUMULATIVE REGRESSION RULE (MVP-1 + MVP-2 + MVP-3 + MVP-4 full feature set & regression suites)
 # Module: amanahfi-platform/cbdc-journeys
 # Milestone: ELMS-57 (CB-J4-P2P, under ELMS-56) + cumulative CB-J3-SWEEP (ELMS-53) + CB-J2-FUND (ELMS-49) + CB-J1 (ELMS-35)
-# Grader lock: amanahfi-platform/cbdc-journeys/.eval.sha256 (10/10 OK)
+# Grader lock: amanahfi-platform/cbdc-journeys/.eval.sha256 (10/10 OK; CB-J4 steps re-locked 9 Dec 2026: outbox read uses an operator-role token, assertions unchanged)
 
 milestone: MVP-4
 family: CBDC
@@ -13,10 +13,10 @@ local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx768m -
 local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
 
 coverage_jacoco:
-  line: "89.52% (2297/2566)"
-  instruction: "88.15% (11905/13506)"
-  branch: "59.28% (479/808)"
-  class: "100.00% (99/99)"
+  line: "89.66% (ELMS #160 review fix + config validation, 9 Dec 2026; was 89.52%)"
+  instruction: "88.59% (was 88.15%)"
+  branch: "62.50% (was 59.28%)"
+  class: "100.00% (104/104)"
   gate_minimum_line: "85.00%"
   status: PASS
 
@@ -193,4 +193,63 @@ inherited_scenarios_and_tests:
   - id: "CbdcFlywayBaselineUpgradeTest.shouldBaselineAndMigrateExistingDdlAutoUpdateSchemaUsingApplicationConfig"
     origin: MVP-2+MVP-3+MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcFlywayBaselineUpgradeTest.java
+    embedded_result: PASS
+
+  # ELMS #160 review fixes (wallet ownership value object, Keycloak-compatible RBAC, scoped outbox/status)
+  - id: "CbdcWalletOwnershipRbacUnitTest.walletOwnerIsAValueObjectWithEqualityByValueAndRejectsBlankSubjects"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcWalletOwnershipRbacUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcWalletOwnershipRbacUnitTest.walletOwnerValueObjectIsImmutable"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcWalletOwnershipRbacUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcWalletOwnershipRbacUnitTest.ownedWalletCannotBeReassignedOrShared"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcWalletOwnershipRbacUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcWalletOwnershipRbacUnitTest.assertOwnedByRejectsOtherCallersAndUnboundWalletsFailClosed"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcWalletOwnershipRbacUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcWalletOwnershipRbacUnitTest.keycloakRoleMapperReadsRealmAndClientRolesOnly"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcWalletOwnershipRbacUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcWalletOwnershipRbacUnitTest.roleNamesAndAuthoritiesAreStable"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcWalletOwnershipRbacUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcWalletOwnershipRbacUnitTest.transferIdPolicyTrimsEdgesButRejectsInternalWhitespaceAndUnsafeCharacters"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcWalletOwnershipRbacUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldBindP2pTransfersToSourceWalletOwnerAndScopeOutboxAndStatusByKeycloakRoles"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldReportPartialSweepInTransferStatusAndRejectWhitespaceTransferIdBeforeMovingMoney"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  # Single config loader rule (9 Dec 2026): security settings loaded from application.yml and validated at startup
+  - id: "CbdcSecurityConfigValidationUnitTest.missingRequiredVariablesAreNamedByTheirEnvironmentKeys"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.invalidValuesAreRejected"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.completeConfigurationPassesAndClientDefaultsToAudience"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.applicationRefusesToStartWhenARequiredVariableIsMissing"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcSecurityConfigValidationUnitTest.applicationStartsWithCompleteConfigOrWhenFailFastIsExplicitlyDisabled"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
     embedded_result: PASS
