@@ -14,8 +14,8 @@ local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live
 
 coverage_jacoco:
   line: "90.91% (ELMS #160 review fix, config validation, insert-only transfer records, known-role authorities, 9 Dec 2026; was 89.52%)"
-  instruction: "89.82% (was 88.15%)"
-  branch: "64.81% (was 59.28%)"
+  instruction: "89.81% (was 88.15%)"
+  branch: "64.73% (was 59.28%)"
   class: "100.00% (104/104)"
   gate_minimum_line: "85.00%"
   status: PASS
