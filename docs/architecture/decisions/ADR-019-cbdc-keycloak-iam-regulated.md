@@ -161,3 +161,7 @@ appendix names public repositories only and counts private ones.
 
 Merge order: this PR merges after #160. Once #160 is on master, this PR is retargeted to master and merged normally
 when every check is green.
+
+## Related
+
+- ADR-020 Agent identity and AAA (Proposed): separate platform realm `agents` for machine identities.

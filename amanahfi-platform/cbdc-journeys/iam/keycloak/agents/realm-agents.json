@@ -1,0 +1,1925 @@
+{
+  "accessTokenLifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+  "adminEventsDetailsEnabled": false,
+  "adminEventsEnabled": true,
+  "attributes": {
+    "generated-by": "chief-orchestrator: python -m orchestrator.aaa realm"
+  },
+  "bruteForceProtected": true,
+  "clients": [
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-bdat-application.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-bdat-application",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-bdat-application",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-bdat-business.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-bdat-business",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-bdat-business",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-bdat-data.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-bdat-data",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-bdat-data",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-bdat-technology.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-bdat-technology",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-bdat-technology",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-cbdc.jwks.json",
+        "standard.token.exchange.enabled": "true",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-cbdc",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-cbdc",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-cbdc-dev.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-cbdc-dev",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-cbdc-dev",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-cbdc-reviewer.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-cbdc-reviewer",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-cbdc-reviewer",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-con.jwks.json",
+        "standard.token.exchange.enabled": "true",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-con",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-con",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-con-dev.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-con-dev",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-con-dev",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-con-reviewer.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-con-reviewer",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-con-reviewer",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-msf.jwks.json",
+        "standard.token.exchange.enabled": "true",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-msf",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-msf",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-msf-dev.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-msf-dev",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-msf-dev",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-msf-reviewer.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-msf-reviewer",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-msf-reviewer",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-opf.jwks.json",
+        "standard.token.exchange.enabled": "true",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-opf",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-opf",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-opf-dev.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-opf-dev",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-opf-dev",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-opf-reviewer.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-opf-reviewer",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-opf-reviewer",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-plt.jwks.json",
+        "standard.token.exchange.enabled": "true",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-plt",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-plt",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-plt-dev.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-plt-dev",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-plt-dev",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/agent-plt-reviewer.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "agent-plt-reviewer",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "agent-plt-reviewer",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "agent",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/ci-cbdc.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "ci-cbdc",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "ci-cbdc",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "ci",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/ci-con.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "ci-con",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "ci-con",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "ci",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/ci-msf.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "ci-msf",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "ci-msf",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "ci",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/ci-opf.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "ci-opf",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "ci-opf",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "ci",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/ci-plt.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "ci-plt",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "ci-plt",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "ci",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/release-dashboard-svc.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "release-dashboard-svc",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "release-dashboard-svc",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "service",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/worker-cbdc.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "worker-cbdc",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "worker-cbdc",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "worker",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/worker-con.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "worker-con",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "worker-con",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "worker",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/worker-msf.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "worker-msf",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "worker-msf",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "worker",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/worker-opf.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "worker-opf",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "worker-opf",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "worker",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    },
+    {
+      "attributes": {
+        "access.token.lifespan": "${CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN}",
+        "client_credentials.use_refresh_token": "false",
+        "jwks.url": "${CBDC_AGENTS_JWKS_BASE_URL}/worker-plt.jwks.json",
+        "standard.token.exchange.enabled": "false",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "true",
+        "use.refresh.tokens": "false"
+      },
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-jwt",
+      "clientId": "worker-plt",
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "implicitFlowEnabled": false,
+      "name": "worker-plt",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "chief-orchestrator"
+          },
+          "name": "audience-chief-orchestrator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "actor_type",
+            "claim.value": "worker",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "name": "actor-type",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper"
+        }
+      ],
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false
+    }
+  ],
+  "enabled": true,
+  "enabledEventTypes": [
+    "CLIENT_LOGIN",
+    "CLIENT_LOGIN_ERROR",
+    "TOKEN_EXCHANGE",
+    "TOKEN_EXCHANGE_ERROR",
+    "INTROSPECT_TOKEN",
+    "INTROSPECT_TOKEN_ERROR",
+    "LOGIN",
+    "LOGIN_ERROR",
+    "LOGOUT",
+    "REFRESH_TOKEN",
+    "REFRESH_TOKEN_ERROR",
+    "PERMISSION_TOKEN",
+    "PERMISSION_TOKEN_ERROR"
+  ],
+  "eventsEnabled": true,
+  "eventsExpiration": "${CBDC_AGENTS_EVENTS_EXPIRATION}",
+  "realm": "${CBDC_AGENTS_REALM}",
+  "refreshTokenMaxReuse": 0,
+  "revokeRefreshToken": true,
+  "roles": {
+    "realm": [
+      {
+        "description": "agent least-privilege role",
+        "name": "checks:enterprise-loan-management-system:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "checks:ev_pnc_consent_decision:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "checks:masrufi_framework:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "checks:n8n-mcp:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "checks:opf_agentive_platform_v4:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "credential:chief.cbdc.github-pat:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "credential:chief.con.github-pat:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "credential:chief.msf.github-pat:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "credential:chief.opf.github-pat:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "credential:chief.plt.github-pat:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-cbdc:consume"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-cbdc:submit"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-con:consume"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-con:submit"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-msf:consume"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-msf:submit"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-opf:consume"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-opf:submit"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-plt:consume"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "queue:chief-plt:submit"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "release:*:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "release:cbdc:plan"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "release:con:plan"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "release:msf:plan"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "release:opf:plan"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "release:plt:plan"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:*:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:*:review"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:enterprise-loan-management-system:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:enterprise-loan-management-system:review"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:enterprise-loan-management-system:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:ev_pnc_consent_decision:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:ev_pnc_consent_decision:review"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:ev_pnc_consent_decision:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:masrufi_framework:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:masrufi_framework:review"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:masrufi_framework:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:n8n-mcp:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:n8n-mcp:review"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:n8n-mcp:write"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:opf_agentive_platform_v4:read"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:opf_agentive_platform_v4:review"
+      },
+      {
+        "description": "agent least-privilege role",
+        "name": "repo:opf_agentive_platform_v4:write"
+      }
+    ]
+  },
+  "sslRequired": "external",
+  "users": [
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:*:read",
+        "repo:*:review"
+      ],
+      "serviceAccountClientId": "agent-bdat-application",
+      "username": "service-account-agent-bdat-application"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:*:read",
+        "repo:*:review"
+      ],
+      "serviceAccountClientId": "agent-bdat-business",
+      "username": "service-account-agent-bdat-business"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:*:read",
+        "repo:*:review"
+      ],
+      "serviceAccountClientId": "agent-bdat-data",
+      "username": "service-account-agent-bdat-data"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:*:read",
+        "repo:*:review"
+      ],
+      "serviceAccountClientId": "agent-bdat-technology",
+      "username": "service-account-agent-bdat-technology"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.cbdc.github-pat:read",
+        "queue:chief-cbdc:submit",
+        "release:cbdc:plan",
+        "repo:enterprise-loan-management-system:write"
+      ],
+      "serviceAccountClientId": "agent-cbdc",
+      "username": "service-account-agent-cbdc"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:enterprise-loan-management-system:write"
+      ],
+      "serviceAccountClientId": "agent-cbdc-dev",
+      "username": "service-account-agent-cbdc-dev"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:enterprise-loan-management-system:review"
+      ],
+      "serviceAccountClientId": "agent-cbdc-reviewer",
+      "username": "service-account-agent-cbdc-reviewer"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.con.github-pat:read",
+        "queue:chief-con:submit",
+        "release:con:plan",
+        "repo:ev_pnc_consent_decision:write"
+      ],
+      "serviceAccountClientId": "agent-con",
+      "username": "service-account-agent-con"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:ev_pnc_consent_decision:write"
+      ],
+      "serviceAccountClientId": "agent-con-dev",
+      "username": "service-account-agent-con-dev"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:ev_pnc_consent_decision:review"
+      ],
+      "serviceAccountClientId": "agent-con-reviewer",
+      "username": "service-account-agent-con-reviewer"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.msf.github-pat:read",
+        "queue:chief-msf:submit",
+        "release:msf:plan",
+        "repo:masrufi_framework:write"
+      ],
+      "serviceAccountClientId": "agent-msf",
+      "username": "service-account-agent-msf"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:masrufi_framework:write"
+      ],
+      "serviceAccountClientId": "agent-msf-dev",
+      "username": "service-account-agent-msf-dev"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:masrufi_framework:review"
+      ],
+      "serviceAccountClientId": "agent-msf-reviewer",
+      "username": "service-account-agent-msf-reviewer"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.opf.github-pat:read",
+        "queue:chief-opf:submit",
+        "release:opf:plan",
+        "repo:opf_agentive_platform_v4:write"
+      ],
+      "serviceAccountClientId": "agent-opf",
+      "username": "service-account-agent-opf"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:opf_agentive_platform_v4:write"
+      ],
+      "serviceAccountClientId": "agent-opf-dev",
+      "username": "service-account-agent-opf-dev"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:opf_agentive_platform_v4:review"
+      ],
+      "serviceAccountClientId": "agent-opf-reviewer",
+      "username": "service-account-agent-opf-reviewer"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.plt.github-pat:read",
+        "queue:chief-plt:submit",
+        "release:plt:plan",
+        "repo:n8n-mcp:write"
+      ],
+      "serviceAccountClientId": "agent-plt",
+      "username": "service-account-agent-plt"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:n8n-mcp:write"
+      ],
+      "serviceAccountClientId": "agent-plt-dev",
+      "username": "service-account-agent-plt-dev"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "repo:n8n-mcp:review"
+      ],
+      "serviceAccountClientId": "agent-plt-reviewer",
+      "username": "service-account-agent-plt-reviewer"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "checks:enterprise-loan-management-system:write",
+        "repo:enterprise-loan-management-system:read"
+      ],
+      "serviceAccountClientId": "ci-cbdc",
+      "username": "service-account-ci-cbdc"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "checks:ev_pnc_consent_decision:write",
+        "repo:ev_pnc_consent_decision:read"
+      ],
+      "serviceAccountClientId": "ci-con",
+      "username": "service-account-ci-con"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "checks:masrufi_framework:write",
+        "repo:masrufi_framework:read"
+      ],
+      "serviceAccountClientId": "ci-msf",
+      "username": "service-account-ci-msf"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "checks:opf_agentive_platform_v4:write",
+        "repo:opf_agentive_platform_v4:read"
+      ],
+      "serviceAccountClientId": "ci-opf",
+      "username": "service-account-ci-opf"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "checks:n8n-mcp:write",
+        "repo:n8n-mcp:read"
+      ],
+      "serviceAccountClientId": "ci-plt",
+      "username": "service-account-ci-plt"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "release:*:read"
+      ],
+      "serviceAccountClientId": "release-dashboard-svc",
+      "username": "service-account-release-dashboard-svc"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.cbdc.github-pat:read",
+        "queue:chief-cbdc:consume",
+        "repo:enterprise-loan-management-system:read"
+      ],
+      "serviceAccountClientId": "worker-cbdc",
+      "username": "service-account-worker-cbdc"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.con.github-pat:read",
+        "queue:chief-con:consume",
+        "repo:ev_pnc_consent_decision:read"
+      ],
+      "serviceAccountClientId": "worker-con",
+      "username": "service-account-worker-con"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.msf.github-pat:read",
+        "queue:chief-msf:consume",
+        "repo:masrufi_framework:read"
+      ],
+      "serviceAccountClientId": "worker-msf",
+      "username": "service-account-worker-msf"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.opf.github-pat:read",
+        "queue:chief-opf:consume",
+        "repo:opf_agentive_platform_v4:read"
+      ],
+      "serviceAccountClientId": "worker-opf",
+      "username": "service-account-worker-opf"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "credential:chief.plt.github-pat:read",
+        "queue:chief-plt:consume",
+        "repo:n8n-mcp:read"
+      ],
+      "serviceAccountClientId": "worker-plt",
+      "username": "service-account-worker-plt"
+    }
+  ]
+}

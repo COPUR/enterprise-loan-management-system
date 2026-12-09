@@ -11,7 +11,7 @@ keycloak_it_command: "./gradlew --no-daemon :amanahfi-platform:cbdc-journeys:key
 test_counts:
   before_original_base_63a3250a: {unit: 3, integration: 9, cucumber_acceptance: 19, total: 31}
   before_pr160_head_0ef99de9: {unit: 15, integration: 11, cucumber_acceptance: 19, total: 45}
-  after_test_task: {inherited_unchanged: 45, iam_unit: 82, iam_functional: 12, iam_integration_jpa: 4, total: 143, failed: 0}
+  after_test_task: {inherited_unchanged: 45, iam_unit: 96, iam_functional: 12, iam_integration_jpa: 4, total: 157, failed: 0}
   after_keycloak_it_task: {iam_integration_real_keycloak: 9, failed: 0}
 
 coverage_jacoco_no_exclusions:
@@ -120,6 +120,48 @@ tests:
     task: test
     result: PASS
   - id: "unit.CbdcAccessPolicyUnitTest#auditorAndOperatorWithMfaHaveReadOnlyWalletVisibility()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#tokenExchangeOnlyForChiefAgentsActingOnBehalfOfTheOwner()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#everyClientIsAConfidentialPrivateKeyJwtServiceAccountWithoutRefreshTokens()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#agentsRealmIsNotImportedIntoTheCbdcKeycloakByDefault()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#[1] env = "CBDC_AGENTS_REALM_ENABLED=true", message = "CBDC_AGENTS_JWKS_BASE_URL is required""
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#[2] env = "CBDC_AGENTS_REALM_ENABLED=true,CBDC_AGENTS_JWKS_BASE_URL=http://127.0.0.1:4320/*", message = "no wildcards""
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#[3] env = "CBDC_AGENTS_REALM_ENABLED=true,CBDC_AGENTS_JWKS_BASE_URL=http://127.0.0.1:4320/jwks/", message = "no trailing slash""
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#[4] env = "CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN=301", message = "CBDC_AGENTS_ACCESS_TOKEN_LIFESPAN""
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#[5] env = "CBDC_AGENTS_REALM_ENABLED=maybe", message = "CBDC_AGENTS_REALM_ENABLED must be true or false""
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#[6] env = "CBDC_AGENTS_REALM=Agents", message = "CBDC_AGENTS_REALM must be lower-case kebab""
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#everyPlaceholderIsDefinedByTheSingleLoader()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#publicTemplateNamesOnlyThePublicChiefs()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#authenticationAndAdminEventsAreRecordedWithoutRepresentations()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#loaderAcceptsAnEnabledAgentsRealmWithAnExactJwksBaseUrl()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAgentsRealmContractTest#rolesAreLeastPrivilegeAndWildcardsAreReadOnly()"
     task: test
     result: PASS
   - id: "unit.CbdcAuthorizationServiceUnitTest#blankWalletIdIsTreatedAsUnknownWallet()"
