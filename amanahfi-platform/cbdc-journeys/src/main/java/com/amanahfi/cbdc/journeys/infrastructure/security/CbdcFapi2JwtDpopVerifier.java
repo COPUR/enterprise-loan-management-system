@@ -7,6 +7,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
+import com.amanahfi.cbdc.journeys.infrastructure.security.iam.KeycloakRoleConverter;
 
 import java.math.BigInteger;
 import java.net.URI;
@@ -50,19 +53,37 @@ public class CbdcFapi2JwtDpopVerifier {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final ConcurrentHashMap<String, Instant> seenJtis = new ConcurrentHashMap<>();
+    private final JwtDecoder keycloakJwtDecoder;
+    private final KeycloakRoleConverter roleConverter;
 
     public CbdcFapi2JwtDpopVerifier(
             CbdcFapi2SecurityProperties properties,
             ObjectMapper objectMapper,
             Clock clock
     ) {
+        this(properties, objectMapper, clock, null, null);
+    }
+
+    /**
+     * ADR-019: when a Keycloak {@link JwtDecoder} is present, the access token signature, issuer, audience
+     * and lifetime are validated by Spring Security against the realm JWKS; DPoP binding is still enforced here.
+     */
+    public CbdcFapi2JwtDpopVerifier(
+            CbdcFapi2SecurityProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            JwtDecoder keycloakJwtDecoder,
+            KeycloakRoleConverter roleConverter
+    ) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.keycloakJwtDecoder = keycloakJwtDecoder;
+        this.roleConverter = roleConverter;
     }
 
     public VerifiedPrincipal verify(HttpServletRequest request) {
-        if (properties.getTrustedPublicKeysSpki().isEmpty()) {
+        if (keycloakJwtDecoder == null && properties.getTrustedPublicKeysSpki().isEmpty()) {
             throw new BadCredentialsException("CBDC journeys trusted JWKS keys are not configured (fail-closed)");
         }
         if (properties.getExpectedIssuer() == null || properties.getExpectedIssuer().isBlank()
@@ -124,6 +145,15 @@ public class CbdcFapi2JwtDpopVerifier {
         for (String scope : scopes) {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
         }
+        Set<String> roles = Set.of();
+        if (roleConverter != null) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> claimMap = objectMapper.convertValue(accessClaims, Map.class);
+            roles = Set.copyOf(roleConverter.roleNames(claimMap));
+            authorities.addAll(roleConverter.authorities(claimMap));
+        }
+        JsonNode acrNode = accessClaims.get("acr");
+        String acr = (acrNode != null && acrNode.isTextual() && !acrNode.asText().isBlank()) ? acrNode.asText().trim() : null;
 
         JsonNode subNode = accessClaims.get("sub");
         if (subNode == null || !subNode.isTextual() || subNode.asText().trim().isEmpty()) {
@@ -134,11 +164,19 @@ public class CbdcFapi2JwtDpopVerifier {
         String kycStatus = (kycNode != null && kycNode.isTextual() && !kycNode.asText().isBlank())
                 ? kycNode.asText().trim().toUpperCase()
                 : null;
-        return new VerifiedPrincipal(subject, verifiedThumbprint, Set.copyOf(scopes), List.copyOf(authorities), kycStatus);
+        return new VerifiedPrincipal(subject, verifiedThumbprint, Set.copyOf(scopes), List.copyOf(authorities), kycStatus, roles, acr);
     }
 
     private JsonNode verifyAccessToken(String token) {
         String[] parts = splitCompactJwt(token);
+        if (keycloakJwtDecoder != null) {
+            try {
+                keycloakJwtDecoder.decode(token);
+            } catch (JwtException ex) {
+                throw new BadCredentialsException("Access token rejected by Keycloak JWT validation", ex);
+            }
+            return decodeJson(parts[1], "JWT payload");
+        }
         JsonNode header = decodeJson(parts[0], "JWT header");
         String alg = header.path("alg").asText("");
         if (!ALLOWED_ALGS.contains(alg)) {
@@ -455,15 +493,31 @@ public class CbdcFapi2JwtDpopVerifier {
             String dpopJkt,
             Set<String> scopes,
             List<GrantedAuthority> authorities,
-            String kycStatus
+            String kycStatus,
+            Set<String> roles,
+            String acr
     ) {
+        public VerifiedPrincipal {
+            roles = roles == null ? Set.of() : Set.copyOf(roles);
+        }
+
+        public VerifiedPrincipal(
+                String subject,
+                String dpopJkt,
+                Set<String> scopes,
+                List<GrantedAuthority> authorities,
+                String kycStatus
+        ) {
+            this(subject, dpopJkt, scopes, authorities, kycStatus, Set.of(), null);
+        }
+
         public VerifiedPrincipal(
                 String subject,
                 String dpopJkt,
                 Set<String> scopes,
                 List<GrantedAuthority> authorities
         ) {
-            this(subject, dpopJkt, scopes, authorities, null);
+            this(subject, dpopJkt, scopes, authorities, null, Set.of(), null);
         }
     }
 }

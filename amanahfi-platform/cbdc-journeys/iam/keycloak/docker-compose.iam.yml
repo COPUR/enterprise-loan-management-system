@@ -1,0 +1,77 @@
+# ADR-019 Keycloak IAM stack (opt-in profile "iam"). Every value comes from iam/keycloak/iam-config.sh;
+# there are deliberately no defaults here. Start it with:  bash iam/keycloak/iam-up.sh up
+services:
+  keycloak-db:
+    profiles: ["iam"]
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+    mem_limit: 256m
+    cpus: "0.50"
+    environment:
+      POSTGRES_DB: ${CBDC_IAM_DB_NAME:?load iam-config.sh}
+      POSTGRES_USER: ${CBDC_IAM_DB_USER:?load iam-config.sh}
+      POSTGRES_PASSWORD: ${CBDC_IAM_DB_PASSWORD:?CBDC_IAM_DB_PASSWORD must be set (vault/env)}
+    volumes:
+      - cbdc_iam_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks: [cbdc-iam]
+    restart: "no"
+
+  keycloak:
+    profiles: ["iam"]
+    image: ${CBDC_IAM_KEYCLOAK_IMAGE:?load iam-config.sh}
+    command: ["start-dev", "--import-realm"]
+    mem_limit: 1g
+    cpus: "1.00"
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CBDC_IAM_PORT:?load iam-config.sh}:8080"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/${CBDC_IAM_DB_NAME:?load iam-config.sh}
+      KC_DB_USERNAME: ${CBDC_IAM_DB_USER:?load iam-config.sh}
+      KC_DB_PASSWORD: ${CBDC_IAM_DB_PASSWORD:?CBDC_IAM_DB_PASSWORD must be set (vault/env)}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${CBDC_IAM_BOOTSTRAP_ADMIN_USER:?CBDC_IAM_BOOTSTRAP_ADMIN_USER must be set (vault/env)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${CBDC_IAM_BOOTSTRAP_ADMIN_PASSWORD:?CBDC_IAM_BOOTSTRAP_ADMIN_PASSWORD must be set (vault/env)}
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_LOG_CONSOLE_OUTPUT: json
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=25"
+      # Realm-as-code placeholders (resolved by Keycloak at import)
+      CBDC_IAM_REALM: ${CBDC_IAM_REALM:?load iam-config.sh}
+      CBDC_IAM_API_CLIENT_ID: ${CBDC_IAM_API_CLIENT_ID:?load iam-config.sh}
+      CBDC_IAM_APP_CLIENT_ID: ${CBDC_IAM_APP_CLIENT_ID:?load iam-config.sh}
+      CBDC_IAM_SERVICES_CLIENT_ID: ${CBDC_IAM_SERVICES_CLIENT_ID:?load iam-config.sh}
+      CBDC_IAM_SSL_REQUIRED: ${CBDC_IAM_SSL_REQUIRED:?load iam-config.sh}
+      CBDC_IAM_ACCESS_TOKEN_LIFESPAN: ${CBDC_IAM_ACCESS_TOKEN_LIFESPAN:?load iam-config.sh}
+      CBDC_IAM_ACCESS_CODE_LIFESPAN: ${CBDC_IAM_ACCESS_CODE_LIFESPAN:?load iam-config.sh}
+      CBDC_IAM_SSO_IDLE_TIMEOUT: ${CBDC_IAM_SSO_IDLE_TIMEOUT:?load iam-config.sh}
+      CBDC_IAM_SSO_MAX_LIFESPAN: ${CBDC_IAM_SSO_MAX_LIFESPAN:?load iam-config.sh}
+      CBDC_IAM_BRUTE_FORCE_FAILURES: ${CBDC_IAM_BRUTE_FORCE_FAILURES:?load iam-config.sh}
+      CBDC_WALLET_API_CLIENT_SECRET: ${CBDC_WALLET_API_CLIENT_SECRET:?CBDC_WALLET_API_CLIENT_SECRET must be set (vault/env)}
+      CBDC_WALLET_APP_REDIRECT_URI: ${CBDC_WALLET_APP_REDIRECT_URI:?load iam-config.sh}
+      CBDC_WALLET_APP_WEB_ORIGIN: ${CBDC_WALLET_APP_WEB_ORIGIN:?load iam-config.sh}
+      CBDC_INTERNAL_SERVICES_JWKS_URL: ${CBDC_INTERNAL_SERVICES_JWKS_URL:?load iam-config.sh}
+    volumes:
+      - ./realm-cbdc.json:/opt/keycloak/data/import/realm-cbdc.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks: [cbdc-iam]
+    restart: "no"
+
+volumes:
+  cbdc_iam_pgdata:
+
+networks:
+  cbdc-iam:
+    driver: bridge

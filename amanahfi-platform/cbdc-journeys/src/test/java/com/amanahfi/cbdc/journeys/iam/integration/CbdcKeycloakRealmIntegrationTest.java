@@ -1,5 +1,7 @@
 package com.amanahfi.cbdc.journeys.iam.integration;
 
+import com.amanahfi.cbdc.journeys.iam.support.IamConfigLoader;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JOSEObjectType;
@@ -70,7 +72,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 class CbdcKeycloakRealmIntegrationTest {
 
-    static final String IMAGE = System.getProperty("keycloak.image", "quay.io/keycloak/keycloak:26.8.2");
+    /** Every non-secret IAM setting comes from the single loader iam/keycloak/iam-config.sh. */
+    static final Map<String, String> IAM = IamConfigLoader.defaults();
+    static final String REALM = IAM.get("CBDC_IAM_REALM");
+    static final String API_CLIENT = IAM.get("CBDC_IAM_API_CLIENT_ID");
+    static final String APP_CLIENT = IAM.get("CBDC_IAM_APP_CLIENT_ID");
+    static final String IMAGE = System.getProperty("keycloak.image", IAM.get("CBDC_IAM_KEYCLOAK_IMAGE"));
     static final String API_SECRET = randomSecret();
     static final String IT_CLIENT_SECRET = randomSecret();
     static final Map<String, String> PASSWORDS = new java.util.HashMap<>();
@@ -82,6 +89,7 @@ class CbdcKeycloakRealmIntegrationTest {
     static void startKeycloak() {
         keycloak = new KeycloakContainer(IMAGE)
                 .withRealmImportFile("iam-realm/realm-cbdc.json")
+                .withEnv(IAM)
                 .withEnv("CBDC_WALLET_API_CLIENT_SECRET", API_SECRET)
                 .withEnv("CBDC_WALLET_APP_REDIRECT_URI", "https://wallet.cbdc.test/callback")
                 .withEnv("CBDC_WALLET_APP_WEB_ORIGIN", "https://wallet.cbdc.test")
@@ -118,7 +126,7 @@ class CbdcKeycloakRealmIntegrationTest {
     /** Test-only: a confidential client with the password grant so the suite can get user tokens headlessly. */
     static void provisionTestFixtures() {
         try (Keycloak admin = keycloak.getKeycloakAdminClient()) {
-            RealmResource realm = admin.realm("cbdc");
+            RealmResource realm = admin.realm(REALM);
             ClientRepresentation it = new ClientRepresentation();
             it.setClientId("cbdc-it-only");
             it.setPublicClient(false);
@@ -126,7 +134,7 @@ class CbdcKeycloakRealmIntegrationTest {
             it.setDirectAccessGrantsEnabled(true);
             it.setStandardFlowEnabled(false);
             it.setFullScopeAllowed(true);
-            it.setDefaultClientScopes(List.of("cbdc-wallet-api-audience", "cbdc-api-scopes", "roles", "acr", "basic"));
+            it.setDefaultClientScopes(List.of("basic", "roles", "acr", API_CLIENT + "-audience", "cbdc:wallet.read", "cbdc:journey.read"));
             it.setAttributes(Map.of("dpop.bound.access.tokens", "true"));
             realm.clients().create(it).close();
             createUser(realm, "it-alice", "wallet-owner");
@@ -138,7 +146,7 @@ class CbdcKeycloakRealmIntegrationTest {
             noAud.setSecret(IT_CLIENT_SECRET);
             noAud.setDirectAccessGrantsEnabled(true);
             noAud.setStandardFlowEnabled(false);
-            noAud.setDefaultClientScopes(List.of("roles", "basic"));
+            noAud.setDefaultClientScopes(List.of("basic", "roles", "acr", "cbdc:wallet.read", "cbdc:journey.read"));
             noAud.setAttributes(Map.of("dpop.bound.access.tokens", "true"));
             realm.clients().create(noAud).close();
         }
@@ -235,16 +243,28 @@ class CbdcKeycloakRealmIntegrationTest {
         assertThat(cfg.path("pushed_authorization_request_endpoint").asText()).isNotBlank();
         assertThat(cfg.path("dpop_signing_alg_values_supported").toString()).contains("ES256");
         try (Keycloak admin = keycloak.getKeycloakAdminClient()) {
-            var rep = admin.realm("cbdc").toRepresentation();
+            var rep = admin.realm(REALM).toRepresentation();
             assertThat(rep.getAccessTokenLifespan()).isEqualTo(300);
             assertThat(rep.isBruteForceProtected()).isTrue();
             assertThat(rep.isEventsEnabled()).isTrue();
             assertThat(rep.isAdminEventsEnabled()).isTrue();
             assertThat(rep.getDefaultSignatureAlgorithm()).isEqualTo("PS256");
-            var app = admin.realm("cbdc").clients().findByClientId("cbdc-wallet-app").getFirst();
+            var app = admin.realm(REALM).clients().findByClientId(APP_CLIENT).getFirst();
             assertThat(app.isPublicClient()).isTrue();
             assertThat(app.isDirectAccessGrantsEnabled()).isFalse();
             assertThat(app.getAttributes()).containsEntry("pkce.code.challenge.method", "S256");
+            var fapi = admin.realm(REALM).clientPoliciesPoliciesResource().getPolicies().getPolicies();
+            assertThat(fapi).anySatisfy(p -> {
+                assertThat(p.getName()).isEqualTo("cbdc-fapi-2-dpop");
+                assertThat(p.getProfiles()).contains("fapi-2-dpop-security-profile");
+            });
+            var api = admin.realm(REALM).clients().findByClientId(API_CLIENT).getFirst();
+            assertThat(api.getAuthorizationServicesEnabled()).isTrue();
+            var authz = admin.realm(REALM).clients().get(api.getId()).authorization();
+            assertThat(authz.scopes().scopes()).extracting(s -> s.getName())
+                    .containsExactlyInAnyOrder("wallet:read", "wallet:transfer", "outbox:read");
+            assertThat(authz.policies().policies()).extracting(p -> p.getName())
+                    .contains("only-wallet-owner-role", "only-cbdc-operator", "require-mfa-loa2", "outbox-read-permission");
         }
     }
 

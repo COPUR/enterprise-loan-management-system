@@ -1,0 +1,307 @@
+# Regression Manifest: ADR-019 Keycloak IAM (authN + RBAC, ownership, step-up, SoD, single config loader)
+# Rule: cumulative; every MVP-1..MVP-4 test in MVP-4.manifest stays green, none deleted, skipped or weakened.
+# Module: amanahfi-platform/cbdc-journeys
+
+milestone: IAM-ADR-019
+family: CBDC
+module: amanahfi-platform/cbdc-journeys
+ci_command: "./gradlew --no-daemon :amanahfi-platform:cbdc-journeys:check --console=plain"
+keycloak_it_command: "./gradlew --no-daemon :amanahfi-platform:cbdc-journeys:keycloakIntegrationTest --console=plain"
+
+test_counts:
+  before: {unit: 3, integration: 9, cucumber_acceptance: 19, total: 31}
+  after_test_task: {legacy_unchanged: 31, iam_unit: 73, iam_functional: 12, iam_integration_jpa: 3, total: 119}
+  after_keycloak_it_task: {iam_integration_real_keycloak: 7}
+
+coverage_jacoco_no_exclusions:
+  before: {line: "89.52% (2297/2566)", branch: "59.28% (479/808)", instruction: "88.15% (11905/13506)", class: "100.00% (99/99)"}
+  after: {line: "91.30% (2654/2907)", branch: "67.23% (712/1059)", instruction: "90.16% (13686/15180)", class: "100.00% (118/118)"}
+  new_iam_packages: {line: "98.51% (265/269)", branch: "91.48% (204/223)", instruction: "98.97% (1342/1356)"}
+  gate_minimum_line: "85.00%"
+
+tests:
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#highValueTransferWithStepUpPassesTheGuard()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#nonOwnerCannotTransferFromSomeoneElsesWallet()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#highValueTransferWithoutStepUpIs401()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#ownerReadsOwnWallet()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#tokensFromAnotherIssuerAudienceKeyOrAlgorithmAre401()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#tokenWithoutRolesIsForbidden()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#nonOwnerGets403OnWalletAndLedger()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#nonOperatorGets403OnOutbox()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#operatorWithoutMfaIsAskedToStepUp()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#conflictingRolesFailClosed()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#operatorCannotTransferEvenWithMfa()"
+    task: test
+    result: PASS
+  - id: "functional.CbdcKeycloakRbacFunctionalTest#operatorWithMfaReadsOutbox()"
+    task: test
+    result: PASS
+  - id: "integration.CbdcWalletOwnershipAdapterIntegrationTest#ownerIsTheSubjectThatOpenedTheWallet()"
+    task: test
+    result: PASS
+  - id: "integration.CbdcWalletOwnershipAdapterIntegrationTest#deniedOpeningsAndUnknownWalletsHaveNoOwner()"
+    task: test
+    result: PASS
+  - id: "integration.CbdcWalletOwnershipAdapterIntegrationTest#walletWithTwoOpeningSubjectsFailsClosed()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#onlyOperatorsMayReadTheOutbox()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#[1] role = CBDC_OPERATOR"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#[2] role = CBDC_AUDITOR"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#[3] role = CBDC_ADMIN"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#ownerCanReadOwnWallet()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#nonOwnerCannotReadSomeoneElsesWallet()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#subjectWithoutAnyCbdcRoleIsDenied()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#policyConfigurationIsValidated()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#highValueTransferRequiresStepUp()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#ownerCanTransferBelowThresholdWithoutStepUp()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#[1] role = CBDC_OPERATOR"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#[2] role = CBDC_AUDITOR"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#[3] role = CBDC_ADMIN"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#transferAmountMustBePositive()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#nonOwnerCannotMoveFundsEvenWithStepUp()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#unknownWalletIsIndistinguishableFromForeignWallet()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#misprovisionedIdentityWithConflictingRolesFailsClosed()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAccessPolicyUnitTest#auditorAndOperatorWithMfaHaveReadOnlyWalletVisibility()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAuthorizationServiceUnitTest#blankWalletIdIsTreatedAsUnknownWallet()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAuthorizationServiceUnitTest#ownerIsAuthorized()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAuthorizationServiceUnitTest#stepUpBecomesUnauthorizedExceptionWithAcrValues()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAuthorizationServiceUnitTest#denialBecomesForbiddenException()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAuthorizationServiceUnitTest#outboxDecisionNeedsNoWalletLookup()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcAuthorizationServiceUnitTest#constructorRejectsMissingCollaborators()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#springDefaultsMatchTheLoader()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#[1] missing = "CBDC_IAM_DB_PASSWORD""
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#[2] missing = "CBDC_IAM_BOOTSTRAP_ADMIN_PASSWORD""
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#[3] missing = "CBDC_WALLET_API_CLIENT_SECRET""
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#[4] missing = "CBDC_WALLET_APP_REDIRECT_URI""
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#[5] missing = "CBDC_INTERNAL_SERVICES_JWKS_URL""
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#defaultsModeNeedsNoSecrets()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#outOfPolicyValuesAreRejected()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamConfigLoaderTest#completeConfigurationPassesAndSecretsAreMasked()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamDomainUnitTest#accessDecisionFactoriesCarryStatusAndCode()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamDomainUnitTest#rolesMapOneToOneToKeycloakRoleNames()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamDomainUnitTest#permissionsExposeKeycloakAuthorizationScopes()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamDomainUnitTest#walletOwnershipIsAnImmutableSingleOwnerValueObject()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamDomainUnitTest#walletOwnershipRejectsBlankOrAmbiguousInput()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamDomainUnitTest#subjectIsDefensivelyCopiedAndValidated()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#disabledNeedsNothingAndHasNoKeycloakDecoder()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#enabledWithoutAudienceFails()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#enabledWithCompleteConfigStartsWithKeycloakDecoder()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#validationListsEveryProblem()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcIamStartupValidationTest#enabledWithoutIssuerFailsAndNamesTheVariable()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#acrLevelsAreMappedForStepUp()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#containsNoSecretsOnlyPlaceholders()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#clientsFollowFapi2AndLeastPrivilege()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#bruteForceAndPasswordPolicyAreOn()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#userAndAdminEventsAreAudited()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#everyConfigurableValueIsALoaderPlaceholder()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#tokenLifetimesAreShortAndRefreshTokensRotate()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#walletsAreFineGrainedResourcesWithOwnerAndOperatorPolicies()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcRealmAsCodeContractTest#rolesCompositesAndGroupsMatchTheModel()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#grantRequestIsValidated()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#approverMustBeAdminWithFreshMfa()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#requesterCannotApproveOwnRequest()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#nobodyGrantsOrApprovesTheirOwnRole()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#secondAdminWithMfaApprovesCompliantGrant()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#staffHoldAtMostOneDutyRole()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#customerRoleNeverCombinesWithStaffRoles()"
+    task: test
+    result: PASS
+  - id: "unit.CbdcSegregationOfDutiesUnitTest#grantThatWouldBreakSodIsRejected()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakJwtValidationUnitTest#rejectsExpiredToken()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakJwtValidationUnitTest#rejectsWrongIssuer()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakJwtValidationUnitTest#rejectsMissingSubject()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakJwtValidationUnitTest#rejectsWrongOrMissingAudience()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakJwtValidationUnitTest#factoryRequiresIssuerAudienceAndJwksLocation()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakJwtValidationUnitTest#acceptsWellFormedToken()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakJwtValidationUnitTest#propertiesHaveRegulatedDefaults()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakRoleConverterUnitTest#readsRealmRoles()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakRoleConverterUnitTest#readsClientRolesOnlyForTheResourceServerClient()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakRoleConverterUnitTest#mergesRealmAndClientRolesIntoSpringAuthorities()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakRoleConverterUnitTest#resourceClientIdIsRequired()"
+    task: test
+    result: PASS
+  - id: "unit.KeycloakRoleConverterUnitTest#malformedOrMissingClaimsYieldNoRoles()"
+    task: test
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#ownerCannotReadForeignOrUnknownWallet()"
+    task: keycloakIntegrationTest
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#realmImportPublishesPs256SigningKeysAndHardenedSettings()"
+    task: keycloakIntegrationTest
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#tokenWithoutWalletApiAudienceIsRejected()"
+    task: keycloakIntegrationTest
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#operatorWithPasswordOnlyMustStepUp()"
+    task: keycloakIntegrationTest
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#realTokensCarryRolesAudienceAcrAndDpopBinding()"
+    task: keycloakIntegrationTest
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#tamperedRealTokenIsRejected()"
+    task: keycloakIntegrationTest
+    result: PASS
+  - id: "integration.CbdcKeycloakRealmIntegrationTest#ownerTokenIsAcceptedButOutboxIsOperatorOnly()"
+    task: keycloakIntegrationTest
+    result: PASS

@@ -1,5 +1,7 @@
 package com.amanahfi.cbdc.journeys.iam.unit;
 
+import com.amanahfi.cbdc.journeys.iam.support.IamConfigLoader;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -9,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +27,13 @@ class CbdcRealmAsCodeContractTest {
     @BeforeAll
     static void load() throws Exception {
         raw = Files.readString(REALM);
-        realm = new ObjectMapper().readTree(raw);
+        Map<String, String> values = new HashMap<>(IamConfigLoader.defaults());
+        // Required, no-default values (secrets and deployment URLs) stay as placeholders in the resolved model.
+        for (String required : List.of("CBDC_WALLET_API_CLIENT_SECRET", "CBDC_WALLET_APP_REDIRECT_URI",
+                "CBDC_WALLET_APP_WEB_ORIGIN", "CBDC_INTERNAL_SERVICES_JWKS_URL")) {
+            values.put(required, "${" + required + "}");
+        }
+        realm = new ObjectMapper().readTree(IamConfigLoader.resolve(raw, values));
     }
 
     private static JsonNode client(String clientId) {
@@ -41,11 +51,29 @@ class CbdcRealmAsCodeContractTest {
         return out;
     }
 
+    /** Single config loader rule: every environment-specific value is a ${CBDC_*} placeholder, never a literal. */
+    @Test
+    void everyConfigurableValueIsALoaderPlaceholder() {
+        assertThat(realm.path("realm").asText()).isEqualTo(IamConfigLoader.defaults().get("CBDC_IAM_REALM"));
+        assertThat(raw).contains("${CBDC_IAM_REALM}").doesNotContain("\"cbdc-wallet-api\"").doesNotContain("\"cbdc-wallet-app\"")
+                .doesNotContain("\"cbdc-internal-services\"")
+                .contains("${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}").contains("${CBDC_IAM_SSO_IDLE_TIMEOUT}")
+                .contains("${CBDC_IAM_SSO_MAX_LIFESPAN}").contains("${CBDC_IAM_ACCESS_CODE_LIFESPAN}")
+                .contains("${CBDC_IAM_BRUTE_FORCE_FAILURES}").contains("${CBDC_IAM_SSL_REQUIRED}");
+        java.util.regex.Matcher m = Pattern.compile("\\$\\{([A-Z0-9_]+)}").matcher(raw);
+        java.util.Set<String> loaderKnown = new java.util.HashSet<>(IamConfigLoader.defaults().keySet());
+        loaderKnown.addAll(List.of("CBDC_WALLET_API_CLIENT_SECRET", "CBDC_WALLET_APP_REDIRECT_URI",
+                "CBDC_WALLET_APP_WEB_ORIGIN", "CBDC_INTERNAL_SERVICES_JWKS_URL"));
+        while (m.find()) {
+            assertThat(loaderKnown).as("placeholder defined by iam-config.sh").contains(m.group(1));
+        }
+    }
+
     @Test
     void containsNoSecretsOnlyPlaceholders() {
         assertThat(realm.path("users").size()).as("no users or passwords in realm-as-code").isZero();
         assertThat(raw).doesNotContainPattern(Pattern.compile("\"(secret|password|value)\"\\s*:\\s*\"(?!\\$\\{)[^\"]+\""));
-        assertThat(raw).doesNotContain("BEGIN PRIVATE KEY").doesNotContain("privateKey");
+        assertThat(raw).doesNotContainPattern(Pattern.compile("-----BEGIN [A-Z ]*KEY-----")).doesNotContain("privateKey");
         assertThat(client("cbdc-wallet-api").path("secret").asText()).isEqualTo("${CBDC_WALLET_API_CLIENT_SECRET}");
     }
 

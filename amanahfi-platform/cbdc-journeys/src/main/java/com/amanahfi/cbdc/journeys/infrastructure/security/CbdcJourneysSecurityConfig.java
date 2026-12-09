@@ -18,6 +18,10 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import com.amanahfi.cbdc.journeys.infrastructure.security.iam.KeycloakRoleConverter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -32,9 +36,13 @@ public class CbdcJourneysSecurityConfig {
     public CbdcFapi2JwtDpopVerifier cbdcFapi2JwtDpopVerifier(
             CbdcFapi2SecurityProperties properties,
             ObjectMapper objectMapper,
-            Clock clock
+            Clock clock,
+            ObjectProvider<JwtDecoder> keycloakJwtDecoder,
+            KeycloakRoleConverter keycloakRoleConverter
     ) {
-        return new CbdcFapi2JwtDpopVerifier(properties, objectMapper, clock);
+        // ADR-019: Keycloak JWKS validation when IAM is enabled; static trusted keys otherwise.
+        return new CbdcFapi2JwtDpopVerifier(properties, objectMapper, clock,
+                keycloakJwtDecoder.getIfAvailable(), keycloakRoleConverter);
     }
 
     @Bean

@@ -654,3 +654,11 @@ build [0-9]*/
 **/build [0-9]*/
 target [0-9]*/
 **/target [0-9]*/
+
+# ADR-019 Keycloak IAM: never commit realm exports (they contain client secrets, keys and users) or env files
+**/iam/keycloak/.env.iam
+**/iam/keycloak/*export*.json
+**/iam/keycloak/exports/
+**/keycloak-export/
+realm-*-export.json
+*-realm-export.json

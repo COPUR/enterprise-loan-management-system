@@ -128,6 +128,7 @@ tasks.register('keycloakIntegrationTest', Test) {
     description = 'ADR-019: IAM integration tests against a real Keycloak container (Testcontainers, requires Docker)'
     group = 'verification'
     useJUnitPlatform {
+        includeEngines 'junit-jupiter'
         includeTags 'keycloak-it'
     }
     testClassesDirs = sourceSets.test.output.classesDirs

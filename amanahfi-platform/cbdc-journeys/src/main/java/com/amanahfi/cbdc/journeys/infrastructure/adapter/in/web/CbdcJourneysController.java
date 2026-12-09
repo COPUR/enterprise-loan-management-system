@@ -64,17 +64,20 @@ public class CbdcJourneysController {
     private final KafkaCbdcJourneyOutboxRelay outboxRelay;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final CbdcIamGuard iamGuard;
 
     public CbdcJourneysController(
             CbdcJourneyService journeyService,
             KafkaCbdcJourneyOutboxRelay outboxRelay,
             ObjectMapper objectMapper,
-            Clock clock
+            Clock clock,
+            CbdcIamGuard iamGuard
     ) {
         this.journeyService = journeyService;
         this.outboxRelay = outboxRelay;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.iamGuard = iamGuard;
     }
 
     @PostMapping("/mandates")
@@ -462,9 +465,11 @@ public class CbdcJourneysController {
     @GetMapping("/wallets/{walletId}/ledger")
     @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
     public ResponseEntity<List<LedgerEntryResponse>> getWalletLedger(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @PathVariable String walletId,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId
     ) {
+        iamGuard.requireWalletRead(principal, walletId);
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(journeyService.listWalletLedger(walletId).stream().map(LedgerEntryResponse::from).toList());
@@ -473,9 +478,11 @@ public class CbdcJourneysController {
     @GetMapping("/wallets/{walletId}")
     @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund')")
     public ResponseEntity<LedgerWalletResponse> getWallet(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @PathVariable String walletId,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId
     ) {
+        iamGuard.requireWalletRead(principal, walletId);
         var wallet = journeyService.getWallet(walletId);
         var limit = journeyService.getTierLimitsProperties().limitFor(wallet.getTier());
         return ResponseEntity.ok()
@@ -496,11 +503,13 @@ public class CbdcJourneysController {
     @GetMapping("/outbox")
     @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.transfer')")
     public ResponseEntity<List<OutboxEventResponse>> listOutbox(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestParam(required = false) String topic,
             @RequestParam(required = false) String ceType,
             @RequestParam(required = false) String transferId,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId
     ) {
+        iamGuard.requireOutboxRead(principal);
         var events = journeyService.listOutboxEvents(topic, ceType, transferId).stream()
                 .map(e -> OutboxEventResponse.from(e, objectMapper))
                 .toList();

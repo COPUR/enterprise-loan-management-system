@@ -1,0 +1,605 @@
+{
+  "realm": "${CBDC_IAM_REALM}",
+  "displayName": "CBDC Digital Dirham",
+  "enabled": true,
+  "sslRequired": "${CBDC_IAM_SSL_REQUIRED}",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "rememberMe": false,
+  "verifyEmail": true,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "defaultSignatureAlgorithm": "PS256",
+  "accessTokenLifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}",
+  "accessTokenLifespanForImplicitFlow": 0,
+  "accessCodeLifespan": "${CBDC_IAM_ACCESS_CODE_LIFESPAN}",
+  "accessCodeLifespanUserAction": 180,
+  "accessCodeLifespanLogin": 900,
+  "ssoSessionIdleTimeout": "${CBDC_IAM_SSO_IDLE_TIMEOUT}",
+  "ssoSessionMaxLifespan": "${CBDC_IAM_SSO_MAX_LIFESPAN}",
+  "clientSessionIdleTimeout": "${CBDC_IAM_SSO_IDLE_TIMEOUT}",
+  "clientSessionMaxLifespan": "${CBDC_IAM_SSO_MAX_LIFESPAN}",
+  "offlineSessionIdleTimeout": 2592000,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 5184000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "actionTokenGeneratedByUserLifespan": 300,
+  "actionTokenGeneratedByAdminLifespan": 3600,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": "${CBDC_IAM_BRUTE_FORCE_FAILURES}",
+  "waitIncrementSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "minimumQuickLoginWaitSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
+  "passwordPolicy": "length(12) and maxLength(128) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername(undefined) and notEmail(undefined) and passwordHistory(12)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA256",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "eventsEnabled": true,
+  "eventsExpiration": 7776000,
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGIN_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN",
+    "CODE_TO_TOKEN_ERROR",
+    "REFRESH_TOKEN",
+    "REFRESH_TOKEN_ERROR",
+    "CLIENT_LOGIN",
+    "CLIENT_LOGIN_ERROR",
+    "TOKEN_EXCHANGE",
+    "TOKEN_EXCHANGE_ERROR",
+    "PUSHED_AUTHORIZATION_REQUEST",
+    "PUSHED_AUTHORIZATION_REQUEST_ERROR",
+    "UPDATE_CREDENTIAL",
+    "UPDATE_CREDENTIAL_ERROR",
+    "REMOVE_CREDENTIAL",
+    "UPDATE_TOTP",
+    "REMOVE_TOTP",
+    "PERMISSION_TOKEN",
+    "PERMISSION_TOKEN_ERROR",
+    "USER_DISABLED_BY_TEMPORARY_LOCKOUT",
+    "USER_DISABLED_BY_PERMANENT_LOCKOUT"
+  ],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "attributes": {
+    "acr.loa.map": "{\"loa1\":1,\"loa2\":2,\"loa3\":3}",
+    "frontendUrl": "",
+    "adminEventsExpiration": "7776000"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "wallet-owner",
+        "description": "Citizen/customer who owns exactly one or more non-shareable wallets",
+        "composite": true,
+        "composites": {
+          "client": {
+            "${CBDC_IAM_API_CLIENT_ID}": [
+              "wallet.read",
+              "wallet.transfer"
+            ]
+          }
+        }
+      },
+      {
+        "name": "cbdc-operator",
+        "description": "Operations staff: outbox and wallet read, freeze workflows; never moves funds (MFA)",
+        "composite": true,
+        "composites": {
+          "client": {
+            "${CBDC_IAM_API_CLIENT_ID}": [
+              "outbox.read",
+              "wallet.read"
+            ]
+          }
+        }
+      },
+      {
+        "name": "cbdc-auditor",
+        "description": "Read-only audit and wallet visibility (MFA)",
+        "composite": true,
+        "composites": {
+          "client": {
+            "${CBDC_IAM_API_CLIENT_ID}": [
+              "audit.read",
+              "wallet.read"
+            ]
+          }
+        }
+      },
+      {
+        "name": "cbdc-admin",
+        "description": "IAM administration of CBDC role grants under four-eyes; no data permissions (MFA)",
+        "composite": false
+      }
+    ],
+    "client": {
+      "${CBDC_IAM_API_CLIENT_ID}": [
+        {
+          "name": "wallet.read",
+          "description": "Read wallet balance and ledger"
+        },
+        {
+          "name": "wallet.transfer",
+          "description": "Initiate P2P transfer from an owned wallet"
+        },
+        {
+          "name": "outbox.read",
+          "description": "Read the transactional outbox"
+        },
+        {
+          "name": "audit.read",
+          "description": "Read audit decisions"
+        }
+      ]
+    }
+  },
+  "groups": [
+    {
+      "name": "customers",
+      "path": "/customers",
+      "realmRoles": [
+        "wallet-owner"
+      ]
+    },
+    {
+      "name": "cbdc-operations",
+      "path": "/cbdc-operations",
+      "realmRoles": [
+        "cbdc-operator"
+      ]
+    },
+    {
+      "name": "cbdc-audit",
+      "path": "/cbdc-audit",
+      "realmRoles": [
+        "cbdc-auditor"
+      ]
+    },
+    {
+      "name": "cbdc-iam-admins",
+      "path": "/cbdc-iam-admins",
+      "realmRoles": [
+        "cbdc-admin"
+      ]
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "basic",
+      "description": "OpenID basic claims (sub, auth_time)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "OpenID basic claims (sub, auth_time)"
+      },
+      "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "auth_time",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "user.session.note": "AUTH_TIME",
+            "claim.name": "auth_time",
+            "jsonType.label": "long"
+          }
+        }
+      ]
+    },
+    {
+      "name": "roles",
+      "description": "CBDC realm and client roles",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "CBDC realm and client roles"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "client roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "claim.name": "resource_access.${client_id}.roles",
+            "multivalued": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    },
+    {
+      "name": "acr",
+      "description": "Authentication context class (LoA) for step-up",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Authentication context class (LoA) for step-up"
+      },
+      "protocolMappers": [
+        {
+          "name": "acr loa level",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-acr-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "${CBDC_IAM_API_CLIENT_ID}-audience",
+      "description": "Audience restriction to the wallet API",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Audience restriction to the wallet API"
+      },
+      "protocolMappers": [
+        {
+          "name": "wallet api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "${CBDC_IAM_API_CLIENT_ID}",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cbdc:wallet.read",
+      "description": "Read your Digital Dirham wallet",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read your Digital Dirham wallet"
+      }
+    },
+    {
+      "name": "cbdc:wallet.transfer",
+      "description": "Send Digital Dirham from your wallet",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Send Digital Dirham from your wallet"
+      }
+    },
+    {
+      "name": "cbdc:journey.read",
+      "description": "Read CBDC journey state",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read CBDC journey state"
+      }
+    }
+  ],
+  "defaultDefaultClientScopes": [
+    "basic",
+    "roles",
+    "acr"
+  ],
+  "defaultOptionalClientScopes": [],
+  "clients": [
+    {
+      "clientId": "${CBDC_IAM_API_CLIENT_ID}",
+      "name": "CBDC wallet API (resource server)",
+      "description": "Confidential resource server; Authorization Services hold the wallet resource model",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CBDC_WALLET_API_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": true,
+      "fullScopeAllowed": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "access.token.lifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "acr"
+      ],
+      "optionalClientScopes": [],
+      "authorizationSettings": {
+        "allowRemoteResourceManagement": true,
+        "policyEnforcementMode": "ENFORCING",
+        "decisionStrategy": "UNANIMOUS",
+        "scopes": [
+          {
+            "name": "wallet:read"
+          },
+          {
+            "name": "wallet:transfer"
+          },
+          {
+            "name": "outbox:read"
+          }
+        ],
+        "resources": [
+          {
+            "name": "wallet",
+            "displayName": "Wallet (typed resource; one instance per wallet owned by its single subject)",
+            "type": "urn:${CBDC_IAM_API_CLIENT_ID}:resources:wallet",
+            "ownerManagedAccess": false,
+            "uris": [
+              "/api/v1/cbdc/journeys/wallets/*",
+              "/api/v1/cbdc/digital-dirham/transfer"
+            ],
+            "scopes": [
+              {
+                "name": "wallet:read"
+              },
+              {
+                "name": "wallet:transfer"
+              }
+            ]
+          },
+          {
+            "name": "outbox",
+            "displayName": "Transactional outbox",
+            "type": "urn:${CBDC_IAM_API_CLIENT_ID}:resources:outbox",
+            "ownerManagedAccess": false,
+            "uris": [
+              "/api/v1/cbdc/journeys/outbox"
+            ],
+            "scopes": [
+              {
+                "name": "outbox:read"
+              }
+            ]
+          }
+        ],
+        "policies": [
+          {
+            "name": "only-wallet-owner-role",
+            "description": "Caller holds wallet-owner",
+            "type": "role",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "roles": "[{\"id\":\"wallet-owner\",\"required\":true}]"
+            }
+          },
+          {
+            "name": "only-cbdc-operator",
+            "description": "Caller holds cbdc-operator",
+            "type": "role",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "roles": "[{\"id\":\"cbdc-operator\",\"required\":true}]"
+            }
+          },
+          {
+            "name": "require-mfa-loa2",
+            "description": "acr is loa2 or loa3",
+            "type": "regex",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "targetClaim": "acr",
+              "pattern": "^loa[23]$"
+            }
+          },
+          {
+            "name": "wallet-read-permission",
+            "description": "Owner reads own wallet (resource owner is implicitly granted)",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"wallet\"]",
+              "scopes": "[\"wallet:read\"]",
+              "applyPolicies": "[\"only-wallet-owner-role\"]"
+            }
+          },
+          {
+            "name": "wallet-transfer-permission",
+            "description": "Owner transfers from own wallet",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"wallet\"]",
+              "scopes": "[\"wallet:transfer\"]",
+              "applyPolicies": "[\"only-wallet-owner-role\"]"
+            }
+          },
+          {
+            "name": "outbox-read-permission",
+            "description": "Only MFA-authenticated operators read the outbox",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"outbox\"]",
+              "scopes": "[\"outbox:read\"]",
+              "applyPolicies": "[\"only-cbdc-operator\",\"require-mfa-loa2\"]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "clientId": "${CBDC_IAM_APP_CLIENT_ID}",
+      "name": "CBDC wallet web/mobile app",
+      "description": "Public client: authorization code + PKCE S256 via PAR, DPoP-bound tokens",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "frontchannelLogout": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "${CBDC_WALLET_APP_REDIRECT_URI}"
+      ],
+      "webOrigins": [
+        "${CBDC_WALLET_APP_WEB_ORIGIN}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "require.pushed.authorization.requests": "true",
+        "dpop.bound.access.tokens": "true",
+        "post.logout.redirect.uris": "${CBDC_WALLET_APP_REDIRECT_URI}",
+        "use.refresh.tokens": "true",
+        "client_credentials.use_refresh_token": "false",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "access.token.lifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "acr",
+        "${CBDC_IAM_API_CLIENT_ID}-audience",
+        "cbdc:wallet.read",
+        "cbdc:journey.read"
+      ],
+      "optionalClientScopes": [
+        "cbdc:wallet.transfer"
+      ]
+    },
+    {
+      "clientId": "${CBDC_IAM_SERVICES_CLIENT_ID}",
+      "name": "CBDC internal services (service account)",
+      "description": "Machine-to-machine; private_key_jwt client auth, DPoP-bound tokens",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "attributes": {
+        "use.jwks.url": "true",
+        "jwks.url": "${CBDC_INTERNAL_SERVICES_JWKS_URL}",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "dpop.bound.access.tokens": "true",
+        "cbdc.fapi2": "true",
+        "access.token.lifespan": "${CBDC_IAM_ACCESS_TOKEN_LIFESPAN}",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "${CBDC_IAM_API_CLIENT_ID}-audience"
+      ],
+      "optionalClientScopes": []
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "${CBDC_IAM_APP_CLIENT_ID}",
+      "roles": [
+        "wallet-owner"
+      ]
+    }
+  ],
+  "clientScopeMappings": {
+    "${CBDC_IAM_API_CLIENT_ID}": [
+      {
+        "client": "${CBDC_IAM_APP_CLIENT_ID}",
+        "roles": [
+          "wallet.read",
+          "wallet.transfer"
+        ]
+      }
+    ]
+  },
+  "clientPolicies": {
+    "policies": [
+      {
+        "name": "cbdc-fapi-2-dpop",
+        "description": "FAPI 2.0 Security Profile with DPoP for confidential CBDC clients marked cbdc.fapi2=true",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is_negative_logic": false,
+              "attributes": "[{\"key\":\"cbdc.fapi2\",\"value\":\"true\"}]",
+              "type": "AND"
+            }
+          }
+        ],
+        "profiles": [
+          "fapi-2-dpop-security-profile"
+        ]
+      }
+    ]
+  }
+}

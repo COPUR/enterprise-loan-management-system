@@ -26,9 +26,11 @@ import java.net.URI;
 public class CbdcDigitalDirhamController {
 
     private final CbdcJourneyService journeyService;
+    private final CbdcIamGuard iamGuard;
 
-    public CbdcDigitalDirhamController(CbdcJourneyService journeyService) {
+    public CbdcDigitalDirhamController(CbdcJourneyService journeyService, CbdcIamGuard iamGuard) {
         this.journeyService = journeyService;
+        this.iamGuard = iamGuard;
     }
 
     @PostMapping("/transfer")
@@ -40,6 +42,7 @@ public class CbdcDigitalDirhamController {
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody P2pTransferRequest req
     ) {
+        iamGuard.requireTransfer(principal, req.sourceWalletId(), req.amountMinor());
         var result = journeyService.executeP2pTransfer(
                 requireSubject(principal),
                 req.sourceWalletId(),

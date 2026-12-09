@@ -1,0 +1,92 @@
+package com.amanahfi.cbdc.journeys.iam.unit;
+
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcWalletOwnershipPort;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2SecurityProperties;
+import com.amanahfi.cbdc.journeys.infrastructure.security.iam.CbdcIamConfiguration;
+import com.amanahfi.cbdc.journeys.infrastructure.security.iam.CbdcIamProperties;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Unit tests: the Spring side of the config loader fails fast on missing or invalid IAM settings. */
+class CbdcIamStartupValidationTest {
+
+    @Configuration
+    @EnableConfigurationProperties(CbdcFapi2SecurityProperties.class)
+    static class Support {
+        @Bean
+        CbdcWalletOwnershipPort ownershipPort() {
+            return walletId -> Optional.empty();
+        }
+    }
+
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withUserConfiguration(Support.class, CbdcIamConfiguration.class);
+
+    @Test
+    void enabledWithoutIssuerFailsAndNamesTheVariable() {
+        runner.withPropertyValues("amanahfi.cbdc.journeys.iam.enabled=true",
+                        "amanahfi.cbdc.journeys.security.expected-audience=cbdc-wallet-api")
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    assertThat(ctx.getStartupFailure()).rootCause()
+                            .hasMessageContaining("CBDC_JOURNEYS_JWT_ISSUER").hasMessageContaining("CBDC_IAM_ISSUER_URI");
+                });
+    }
+
+    @Test
+    void enabledWithoutAudienceFails() {
+        runner.withPropertyValues("amanahfi.cbdc.journeys.iam.enabled=true",
+                        "amanahfi.cbdc.journeys.iam.issuer-uri=https://iam.cbdc.test/realms/cbdc",
+                        "amanahfi.cbdc.journeys.security.expected-issuer=https://iam.cbdc.test/realms/cbdc")
+                .run(ctx -> assertThat(ctx.getStartupFailure()).rootCause().hasMessageContaining("CBDC_JOURNEYS_JWT_AUDIENCE"));
+    }
+
+    @Test
+    void enabledWithCompleteConfigStartsWithKeycloakDecoder() {
+        runner.withPropertyValues("amanahfi.cbdc.journeys.iam.enabled=true",
+                        "amanahfi.cbdc.journeys.iam.issuer-uri=https://iam.cbdc.test/realms/cbdc",
+                        "amanahfi.cbdc.journeys.security.expected-issuer=https://iam.cbdc.test/realms/cbdc",
+                        "amanahfi.cbdc.journeys.security.expected-audience=cbdc-wallet-api")
+                .run(ctx -> {
+                    assertThat(ctx).hasNotFailed();
+                    assertThat(ctx).hasSingleBean(JwtDecoder.class);
+                });
+    }
+
+    @Test
+    void disabledNeedsNothingAndHasNoKeycloakDecoder() {
+        runner.run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+            assertThat(ctx).doesNotHaveBean(JwtDecoder.class);
+        });
+    }
+
+    @Test
+    void validationListsEveryProblem() {
+        CbdcIamProperties p = new CbdcIamProperties();
+        p.setResourceClientId(" ");
+        p.setStepUpThresholdMinor(-1);
+        p.setStepUpAcrValues(List.of());
+        p.setAllowedAlgorithms(List.of("RS256", "HS256"));
+        List<String> errors = p.validationErrors("", "");
+        assertThat(errors).hasSize(6);
+        assertThat(String.join("\n", errors)).contains("CBDC_IAM_API_CLIENT_ID").contains("CBDC_IAM_STEP_UP_THRESHOLD_MINOR")
+                .contains("CBDC_IAM_STEP_UP_ACR_VALUES").contains("CBDC_IAM_ALLOWED_ALGORITHMS")
+                .contains("CBDC_JOURNEYS_JWT_ISSUER").contains("CBDC_JOURNEYS_JWT_AUDIENCE");
+        CbdcIamProperties ok = new CbdcIamProperties();
+        ok.setIssuerUri("https://iam.cbdc.test/realms/cbdc");
+        assertThat(ok.validationErrors("https://iam.cbdc.test/realms/cbdc", "cbdc-wallet-api")).isEmpty();
+        ok.setStepUpAcrValues(List.of("loa1"));
+        assertThat(ok.validationErrors("https://iam.cbdc.test/realms/cbdc", "cbdc-wallet-api")).singleElement()
+                .asString().contains("loa1");
+    }
+}
