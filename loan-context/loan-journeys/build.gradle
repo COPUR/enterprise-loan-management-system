@@ -60,6 +60,12 @@ tasks.withType(Test).configureEach {
     jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC'
 }
 
+tasks.named('test') {
+    useJUnitPlatform {
+        excludeTags 'nightly-lend'
+    }
+}
+
 tasks.register('nightlyLendRegression', Test) {
     description = 'Run nightly LN-J1..J4 Testcontainers PostgreSQL and Kafka regression suite'
     group = 'verification'
@@ -76,7 +82,11 @@ jacoco {
 }
 
 jacocoTestReport {
-    dependsOn test
+    dependsOn test, nightlyLendRegression
+    executionData.setFrom(files(
+        layout.buildDirectory.file('jacoco/test.exec'),
+        layout.buildDirectory.file('jacoco/nightlyLendRegression.exec')
+    ))
     reports {
         xml.required = true
         html.required = true

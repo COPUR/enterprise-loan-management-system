@@ -3,15 +3,21 @@ package com.bank.loan.journeys;
 import com.bank.loan.application.LoanManagementService;
 import com.bank.loan.application.dto.CreateLoanRequest;
 import com.bank.loan.application.dto.LoanResponse;
+import com.bank.loan.domain.InstallmentStatus;
+import com.bank.loan.domain.InterestRate;
 import com.bank.loan.domain.Loan;
 import com.bank.loan.domain.LoanId;
+import com.bank.loan.domain.LoanInstallment;
 import com.bank.loan.domain.LoanRepository;
 import com.bank.loan.domain.LoanStatus;
+import com.bank.loan.domain.LoanTerm;
 import com.bank.shared.kernel.domain.CustomerId;
+import com.bank.shared.kernel.domain.Money;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
@@ -118,5 +124,35 @@ class LnJourneyRepositoryAndServiceCoverageTest extends AbstractLendJourneyConta
         Loan toDelete = loanRepository.findById(LoanId.of(rejected.loanId())).orElseThrow();
         loanRepository.delete(toDelete);
         assertThat(loanRepository.existsById(LoanId.of(rejected.loanId()))).isFalse();
+    }
+
+    @Test
+    void repositoryEnforcesOptimisticLockingAndPreservesInstallmentPayments() {
+        Loan aggregate = Loan.createWithInstallments(
+            LoanId.of("LOAN-OPT-" + UUID.randomUUID()),
+            CustomerId.of("CUST-OPT-" + UUID.randomUUID()),
+            Money.aed(new BigDecimal("12000.00")),
+            InterestRate.of(new BigDecimal("6.0")),
+            LoanTerm.ofMonths(12)
+        );
+        aggregate.approve();
+        aggregate.disburse();
+        LoanInstallment first = aggregate.getInstallments().get(0);
+        first.makePayment(first.getAmount());
+        loanRepository.save(aggregate);
+
+        Loan writerA = loanRepository.findById(aggregate.getId()).orElseThrow();
+        Loan writerB = loanRepository.findById(aggregate.getId()).orElseThrow();
+
+        assertThat(writerA.getInstallments().get(0).getStatus()).isEqualTo(InstallmentStatus.PAID);
+        assertThat(writerA.getInstallments().get(0).getPaidAmount()).isEqualTo(first.getAmount());
+        assertThat(writerA.getInstallments().get(0).getPaidDate()).isNotNull();
+
+        writerA.makePayment(Money.aed(new BigDecimal("1000.00")));
+        loanRepository.save(writerA);
+
+        writerB.makePayment(Money.aed(new BigDecimal("500.00")));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> loanRepository.save(writerB))
+            .isInstanceOf(OptimisticLockingFailureException.class);
     }
 }

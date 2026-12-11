@@ -113,7 +113,7 @@ public class LoanController {
     @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
     public ResponseEntity<LoanResponse> restructureLoan(
             @PathVariable String loanId,
-            @RequestBody RestructureLoanRequest request) {
+            @Valid @RequestBody RestructureLoanRequest request) {
         LoanResponse response = loanService.restructureLoan(
             loanId,
             request.annualInterestRate(),
@@ -128,8 +128,15 @@ public class LoanController {
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
     public record RestructureLoanRequest(
+        @jakarta.validation.constraints.NotNull(message = "Annual interest rate is required")
+        @jakarta.validation.constraints.DecimalMin(value = "0.0", message = "Annual interest rate cannot be negative")
+        @jakarta.validation.constraints.DecimalMax(value = "100.0", message = "Annual interest rate cannot exceed 100")
         java.math.BigDecimal annualInterestRate,
-        int termMonths,
+        @jakarta.validation.constraints.NotNull(message = "Term in months is required")
+        @jakarta.validation.constraints.Min(value = 6, message = "Term in months must be at least 6")
+        @jakarta.validation.constraints.Max(value = 60, message = "Term in months cannot exceed 60")
+        Integer termMonths,
+        @jakarta.validation.constraints.NotBlank(message = "Restructuring reason is required")
         String reason
     ) {}
 }

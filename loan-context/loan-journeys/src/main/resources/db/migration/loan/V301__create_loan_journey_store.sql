@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS loan_service.loans (
     maturity_date DATE,
     outstanding_balance NUMERIC(19, 2) NOT NULL CHECK (outstanding_balance >= 0),
     created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL
+    updated_at TIMESTAMP NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_loans_customer_id
@@ -43,12 +44,26 @@ CREATE TABLE IF NOT EXISTS loan_service.event_outbox (
     event_type VARCHAR(160) NOT NULL,
     topic_name VARCHAR(240) NOT NULL,
     payload JSONB NOT NULL,
+    correlation_id VARCHAR(128),
+    traceparent VARCHAR(128),
     occurred_at TIMESTAMPTZ NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    dead_lettered_at TIMESTAMPTZ
 );
+
+CREATE INDEX IF NOT EXISTS idx_loan_outbox_created_at
+    ON loan_service.event_outbox (created_at ASC)
+    WHERE dead_lettered_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_loan_outbox_aggregate
+    ON loan_service.event_outbox (aggregate_id, occurred_at);
 
 CREATE TABLE IF NOT EXISTS loan_service.outbox_dispatches (
     event_id UUID PRIMARY KEY,
     topic_name VARCHAR(240) NOT NULL,
     dispatched_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_loan_outbox_dispatches_at
+    ON loan_service.outbox_dispatches (dispatched_at);

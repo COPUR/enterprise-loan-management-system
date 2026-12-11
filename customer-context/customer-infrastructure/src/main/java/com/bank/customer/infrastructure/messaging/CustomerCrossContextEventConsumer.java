@@ -63,9 +63,13 @@ class CustomerCrossContextEventConsumer {
     void onLoanFullyPaid(ConsumerRecord<String, String> record) {
         JsonNode payload = payload(record);
         UUID eventId = eventId(record, payload);
+        Money releasedAmount = payload.hasNonNull("releasedAmount")
+            ? money(payload.path("releasedAmount"))
+            : null;
         inbox.executeOnce(eventId, consumerGroup, () -> saga.handleLoanFullyPaid(new LoanFullyPaidEvent(
             requiredText(payload, "loanId"),
-            CustomerId.of(requiredText(payload, "customerId"))
+            CustomerId.of(requiredText(payload, "customerId")),
+            releasedAmount
         )));
     }
 

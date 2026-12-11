@@ -112,10 +112,8 @@ public class LoanApiController {
         EntityModel<LoanResponse> loanModel = EntityModel.of(response)
             .add(linkTo(methodOn(LoanApiController.class)
                 .getLoan(response.loanId())).withSelfRel())
-            .add(linkTo(methodOn(LoanApiController.class)
-                .approveLoan(response.loanId(), null, null)).withRel("approve"))
-            .add(linkTo(methodOn(LoanApiController.class)
-                .rejectLoan(response.loanId(), null, null)).withRel("reject"))
+            .add(linkTo(LoanApiController.class).slash(response.loanId()).slash("approve").withRel("approve"))
+            .add(linkTo(LoanApiController.class).slash(response.loanId()).slash("reject").withRel("reject"))
             .add(linkTo(methodOn(LoanApiController.class)
                 .getLoanEvents(response.loanId(), 300)).withRel("events"))
             .add(linkTo(methodOn(LoanApiController.class)
@@ -253,8 +251,7 @@ public class LoanApiController {
         EntityModel<LoanResponse> loanModel = EntityModel.of(response)
             .add(linkTo(methodOn(LoanApiController.class)
                 .getLoan(loanId)).withRel(IanaLinkRelations.SELF))
-            .add(linkTo(methodOn(LoanApiController.class)
-                .disburseLoan(loanId, null, null)).withRel("disburse"));
+            .add(linkTo(LoanApiController.class).slash(loanId).slash("disburse").withRel("disburse"));
         
         return ResponseEntity.ok()
             .header("X-Idempotency-Key", idempotencyKey)
@@ -282,8 +279,7 @@ public class LoanApiController {
         EntityModel<LoanResponse> loanModel = EntityModel.of(response)
             .add(linkTo(methodOn(LoanApiController.class)
                 .getLoan(loanId)).withRel(IanaLinkRelations.SELF))
-            .add(linkTo(methodOn(LoanApiController.class)
-                .makePayment(loanId, null, null)).withRel("payment"));
+            .add(linkTo(LoanApiController.class).slash(loanId).slash("payments").withRel("payment"));
         
         return ResponseEntity.ok()
             .header("X-Idempotency-Key", idempotencyKey)

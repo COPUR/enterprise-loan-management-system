@@ -65,4 +65,17 @@ class LoanControllerRestructureTest {
         assertThat(response.getBody().status()).isEqualTo("RESTRUCTURED");
         assertThat(response.getBody().termInMonths()).isEqualTo(24);
     }
+
+    @Test
+    void restructureRequestShouldEnforceBeanValidationConstraints() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            assertThat(validator.validate(new LoanController.RestructureLoanRequest(null, 24, "Relief"))).isNotEmpty();
+            assertThat(validator.validate(new LoanController.RestructureLoanRequest(new BigDecimal("-1.0"), 24, "Relief"))).isNotEmpty();
+            assertThat(validator.validate(new LoanController.RestructureLoanRequest(new BigDecimal("5.25"), 3, "Relief"))).isNotEmpty();
+            assertThat(validator.validate(new LoanController.RestructureLoanRequest(new BigDecimal("5.25"), 61, "Relief"))).isNotEmpty();
+            assertThat(validator.validate(new LoanController.RestructureLoanRequest(new BigDecimal("5.25"), 24, " "))).isNotEmpty();
+            assertThat(validator.validate(new LoanController.RestructureLoanRequest(new BigDecimal("5.25"), 24, "Relief"))).isEmpty();
+        }
+    }
 }

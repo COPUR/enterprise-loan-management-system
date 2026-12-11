@@ -39,6 +39,7 @@ class LoanRestructuringTest {
         assertThat(loan.getInstallments()).hasSize(24);
         assertThat(loan.calculateMonthlyPayment()).isEqualTo(loan.getInstallments().get(0).getAmount());
         assertThat(loan.calculateMonthlyPayment().getAmount()).isLessThan(new BigDecimal("500.00"));
+        assertThat(loan.getTotalInterest().getAmount()).isGreaterThan(BigDecimal.ZERO);
         assertThat(loan.getDomainEvents())
             .anySatisfy(event -> {
                 assertThat(event).isInstanceOf(LoanRestructuredEvent.class);
@@ -48,6 +49,49 @@ class LoanRestructuringTest {
                 assertThat(restructured.getNewTermMonths()).isEqualTo(24);
                 assertThat(restructured.getReason()).isEqualTo("Customer cashflow relief");
             });
+
+        Loan rehydratedWithoutSchedule = Loan.rehydrate(
+            loan.getId(),
+            loan.getCustomerId(),
+            loan.getPrincipalAmount(),
+            loan.getInterestRate(),
+            loan.getLoanTerm(),
+            LoanStatus.RESTRUCTURED,
+            loan.getApplicationDate(),
+            loan.getApprovalDate(),
+            loan.getDisbursementDate(),
+            loan.getMaturityDate(),
+            loan.getOutstandingBalance(),
+            java.util.List.of(),
+            loan.getCreatedAt(),
+            loan.getUpdatedAt(),
+            2L
+        );
+        assertThat(rehydratedWithoutSchedule.getVersion()).isEqualTo(2L);
+        assertThat(rehydratedWithoutSchedule.calculateMonthlyPayment())
+            .isEqualTo(loan.getInstallments().get(0).getAmount());
+
+        LoanInstallment paidInstallment = LoanInstallment.create(
+            loan.getId(),
+            loan.getCustomerId(),
+            1,
+            Money.aed(new BigDecimal("500.00")),
+            loan.getApplicationDate().plusMonths(1)
+        );
+        paidInstallment.makePayment(Money.aed(new BigDecimal("500.00")));
+        LoanInstallment rehydratedInstallment = LoanInstallment.rehydrate(
+            paidInstallment.getLoanId(),
+            paidInstallment.getCustomerId(),
+            paidInstallment.getInstallmentNumber(),
+            paidInstallment.getAmount(),
+            paidInstallment.getDueDate(),
+            paidInstallment.getPaidAmount(),
+            paidInstallment.getPaidDate(),
+            paidInstallment.getStatus()
+        );
+        assertThat(rehydratedInstallment.getStatus()).isEqualTo(InstallmentStatus.PAID);
+        assertThat(rehydratedInstallment.getPaidAmount()).isEqualTo(Money.aed(new BigDecimal("500.00")));
+        assertThat(rehydratedInstallment.getPaidDate()).isNotNull();
     }
 
     @Test

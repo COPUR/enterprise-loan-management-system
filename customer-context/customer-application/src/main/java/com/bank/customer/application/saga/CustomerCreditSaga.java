@@ -46,6 +46,15 @@ public class CustomerCreditSaga {
      * Handle loan fully paid - release reserved credit
      */
     public void handleLoanFullyPaid(LoanFullyPaidEvent event) {
+        if (event.getReleasedAmount() != null) {
+            customerService.releaseCredit(
+                event.getCustomerId().getValue(),
+                event.getReleasedAmount()
+            );
+            log.info("Released credit {} for customer {} after loan {} full repayment",
+                event.getReleasedAmount(), event.getCustomerId().getValue(), event.getLoanId());
+            return;
+        }
         log.info("Loan {} fully paid for customer {}; awaiting amount-bearing release contract",
             event.getLoanId(), event.getCustomerId().getValue());
     }

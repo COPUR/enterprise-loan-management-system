@@ -262,6 +262,46 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
                     """))
             .andExpect(status().isOk());
 
+        String invalidTermBody = """
+            {
+              "annualInterestRate": 5.25,
+              "termMonths": 3,
+              "reason": "Too short term"
+            }
+            """;
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .with(csrf())
+                .with(jwt().jwt(j -> j.subject("officer-01")).authorities(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"termMonths\": 24, \"reason\": \"Missing rate\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+            .andExpect(jsonPath("$.interactionId").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .with(csrf())
+                .with(jwt().jwt(j -> j.subject("officer-01")).authorities(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidTermBody))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/cancel", loanId)
+                .with(csrf())
+                .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\": \"Cannot cancel after disburse\"}"))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+
+        String statusBeforeRestructure = jdbcTemplate.queryForObject(
+            "SELECT status FROM loan_service.loans WHERE loan_id = ?",
+            String.class,
+            loanId
+        );
+        assertThat(statusBeforeRestructure).isEqualTo("DISBURSED");
+
         String restructureBody = """
             {
               "annualInterestRate": 5.25,
@@ -300,7 +340,8 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
         mockMvc.perform(get("/api/v1/loans/{loanId}", loanId)
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER"))))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("RESTRUCTURED"));
+            .andExpect(jsonPath("$.status").value("RESTRUCTURED"))
+            .andExpect(jsonPath("$.monthlyPayment").value(org.hamcrest.Matchers.lessThan(1400.00)));
     }
 
     private String createCustomerWithLimit(String email, String limit) throws Exception {

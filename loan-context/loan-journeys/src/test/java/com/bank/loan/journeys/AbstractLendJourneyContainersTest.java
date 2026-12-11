@@ -1,18 +1,23 @@
 package com.bank.loan.journeys;
 
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+@Import(TestJwtDecoderConfig.class)
 public abstract class AbstractLendJourneyContainersTest {
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
         .withDatabaseName("elms_journeys")
         .withUsername("elms")
-        .withPassword("elms-test-only");
+        .withPassword("elms-test-only")
+        .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withMemory(256L * 1024L * 1024L));
 
-    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.3.1");
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.3.1")
+        .withEnv("KAFKA_HEAP_OPTS", "-Xmx256m -Xms256m")
+        .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withMemory(768L * 1024L * 1024L));
 
     static {
         POSTGRES.start();

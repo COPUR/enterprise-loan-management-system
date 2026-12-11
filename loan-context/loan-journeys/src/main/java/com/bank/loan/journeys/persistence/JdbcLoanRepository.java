@@ -1,5 +1,6 @@
 package com.bank.loan.journeys.persistence;
 
+import com.bank.loan.domain.InstallmentStatus;
 import com.bank.loan.domain.InterestRate;
 import com.bank.loan.domain.Loan;
 import com.bank.loan.domain.LoanApprovedEvent;
@@ -20,7 +21,9 @@ import com.bank.shared.kernel.domain.DomainEvent;
 import com.bank.shared.kernel.domain.Money;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -66,6 +69,7 @@ public class JdbcLoanRepository implements LoanRepository {
     @Override
     @Transactional
     public Loan save(Loan loan) {
+        long expectedVersion = loan.getVersion() != null ? loan.getVersion() : 0L;
         MapSqlParameterSource params = new MapSqlParameterSource()
             .addValue("loanId", loan.getId().getValue())
             .addValue("customerId", loan.getCustomerId().getValue())
@@ -80,28 +84,45 @@ public class JdbcLoanRepository implements LoanRepository {
             .addValue("maturityDate", toSqlDate(loan.getMaturityDate()))
             .addValue("outstandingBalance", loan.getOutstandingBalance().getAmount())
             .addValue("createdAt", Timestamp.valueOf(loan.getCreatedAt()))
-            .addValue("updatedAt", Timestamp.valueOf(loan.getUpdatedAt()));
+            .addValue("updatedAt", Timestamp.valueOf(loan.getUpdatedAt()))
+            .addValue("expectedVersion", expectedVersion);
 
-        jdbc.update("""
+        int inserted = jdbc.update("""
             INSERT INTO loan_service.loans (
                 loan_id, customer_id, principal_amount, currency, annual_interest_rate, term_months,
                 status, application_date, approval_date, disbursement_date, maturity_date,
-                outstanding_balance, created_at, updated_at
+                outstanding_balance, created_at, updated_at, version
             ) VALUES (
                 :loanId, :customerId, :principalAmount, :currency, :annualInterestRate, :termMonths,
                 :status, :applicationDate, :approvalDate, :disbursementDate, :maturityDate,
-                :outstandingBalance, :createdAt, :updatedAt
+                :outstandingBalance, :createdAt, :updatedAt, 0
             )
-            ON CONFLICT (loan_id) DO UPDATE SET
-                annual_interest_rate = EXCLUDED.annual_interest_rate,
-                term_months = EXCLUDED.term_months,
-                status = EXCLUDED.status,
-                approval_date = EXCLUDED.approval_date,
-                disbursement_date = EXCLUDED.disbursement_date,
-                maturity_date = EXCLUDED.maturity_date,
-                outstanding_balance = EXCLUDED.outstanding_balance,
-                updated_at = EXCLUDED.updated_at
+            ON CONFLICT (loan_id) DO NOTHING
             """, params);
+
+        if (inserted == 0) {
+            int updated = jdbc.update("""
+                UPDATE loan_service.loans SET
+                    annual_interest_rate = :annualInterestRate,
+                    term_months = :termMonths,
+                    status = :status,
+                    approval_date = :approvalDate,
+                    disbursement_date = :disbursementDate,
+                    maturity_date = :maturityDate,
+                    outstanding_balance = :outstandingBalance,
+                    updated_at = :updatedAt,
+                    version = version + 1
+                WHERE loan_id = :loanId AND version = :expectedVersion
+                """, params);
+            if (updated == 0) {
+                throw new OptimisticLockingFailureException(
+                    "Optimistic lock conflict updating loan " + loan.getId().getValue()
+                );
+            }
+            loan.setVersion(expectedVersion + 1L);
+        } else {
+            loan.setVersion(0L);
+        }
 
         jdbc.update(
             "DELETE FROM loan_service.loan_installments WHERE loan_id = :loanId",
@@ -205,13 +226,20 @@ public class JdbcLoanRepository implements LoanRepository {
             ORDER BY installment_number ASC
             """,
             new MapSqlParameterSource("loanId", loanIdValue),
-            (instRs, idx) -> LoanInstallment.create(
-                LoanId.of(instRs.getString("loan_id")),
-                CustomerId.of(instRs.getString("customer_id")),
-                instRs.getInt("installment_number"),
-                Money.of(instRs.getBigDecimal("amount"), Currency.getInstance(instRs.getString("currency").trim())),
-                instRs.getDate("due_date").toLocalDate()
-            )
+            (instRs, idx) -> {
+                Currency instCurrency = Currency.getInstance(instRs.getString("currency").trim());
+                Timestamp paidAt = instRs.getTimestamp("paid_date");
+                return LoanInstallment.rehydrate(
+                    LoanId.of(instRs.getString("loan_id")),
+                    CustomerId.of(instRs.getString("customer_id")),
+                    instRs.getInt("installment_number"),
+                    Money.of(instRs.getBigDecimal("amount"), instCurrency),
+                    instRs.getDate("due_date").toLocalDate(),
+                    Money.of(instRs.getBigDecimal("paid_amount"), instCurrency),
+                    paidAt != null ? paidAt.toLocalDateTime() : null,
+                    InstallmentStatus.valueOf(instRs.getString("status"))
+                );
+            }
         );
         return Loan.rehydrate(
             LoanId.of(loanIdValue),
@@ -227,20 +255,23 @@ public class JdbcLoanRepository implements LoanRepository {
             Money.of(rs.getBigDecimal("outstanding_balance"), currency),
             installments,
             rs.getTimestamp("created_at").toLocalDateTime(),
-            rs.getTimestamp("updated_at").toLocalDateTime()
+            rs.getTimestamp("updated_at").toLocalDateTime(),
+            rs.getLong("version")
         );
     }
 
     private void appendOutboxEvents(Loan loan) {
+        String correlationId = MDC.get("correlation_id");
+        String traceparent = MDC.get("traceparent");
         for (DomainEvent event : loan.getDomainEvents()) {
             UUID eventId = UUID.fromString(event.getEventId());
             jdbc.update("""
                 INSERT INTO loan_service.event_outbox (
                     id, idempotency_key, aggregate_type, aggregate_id, event_type,
-                    topic_name, payload, occurred_at
+                    topic_name, payload, correlation_id, traceparent, occurred_at
                 ) VALUES (
                     :id, :idempotencyKey, 'loan', :aggregateId, :eventType,
-                    :topicName, CAST(:payload AS jsonb), :occurredAt
+                    :topicName, CAST(:payload AS jsonb), :correlationId, :traceparent, :occurredAt
                 )
                 ON CONFLICT (idempotency_key) DO NOTHING
                 """, new MapSqlParameterSource()
@@ -250,6 +281,8 @@ public class JdbcLoanRepository implements LoanRepository {
                 .addValue("eventType", event.getEventType())
                 .addValue("topicName", resolveTopic(event))
                 .addValue("payload", serializePayload(event))
+                .addValue("correlationId", correlationId != null ? correlationId : event.getEventId())
+                .addValue("traceparent", traceparent)
                 .addValue("occurredAt", Timestamp.from(event.getOccurredOn())));
         }
     }
@@ -289,6 +322,9 @@ public class JdbcLoanRepository implements LoanRepository {
             case LoanFullyPaidEvent e -> {
                 body.put("loanId", e.getLoanId().getValue());
                 body.put("customerId", e.getCustomerId().getValue());
+                if (e.getReleasedAmount() != null) {
+                    body.put("releasedAmount", moneyMap(e.getReleasedAmount()));
+                }
             }
             case LoanRestructuredEvent e -> {
                 body.put("loanId", e.getLoanId().getValue());

@@ -102,6 +102,32 @@ public class Loan extends AggregateRoot<LoanId> {
             List<LoanInstallment> installments,
             LocalDateTime createdAt,
             LocalDateTime updatedAt) {
+        return rehydrate(
+            loanId, customerId, principalAmount, interestRate, loanTerm, status,
+            applicationDate, approvalDate, disbursementDate, maturityDate,
+            outstandingBalance, installments, createdAt, updatedAt, 0L
+        );
+    }
+
+    /**
+     * Rehydrates a Loan aggregate from persistent storage including optimistic lock version.
+     */
+    public static Loan rehydrate(
+            LoanId loanId,
+            CustomerId customerId,
+            Money principalAmount,
+            InterestRate interestRate,
+            LoanTerm loanTerm,
+            LoanStatus status,
+            LocalDate applicationDate,
+            LocalDate approvalDate,
+            LocalDate disbursementDate,
+            LocalDate maturityDate,
+            Money outstandingBalance,
+            List<LoanInstallment> installments,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            long version) {
         Loan loan = new Loan();
         loan.loanId = Objects.requireNonNull(loanId, "Loan ID cannot be null");
         loan.customerId = Objects.requireNonNull(customerId, "Customer ID cannot be null");
@@ -117,6 +143,7 @@ public class Loan extends AggregateRoot<LoanId> {
         loan.installments = installments != null ? new ArrayList<>(installments) : new ArrayList<>();
         loan.createdAt = createdAt != null ? createdAt : LocalDateTime.now();
         loan.updatedAt = updatedAt != null ? updatedAt : LocalDateTime.now();
+        loan.setVersion(Math.max(0L, version));
         return loan;
     }
     
@@ -437,7 +464,7 @@ public class Loan extends AggregateRoot<LoanId> {
         
         // Publish fully paid event if applicable
         if (this.outstandingBalance.isZero()) {
-            addDomainEvent(new LoanFullyPaidEvent(loanId, customerId));
+            addDomainEvent(new LoanFullyPaidEvent(loanId, customerId, principalAmount));
         }
     }
 
@@ -516,7 +543,8 @@ public class Loan extends AggregateRoot<LoanId> {
     }
     
     public Money getTotalInterest() {
-        return getTotalInstallmentAmount().subtract(principalAmount);
+        Money amortizedBase = status == LoanStatus.RESTRUCTURED ? outstandingBalance : principalAmount;
+        return getTotalInstallmentAmount().subtract(amortizedBase);
     }
     
     public Money getRemainingInstallmentAmount() {

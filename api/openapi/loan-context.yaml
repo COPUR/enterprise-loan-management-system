@@ -342,6 +342,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LoanResponse'
+        '400':
+          description: Invalid restructuring payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Unauthorized
           content:
@@ -447,12 +453,15 @@ components:
         annualInterestRate:
           type: number
           format: double
+          minimum: 0
+          maximum: 100
         termMonths:
           type: integer
           minimum: 6
           maximum: 60
         reason:
           type: string
+          minLength: 1
 
     LoanResponse:
       type: object

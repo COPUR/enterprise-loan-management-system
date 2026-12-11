@@ -1,6 +1,5 @@
 package com.bank.loan.journeys.external;
 
-import com.bank.customer.application.CustomerManagementService;
 import com.bank.customer.application.CustomerNotFoundException;
 import com.bank.customer.domain.Customer;
 import com.bank.customer.domain.CustomerRepository;
@@ -15,13 +14,9 @@ import org.springframework.stereotype.Component;
 public class LiveCustomerCreditService implements CustomerCreditService {
 
     private final CustomerRepository customerRepository;
-    private final CustomerManagementService customerManagementService;
 
-    public LiveCustomerCreditService(
-            CustomerRepository customerRepository,
-            CustomerManagementService customerManagementService) {
+    public LiveCustomerCreditService(CustomerRepository customerRepository) {
         this.customerRepository = customerRepository;
-        this.customerManagementService = customerManagementService;
     }
 
     @Override
@@ -36,7 +31,7 @@ public class LiveCustomerCreditService implements CustomerCreditService {
 
     @Override
     public boolean releaseCredit(CustomerId customerId, Money amount) {
-        customerManagementService.releaseCredit(customerId.getValue(), amount);
+        // Released asynchronously via evt.ln.loan.fully-paid.v1 -> CustomerCreditSaga
         return true;
     }
 
