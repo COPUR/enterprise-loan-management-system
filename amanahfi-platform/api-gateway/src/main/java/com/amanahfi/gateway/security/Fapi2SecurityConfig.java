@@ -31,8 +31,10 @@ import org.springframework.security.oauth2.server.resource.web.server.authentica
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.ServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.authentication.ServerAuthenticationConverter;
+import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 import org.springframework.security.web.server.header.ReferrerPolicyServerHttpHeadersWriter;
 import org.springframework.security.web.server.header.XFrameOptionsServerHttpHeadersWriter;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
@@ -46,6 +48,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /**
  * FAPI 2.0 Security Configuration for AmanahFi API Gateway.
@@ -91,7 +94,8 @@ public class Fapi2SecurityConfig {
         PkceValidationFilter pkceValidationFilter = new PkceValidationFilter();
 
         ServerHttpSecurity httpBuilder = http
-                .csrf(csrf -> csrf.disable())
+                .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
+                .csrf(csrf -> csrf.requireCsrfProtectionMatcher(statelessApiCsrfProtectionMatcher()))
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable());
 
@@ -156,6 +160,26 @@ public class Fapi2SecurityConfig {
                 .addFilterBefore(dPoPValidationFilter, SecurityWebFiltersOrder.AUTHENTICATION)
                 .addFilterBefore(corsSchemeNormalizationFilter(environment, dPoPProperties), SecurityWebFiltersOrder.CORS)
                 .build();
+    }
+
+    @Bean
+    public ServerWebExchangeMatcher statelessApiCsrfProtectionMatcher() {
+        Set<HttpMethod> safeMethods = Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.TRACE, HttpMethod.OPTIONS);
+        return exchange -> {
+            HttpMethod method = exchange.getRequest().getMethod();
+            if (method != null && safeMethods.contains(method)) {
+                return ServerWebExchangeMatcher.MatchResult.notMatch();
+            }
+            String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+            if (authHeader != null && (authHeader.regionMatches(true, 0, "DPoP ", 0, 5)
+                    || authHeader.regionMatches(true, 0, "Bearer ", 0, 7))) {
+                String token = authHeader.substring(authHeader.indexOf(' ') + 1).trim();
+                if (!token.isEmpty()) {
+                    return ServerWebExchangeMatcher.MatchResult.notMatch();
+                }
+            }
+            return ServerWebExchangeMatcher.MatchResult.match();
+        };
     }
 
     @Bean

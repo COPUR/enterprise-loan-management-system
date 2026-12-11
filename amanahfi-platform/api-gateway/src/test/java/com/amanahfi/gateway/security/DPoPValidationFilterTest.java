@@ -208,9 +208,12 @@ class DPoPValidationFilterTest {
         DPoPTokenValidator nonceValidator = new DPoPTokenValidator(props);
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         List<AuditApplicationEvent> publishedEvents = new ArrayList<>();
-        ApplicationEventPublisher publisher = event -> {
-            if (event instanceof AuditApplicationEvent auditAppEvent) {
-                publishedEvents.add(auditAppEvent);
+        ApplicationEventPublisher publisher = new ApplicationEventPublisher() {
+            @Override
+            public void publishEvent(Object event) {
+                if (event instanceof AuditApplicationEvent auditAppEvent) {
+                    publishedEvents.add(auditAppEvent);
+                }
             }
         };
 

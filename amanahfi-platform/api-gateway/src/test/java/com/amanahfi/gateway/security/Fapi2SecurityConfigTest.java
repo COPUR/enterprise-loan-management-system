@@ -140,15 +140,47 @@ class Fapi2SecurityConfigTest {
         org.mockito.Mockito.when(provider.getIfAvailable(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new SimpleMeterRegistry());
 
+        ApplicationEventPublisher noOpPublisher = new ApplicationEventPublisher() {
+            @Override
+            public void publishEvent(Object event) {
+            }
+        };
+
         assertThatThrownBy(() -> config.securityWebFilterChain(
                 ServerHttpSecurity.http(),
                 new DPoPTokenValidator(dpop),
                 dpop,
                 token -> Mono.empty(),
                 prodEnv,
-                event -> {},
+                noOpPublisher,
                 provider))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("DPOP_NONCE_SECRET");
+    }
+
+    @Test
+    void enforcesCsrfProtectionForNonBearerPostAndBypassesForDpopOrBearerRequests() {
+        Fapi2SecurityConfig config = new Fapi2SecurityConfig();
+        var matcher = config.statelessApiCsrfProtectionMatcher();
+
+        MockServerWebExchange anonymousPost = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/payments").build());
+        assertThat(matcher.matches(anonymousPost).block().isMatch()).isTrue();
+
+        MockServerWebExchange dpopPost = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/payments")
+                        .header("Authorization", "DPoP access-token")
+                        .build());
+        assertThat(matcher.matches(dpopPost).block().isMatch()).isFalse();
+
+        MockServerWebExchange bearerPost = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/payments")
+                        .header("Authorization", "Bearer access-token")
+                        .build());
+        assertThat(matcher.matches(bearerPost).block().isMatch()).isFalse();
+
+        MockServerWebExchange safeGet = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/payments").build());
+        assertThat(matcher.matches(safeGet).block().isMatch()).isFalse();
     }
 }

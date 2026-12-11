@@ -297,6 +297,31 @@ class DpopGatewayAcceptanceTest {
                 .expectStatus().isOk();
     }
 
+    @Test
+    void scenarioCsrfProtectionRejectsStateChangingRequestWithoutTokenAuthWhileAllowingStatelessDpopPost() throws Exception {
+        String jkt = clientKeyA.toPublicJWK().computeThumbprint("SHA-256").toString();
+        String accessToken = mintAccessToken(jkt);
+        String targetUri = "http://localhost:" + gatewayPort + "/api/v1/payments/csrf-check";
+        String proof = signDpopProof(clientKeyA, "POST", targetUri, accessToken);
+
+        WebTestClient client = WebTestClient.bindToServer()
+                .baseUrl("http://localhost:" + gatewayPort)
+                .build();
+
+        client.post()
+                .uri("/api/v1/payments/csrf-check")
+                .header(HttpHeaders.ORIGIN, "https://attacker.example.test")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        client.post()
+                .uri("/api/v1/payments/csrf-check")
+                .header(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken)
+                .header("DPoP", proof)
+                .exchange()
+                .expectStatus().isOk();
+    }
+
     private static String mintAccessToken(String jkt) throws Exception {
         return mintAccessToken(jkt, List.of("payments", "accounts"));
     }
