@@ -2146,4 +2146,144 @@ class CbdcJourneysIntegrationTest {
         assertThat(p2pTransferRepository.findBySenderWalletIdAndIdempotencyKey("wal-sb", "idem-b-" + transferId)).isEmpty();
     }
 
+    @Test
+    void shouldEnforceWalletDailySpendCapKycVerifiedTierUpgradeAndExplicitReverseWaterfallSweep() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String owner = "agent-t23-" + suffix;
+        String rogue = "agent-r23-" + suffix;
+        String unverified = "agent-u23-" + suffix;
+        String wOwner = "wal-t23-" + suffix;
+        String wTarget = "wal-tgt23-" + suffix;
+        String wUnverified = "wal-unv23-" + suffix;
+        String depOwner = "DEP-T23-" + suffix;
+
+        String ownerScopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read cbdc:wallet.fund";
+        String ownerToken = issueJwtWithRoles(owner, CLIENT_EC_KEYPAIR, ownerScopes, List.of("wallet-owner"), null);
+        String rogueToken = issueJwtWithRoles(rogue, CLIENT_EC_KEYPAIR, ownerScopes, List.of("wallet-owner"), null);
+        String unverifiedToken = issueJwtWithRoles(unverified, CLIENT_EC_KEYPAIR, ownerScopes, List.of("wallet-owner"), null);
+        String kycAdminToken = issueJwtWithRoles("kyc-admin-t23-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write", List.of("cbdc-operator"), null);
+        String operatorToken = issueJwtWithRoles("ops-t23-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read", List.of("cbdc-operator"), null);
+
+        provisionKycPassed(owner, suffix);
+        provisionKycPassed(rogue, suffix);
+        provisionKycPassed(unverified, suffix);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dep23-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"AED","initialBalanceMinor":100000}
+                                """.formatted(depOwner)))
+                .andExpect(status().isCreated());
+
+        openOwnedWallet(ownerToken, owner, wOwner, "TIER_1", depOwner);
+        openOwnedWallet(ownerToken, owner, wTarget, "TIER_3", null);
+        openOwnedWallet(unverifiedToken, unverified, wUnverified, "TIER_1", null);
+        seedIncoming(ownerToken, wOwner, 35_000L);
+
+        // Two P2P transfers of 10,000 (20,000 <= TIER_1 dailyCap 25,000) succeed; third exceeds dailyCap -> 422 daily_limit_exceeded
+        postTransfer(ownerToken, "idem-t23-1-" + suffix, wOwner, wTarget, 10_000L, "T23-1-" + suffix)
+                .andExpect(status().isCreated());
+        postTransfer(ownerToken, "idem-t23-2-" + suffix, wOwner, wTarget, 10_000L, "T23-2-" + suffix)
+                .andExpect(status().isCreated());
+        postTransfer(ownerToken, "idem-t23-3-" + suffix, wOwner, wTarget, 10_000L, "T23-3-" + suffix)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("daily_limit_exceeded"));
+        assertThat(walletRepository.findById(wOwner).orElseThrow().getBalanceMinor())
+                .isEqualByComparingTo(BigInteger.valueOf(15_000L));
+
+        // Fail-closed KYC guard on tier upgrade after KYC transitions to FAILED
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + unverified), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + unverified, kycAdminToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-kyc-fail23-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"status\":\"FAILED\",\"verificationRef\":\"eid-fail-23\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wUnverified + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wUnverified + "/tier", unverifiedToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-upg-kyc-fail-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"targetTier\":\"TIER_2\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("kyc_verification_failed"));
+
+        // Non-owner and invalid non-upgrade refuse cleanly
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier", rogueToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-upg-rogue-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"targetTier\":\"TIER_2\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
+
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-upg-same-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"targetTier\":\"TIER_1\"}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("invalid_tier_transition"));
+
+        // Valid upgrade TIER_1 -> TIER_2 + idempotent replay + outbox emission
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-upg-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"targetTier\":\"TIER_2\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.walletId").value(wOwner))
+                .andExpect(jsonPath("$.previousTier").value("TIER_1"))
+                .andExpect(jsonPath("$.tier").value("TIER_2"))
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-upg-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"targetTier\":\"TIER_2\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.wallet.tier-upgraded.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.wallet.tier-upgraded.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.walletId=='" + wOwner + "' && @.payload.targetTier=='TIER_2')]").isNotEmpty());
+
+        // Under TIER_2 (dailyCap 150,000), cumulative spend 30,000 now succeeds (remaining balance 5,000)
+        postTransfer(ownerToken, "idem-t23-4-" + suffix, wOwner, wTarget, 10_000L, "T23-4-" + suffix)
+                .andExpect(status().isCreated());
+        assertThat(walletRepository.findById(wOwner).orElseThrow().getBalanceMinor())
+                .isEqualByComparingTo(BigInteger.valueOf(5_000L));
+
+        // Explicit reverse-waterfall sweep leaving 2,000 minor sweeps 3,000 minor back 1:1 to depOwner (replay safe)
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-swp23-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"retainCapMinor\":2000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.walletId").value(wOwner))
+                .andExpect(jsonPath("$.depositAccountId").value(depOwner))
+                .andExpect(jsonPath("$.sweptToDepositMinor").value(3000))
+                .andExpect(jsonPath("$.walletBalanceMinor").value(2000))
+                .andExpect(jsonPath("$.depositBalanceAfterMinor").value(103000))
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-swp23-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"retainCapMinor\":2000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep-ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep-ledger", ownerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='SWEEP_WALLET_DEBIT')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.entryType=='SWEEP_DEPOSIT_CREDIT')]").isNotEmpty());
+    }
+
 }
