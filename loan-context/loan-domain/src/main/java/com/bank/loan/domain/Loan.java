@@ -470,6 +470,12 @@ public class Loan extends AggregateRoot<LoanId> {
     }
     
     public Money calculateMonthlyPayment() {
+        if (status == LoanStatus.RESTRUCTURED) {
+            if (!installments.isEmpty()) {
+                return installments.get(0).getAmount();
+            }
+            return calculateAmortizedPayment(outstandingBalance, interestRate, loanTerm);
+        }
         return calculateAmortizedPayment(principalAmount, interestRate, loanTerm);
     }
 

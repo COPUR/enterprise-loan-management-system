@@ -37,6 +37,8 @@ class LoanRestructuringTest {
         assertThat(loan.getLoanTerm()).isNotEqualTo(previousTerm);
         assertThat(loan.getOutstandingBalance()).isEqualTo(Money.aed(new BigDecimal("10000.00")));
         assertThat(loan.getInstallments()).hasSize(24);
+        assertThat(loan.calculateMonthlyPayment()).isEqualTo(loan.getInstallments().get(0).getAmount());
+        assertThat(loan.calculateMonthlyPayment().getAmount()).isLessThan(new BigDecimal("500.00"));
         assertThat(loan.getDomainEvents())
             .anySatisfy(event -> {
                 assertThat(event).isInstanceOf(LoanRestructuredEvent.class);

@@ -285,7 +285,8 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("RESTRUCTURED"))
             .andExpect(jsonPath("$.termInMonths").value(24))
-            .andExpect(jsonPath("$.outstandingBalance").value(30000.00));
+            .andExpect(jsonPath("$.outstandingBalance").value(30000.00))
+            .andExpect(jsonPath("$.monthlyPayment").value(org.hamcrest.Matchers.lessThan(1400.00)));
 
         String persistedStatus = jdbcTemplate.queryForObject(
             "SELECT status FROM loan_service.loans WHERE loan_id = ?",
