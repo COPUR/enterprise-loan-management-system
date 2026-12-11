@@ -299,6 +299,28 @@ components:
         occurredAt:
           type: string
           format: date-time
+    WalletTierUpgradedPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, walletId, previousTier, targetTier, maxHoldingMinor, perTxCapMinor, dailyCapMinor, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+        walletId:
+          type: string
+        previousTier:
+          type: string
+        targetTier:
+          type: string
+        maxHoldingMinor:
+          type: string
+        perTxCapMinor:
+          type: string
+        dailyCapMinor:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -350,6 +372,11 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/DigitalDirhamTransactionConfirmedPayload'
+    WalletTierUpgraded:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/WalletTierUpgradedPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -401,6 +428,11 @@ channels:
     messages:
       DigitalDirhamTransactionConfirmed:
         $ref: '#/components/messages/DigitalDirhamTransactionConfirmed'
+  walletTierUpgraded:
+    address: cbdc.wallet.tier-upgraded.v1
+    messages:
+      WalletTierUpgraded:
+        $ref: '#/components/messages/WalletTierUpgraded'
 operations:
   publishWalletFunded:
     action: send
@@ -442,3 +474,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/p2pConfirmed'
+  publishWalletTierUpgraded:
+    action: send
+    channel:
+      $ref: '#/channels/walletTierUpgraded'

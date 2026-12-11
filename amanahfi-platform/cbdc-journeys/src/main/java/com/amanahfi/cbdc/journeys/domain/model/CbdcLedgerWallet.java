@@ -1,6 +1,7 @@
 package com.amanahfi.cbdc.journeys.domain.model;
 
 import java.math.BigInteger;
+import java.time.LocalDate;
 
 public class CbdcLedgerWallet {
 
@@ -14,7 +15,9 @@ public class CbdcLedgerWallet {
     private BigInteger balanceMinor;
     private BigInteger depositSweptMinor;
     private BigInteger offlineBalanceMinor;
-    private final BigInteger offlineCapMinor;
+    private BigInteger offlineCapMinor;
+    private BigInteger dailySpentMinor;
+    private LocalDate dailySpentDate;
     private boolean frozen;
     private String freezeReason;
     private Long version;
@@ -53,6 +56,28 @@ public class CbdcLedgerWallet {
             String freezeReason,
             Long version
     ) {
+        this(owner,
+                walletId, lfiCode, linkedDepositAccountId, tier, currency, balanceMinor, depositSweptMinor,
+                offlineBalanceMinor, offlineCapMinor, BigInteger.ZERO, null, frozen, freezeReason, version);
+    }
+
+    public CbdcLedgerWallet(
+            CbdcWalletOwner owner,
+            String walletId,
+            String lfiCode,
+            String linkedDepositAccountId,
+            CbdcWalletTier tier,
+            String currency,
+            BigInteger balanceMinor,
+            BigInteger depositSweptMinor,
+            BigInteger offlineBalanceMinor,
+            BigInteger offlineCapMinor,
+            BigInteger dailySpentMinor,
+            LocalDate dailySpentDate,
+            boolean frozen,
+            String freezeReason,
+            Long version
+    ) {
         this.owner = owner;
         this.walletId = walletId;
         this.lfiCode = lfiCode;
@@ -63,6 +88,8 @@ public class CbdcLedgerWallet {
         this.depositSweptMinor = depositSweptMinor;
         this.offlineBalanceMinor = offlineBalanceMinor;
         this.offlineCapMinor = offlineCapMinor;
+        this.dailySpentMinor = dailySpentMinor == null ? BigInteger.ZERO : dailySpentMinor;
+        this.dailySpentDate = dailySpentDate;
         this.frozen = frozen;
         this.freezeReason = freezeReason;
         this.version = version;
@@ -212,17 +239,73 @@ public class CbdcLedgerWallet {
     }
 
     public void debitForTransfer(BigInteger amountMinor, boolean enforceTierPerTx, BigInteger configuredPerTxCapMinor) {
+        debitForTransfer(amountMinor, enforceTierPerTx, configuredPerTxCapMinor, null, null);
+    }
+
+    public void debitForTransfer(
+            BigInteger amountMinor,
+            boolean enforceTierCaps,
+            BigInteger configuredPerTxCapMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
         assertActive();
         BigInteger perTxCap = configuredPerTxCapMinor != null ? configuredPerTxCapMinor : tier.perTxCapMinor();
-        if (enforceTierPerTx && amountMinor.compareTo(perTxCap) > 0) {
+        if (enforceTierCaps && amountMinor.compareTo(perTxCap) > 0) {
             throw new CbdcJourneyDeniedException(422, "tier_per_tx_limit_exceeded",
                     "Amount exceeds LFI wallet tier per-transaction cap");
+        }
+        BigInteger effectiveDailySpent = (windowDate != null && windowDate.equals(dailySpentDate))
+                ? dailySpentMinor
+                : BigInteger.ZERO;
+        if (enforceTierCaps && configuredDailyCapMinor != null
+                && effectiveDailySpent.add(amountMinor).compareTo(configuredDailyCapMinor) > 0) {
+            throw new CbdcJourneyDeniedException(422, "daily_limit_exceeded",
+                    "Amount exceeds LFI wallet tier dailyCapMinor " + configuredDailyCapMinor);
         }
         if (balanceMinor.compareTo(amountMinor) < 0) {
             throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
                     "Insufficient Digital Dirham balance");
         }
         this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        if (windowDate != null) {
+            this.dailySpentDate = windowDate;
+            this.dailySpentMinor = effectiveDailySpent.add(amountMinor);
+        }
+    }
+
+    /** Upgrades wallet KYC tier monotonically when active; downgrades or no-op transitions are refused. */
+    public CbdcWalletTier upgradeTier(CbdcWalletTier targetTier, BigInteger configuredOfflineCapMinor) {
+        assertActive();
+        if (targetTier == null || targetTier.ordinal() <= this.tier.ordinal()) {
+            throw new CbdcJourneyDeniedException(422, "invalid_tier_transition",
+                    "Target KYC tier must be higher than current tier " + this.tier.name());
+        }
+        CbdcWalletTier previous = this.tier;
+        this.tier = targetTier;
+        if (configuredOfflineCapMinor != null) {
+            this.offlineCapMinor = configuredOfflineCapMinor;
+        }
+        return previous;
+    }
+
+    /** Explicitly sweeps wallet excess above {@code retainCapMinor} back 1:1 to the linked deposit account. */
+    public BigInteger sweepExcessToLinkedDeposit(BigInteger retainCapMinor) {
+        assertActive();
+        if (retainCapMinor == null || retainCapMinor.compareTo(BigInteger.ZERO) < 0) {
+            throw new CbdcJourneyException(400, "invalid_retain_cap", "retainCapMinor must be zero or positive");
+        }
+        if (this.balanceMinor.compareTo(retainCapMinor) <= 0) {
+            return BigInteger.ZERO;
+        }
+        if (!hasLinkedDepositAccount()) {
+            throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
+                    "Wallet " + walletId + " has no linked deposit account to sweep excess");
+        }
+        BigInteger swept = this.balanceMinor.subtract(retainCapMinor);
+        this.balanceMinor = retainCapMinor;
+        this.depositSweptMinor = this.depositSweptMinor.add(swept);
+        return swept;
     }
 
     public void syncOfflineSpend(BigInteger amountMinor) {
@@ -286,6 +369,8 @@ public class CbdcLedgerWallet {
     public BigInteger getDepositSweptMinor() { return depositSweptMinor; }
     public BigInteger getOfflineBalanceMinor() { return offlineBalanceMinor; }
     public BigInteger getOfflineCapMinor() { return offlineCapMinor; }
+    public BigInteger getDailySpentMinor() { return dailySpentMinor; }
+    public LocalDate getDailySpentDate() { return dailySpentDate; }
     public boolean isFrozen() { return frozen; }
     public String getFreezeReason() { return freezeReason; }
     public Long getVersion() { return version; }

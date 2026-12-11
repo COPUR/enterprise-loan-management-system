@@ -24,7 +24,9 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTransferIdPolicy;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletOwner;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletSweepResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTierUpgradeResult;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcDepositAccountRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcHitlApprovalRepository;
@@ -51,6 +53,7 @@ import java.math.BigInteger;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -987,8 +990,10 @@ public class CbdcJourneyService {
             sourceWallet.assertCurrency(normCurr);
             targetWallet.assertCurrency(normCurr);
 
-            BigInteger sourcePerTxCap = tierLimitsProperties.limitFor(sourceWallet.getTier()).getPerTxCapMinor();
-            sourceWallet.debitForTransfer(amountMinor, true, sourcePerTxCap);
+            var sourceLimits = tierLimitsProperties.limitFor(sourceWallet.getTier());
+            sourceWallet.debitForTransfer(
+                    amountMinor, true, sourceLimits.getPerTxCapMinor(), sourceLimits.getDailyCapMinor(),
+                    LocalDate.ofInstant(now, ZoneOffset.UTC));
 
             BigInteger targetMaxHolding = tierLimitsProperties.limitFor(targetWallet.getTier()).getMaxHoldingMinor();
             BigInteger sweptMinor = targetWallet.receiveIncomingWithSweep(amountMinor, targetMaxHolding);
@@ -1366,8 +1371,10 @@ public class CbdcJourneyService {
             if (rail == CbdcPaymentRail.OFFLINE_SYNC) {
                 wallet.syncOfflineSpend(amountMinor);
             } else {
-                BigInteger perTxCapMinor = tierLimitsProperties.limitFor(wallet.getTier()).getPerTxCapMinor();
-                wallet.debitForTransfer(amountMinor, true, perTxCapMinor);
+                var walletLimits = tierLimitsProperties.limitFor(wallet.getTier());
+                wallet.debitForTransfer(
+                        amountMinor, true, walletLimits.getPerTxCapMinor(), walletLimits.getDailyCapMinor(),
+                        LocalDate.ofInstant(now, ZoneOffset.UTC));
             }
             mandate.consumeDailySpend(amountMinor, now);
             walletRepository.save(wallet);
@@ -1868,6 +1875,198 @@ public class CbdcJourneyService {
         idempotencyRepository.save(new CbdcIdempotencyRecord(
                 operation, key.trim(), reqHash, true, denied.httpStatus(), denied.code(), denied.getMessage(), null, now, now.plus(IDEMPOTENCY_TTL)
         ));
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcWalletTierUpgradeResult upgradeWalletTier(
+            String callerSubject,
+            String verifiedJwtKycStatus,
+            String walletId,
+            CbdcWalletTier targetTier,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (targetTier == null) {
+            throw new CbdcJourneyException(400, "invalid_request", "targetTier is required");
+        }
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
+        String scope = "WALLET_TIER_UPGRADE:" + walletId + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "walletId", walletId,
+                "targetTier", targetTier.name(),
+                "kycStatus", effectiveKyc
+        ));
+        Optional<CbdcWalletTierUpgradeResult> replay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcWalletTierUpgradeResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcLedgerWallet wallet = requireWalletForUpdate(walletId);
+        Optional<CbdcWalletTierUpgradeResult> postLockReplay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcWalletTierUpgradeResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
+        try {
+            wallet.assertOwnedBy(callerSubject);
+            if (!"PASSED".equals(effectiveKyc)) {
+                throw new CbdcJourneyDeniedException(403, "kyc_verification_failed",
+                        "KYC verification failed or missing trusted KYC record (status=" + effectiveKyc
+                                + "); tier upgrade refused for " + walletId);
+            }
+            var targetLimits = tierLimitsProperties.limitFor(targetTier);
+            CbdcWalletTier previousTier = wallet.upgradeTier(targetTier, targetLimits.getOfflineCapMinor());
+            walletRepository.save(wallet);
+
+            String auditId = recordAudit(CbdcJourneyCode.CB_J1, "TIER_UPGRADED",
+                    "Wallet tier upgraded from " + previousTier.name() + " to " + targetTier.name(),
+                    callerSubject, walletId, walletId, normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("journeyCode", "CB-J1");
+            payload.put("walletId", walletId);
+            payload.put("previousTier", previousTier.name());
+            payload.put("targetTier", targetTier.name());
+            payload.put("maxHoldingMinor", targetLimits.getMaxHoldingMinor().toString());
+            payload.put("perTxCapMinor", targetLimits.getPerTxCapMinor().toString());
+            payload.put("dailyCapMinor", targetLimits.getDailyCapMinor().toString());
+            payload.put("occurredAt", now.toString());
+            appendOutbox("cbdc.wallet.tier-upgraded.v1", "com.amanahfi.cbdc.wallet.tier_upgraded.v1",
+                    walletId, normTrace, now, payload);
+
+            CbdcWalletTierUpgradeResult result = new CbdcWalletTierUpgradeResult(
+                    walletId,
+                    previousTier,
+                    targetTier,
+                    targetLimits.getMaxHoldingMinor(),
+                    targetLimits.getPerTxCapMinor(),
+                    targetLimits.getDailyCapMinor(),
+                    targetLimits.getOfflineCapMinor(),
+                    auditId,
+                    normTrace,
+                    false,
+                    now
+            );
+            saveIdempotencySuccess(scope, idempotencyKey, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_J1, "DENIED", denied.getMessage(),
+                    callerSubject, walletId, walletId, normTrace, now);
+            saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcWalletSweepResult sweepWalletToLinkedDeposit(
+            String callerSubject,
+            String walletId,
+            BigInteger retainCapMinor,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        CbdcLedgerWallet snapshot = getWallet(walletId);
+        BigInteger effectiveRetain = retainCapMinor != null
+                ? retainCapMinor
+                : tierLimitsProperties.limitFor(snapshot.getTier()).getMaxHoldingMinor();
+        String scope = "WALLET_SWEEP:" + walletId + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "walletId", walletId,
+                "retainCapMinor", effectiveRetain.toString()
+        ));
+        Optional<CbdcWalletSweepResult> replay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcWalletSweepResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcLedgerWallet wallet = requireWalletForUpdate(walletId);
+        CbdcDepositAccount linkedDeposit = wallet.hasLinkedDepositAccount()
+                ? depositAccountRepository.findByIdForUpdate(wallet.getLinkedDepositAccountId())
+                .orElseThrow(() -> new CbdcJourneyException(404, "deposit_account_not_found",
+                        "Linked deposit account not found: " + wallet.getLinkedDepositAccountId()))
+                : null;
+        Optional<CbdcWalletSweepResult> postLockReplay = checkIdempotency(
+                scope, idempotencyKey, reqHash, now, CbdcWalletSweepResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
+        try {
+            wallet.assertOwnedBy(callerSubject);
+            BigInteger sweptMinor = wallet.sweepExcessToLinkedDeposit(effectiveRetain);
+            String execId = "exec-swp-" + UUID.randomUUID().toString().substring(0, 10);
+            BigInteger depositBalanceAfter = linkedDeposit != null ? linkedDeposit.getBalanceMinor() : BigInteger.ZERO;
+            if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                linkedDeposit.credit(sweptMinor);
+                depositBalanceAfter = linkedDeposit.getBalanceMinor();
+                depositAccountRepository.save(linkedDeposit);
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-swd-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.SWEEP_WALLET_DEBIT,
+                        walletId,
+                        linkedDeposit.getDepositAccountId(),
+                        sweptMinor,
+                        wallet.getCurrency(),
+                        wallet.getBalanceMinor(),
+                        normTrace,
+                        now
+                ));
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                        walletId,
+                        linkedDeposit.getDepositAccountId(),
+                        sweptMinor,
+                        wallet.getCurrency(),
+                        depositBalanceAfter,
+                        normTrace,
+                        now
+                ));
+            }
+            walletRepository.save(wallet);
+            String auditId = recordAudit(CbdcJourneyCode.CB_J3_SWEEP, "APPROVED",
+                    "Explicit reverse-waterfall sweep retainCapMinor=" + effectiveRetain + " sweptMinor=" + sweptMinor,
+                    callerSubject, walletId, walletId, normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("journeyCode", "CB-J3-SWEEP");
+            payload.put("executionId", execId);
+            payload.put("walletId", walletId);
+            payload.put("depositAccountId", wallet.getLinkedDepositAccountId() == null ? "" : wallet.getLinkedDepositAccountId());
+            payload.put("retainCapMinor", effectiveRetain.toString());
+            payload.put("sweptToDepositMinor", sweptMinor.toString());
+            payload.put("walletBalanceAfterMinor", wallet.getBalanceMinor().toString());
+            payload.put("currency", wallet.getCurrency());
+            payload.put("occurredAt", now.toString());
+            appendOutbox("cbdc.transfer.swept.v1", "com.amanahfi.cbdc.transfer.swept.v1",
+                    walletId, normTrace, now, payload);
+
+            CbdcWalletSweepResult result = new CbdcWalletSweepResult(
+                    execId,
+                    walletId,
+                    wallet.getLinkedDepositAccountId(),
+                    sweptMinor,
+                    wallet.getBalanceMinor(),
+                    depositBalanceAfter,
+                    wallet.getCurrency(),
+                    auditId,
+                    normTrace,
+                    false,
+                    now
+            );
+            saveIdempotencySuccess(scope, idempotencyKey, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_J3_SWEEP, "DENIED", denied.getMessage(),
+                    callerSubject, walletId, walletId, normTrace, now);
+            saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
+            throw denied;
+        }
     }
 
     private String canonicalHash(Map<String, Object> canonical) {

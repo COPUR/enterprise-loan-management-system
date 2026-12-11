@@ -12,6 +12,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.math.BigInteger;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "cbdc_ledger_wallets")
@@ -49,6 +50,12 @@ public class CbdcLedgerWalletEntity {
     @Column(name = "offline_cap_minor", nullable = false, precision = 38, scale = 0)
     private BigInteger offlineCapMinor;
 
+    @Column(name = "daily_spent_minor", nullable = false, precision = 38, scale = 0)
+    private BigInteger dailySpentMinor = BigInteger.ZERO;
+
+    @Column(name = "daily_spent_date")
+    private LocalDate dailySpentDate;
+
     @Column(name = "frozen", nullable = false)
     private boolean frozen;
 
@@ -73,6 +80,8 @@ public class CbdcLedgerWalletEntity {
         e.depositSweptMinor = w.getDepositSweptMinor();
         e.offlineBalanceMinor = w.getOfflineBalanceMinor();
         e.offlineCapMinor = w.getOfflineCapMinor();
+        e.dailySpentMinor = w.getDailySpentMinor();
+        e.dailySpentDate = w.getDailySpentDate();
         e.frozen = w.isFrozen();
         e.freezeReason = w.getFreezeReason();
         e.version = w.getVersion();
@@ -84,7 +93,7 @@ public class CbdcLedgerWalletEntity {
                 ownerSubject == null ? null : CbdcWalletOwner.of(ownerSubject),
                 walletId, lfiCode, linkedDepositAccountId, tier, currency,
                 balanceMinor, depositSweptMinor, offlineBalanceMinor, offlineCapMinor,
-                frozen, freezeReason, version
+                dailySpentMinor, dailySpentDate, frozen, freezeReason, version
         );
     }
 }
