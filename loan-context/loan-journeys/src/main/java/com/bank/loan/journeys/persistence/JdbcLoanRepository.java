@@ -44,6 +44,17 @@ import java.util.UUID;
 @Primary
 public class JdbcLoanRepository implements LoanRepository {
 
+    private static final Map<Class<? extends DomainEvent>, String> EVENT_TOPICS = Map.of(
+        LoanCreatedEvent.class, "evt.ln.loan.created.v1",
+        LoanApprovedEvent.class, "evt.ln.loan.approved.v1",
+        LoanRejectedEvent.class, "evt.ln.loan.rejected.v1",
+        LoanDisbursedEvent.class, "evt.ln.loan.disbursed.v1",
+        LoanPaymentMadeEvent.class, "evt.ln.loan.payment-made.v1",
+        LoanFullyPaidEvent.class, "evt.ln.loan.fully-paid.v1",
+        LoanCancelledEvent.class, "evt.ln.loan.cancelled.v1",
+        LoanRestructuredEvent.class, "evt.ln.loan.restructured.v1"
+    );
+
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
 
@@ -244,17 +255,7 @@ public class JdbcLoanRepository implements LoanRepository {
     }
 
     private String resolveTopic(DomainEvent event) {
-        return switch (event) {
-            case LoanCreatedEvent ignored -> "evt.ln.loan.created.v1";
-            case LoanApprovedEvent ignored -> "evt.ln.loan.approved.v1";
-            case LoanRejectedEvent ignored -> "evt.ln.loan.rejected.v1";
-            case LoanDisbursedEvent ignored -> "evt.ln.loan.disbursed.v1";
-            case LoanPaymentMadeEvent ignored -> "evt.ln.loan.payment-made.v1";
-            case LoanFullyPaidEvent ignored -> "evt.ln.loan.fully-paid.v1";
-            case LoanCancelledEvent ignored -> "evt.ln.loan.cancelled.v1";
-            case LoanRestructuredEvent ignored -> "evt.ln.loan.restructured.v1";
-            default -> "evt.ln.loan.domain-event.v1";
-        };
+        return EVENT_TOPICS.getOrDefault(event.getClass(), "evt.ln.loan.domain-event.v1");
     }
 
     private String serializePayload(DomainEvent event) {

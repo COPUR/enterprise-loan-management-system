@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -62,6 +63,7 @@ class LnJourneyRepositoryAndServiceCoverageTest extends AbstractLendJourneyConta
     void repositoryQueriesRejectCancelAndBusinessValidationErrorsAreHandled() throws Exception {
         String email = "cov-" + UUID.randomUUID() + "@example.com";
         MvcResult customerRes = mockMvc.perform(post("/api/v1/customers")
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -82,6 +84,7 @@ class LnJourneyRepositoryAndServiceCoverageTest extends AbstractLendJourneyConta
             new CreateLoanRequest(customerId, new BigDecimal("5000.00"), "AED", new BigDecimal("5.5"), 12)
         );
         mockMvc.perform(post("/api/v1/loans/{loanId}/reject", rejected.loanId())
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("officer-01")).authorities(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reason\": \"Policy threshold\"}"))
@@ -92,6 +95,7 @@ class LnJourneyRepositoryAndServiceCoverageTest extends AbstractLendJourneyConta
             new CreateLoanRequest(customerId, new BigDecimal("6000.00"), "AED", new BigDecimal("5.5"), 12)
         );
         mockMvc.perform(post("/api/v1/loans/{loanId}/cancel", cancelled.loanId())
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reason\": \"Customer withdrawal\"}"))
@@ -99,6 +103,7 @@ class LnJourneyRepositoryAndServiceCoverageTest extends AbstractLendJourneyConta
             .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/approve", cancelled.loanId())
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("officer-01")).authorities(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER"))))
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));

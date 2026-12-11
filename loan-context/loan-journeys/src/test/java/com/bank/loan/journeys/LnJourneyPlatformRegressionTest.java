@@ -18,6 +18,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -77,6 +78,7 @@ class LnJourneyPlatformRegressionTest extends AbstractLendJourneyContainersTest 
             .andExpect(status().isNotFound());
 
         mockMvc.perform(post("/api/v1/payments/PAY-NONEXISTENT/confirm")
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("cust-01")).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON))
             .andExpect(status().isForbidden());

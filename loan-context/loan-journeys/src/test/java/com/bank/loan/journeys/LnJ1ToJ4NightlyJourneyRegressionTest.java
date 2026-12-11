@@ -28,6 +28,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -76,17 +77,20 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
             """.formatted(email);
 
         mockMvc.perform(post("/api/v1/customers")
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(createCustomerBody))
             .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/customers")
+                .with(csrf())
                 .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(createCustomerBody))
             .andExpect(status().isForbidden());
 
         MvcResult created = mockMvc.perform(post("/api/v1/customers")
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(createCustomerBody))
@@ -104,6 +108,7 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
             """;
 
         mockMvc.perform(put("/api/v1/customers/{customerId}/credit-limit", customerId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(topUpBody))
@@ -127,15 +132,18 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
         String loanId = originateLoan(customerId, "24000.00", "6.0", 12);
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/approve", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
             .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/approve", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("officer-01")).authorities(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER"))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("APPROVED"));
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/disburse", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER"))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("DISBURSED"));
@@ -184,6 +192,7 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
             """.formatted(customerId);
 
         MvcResult paymentCreated = mockMvc.perform(post("/api/v1/payments")
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(settlementRequest))
@@ -192,11 +201,13 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
         String paymentId = objectMapper.readTree(paymentCreated.getResponse().getContentAsString()).get("paymentId").asText();
 
         mockMvc.perform(post("/api/v1/payments/{paymentId}/confirm", paymentId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER"))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/payments", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -209,6 +220,7 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
             .andExpect(jsonPath("$.outstandingBalance").value(7000.00));
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/payments", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -239,6 +251,7 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
         String loanId = originateApproveAndDisburseLoan(customerId, "36000.00", "7.5", 12);
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/payments", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -258,12 +271,14 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
             """;
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject(customerId)).authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(restructureBody))
             .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("officer-01")).authorities(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(restructureBody))
@@ -289,6 +304,7 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
 
     private String createCustomerWithLimit(String email, String limit) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/customers")
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -308,6 +324,7 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
 
     private String originateLoan(String customerId, String amount, String rate, int term) throws Exception {
         MvcResult created = mockMvc.perform(post("/api/v1/loans")
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER")))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -327,9 +344,11 @@ class LnJ1ToJ4NightlyJourneyRegressionTest extends AbstractLendJourneyContainers
     private String originateApproveAndDisburseLoan(String customerId, String amount, String rate, int term) throws Exception {
         String loanId = originateLoan(customerId, amount, rate, term);
         mockMvc.perform(post("/api/v1/loans/{loanId}/approve", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("officer-01")).authorities(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER"))))
             .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/loans/{loanId}/disburse", loanId)
+                .with(csrf())
                 .with(jwt().jwt(j -> j.subject("banker-01")).authorities(new SimpleGrantedAuthority("ROLE_BANKER"))))
             .andExpect(status().isOk());
         return loanId;
