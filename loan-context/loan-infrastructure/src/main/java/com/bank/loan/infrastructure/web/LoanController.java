@@ -105,9 +105,31 @@ public class LoanController {
         LoanResponse response = loanService.cancelLoan(loanId, request.reason());
         return ResponseEntity.ok(response);
     }
+
+    /**
+     * Restructure an active/disbursed loan
+     */
+    @PostMapping("/{loanId}/restructure")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
+    public ResponseEntity<LoanResponse> restructureLoan(
+            @PathVariable String loanId,
+            @RequestBody RestructureLoanRequest request) {
+        LoanResponse response = loanService.restructureLoan(
+            loanId,
+            request.annualInterestRate(),
+            request.termMonths(),
+            request.reason()
+        );
+        return ResponseEntity.ok(response);
+    }
     
     // Request DTOs
     public record RejectLoanRequest(String reason) {}
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
+    public record RestructureLoanRequest(
+        java.math.BigDecimal annualInterestRate,
+        int termMonths,
+        String reason
+    ) {}
 }

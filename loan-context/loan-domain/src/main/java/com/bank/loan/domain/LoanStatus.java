@@ -56,4 +56,8 @@ public enum LoanStatus {
     public boolean canBeCancelled() {
         return this == CREATED || this == PENDING_APPROVAL || this == APPROVED;
     }
+
+    public boolean canBeRestructured() {
+        return this == ACTIVE || this == DISBURSED || this == RESTRUCTURED;
+    }
 }
