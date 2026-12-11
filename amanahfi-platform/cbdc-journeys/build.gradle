@@ -70,22 +70,23 @@ tasks.withType(Test).configureEach {
 
 test {
     useJUnitPlatform()
-    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3) and @cbdc')
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3 or @mvp4) and @cbdc')
     finalizedBy jacocoTestReport
 }
 
 tasks.register('cbdcJourneyAcceptance', Test) {
-    description = 'Run CBDC J1 & J2-FUND journey acceptance suites (embedded or live via CBDC_BASE_URL) and emit Cucumber JSON and JUnit XML'
+    description = 'Run CBDC J1..J4-P2P journey acceptance suites (embedded or live via CBDC_BASE_URL) and emit Cucumber JSON and JUnit XML'
     group = 'verification'
     useJUnitPlatform {
         includeEngines 'junit-platform-suite'
     }
     filter {
         includeTestsMatching 'com.amanahfi.cbdc.journeys.acceptance.CbJ*JourneyAcceptanceTest'
+        includeTestsMatching 'com.amanahfi.cbdc.journeys.p2p.acceptance.CbJ*JourneyAcceptanceTest'
     }
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
-    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3) and @cbdc')
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3 or @mvp4) and @cbdc')
     def cbdcBaseUrl = System.getProperty('CBDC_BASE_URL') ?: System.getenv('CBDC_BASE_URL')
     if (cbdcBaseUrl != null && !cbdcBaseUrl.isBlank()) {
         systemProperty 'cucumber.object-factory', 'io.cucumber.core.backend.DefaultObjectFactory'
@@ -105,6 +106,7 @@ tasks.register('cbdcJourneyAcceptance', Test) {
     outputs.file(layout.projectDirectory.file('target/cucumber.json'))
     outputs.file(layout.projectDirectory.file('target/cucumber-cb-j2-fund.json'))
     outputs.file(layout.projectDirectory.file('target/cucumber-cb-j3-sweep.json'))
+    outputs.file(layout.projectDirectory.file('target/cucumber-cb-j4-p2p.json'))
 }
 
 jacoco {

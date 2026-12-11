@@ -720,6 +720,45 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/journeys/outbox:
+    get:
+      tags: [LedgerAndOutbox]
+      operationId: listCbdcJourneyOutboxEvents
+      summary: List transactional outbox domain events (filterable by topic, ceType, and transferId)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: ceType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: transferId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Outbox events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OutboxEventResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
   /api/v1/cbdc/journeys/outbox/relay:
     post:
       tags: [LedgerAndOutbox]
@@ -742,6 +781,155 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/transfer:
+    post:
+      tags: [Journeys]
+      operationId: executeP2pDigitalDirhamTransfer
+      summary: Execute CB-J4-P2P wallet-to-wallet Digital Dirham transfer with freeze enforcement and idempotency
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/P2pTransferRequest'
+      responses:
+        '201':
+          description: P2P transfer confirmed and recorded in outbox
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/P2pTransferResponse'
+        '200':
+          description: Idempotent replay of confirmed P2P transfer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/P2pTransferResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/transfer/{transferId}/status:
+    get:
+      tags: [Journeys]
+      operationId: getP2pDigitalDirhamTransferStatus
+      summary: Retrieve status of a settled CB-J4-P2P Digital Dirham transfer
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TransferIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: P2P transfer status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/P2pTransferResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/digital-dirham/wallet/{walletId}/freeze:
+    post:
+      tags: [Journeys]
+      operationId: freezeDigitalDirhamWallet
+      summary: Freeze a Digital Dirham wallet and write an immutable COMPLIANCE audit record
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalletActionRequest'
+      responses:
+        '200':
+          description: Wallet frozen and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletFreezeDecisionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/wallet/{walletId}/unfreeze:
+    post:
+      tags: [Journeys]
+      operationId: unfreezeDigitalDirhamWallet
+      summary: Unfreeze a Digital Dirham wallet and write an immutable COMPLIANCE audit record
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalletActionRequest'
+      responses:
+        '200':
+          description: Wallet unfrozen and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletFreezeDecisionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
 components:
   securitySchemes:
     bearerAuth:
@@ -779,6 +967,14 @@ components:
         maxLength: 128
     DepositAccountIdPath:
       name: depositAccountId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 128
+    TransferIdPath:
+      name: transferId
       in: path
       required: true
       schema:
@@ -845,7 +1041,7 @@ components:
           minItems: 1
           items:
             type: string
-            enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4]
+            enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P]
         allowedCounterparties:
           type: array
           minItems: 1
@@ -1252,7 +1448,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -1489,6 +1685,95 @@ components:
         occurredAt:
           type: string
           format: date-time
+    P2pTransferRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceWalletId, targetWalletId, amountMinor, currency]
+      properties:
+        sourceWalletId:
+          type: string
+        targetWalletId:
+          type: string
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        transferId:
+          type: ["string", "null"]
+    P2pTransferResponse:
+      type: object
+      additionalProperties: false
+      required: [executionId, transferId, sourceWalletId, targetWalletId, amountMinor, creditedTargetMinor, sweptToDepositMinor, sourceBalanceAfterMinor, targetBalanceAfterMinor, currency, status, auditId, confirmationEventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        executionId:
+          type: string
+        transferId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetWalletId:
+          type: string
+        amountMinor:
+          type: integer
+        creditedTargetMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        sourceBalanceAfterMinor:
+          type: ["integer", "null"]
+        targetBalanceAfterMinor:
+          type: ["integer", "null"]
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [CONFIRMED]
+        auditId:
+          type: string
+        confirmationEventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    WalletActionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: ["string", "null"]
+    OutboxEventResponse:
+      type: object
+      additionalProperties: false
+      required: [ceId, topic, ceType, ceSpecversion, ceSource, ceTime, traceparent, mandateId, deliveryStatus, payload]
+      properties:
+        ceId:
+          type: string
+        topic:
+          type: string
+        ceType:
+          type: string
+        ceSpecversion:
+          type: string
+        ceSource:
+          type: string
+        ceTime:
+          type: string
+          format: date-time
+        traceparent:
+          type: string
+        mandateId:
+          type: string
+        deliveryStatus:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
     ProblemDetails:
       type: object
       additionalProperties: false

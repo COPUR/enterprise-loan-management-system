@@ -56,9 +56,16 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           cache: gradle
 
+      - name: Load CodeQL settings (single init script)
+        shell: bash
+        run: |
+          . scripts/ci/codeql-init.sh
+          echo "CODEQL_RAM_MB=$CODEQL_RAM_MB" >> "$GITHUB_ENV"
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
+          ram: ${{ env.CODEQL_RAM_MB }}
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           config-file: ./.github/codeql/codeql-config.yml
@@ -66,4 +73,5 @@ jobs:
       - name: Analyze
         uses: github/codeql-action/analyze@v4
         with:
+          ram: ${{ env.CODEQL_RAM_MB }}
           category: "/language:${{ matrix.language }}/build-mode:${{ matrix.build-mode }}"

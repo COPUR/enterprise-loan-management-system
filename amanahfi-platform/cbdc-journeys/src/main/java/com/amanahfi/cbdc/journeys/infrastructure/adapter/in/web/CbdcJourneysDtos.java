@@ -12,11 +12,16 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -579,6 +584,117 @@ public final class CbdcJourneysDtos {
     }
 
     public record OutboxRelayResponse(int publishedCount, int failedCount) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record P2pTransferRequest(
+            @NotBlank String sourceWalletId,
+            @NotBlank String targetWalletId,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @Size(min = 3, max = 128) String transferId
+    ) {
+    }
+
+    public record P2pTransferResponse(
+            String executionId,
+            String transferId,
+            String sourceWalletId,
+            String targetWalletId,
+            BigInteger amountMinor,
+            BigInteger creditedTargetMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger sourceBalanceAfterMinor,
+            BigInteger targetBalanceAfterMinor,
+            String currency,
+            String status,
+            String auditId,
+            String confirmationEventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static P2pTransferResponse from(CbdcP2pTransferResult r) {
+            return new P2pTransferResponse(
+                    r.executionId(),
+                    r.transferId(),
+                    r.sourceWalletId(),
+                    r.targetWalletId(),
+                    r.amountMinor(),
+                    r.creditedTargetMinor(),
+                    r.sweptToDepositMinor(),
+                    r.sourceBalanceAfterMinor(),
+                    r.targetBalanceAfterMinor(),
+                    r.currency(),
+                    r.status(),
+                    r.auditId(),
+                    r.confirmationEventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+
+        public static P2pTransferResponse from(CbdcP2pTransfer t) {
+            return new P2pTransferResponse(
+                    t.executionId(),
+                    t.transferId(),
+                    t.senderWalletId(),
+                    t.recipientWalletId(),
+                    t.amountMinor(),
+                    t.amountMinor(),
+                    BigInteger.ZERO,
+                    null,
+                    null,
+                    t.currency(),
+                    t.status(),
+                    t.auditId(),
+                    t.confirmationEventId(),
+                    t.traceparent(),
+                    false,
+                    t.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record WalletActionRequest(@Size(min = 3, max = 256) String reason) {
+    }
+
+    public record OutboxEventResponse(
+            String ceId,
+            String topic,
+            String ceType,
+            String ceSpecversion,
+            String ceSource,
+            Instant ceTime,
+            String traceparent,
+            String mandateId,
+            String deliveryStatus,
+            Map<String, Object> payload
+    ) {
+        private static final TypeReference<Map<String, Object>> PAYLOAD_TYPE = new TypeReference<>() {};
+
+        public static OutboxEventResponse from(CbdcOutboxEvent e, ObjectMapper mapper) {
+            Map<String, Object> payload;
+            try {
+                payload = mapper.readValue(e.payloadJson(), PAYLOAD_TYPE);
+            } catch (Exception ex) {
+                payload = Map.of();
+            }
+            return new OutboxEventResponse(
+                    e.ceId(),
+                    e.topic(),
+                    e.ceType(),
+                    e.ceSpecversion(),
+                    e.ceSource(),
+                    e.ceTime(),
+                    e.traceparent(),
+                    e.mandateId(),
+                    e.deliveryStatus().name(),
+                    payload
+            );
+        }
     }
 
     public record ProblemDetailsResponse(

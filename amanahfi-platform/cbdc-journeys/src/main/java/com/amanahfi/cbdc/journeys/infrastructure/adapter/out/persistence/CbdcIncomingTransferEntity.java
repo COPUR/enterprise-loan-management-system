@@ -2,6 +2,10 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcIncomingTransfer;
 import jakarta.persistence.Column;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Transient;
+import org.springframework.data.domain.Persistable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
@@ -17,7 +21,31 @@ import java.time.Instant;
                 @Index(name = "idx_cbdc_incoming_wallet_time", columnList = "target_wallet_id,occurred_at")
         }
 )
-public class CbdcIncomingTransferEntity {
+public class CbdcIncomingTransferEntity implements Persistable<String> {
+
+    /**
+     * Transfer records are append-only: save() must INSERT (persist), never merge. A merge on an assigned id
+     * silently UPDATEs a concurrently committed row with the same transferId, letting a duplicate move money.
+     * With persist, the primary key on transfer_id rejects the loser (DataIntegrityViolationException -> 409).
+     */
+    @Transient
+    private boolean newRecord = true;
+
+    @Override
+    public String getId() {
+        return transferId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return newRecord;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markPersisted() {
+        newRecord = false;
+    }
 
     @Id
     @Column(name = "transfer_id", length = 128)

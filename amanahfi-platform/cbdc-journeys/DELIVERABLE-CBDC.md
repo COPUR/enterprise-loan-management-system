@@ -1,6 +1,6 @@
 # DELIVERABLE — CBDC (Digital Dirham `CB-J1..J4` MVP)
 
-**Card:** `ELMS-35` (Journey EPIC) / `ELMS-44` (`CB-J1..J4` E2E Acceptance Suite) / `ELMS-49` (`[MVP2-CBDC]` `CB-J2-FUND`) / `ELMS-53` (`[MVP3-CBDC]` `CB-J3-SWEEP`)  
+**Card:** `ELMS-35` (Journey EPIC) / `ELMS-44` (`CB-J1..J4` E2E Acceptance Suite) / `ELMS-49` (`[MVP2-CBDC]` `CB-J2-FUND`) / `ELMS-53` (`[MVP3-CBDC]` `CB-J3-SWEEP`) / `ELMS-56` (`[MVP4-CBDC]` Epic) / `ELMS-57` (`[MVP4-CBDC]` `CB-J4-P2P`)  
 **Module:** `amanahfi-platform/cbdc-journeys`  
 **Service URL (Local Docker Compose):** `http://127.0.0.1:18085/actuator/health` (`{"groups":["liveness","readiness"],"status":"UP"}`)  
 **Compose Project:** `cbdc-mvp` (`amanahfi-platform/cbdc-journeys/docker-compose.cbdc-mvp.yml`)  
@@ -57,6 +57,21 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 
 ---
 
+## 1C. MVP-4 User-Level Journey Scope (`CB-J4-P2P` P2P Digital Dirham Transfer, Replay Safety & Freeze Enforcement)
+
+Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + RFC 9449 ES256 DPoP path (`amanahfi-platform/cbdc-journeys/src/test/resources/features/06_cb_j4_p2p_freeze.feature`, locked via `.eval.sha256` with `10/10 OK` across MVP-2..MVP-4):
+
+1. **`@p0 @e2e @mvp4 @CB-J4-P2P` — Wallet-to-wallet Digital Dirham transfer settles 1:1 and emits confirmed domain event:**
+   - `POST /api/v1/cbdc/digital-dirham/transfer` (`SCOPE_cbdc:wallet.transfer` + `Idempotency-Key` + `X-FAPI-Interaction-ID`) acquires wallets in lexicographical lock order, debits sender (`P2P_DEBIT`) and credits active target (`P2P_CREDIT`), persists `cbdc_p2p_transfers` (`status = CONFIRMED`), exposes status via `GET /api/v1/cbdc/digital-dirham/transfer/{transferId}/status`, and records `DigitalDirhamTransactionConfirmedEvent` in DB outbox (`cbdc.p2p.confirmed.v1`, queryable via `GET /api/v1/cbdc/journeys/outbox`).
+2. **`@p0 @regression @mvp4 @CB-J4-P2P` — Rules & validation enforcement:**
+   - Over-balance transfer (`5000.00 > 1000.00`) returns `422` (`insufficient_wallet_balance`), zero amount (`0.00`) is rejected (`400`), and frozen recipient returns `409` (`wallet_frozen`) with zero balance change.
+3. **`@p0 @regression @mvp4 @CB-J4-P2P` — Idempotent replay protection:**
+   - Repeating the same `transferId` and `Idempotency-Key` returns `200 OK` with `idempotentReplay = true` and moves money zero extra times.
+4. **`@p1 @regression @mvp4 @CB-J4-P2P @UC-CB-12` — Freeze & unfreeze lifecycle with audit trail:**
+   - `POST /api/v1/cbdc/digital-dirham/wallet/{walletId}/freeze` (`SCOPE_cbdc:compliance.freeze`) blocks outgoing P2P (`409` `wallet_frozen`) and writes immutable `FREEZE` audit (`GET /api/v1/cbdc/journeys/audit`); `POST /api/v1/cbdc/digital-dirham/wallet/{walletId}/unfreeze` restores active P2P capability (`CONFIRMED`).
+
+---
+
 ## 2. TDD RED -> GREEN Verification Evidence
 
 - **TDD RED (MVP-1 `CB-J1` before production wiring):**
@@ -86,6 +101,15 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 - **Live Docker Compose MVP-3 Smoke Run (`bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`):**
   - **Containers (`cbdc-mvp`):** `cbdc-mvp-cbdc-journeys-1` healthy (`296.6MiB / 512MiB`), `cbdc-mvp-postgres-1` healthy (`44.68MiB / 256MiB`), Flyway `V1`–`V4` `success=t` + Hibernate `ddl-auto=validate`.
   - **Live Acceptance (`CBDC_BASE_URL=http://127.0.0.1:18085`):** `12/12` scenarios PASSED (`CB-J1=3/3`, `CB-J2-FUND=4/4`, `CB-J3-SWEEP=5/5`, `failures=0`, `errors=0`, `skipped=0`) over live HTTP with ephemeral RS256 JWT + ES256 DPoP proofs.
+- **TDD RED (MVP-4 `CB-J4-P2P` baseline on locked grader):**
+  - `CbJ4P2pFreezeJourneyAcceptanceTest`: `7 tests completed, 7 failed` (`0/7` passed on baseline before MVP-4 `V5` schema & `/api/v1/cbdc/digital-dirham/*` endpoints existed; log: `orders/mvp4-CB-J4-P2P-baseline-red.log`).
+- **Embedded Cumulative MVP-4 Check (`./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx768m -XX:+UseG1GC" :amanahfi-platform:cbdc-journeys:clean :amanahfi-platform:cbdc-journeys:check`):**
+  - **Result:** `BUILD SUCCESSFUL` (`31/31` tests passed: `3/3` `CbJ1JourneyAcceptanceTest` + `4/4` `CbJ2FundJourneyAcceptanceTest` + `5/5` `CbJ3SweepAuditJourneyAcceptanceTest` + `7/7` `CbJ4P2pFreezeJourneyAcceptanceTest` + `3/3` `CbdcJourneysContractsAndUnitTest` + `1/1` `CbdcFlywayBaselineUpgradeTest` + `8/8` `CbdcJourneysIntegrationTest`; `0` failed, `0` skipped).
+  - **JaCoCo (`0.8.14`, `>= 85%` LINE gate):** `LINE 89.52% (2297/2566)`, `INSTRUCTION 88.15% (11905/13506)`, `BRANCH 59.28% (479/808)`, `CLASS 100.00% (99/99)`.
+  - **Cumulative Regression Manifest:** `amanahfi-platform/cbdc-journeys/regression/MVP-4.manifest`.
+- **Live Docker Compose MVP-4 Smoke Run (`bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh`):**
+  - **Containers (`cbdc-mvp`):** `cbdc-mvp-cbdc-journeys-1` healthy (`306.5MiB / 512MiB`), `cbdc-mvp-postgres-1` healthy (`42.94MiB / 256MiB`), Flyway `V1`–`V5` `success=t` + Hibernate `ddl-auto=validate`.
+  - **Live Acceptance (`CBDC_BASE_URL=http://127.0.0.1:18085`):** `19/19` scenarios PASSED (`CB-J1=3/3`, `CB-J2-FUND=4/4`, `CB-J3-SWEEP=5/5`, `CB-J4-P2P=7/7`, `failures=0`, `errors=0`, `skipped=0`) over live HTTP with ephemeral RS256 JWT + ES256 DPoP proofs.
 
 ---
 
@@ -104,4 +128,4 @@ Implemented & verified end-to-end through the real HTTP + FAPI 2.0 RS256 JWT + R
 | IX. Disposability | PASS | Exec-form `ENTRYPOINT`, `server.shutdown: graceful` (`20s` drain), Postgres volume persistence. |
 | X. Dev/prod parity | PASS | Compose runs `postgres:17.11-alpine` with PostgreSQL JDBC driver (`org.postgresql:postgresql` runtimeOnly; `com.h2database:h2` testRuntimeOnly). |
 | XI. Logs | PASS | Stdout/stderr console logging only; W3C `traceparent` + `X-FAPI-Interaction-ID` propagated. |
-| XII. Admin processes | PASS | Flyway auto-migration (`V1__cbdc_journeys_baseline.sql`, `V2__cbdc_deposit_accounts_and_ledger_entries.sql`, `V3__cbdc_kyc_records.sql`, `V4__cbdc_sweep_audit_and_unlinked_wallets.sql`) with `CBDC_JOURNEYS_FLYWAY_ENABLED=true`, `CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE=true` (`baseline-version: 0` for upgrading existing `ddl-auto: update` schemas), and `CBDC_JOURNEYS_JPA_DDL_AUTO=validate`. |
+| XII. Admin processes | PASS | Flyway auto-migration (`V1__cbdc_journeys_baseline.sql`, `V2__cbdc_deposit_accounts_and_ledger_entries.sql`, `V3__cbdc_kyc_records.sql`, `V4__cbdc_sweep_audit_and_unlinked_wallets.sql`, `V5__cbdc_p2p_transfers.sql`) with `CBDC_JOURNEYS_FLYWAY_ENABLED=true`, `CBDC_JOURNEYS_FLYWAY_BASELINE_ON_MIGRATE=true` (`baseline-version: 0` for upgrading existing `ddl-auto: update` schemas), and `CBDC_JOURNEYS_JPA_DDL_AUTO=validate`. |

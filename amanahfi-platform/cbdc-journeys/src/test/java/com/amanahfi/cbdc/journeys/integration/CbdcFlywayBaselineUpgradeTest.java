@@ -147,7 +147,7 @@ class CbdcFlywayBaselineUpgradeTest {
                 .load();
         var migrateResult = flyway.migrate();
 
-        assertThat(migrateResult.migrationsExecuted).isGreaterThanOrEqualTo(4);
+        assertThat(migrateResult.migrationsExecuted).isGreaterThanOrEqualTo(5);
 
         try (Connection conn = DriverManager.getConnection(jdbcUrl, "sa", "");
              Statement stmt = conn.createStatement()) {
@@ -163,6 +163,9 @@ class CbdcFlywayBaselineUpgradeTest {
                 assertThat(rs.next()).isTrue();
             }
             try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_incoming_transfers")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_p2p_transfers")) {
                 assertThat(rs.next()).isTrue();
             }
         }

@@ -29,12 +29,18 @@ import java.util.Map;
 public class CbdcJourneysSecurityConfig {
 
     @Bean
+    public CbdcRoleClaimsMapper cbdcRoleClaimsMapper(CbdcFapi2SecurityProperties properties) {
+        return new KeycloakRoleClaimsMapper(properties.effectiveKeycloakClientId());
+    }
+
+    @Bean
     public CbdcFapi2JwtDpopVerifier cbdcFapi2JwtDpopVerifier(
             CbdcFapi2SecurityProperties properties,
             ObjectMapper objectMapper,
-            Clock clock
+            Clock clock,
+            CbdcRoleClaimsMapper cbdcRoleClaimsMapper
     ) {
-        return new CbdcFapi2JwtDpopVerifier(properties, objectMapper, clock);
+        return new CbdcFapi2JwtDpopVerifier(properties, objectMapper, clock, cbdcRoleClaimsMapper);
     }
 
     @Bean
@@ -101,7 +107,7 @@ public class CbdcJourneysSecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
-                        .requestMatchers("/api/v1/cbdc/journeys/**").authenticated()
+                        .requestMatchers("/api/v1/cbdc/journeys/**", "/api/v1/cbdc/digital-dirham/**").authenticated()
                         .anyRequest().denyAll()
                 )
                 .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class)

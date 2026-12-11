@@ -28,6 +28,7 @@ spec:
         - cbdc.crossborder.pvp.v1
         - cbdc.wallet.frozen.v1
         - cbdc.wallet.freeze.audited.v1
+        - cbdc.p2p.confirmed.v1
         - cbdc.journey.audit.v1
   journeys:
     - CB-J1
@@ -36,6 +37,7 @@ spec:
     - CB-J3
     - CB-J3-SWEEP
     - CB-J4
+    - CB-J4-P2P
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]
