@@ -27,6 +27,7 @@ import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperti
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -782,13 +783,13 @@ public final class CbdcJourneysDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record IssueMerchantQrRequest(
-            @NotBlank String merchantWalletId,
+            @NotBlank @Size(max = 128) String merchantWalletId,
             @NotBlank @Size(min = 3, max = 128) String merchantId,
             @NotNull CbdcMerchantQrCode.Channel channel,
             @NotNull CbdcMerchantQrCode.QrType qrType,
             @Positive BigInteger amountMinor,
             @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
-            Long ttlSeconds
+            @Min(30) @Max(86400) Long ttlSeconds
     ) {
     }
 
@@ -826,8 +827,8 @@ public final class CbdcJourneysDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record PayMerchantQrRequest(
-            @NotBlank String sourceWalletId,
-            @NotBlank String qrPayload,
+            @NotBlank @Size(max = 128) String sourceWalletId,
+            @NotBlank @Size(max = 2048) String qrPayload,
             @Positive BigInteger amountMinor,
             @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
             @Size(min = 3, max = 128) String transferId

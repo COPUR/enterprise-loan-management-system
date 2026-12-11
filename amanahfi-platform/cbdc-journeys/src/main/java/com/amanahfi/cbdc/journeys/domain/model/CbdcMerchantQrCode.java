@@ -100,11 +100,11 @@ public class CbdcMerchantQrCode {
         if (qrId == null || qrId.isBlank()) {
             throw new CbdcJourneyException(400, "invalid_request", "qrId is required");
         }
-        if (merchantWalletId == null || merchantWalletId.isBlank()) {
-            throw new CbdcJourneyException(400, "invalid_request", "merchantWalletId is required");
+        if (merchantWalletId == null || merchantWalletId.isBlank() || merchantWalletId.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_request", "merchantWalletId is required (max 128 chars)");
         }
-        if (merchantId == null || merchantId.isBlank()) {
-            throw new CbdcJourneyException(400, "invalid_request", "merchantId is required");
+        if (merchantId == null || merchantId.isBlank() || merchantId.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_request", "merchantId is required (max 128 chars)");
         }
         if (channel == null || qrType == null) {
             throw new CbdcJourneyException(400, "invalid_request", "channel and qrType are required");
@@ -166,14 +166,17 @@ public class CbdcMerchantQrCode {
      * Parses and verifies integrity of an encoded unified Digital Dirham merchant QR payload.
      */
     public static ParsedPayload parseAndVerify(String qrPayload) {
-        if (qrPayload == null || qrPayload.isBlank() || qrPayload.length() < 20) {
+        if (qrPayload == null || qrPayload.isBlank() || qrPayload.length() < 26 || qrPayload.length() > 2048) {
             throw new CbdcJourneyException(400, "invalid_qr_payload", "Merchant QR payload is malformed");
         }
         try {
+            int trailerIdx = qrPayload.length() - 13;
+            if (!qrPayload.regionMatches(trailerIdx, "63008", 0, 5)) {
+                throw new CbdcJourneyException(400, "invalid_qr_payload", "Merchant QR payload checksum trailer is missing");
+            }
             Map<String, String> root = parseTlvs(qrPayload);
             String providedChecksum = root.get("63");
-            int trailerIdx = qrPayload.lastIndexOf("63008");
-            if (providedChecksum == null || providedChecksum.length() != 8 || trailerIdx <= 0) {
+            if (providedChecksum == null || !providedChecksum.equals(qrPayload.substring(trailerIdx + 5))) {
                 throw new CbdcJourneyException(400, "invalid_qr_payload", "Merchant QR payload checksum is missing");
             }
             String expectedChecksum = checksum8(qrPayload.substring(0, trailerIdx + 5));

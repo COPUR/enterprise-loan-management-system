@@ -130,5 +130,16 @@ class CbdcMerchantQrUnitTest {
                 .isInstanceOf(CbdcJourneyException.class)
                 .extracting("code")
                 .isEqualTo("invalid_amount");
+
+        CbdcMerchantQrCode embeddedMarker = CbdcMerchantQrCode.issue(
+                "QR-63008-EDGE", "w-merchant-2", "MERCH-63008",
+                CbdcMerchantQrCode.Channel.IN_STORE, CbdcMerchantQrCode.QrType.STATIC,
+                BigInteger.valueOf(2_500L), "AED", now, now.plusSeconds(120));
+        assertThat(CbdcMerchantQrCode.parseAndVerify(embeddedMarker.getQrPayload()).merchantId())
+                .isEqualTo("MERCH-63008");
+        assertThatThrownBy(() -> CbdcMerchantQrCode.parseAndVerify(embeddedMarker.getQrPayload() + "99001A"))
+                .isInstanceOf(CbdcJourneyException.class)
+                .extracting("code")
+                .isEqualTo("invalid_qr_payload");
     }
 }

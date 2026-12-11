@@ -2095,6 +2095,7 @@ public class CbdcJourneyService {
             throw new CbdcJourneyException(400, "invalid_request", "ttlSeconds must be between 30 and 86400");
         }
         String normWalletId = merchantWalletId == null ? "" : merchantWalletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normWalletId);
         String normMerchantId = merchantId == null ? "" : merchantId.trim();
         String normCurr = currency == null ? "" : currency.trim().toUpperCase();
         String normIdem = idempotencyKey.trim();
@@ -2131,14 +2132,14 @@ public class CbdcJourneyService {
                     amountMinor, normCurr, now, now.plusSeconds(effectiveTtl)
             );
             CbdcMerchantQrCode saved = merchantQrCodeRepository.save(qr);
-            recordAudit(CbdcJourneyCode.CB_J2, "APPROVED",
+            recordAudit(CbdcJourneyCode.CB_05, "APPROVED",
                     "Issued " + channel + "/" + qrType + " merchant QR " + saved.getQrId() + " for " + normMerchantId,
                     callerSubject, null, normWalletId, normTrace, now);
             CbdcMerchantQrIssueResult result = CbdcMerchantQrIssueResult.from(saved, false);
             saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
             return result;
         } catch (CbdcJourneyDeniedException denied) {
-            recordAudit(CbdcJourneyCode.CB_J2, "DENIED", denied.getMessage(),
+            recordAudit(CbdcJourneyCode.CB_05, "DENIED", denied.getMessage(),
                     callerSubject, null, normWalletId, normTrace, now);
             saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
             throw denied;
@@ -2153,7 +2154,10 @@ public class CbdcJourneyService {
             CbdcLedgerWallet wallet = walletRepository.findById(qr.getMerchantWalletId())
                     .orElseThrow(() -> new CbdcJourneyException(404, "wallet_not_found",
                             "Digital Dirham wallet not found: " + qr.getMerchantWalletId()));
-            wallet.assertOwnedBy(callerSubject);
+            if (wallet.getOwner() == null || !wallet.getOwner().isSubject(callerSubject)) {
+                throw new CbdcJourneyDeniedException(403, "wallet_ownership_violation",
+                        "Authenticated caller does not own the merchant wallet");
+            }
         }
         return CbdcMerchantQrIssueResult.from(qr, false);
     }
@@ -2171,6 +2175,8 @@ public class CbdcJourneyService {
         if (sourceWalletId == null || sourceWalletId.isBlank()) {
             throw new CbdcJourneyException(400, "invalid_request", "sourceWalletId is required");
         }
+        String normSource = sourceWalletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normSource);
         if (qrPayload == null || qrPayload.isBlank()) {
             throw new CbdcJourneyException(400, "invalid_qr_payload", "qrPayload is required");
         }
@@ -2180,12 +2186,8 @@ public class CbdcJourneyService {
         if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
             throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
         }
-        CbdcMerchantQrCode.ParsedPayload parsed = CbdcMerchantQrCode.parseAndVerify(qrPayload.trim());
-        String normSource = sourceWalletId.trim();
-        if (normSource.equals(parsed.merchantWalletId())) {
-            throw new CbdcJourneyDeniedException(422, "self_transfer_not_allowed",
-                    "Source wallet and merchant wallet cannot be the same: " + normSource);
-        }
+        String normQrPayload = qrPayload.trim();
+        CbdcMerchantQrCode.ParsedPayload parsed = CbdcMerchantQrCode.parseAndVerify(normQrPayload);
         String normIdem = idempotencyKey.trim();
         String normPaymentId = CbdcTransferIdPolicy.normalize(
                 (transferId == null || transferId.isBlank()) ? normIdem : transferId);
@@ -2196,14 +2198,14 @@ public class CbdcJourneyService {
         String reqHash = canonicalHash(Map.of(
                 "sourceWalletId", normSource,
                 "qrId", parsed.qrId(),
-                "qrPayloadHash", CbdcTraceparentSupport.sha256Hex(qrPayload.trim()),
+                "qrPayloadHash", CbdcTraceparentSupport.sha256Hex(normQrPayload),
                 "requestedAmountMinor", requestedAmountMinor == null ? "" : requestedAmountMinor.toString(),
                 "currency", normCurr,
                 "paymentId", normPaymentId
         ));
         try {
             return executeInTx(() -> executeMerchantQrPaymentTx(
-                    callerSubject, normSource, parsed, requestedAmountMinor, normCurr,
+                    callerSubject, normSource, normQrPayload, parsed, requestedAmountMinor, normCurr,
                     normPaymentId, normIdem, scope, reqHash, normTrace, now));
         } catch (DataIntegrityViolationException ex) {
             return recoverMerchantQrPayConflict(scope, normIdem, normSource, normPaymentId, reqHash, now);
@@ -2213,6 +2215,7 @@ public class CbdcJourneyService {
     private CbdcMerchantQrPaymentResult executeMerchantQrPaymentTx(
             String callerSubject,
             String normSource,
+            String normQrPayload,
             CbdcMerchantQrCode.ParsedPayload parsed,
             BigInteger requestedAmountMinor,
             String normCurr,
@@ -2237,10 +2240,20 @@ public class CbdcJourneyService {
         CbdcMerchantQrCode qr = merchantQrCodeRepository.findByIdForUpdate(parsed.qrId())
                 .orElseThrow(() -> new CbdcJourneyException(404, "qr_not_found",
                         "Merchant QR code not found: " + parsed.qrId()));
-        if (!qr.getMerchantWalletId().equals(parsed.merchantWalletId())
-                || !qr.getMerchantId().equals(parsed.merchantId())) {
+        if (!qr.getQrPayload().equals(normQrPayload)) {
             throw new CbdcJourneyException(400, "invalid_qr_payload",
-                    "QR payload merchant binding mismatch");
+                    "QR payload does not match authoritative issued merchant QR");
+        }
+        if (normSource.equals(qr.getMerchantWalletId())) {
+            try {
+                throw new CbdcJourneyDeniedException(422, "self_transfer_not_allowed",
+                        "Source wallet and merchant wallet cannot be the same: " + normSource);
+            } catch (CbdcJourneyDeniedException denied) {
+                recordAudit(CbdcJourneyCode.CB_05, "DENIED", denied.getMessage(),
+                        callerSubject, null, normSource, normTrace, now);
+                saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                throw denied;
+            }
         }
 
         LockedWallets locked = lockDistinctWallets(normSource, qr.getMerchantWalletId());
@@ -2327,7 +2340,7 @@ public class CbdcJourneyService {
             }
 
             String auditId = recordAudit(
-                    CbdcJourneyCode.CB_J2,
+                    CbdcJourneyCode.CB_05,
                     "APPROVED",
                     "Merchant QR payment " + normPaymentId + " settled (" + qr.getChannel() + "/" + qr.getQrType()
                             + ", merchant=" + qr.getMerchantId() + ", amount=" + payableMinor + ")",
@@ -2403,7 +2416,7 @@ public class CbdcJourneyService {
             saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
             return result;
         } catch (CbdcJourneyDeniedException denied) {
-            recordAudit(CbdcJourneyCode.CB_J2, "DENIED", denied.getMessage(),
+            recordAudit(CbdcJourneyCode.CB_05, "DENIED", denied.getMessage(),
                     callerSubject, null, normSource, normTrace, now);
             saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
             throw denied;

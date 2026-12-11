@@ -2069,6 +2069,7 @@ components:
         merchantWalletId:
           type: string
           minLength: 1
+          maxLength: 128
         merchantId:
           type: string
           minLength: 3
@@ -2133,9 +2134,11 @@ components:
         sourceWalletId:
           type: string
           minLength: 1
+          maxLength: 128
         qrPayload:
           type: string
           minLength: 1
+          maxLength: 2048
         amountMinor:
           type: ["integer", "null"]
           minimum: 1

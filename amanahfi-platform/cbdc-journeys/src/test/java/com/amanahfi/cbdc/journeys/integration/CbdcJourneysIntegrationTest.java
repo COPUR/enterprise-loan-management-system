@@ -2482,6 +2482,54 @@ class CbdcJourneysIntegrationTest {
                                 """.formatted(wConsumer, staticPayload.replace("ECOM-", "EVIL-"), suffix)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("invalid_qr_payload"));
+
+        // Non-owner ownership violation (403), unknown QR (404), currency mismatch (422), self-transfer denial + audit (422)
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/merchant-qr/" + dynQrId), "GET",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/" + dynQrId, consumerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/merchant-qr/MQR-MISSING-" + suffix), "GET",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/MQR-MISSING-" + suffix, operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("qr_not_found"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-curr-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":1000,"currency":"USD","transferId":"MQR-CUR-%s"}
+                                """.formatted(wConsumer, staticPayload, suffix)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("currency_mismatch"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", merchantToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-self-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":1000,"currency":"AED","transferId":"MQR-SELF-%s"}
+                                """.formatted(wMerchant, staticPayload, suffix)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("self_transfer_not_allowed"));
+
+        // Verify ledger conservation and CB-05 audit trail (both APPROVED & DENIED persisted)
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wConsumer + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wConsumer + "/ledger", consumerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='MERCHANT_QR_DEBIT')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wMerchant + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wMerchant + "/ledger", merchantToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='MERCHANT_QR_CREDIT')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET",
+                        "/api/v1/cbdc/journeys/audit", consumerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.journeyCode=='CB-05' && @.decision=='APPROVED' && @.walletId=='" + wConsumer + "')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.journeyCode=='CB-05' && @.decision=='DENIED' && @.walletId=='" + wMerchant + "')]").isNotEmpty());
     }
 
 }
