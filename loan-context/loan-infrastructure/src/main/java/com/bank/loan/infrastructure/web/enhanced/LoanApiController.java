@@ -163,20 +163,20 @@ public class LoanApiController {
 
         // Add conditional links based on loan status
         if ("PENDING_APPROVAL".equals(response.status())) {
-            loanModel.add(linkTo(methodOn(LoanApiController.class)
-                .approveLoan(loanId, null, null)).withRel("approve"));
-            loanModel.add(linkTo(methodOn(LoanApiController.class)
-                .rejectLoan(loanId, null, null)).withRel("reject"));
+            loanModel.add(linkTo(LoanApiController.class)
+                .slash(loanId).slash("approve").withRel("approve"));
+            loanModel.add(linkTo(LoanApiController.class)
+                .slash(loanId).slash("reject").withRel("reject"));
         }
 
         if ("APPROVED".equals(response.status())) {
-            loanModel.add(linkTo(methodOn(LoanApiController.class)
-                .disburseLoan(loanId, null, null)).withRel("disburse"));
+            loanModel.add(linkTo(LoanApiController.class)
+                .slash(loanId).slash("disburse").withRel("disburse"));
         }
 
         if ("ACTIVE".equals(response.status())) {
-            loanModel.add(linkTo(methodOn(LoanApiController.class)
-                .makePayment(loanId, null, null)).withRel("payment"));
+            loanModel.add(linkTo(LoanApiController.class)
+                .slash(loanId).slash("payments").withRel("payment"));
             loanModel.add(linkTo(methodOn(LoanApiController.class)
                 .getAmortizationSchedule(loanId)).withRel("amortization-schedule"));
         }
