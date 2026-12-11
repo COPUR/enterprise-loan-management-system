@@ -2,6 +2,7 @@ package com.amanahfi.cbdc.journeys.infrastructure.security;
 
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 
 /**
  * Fails application startup when a required security variable is missing or invalid.
@@ -10,16 +11,21 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class CbdcSecurityConfigValidator implements InitializingBean {
 
-    private final CbdcFapi2SecurityProperties properties;
+    static final String IAM_ENABLED = "amanahfi.cbdc.journeys.iam.enabled";
 
-    public CbdcSecurityConfigValidator(CbdcFapi2SecurityProperties properties) {
+    private final CbdcFapi2SecurityProperties properties;
+    private final Environment environment;
+
+    public CbdcSecurityConfigValidator(CbdcFapi2SecurityProperties properties, Environment environment) {
         this.properties = properties;
+        this.environment = environment;
     }
 
     @Override
     public void afterPropertiesSet() {
         if (properties.isFailFastOnMissingConfig()) {
-            properties.validateRequired();
+            // ADR-019: with Keycloak IAM on, keys come from the realm JWKS (validated by CbdcIamProperties).
+            properties.validateRequired(environment.getProperty(IAM_ENABLED, Boolean.class, false));
         }
     }
 }

@@ -16,6 +16,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // ADR-019: Keycloak IAM - Spring Security resource-server JWT validation (JWKS, issuer, audience)
+    implementation 'org.springframework.security:spring-security-oauth2-resource-server'
+    implementation 'org.springframework.security:spring-security-oauth2-jose'
     implementation 'org.springframework.kafka:spring-kafka'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
@@ -35,6 +38,8 @@ dependencies {
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.yaml:snakeyaml'
     testImplementation 'org.junit.platform:junit-platform-suite'
+    // ADR-019: real Keycloak for IAM integration tests (imports iam/keycloak/realm-cbdc.json)
+    testImplementation 'com.github.dasniko:testcontainers-keycloak:4.4.1'
     testImplementation platform('io.cucumber:cucumber-bom:7.20.1')
     testImplementation 'io.cucumber:cucumber-java'
     testImplementation 'io.cucumber:cucumber-spring'
@@ -68,8 +73,18 @@ tasks.withType(Test).configureEach {
     }
 }
 
+processTestResources {
+    from('iam/keycloak') {
+        include 'realm-cbdc.json'
+        into 'iam-realm'
+    }
+}
+
 test {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        // Real-Keycloak tests run in keycloakIntegrationTest (needs Docker); everything else stays in the cumulative suite.
+        excludeTags 'keycloak-it'
+    }
     systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3 or @mvp4) and @cbdc')
     finalizedBy jacocoTestReport
 }
@@ -107,6 +122,18 @@ tasks.register('cbdcJourneyAcceptance', Test) {
     outputs.file(layout.projectDirectory.file('target/cucumber-cb-j2-fund.json'))
     outputs.file(layout.projectDirectory.file('target/cucumber-cb-j3-sweep.json'))
     outputs.file(layout.projectDirectory.file('target/cucumber-cb-j4-p2p.json'))
+}
+
+tasks.register('keycloakIntegrationTest', Test) {
+    description = 'ADR-019: IAM integration tests against a real Keycloak container (Testcontainers, requires Docker)'
+    group = 'verification'
+    useJUnitPlatform {
+        includeEngines 'junit-jupiter'
+        includeTags 'keycloak-it'
+    }
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    shouldRunAfter test
 }
 
 jacoco {

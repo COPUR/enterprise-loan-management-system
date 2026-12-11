@@ -94,6 +94,14 @@ public class CbdcFapi2SecurityProperties {
 
     /** Validates every security setting; problems name the environment variable that sets them. */
     public void validateRequired() {
+        validateRequired(false);
+    }
+
+    /**
+     * @param keysFromKeycloakJwks true when ADR-019 Keycloak IAM is on: signing keys come from the realm JWKS,
+     *                             so static SPKI keys are not required.
+     */
+    public void validateRequired(boolean keysFromKeycloakJwks) {
         List<String> problems = new ArrayList<>();
         if (isBlank(expectedIssuer)) {
             problems.add("CBDC_JOURNEYS_JWT_ISSUER is required (expected-issuer)");
@@ -101,7 +109,7 @@ public class CbdcFapi2SecurityProperties {
         if (isBlank(expectedAudience)) {
             problems.add("CBDC_JOURNEYS_JWT_AUDIENCE is required (expected-audience)");
         }
-        if (trustedPublicKeysSpki.isEmpty() || trustedPublicKeysSpki.values().stream().anyMatch(CbdcFapi2SecurityProperties::isBlank)) {
+        if (!keysFromKeycloakJwks && (trustedPublicKeysSpki.isEmpty() || trustedPublicKeysSpki.values().stream().anyMatch(CbdcFapi2SecurityProperties::isBlank))) {
             problems.add("CBDC_JWT_PUBLIC_KEY_SPKI is required (trusted-public-keys-spki.<kid>)");
         }
         if (!isBlank(keycloakClientId) && !CLIENT_ID.matcher(keycloakClientId).matches()) {
