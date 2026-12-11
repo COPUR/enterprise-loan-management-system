@@ -73,7 +73,7 @@ public class CbdcDigitalDirhamController {
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId
     ) {
         var result = journeyService.getP2pTransferResultFor(
-                requireSubject(principal), hasRole(principal, CbdcRoles.CBDC_OPERATOR), transferId);
+                requireSubject(principal), requirePrincipal(principal).hasRole(CbdcRoles.CBDC_OPERATOR), transferId);
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(P2pTransferResponse.from(result));
@@ -119,9 +119,9 @@ public class CbdcDigitalDirhamController {
                 .body(WalletFreezeDecisionResponse.from(result));
     }
 
-    private static boolean hasRole(VerifiedPrincipal principal, String role) {
-        String authority = CbdcRoles.authority(role);
-        return principal != null && principal.authorities().stream().anyMatch(a -> authority.equals(a.getAuthority()));
+    private static VerifiedPrincipal requirePrincipal(VerifiedPrincipal principal) {
+        requireSubject(principal);
+        return principal;
     }
 
     private static String requireSubject(VerifiedPrincipal principal) {

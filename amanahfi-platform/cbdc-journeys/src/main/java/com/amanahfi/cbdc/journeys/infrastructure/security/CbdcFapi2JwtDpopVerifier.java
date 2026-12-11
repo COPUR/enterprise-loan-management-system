@@ -102,29 +102,9 @@ public class CbdcFapi2JwtDpopVerifier {
                 || properties.getExpectedAudience() == null || properties.getExpectedAudience().isBlank()) {
             throw new BadCredentialsException("CBDC journeys JWT expectedIssuer/expectedAudience are not configured (fail-closed)");
         }
-        String interactionId = request.getHeader("X-FAPI-Interaction-ID");
-        if (interactionId == null || interactionId.isBlank()) {
-            throw new BadCredentialsException("X-FAPI-Interaction-ID header is required");
-        }
-        try {
-            UUID.fromString(interactionId.trim());
-        } catch (IllegalArgumentException ex) {
-            throw new BadCredentialsException("X-FAPI-Interaction-ID must be a valid UUID", ex);
-        }
-
-        String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (authHeader == null || !authHeader.startsWith("DPoP ")) {
-            throw new BadCredentialsException("Authorization header with DPoP scheme is required");
-        }
-        String accessToken = authHeader.substring("DPoP ".length()).trim();
-        if (accessToken.isEmpty()) {
-            throw new BadCredentialsException("Access token is empty");
-        }
-
-        String dpopHeader = request.getHeader("DPoP");
-        if (dpopHeader == null || dpopHeader.isBlank()) {
-            throw new BadCredentialsException("DPoP proof header is required");
-        }
+        RequestCredentials credentials = requireRequestCredentials(request);
+        String accessToken = credentials.accessToken();
+        String dpopHeader = credentials.dpopProof();
 
         JsonNode accessClaims = verifyAccessToken(accessToken);
         String cnfJkt = accessClaims.path("cnf").path("jkt").asText("").trim();
@@ -157,10 +137,10 @@ public class CbdcFapi2JwtDpopVerifier {
         for (String scope : scopes) {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
         }
-        // One role source for every mode: the #160 role mapper (realm_access + resource_access.<client>).
+        // Known-role authorities only (CodeQL java/user-controlled-bypass); mapped roles stay on VerifiedPrincipal for ADR-019 guards.
         Set<String> roles = Set.copyOf(roleClaimsMapper.rolesFrom(accessClaims));
-        for (String role : roles) {
-            authorities.add(new SimpleGrantedAuthority(CbdcRoles.authority(role)));
+        for (String grantedRole : CbdcRoles.grantedAuthoritiesFor(roles)) {
+            authorities.add(new SimpleGrantedAuthority(grantedRole));
         }
         JsonNode acrNode = accessClaims.get("acr");
         String acr = (acrNode != null && acrNode.isTextual() && !acrNode.asText().isBlank()) ? acrNode.asText().trim() : null;
@@ -175,6 +155,37 @@ public class CbdcFapi2JwtDpopVerifier {
                 ? kycNode.asText().trim().toUpperCase()
                 : null;
         return new VerifiedPrincipal(subject, verifiedThumbprint, Set.copyOf(scopes), List.copyOf(authorities), kycStatus, roles, acr);
+    }
+
+    /** Presented credentials after the fail-closed request guards (all rejections happen here, nothing else runs). */
+    private record RequestCredentials(String accessToken, String dpopProof) {
+    }
+
+    private static RequestCredentials requireRequestCredentials(HttpServletRequest request) {
+        String interactionId = request.getHeader("X-FAPI-Interaction-ID");
+        if (interactionId == null || interactionId.isBlank()) {
+            throw new BadCredentialsException("X-FAPI-Interaction-ID header is required");
+        }
+        try {
+            UUID.fromString(interactionId.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new BadCredentialsException("X-FAPI-Interaction-ID must be a valid UUID", ex);
+        }
+
+        String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (authHeader == null || !authHeader.startsWith("DPoP ")) {
+            throw new BadCredentialsException("Authorization header with DPoP scheme is required");
+        }
+        String accessToken = authHeader.substring("DPoP ".length()).trim();
+        if (accessToken.isEmpty()) {
+            throw new BadCredentialsException("Access token is empty");
+        }
+
+        String dpopHeader = request.getHeader("DPoP");
+        if (dpopHeader == null || dpopHeader.isBlank()) {
+            throw new BadCredentialsException("DPoP proof header is required");
+        }
+        return new RequestCredentials(accessToken, dpopHeader);
     }
 
     private JsonNode verifyAccessToken(String token) {
@@ -398,27 +409,42 @@ public class CbdcFapi2JwtDpopVerifier {
         }
     }
 
+    private static final int ES256_COORDINATE_BYTES = 32;
+    private static final int ES256_JOSE_SIGNATURE_BYTES = 2 * ES256_COORDINATE_BYTES;
+    /** A 32-byte unsigned integer needs at most one extra sign byte in DER. */
+    private static final int MAX_DER_INTEGER_BYTES = ES256_COORDINATE_BYTES + 1;
+
+    /**
+     * Converts a JOSE ES256 signature (r||s, exactly 64 bytes) to DER. The input is attacker supplied, so
+     * its size is checked first and every derived length is bounded before it is written (always short-form).
+     */
     private static byte[] joseToDer(byte[] joseSignature) {
-        byte[] r = unsignedBytes(joseSignature, 0, 32);
-        byte[] s = unsignedBytes(joseSignature, 32, 32);
-        int totalLen = 2 + r.length + 2 + s.length;
-        byte[] der = new byte[2 + totalLen];
-        int i = 0;
-        der[i++] = 0x30;
-        der[i++] = (byte) totalLen;
-        der[i++] = 0x02;
-        der[i++] = (byte) r.length;
-        System.arraycopy(r, 0, der, i, r.length);
-        i += r.length;
-        der[i++] = 0x02;
-        der[i++] = (byte) s.length;
-        System.arraycopy(s, 0, der, i, s.length);
-        return der;
+        if (joseSignature == null || joseSignature.length != ES256_JOSE_SIGNATURE_BYTES) {
+            throw new IllegalArgumentException("ES256 JOSE signature must be exactly 64 bytes");
+        }
+        byte[] r = unsignedBytes(joseSignature, 0);
+        byte[] s = unsignedBytes(joseSignature, ES256_COORDINATE_BYTES);
+        if (r.length > MAX_DER_INTEGER_BYTES || s.length > MAX_DER_INTEGER_BYTES) {
+            throw new IllegalArgumentException("ES256 signature integers out of range");
+        }
+        // both lengths are now within 1..33, so the sum is at most 70 (short-form DER length)
+        int sequenceBytes = 2 + r.length + 2 + s.length;
+        java.io.ByteArrayOutputStream der = new java.io.ByteArrayOutputStream(sequenceBytes + 2);
+        der.write(0x30);
+        der.write(sequenceBytes);
+        der.write(0x02);
+        der.write(r.length);
+        der.write(r, 0, r.length);
+        der.write(0x02);
+        der.write(s.length);
+        der.write(s, 0, s.length);
+        return der.toByteArray();
     }
 
-    private static byte[] unsignedBytes(byte[] src, int offset, int len) {
+    /** DER INTEGER content for the 32-byte unsigned value at {@code offset}: minimal, with a sign byte if needed. */
+    private static byte[] unsignedBytes(byte[] src, int offset) {
         int start = offset;
-        int end = offset + len;
+        int end = offset + ES256_COORDINATE_BYTES;
         while (start < end - 1 && src[start] == 0) {
             start++;
         }
@@ -528,6 +554,17 @@ public class CbdcFapi2JwtDpopVerifier {
                 List<GrantedAuthority> authorities
         ) {
             this(subject, dpopJkt, scopes, authorities, null, Set.of(), null);
+        }
+
+        /** True when this verified principal holds the given known role (see {@link CbdcRoles}). */
+        public boolean hasRole(String role) {
+            String granted = CbdcRoles.authority(role);
+            for (GrantedAuthority a : authorities) {
+                if (granted.equals(a.getAuthority())) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

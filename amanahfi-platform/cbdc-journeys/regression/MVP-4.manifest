@@ -13,9 +13,9 @@ local_embedded_command: "./gradlew --no-daemon -Dorg.gradle.jvmargs=\"-Xmx768m -
 local_live_smoke_command: "bash amanahfi-platform/cbdc-journeys/scripts/run-live-cb-j1-smoke.sh"
 
 coverage_jacoco:
-  line: "89.66% (ELMS #160 review fix + config validation, 9 Dec 2026; was 89.52%)"
-  instruction: "88.59% (was 88.15%)"
-  branch: "62.50% (was 59.28%)"
+  line: "90.91% (ELMS #160 review fix, config validation, insert-only transfer records, known-role authorities, 9 Dec 2026; was 89.52%)"
+  instruction: "89.81% (was 88.15%)"
+  branch: "64.73% (was 59.28%)"
   class: "100.00% (104/104)"
   gate_minimum_line: "85.00%"
   status: PASS
@@ -252,4 +252,48 @@ inherited_scenarios_and_tests:
   - id: "CbdcSecurityConfigValidationUnitTest.applicationStartsWithCompleteConfigOrWhenFailFastIsExplicitlyDisabled"
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcSecurityConfigValidationUnitTest.java
+    embedded_result: PASS
+  # transferId race fix (9 Dec 2026): transfer records are insert-only; a duplicate transferId raises, never overwrites
+  - id: "CbdcJourneysIntegrationTest.shouldInsertIncomingTransferRecordOnceAndNeverOverwriteAnExistingTransferId"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  - id: "CbdcJourneysIntegrationTest.shouldInsertP2pTransferRecordOnceAndNeverOverwriteAnExistingTransferId"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/integration/CbdcJourneysIntegrationTest.java
+    embedded_result: PASS
+  # CodeQL java/user-controlled-bypass fix (9 Dec 2026): only known roles become authorities; role check on the principal
+  - id: "CbdcKnownRolesUnitTest.onlyKnownRolesMapToTheirFixedAuthority"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcKnownRolesUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcKnownRolesUnitTest.authoritiesForDropsUnknownRolesAndKeepsOrderStable"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcKnownRolesUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcKnownRolesUnitTest.principalAnswersRoleQuestionsWithoutNullableCallerChecks"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcKnownRolesUnitTest.java
+    embedded_result: PASS
+  # CodeQL alert 11 (9 Dec 2026): request credential guards extracted into one fail-closed step
+  - id: "CbdcVerifierCredentialGuardsUnitTest.everyMissingOrMalformedCredentialIsRejectedWithItsOwnMessage"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcVerifierCredentialGuardsUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcVerifierCredentialGuardsUnitTest.wellFormedCredentialsReachTokenVerificationAndFailThereNotInTheGuards"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcVerifierCredentialGuardsUnitTest.java
+    embedded_result: PASS
+  # CodeQL alerts 12-15 (9 Dec 2026): JOSE to DER bounded before length math
+  - id: "CbdcJoseSignatureDerUnitTest.validSignaturesRoundTripToTheCanonicalDerEncoding"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcJoseSignatureDerUnitTest.extremeValuesStayWithinShortFormDerLengths"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
+    embedded_result: PASS
+  - id: "CbdcJoseSignatureDerUnitTest.anySignatureLengthOtherThan64BytesIsRejectedBeforeAnyLengthMath"
+    origin: MVP-4
+    file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
     embedded_result: PASS
