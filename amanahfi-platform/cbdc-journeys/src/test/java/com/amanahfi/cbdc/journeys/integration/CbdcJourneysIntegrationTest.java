@@ -2251,14 +2251,36 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.payload.walletId=='" + wOwner + "' && @.payload.targetTier=='TIER_2')]").isNotEmpty());
 
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.journey.audit.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.journey.audit.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.walletId=='" + wOwner + "' && @.payload.journeyCode=='CB-J1' && @.payload.decision=='APPROVED' && @.payload.reason=~/.*upgraded.*/)]").isNotEmpty());
+
+        // Different payload with same Idempotency-Key -> 409 idempotency_conflict
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/tier", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-upg-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"targetTier\":\"TIER_3\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+
         // Under TIER_2 (dailyCap 150,000), cumulative spend 30,000 now succeeds (remaining balance 5,000)
         postTransfer(ownerToken, "idem-t23-4-" + suffix, wOwner, wTarget, 10_000L, "T23-4-" + suffix)
                 .andExpect(status().isCreated());
         assertThat(walletRepository.findById(wOwner).orElseThrow().getBalanceMinor())
                 .isEqualByComparingTo(BigInteger.valueOf(5_000L));
 
-        // Explicit reverse-waterfall sweep leaving 2,000 minor sweeps 3,000 minor back 1:1 to depOwner (replay safe)
+        // Negative retainCapMinor fails Bean Validation (400) matching OpenAPI minimum: 0
         mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-swp-neg-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"retainCapMinor\":-1}"))
+                .andExpect(status().isBadRequest());
+
+        // Explicit reverse-waterfall sweep leaving 2,000 minor sweeps 3,000 minor back 1:1 to depOwner (replay safe)
+        String sweepResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep"), "POST",
                         "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep", ownerToken, CLIENT_EC_KEYPAIR)
                         .header(IDEMPOTENCY_HEADER, "idem-swp23-" + suffix)
                         .contentType("application/json")
@@ -2269,7 +2291,9 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$.sweptToDepositMinor").value(3000))
                 .andExpect(jsonPath("$.walletBalanceMinor").value(2000))
                 .andExpect(jsonPath("$.depositBalanceAfterMinor").value(103000))
-                .andExpect(jsonPath("$.idempotentReplay").value(false));
+                .andExpect(jsonPath("$.idempotentReplay").value(false))
+                .andReturn().getResponse().getContentAsString();
+        String sweepExecId = objectMapper.readTree(sweepResp).path("executionId").asText();
 
         mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep"), "POST",
                         "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep", ownerToken, CLIENT_EC_KEYPAIR)
@@ -2278,6 +2302,29 @@ class CbdcJourneysIntegrationTest {
                         .content("{\"retainCapMinor\":2000}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-swp23-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"retainCapMinor\":1000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.transfer.swept.v1&transferId=" + sweepExecId), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.transfer.swept.v1&transferId=" + sweepExecId, operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].payload.journeyCode").value("CB-J3-SWEEP"))
+                .andExpect(jsonPath("$[0].payload.executionId").value(sweepExecId))
+                .andExpect(jsonPath("$[0].payload.transferId").value(sweepExecId))
+                .andExpect(jsonPath("$[0].payload.linkedDepositAccountId").value(depOwner))
+                .andExpect(jsonPath("$[0].payload.receivedMinor").value("0"))
+                .andExpect(jsonPath("$[0].payload.creditedWalletMinor").value("0"))
+                .andExpect(jsonPath("$[0].payload.sweptToDepositMinor").value("3000"))
+                .andExpect(jsonPath("$[0].payload.walletBalanceAfterMinor").value("2000"))
+                .andExpect(jsonPath("$[0].payload.depositBalanceAfterMinor").value("103000"))
+                .andExpect(jsonPath("$[0].payload.depositAccountId").doesNotExist())
+                .andExpect(jsonPath("$[0].payload.retainCapMinor").doesNotExist());
 
         mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep-ledger"), "GET",
                         "/api/v1/cbdc/journeys/wallets/" + wOwner + "/sweep-ledger", ownerToken, CLIENT_EC_KEYPAIR))

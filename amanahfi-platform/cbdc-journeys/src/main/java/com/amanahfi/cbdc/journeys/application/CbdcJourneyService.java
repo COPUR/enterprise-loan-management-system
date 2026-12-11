@@ -1891,12 +1891,10 @@ public class CbdcJourneyService {
         }
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
-        String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
         String scope = "WALLET_TIER_UPGRADE:" + walletId + ":" + callerSubject;
         String reqHash = canonicalHash(Map.of(
                 "walletId", walletId,
-                "targetTier", targetTier.name(),
-                "kycStatus", effectiveKyc
+                "targetTier", targetTier.name()
         ));
         Optional<CbdcWalletTierUpgradeResult> replay = checkIdempotency(
                 scope, idempotencyKey, reqHash, now, CbdcWalletTierUpgradeResult.class);
@@ -1909,6 +1907,7 @@ public class CbdcJourneyService {
         if (postLockReplay.isPresent()) {
             return postLockReplay.get().asReplay();
         }
+        String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
         try {
             wallet.assertOwnedBy(callerSubject);
             if (!"PASSED".equals(effectiveKyc)) {
@@ -1920,7 +1919,7 @@ public class CbdcJourneyService {
             CbdcWalletTier previousTier = wallet.upgradeTier(targetTier, targetLimits.getOfflineCapMinor());
             walletRepository.save(wallet);
 
-            String auditId = recordAudit(CbdcJourneyCode.CB_J1, "TIER_UPGRADED",
+            String auditId = recordAudit(CbdcJourneyCode.CB_J1, "APPROVED",
                     "Wallet tier upgraded from " + previousTier.name() + " to " + targetTier.name(),
                     callerSubject, walletId, walletId, normTrace, now);
 
@@ -1969,14 +1968,10 @@ public class CbdcJourneyService {
     ) {
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
-        CbdcLedgerWallet snapshot = getWallet(walletId);
-        BigInteger effectiveRetain = retainCapMinor != null
-                ? retainCapMinor
-                : tierLimitsProperties.limitFor(snapshot.getTier()).getMaxHoldingMinor();
         String scope = "WALLET_SWEEP:" + walletId + ":" + callerSubject;
         String reqHash = canonicalHash(Map.of(
                 "walletId", walletId,
-                "retainCapMinor", effectiveRetain.toString()
+                "retainCapMinor", retainCapMinor == null ? "" : retainCapMinor.toString()
         ));
         Optional<CbdcWalletSweepResult> replay = checkIdempotency(
                 scope, idempotencyKey, reqHash, now, CbdcWalletSweepResult.class);
@@ -1994,6 +1989,9 @@ public class CbdcJourneyService {
         if (postLockReplay.isPresent()) {
             return postLockReplay.get().asReplay();
         }
+        BigInteger effectiveRetain = retainCapMinor != null
+                ? retainCapMinor
+                : tierLimitsProperties.limitFor(wallet.getTier()).getMaxHoldingMinor();
         try {
             wallet.assertOwnedBy(callerSubject);
             BigInteger sweptMinor = wallet.sweepExcessToLinkedDeposit(effectiveRetain);
@@ -2036,11 +2034,14 @@ public class CbdcJourneyService {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("journeyCode", "CB-J3-SWEEP");
             payload.put("executionId", execId);
+            payload.put("transferId", execId);
             payload.put("walletId", walletId);
-            payload.put("depositAccountId", wallet.getLinkedDepositAccountId() == null ? "" : wallet.getLinkedDepositAccountId());
-            payload.put("retainCapMinor", effectiveRetain.toString());
+            payload.put("linkedDepositAccountId", wallet.getLinkedDepositAccountId());
+            payload.put("receivedMinor", "0");
+            payload.put("creditedWalletMinor", "0");
             payload.put("sweptToDepositMinor", sweptMinor.toString());
             payload.put("walletBalanceAfterMinor", wallet.getBalanceMinor().toString());
+            payload.put("depositBalanceAfterMinor", linkedDeposit != null ? depositBalanceAfter.toString() : null);
             payload.put("currency", wallet.getCurrency());
             payload.put("occurredAt", now.toString());
             appendOutbox("cbdc.transfer.swept.v1", "com.amanahfi.cbdc.transfer.swept.v1",

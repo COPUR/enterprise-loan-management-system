@@ -698,7 +698,7 @@ public final class CbdcJourneysDtos {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
-    public record SweepWalletRequest(BigInteger retainCapMinor) {
+    public record SweepWalletRequest(@PositiveOrZero BigInteger retainCapMinor) {
     }
 
     public record WalletSweepResponse(
