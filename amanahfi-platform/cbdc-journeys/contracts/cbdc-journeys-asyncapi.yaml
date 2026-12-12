@@ -201,7 +201,7 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, MANDATE, HITL, COMPLIANCE]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, CB-10, CB-11, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
           enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
@@ -514,6 +514,127 @@ components:
         occurredAt:
           type: string
           format: date-time
+    TokenisedDepositMintedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, conversionId, tokenAccountId, walletId, issuerBankCode, direction, currency, amountMinor, sweptToDepositMinor, cbdcBalanceAfterMinor, tokenisedBalanceAfterMinor, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TokenisedDepositMinted
+        journeyCode:
+          type: string
+          const: CB-10
+        executionId:
+          type: string
+        conversionId:
+          type: string
+        tokenAccountId:
+          type: string
+        walletId:
+          type: string
+        issuerBankCode:
+          type: string
+        direction:
+          type: string
+          const: MINT_TOKENISED_DEPOSIT
+        currency:
+          type: string
+        amountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        cbdcBalanceAfterMinor:
+          type: string
+        tokenisedBalanceAfterMinor:
+          type: string
+        status:
+          type: string
+          const: COMPLETED
+        occurredAt:
+          type: string
+          format: date-time
+    TokenisedDepositRedeemedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, conversionId, tokenAccountId, walletId, issuerBankCode, direction, currency, amountMinor, sweptToDepositMinor, cbdcBalanceAfterMinor, tokenisedBalanceAfterMinor, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TokenisedDepositRedeemed
+        journeyCode:
+          type: string
+          const: CB-10
+        executionId:
+          type: string
+        conversionId:
+          type: string
+        tokenAccountId:
+          type: string
+        walletId:
+          type: string
+        issuerBankCode:
+          type: string
+        direction:
+          type: string
+          const: REDEEM_TO_CBDC
+        currency:
+          type: string
+        amountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        cbdcBalanceAfterMinor:
+          type: string
+        tokenisedBalanceAfterMinor:
+          type: string
+        status:
+          type: string
+          const: COMPLETED
+        occurredAt:
+          type: string
+          format: date-time
+    DvPSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, dvpOrderId, buyerWalletId, sellerWalletId, assetRegistryId, assetId, assetQuantityUnits, cashAmountMinor, sweptToDepositMinor, currency, custodyTxRef, dryRun, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: DvPSettled
+        journeyCode:
+          type: string
+          const: CB-11
+        executionId:
+          type: string
+        dvpOrderId:
+          type: string
+        buyerWalletId:
+          type: string
+        sellerWalletId:
+          type: string
+        assetRegistryId:
+          type: string
+        assetId:
+          type: string
+        assetQuantityUnits:
+          type: string
+        cashAmountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        custodyTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -595,6 +716,21 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/CrossBorderSettledPayload'
+    TokenisedDepositMinted:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TokenisedDepositMintedPayload'
+    TokenisedDepositRedeemed:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TokenisedDepositRedeemedPayload'
+    DvPSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/DvPSettledPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -676,6 +812,21 @@ channels:
     messages:
       CrossBorderSettled:
         $ref: '#/components/messages/CrossBorderSettled'
+  tokenisedDepositMinted:
+    address: cbdc.tokenised.deposit.minted.v1
+    messages:
+      TokenisedDepositMinted:
+        $ref: '#/components/messages/TokenisedDepositMinted'
+  tokenisedDepositRedeemed:
+    address: cbdc.tokenised.deposit.redeemed.v1
+    messages:
+      TokenisedDepositRedeemed:
+        $ref: '#/components/messages/TokenisedDepositRedeemed'
+  dvpSettled:
+    address: cbdc.dvp.settled.v1
+    messages:
+      DvPSettled:
+        $ref: '#/components/messages/DvPSettled'
 operations:
   publishWalletFunded:
     action: send
@@ -741,3 +892,15 @@ operations:
     action: send
     channel:
       $ref: '#/channels/crossBorderSettled'
+  publishTokenisedDepositMinted:
+    action: send
+    channel:
+      $ref: '#/channels/tokenisedDepositMinted'
+  publishTokenisedDepositRedeemed:
+    action: send
+    channel:
+      $ref: '#/channels/tokenisedDepositRedeemed'
+  publishDvPSettled:
+    action: send
+    channel:
+      $ref: '#/channels/dvpSettled'

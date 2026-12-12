@@ -198,6 +198,22 @@ public class CbdcLedgerWallet {
     }
 
     public BigInteger receiveIncomingWithSweep(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
+        BigInteger swept = computeIncomingSweepExcess(amountMinor, configuredMaxHoldingMinor);
+        if (swept.compareTo(BigInteger.ZERO) > 0) {
+            BigInteger cap = configuredMaxHoldingMinor != null ? configuredMaxHoldingMinor : tier.maxHoldingMinor();
+            this.balanceMinor = cap;
+            this.depositSweptMinor = this.depositSweptMinor.add(swept);
+            return swept;
+        }
+        this.balanceMinor = this.balanceMinor.add(amountMinor);
+        return BigInteger.ZERO;
+    }
+
+    public void assertCanReceiveIncomingWithSweep(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
+        computeIncomingSweepExcess(amountMinor, configuredMaxHoldingMinor);
+    }
+
+    private BigInteger computeIncomingSweepExcess(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
         assertActive();
         if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
             throw new CbdcJourneyException(400, "invalid_amount", "Incoming transfer amountMinor must be positive");
@@ -210,11 +226,8 @@ public class CbdcLedgerWallet {
                 throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
                         "Wallet " + walletId + " has no linked deposit account to sweep excess " + swept);
             }
-            this.balanceMinor = cap;
-            this.depositSweptMinor = this.depositSweptMinor.add(swept);
             return swept;
         }
-        this.balanceMinor = projected;
         return BigInteger.ZERO;
     }
 
@@ -249,7 +262,34 @@ public class CbdcLedgerWallet {
             BigInteger configuredDailyCapMinor,
             LocalDate windowDate
     ) {
+        BigInteger nextDailySpent = validateDebitAndComputeDailySpent(
+                amountMinor, enforceTierCaps, configuredPerTxCapMinor, configuredDailyCapMinor, windowDate);
+        this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        recordDailySpent(windowDate, nextDailySpent);
+    }
+
+    public void assertCanDebitForTransfer(
+            BigInteger amountMinor,
+            boolean enforceTierCaps,
+            BigInteger configuredPerTxCapMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
+        validateDebitAndComputeDailySpent(
+                amountMinor, enforceTierCaps, configuredPerTxCapMinor, configuredDailyCapMinor, windowDate);
+    }
+
+    private BigInteger validateDebitAndComputeDailySpent(
+            BigInteger amountMinor,
+            boolean enforceTierCaps,
+            BigInteger configuredPerTxCapMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
         assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Transfer amountMinor must be positive");
+        }
         BigInteger perTxCap = configuredPerTxCapMinor != null ? configuredPerTxCapMinor : tier.perTxCapMinor();
         if (enforceTierCaps && amountMinor.compareTo(perTxCap) > 0) {
             throw new CbdcJourneyDeniedException(422, "tier_per_tx_limit_exceeded",
@@ -260,8 +300,7 @@ public class CbdcLedgerWallet {
             throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
                     "Insufficient Digital Dirham balance");
         }
-        this.balanceMinor = this.balanceMinor.subtract(amountMinor);
-        recordDailySpent(windowDate, nextDailySpent);
+        return nextDailySpent;
     }
 
     private BigInteger checkDailyCap(BigInteger amountMinor, BigInteger configuredDailyCapMinor, LocalDate windowDate) {

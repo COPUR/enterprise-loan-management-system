@@ -22,8 +22,10 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrowResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcG2pDisbursement;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMbridgeFxQuoteResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMbridgePvpSettlementResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedAssetDvpResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedDepositConversionResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedDepositDirection;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
@@ -1224,6 +1226,120 @@ public final class CbdcJourneysDtos {
                     r.targetAmountMinor(),
                     r.sourceBalanceAfterMinor(),
                     r.mbridgeTxRef(),
+                    r.dryRun(),
+                    r.status(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record TokenisedDepositConvertRequest(
+            @NotBlank @Size(max = 128) String walletId,
+            @NotBlank @Size(max = 64) String issuerBankCode,
+            @NotNull CbdcTokenisedDepositDirection direction,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @NotNull @Positive BigInteger amountMinor
+    ) {
+    }
+
+    public record TokenisedDepositConvertResponse(
+            String conversionId,
+            String executionId,
+            String tokenAccountId,
+            String walletId,
+            String issuerBankCode,
+            String direction,
+            String currency,
+            BigInteger amountMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger cbdcBalanceAfterMinor,
+            BigInteger tokenisedBalanceAfterMinor,
+            String status,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static TokenisedDepositConvertResponse from(CbdcTokenisedDepositConversionResult r) {
+            return new TokenisedDepositConvertResponse(
+                    r.conversionId(),
+                    r.executionId(),
+                    r.tokenAccountId(),
+                    r.walletId(),
+                    r.issuerBankCode(),
+                    r.direction().name(),
+                    r.currency(),
+                    r.amountMinor(),
+                    r.sweptToDepositMinor(),
+                    r.cbdcBalanceAfterMinor(),
+                    r.tokenisedBalanceAfterMinor(),
+                    r.status(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record TokenisedAssetDvpSettleRequest(
+            @Size(min = 3, max = 128) String dvpOrderId,
+            @NotBlank @Size(max = 128) String buyerWalletId,
+            @NotBlank @Size(max = 128) String sellerWalletId,
+            @NotBlank @Size(max = 64) String assetRegistryId,
+            @NotBlank @Size(max = 128) String assetId,
+            @NotNull @Positive BigInteger assetQuantityUnits,
+            @NotNull @Positive BigInteger cashAmountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            Boolean simulateDeliveryFailure
+    ) {
+    }
+
+    public record TokenisedAssetDvpSettleResponse(
+            String dvpOrderId,
+            String executionId,
+            String buyerWalletId,
+            String sellerWalletId,
+            String assetRegistryId,
+            String assetId,
+            BigInteger assetQuantityUnits,
+            BigInteger cashAmountMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger buyerBalanceAfterMinor,
+            BigInteger sellerBalanceAfterMinor,
+            String currency,
+            String custodyTxRef,
+            boolean dryRun,
+            String status,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static TokenisedAssetDvpSettleResponse from(CbdcTokenisedAssetDvpResult r) {
+            return new TokenisedAssetDvpSettleResponse(
+                    r.dvpOrderId(),
+                    r.executionId(),
+                    r.buyerWalletId(),
+                    r.sellerWalletId(),
+                    r.assetRegistryId(),
+                    r.assetId(),
+                    r.assetQuantityUnits(),
+                    r.cashAmountMinor(),
+                    r.sweptToDepositMinor(),
+                    r.buyerBalanceAfterMinor(),
+                    r.sellerBalanceAfterMinor(),
+                    r.currency(),
+                    r.custodyTxRef(),
                     r.dryRun(),
                     r.status(),
                     r.auditId(),

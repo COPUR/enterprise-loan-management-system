@@ -37,6 +37,12 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedAssetDvp;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedAssetDvpResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedDepositAccount;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedDepositConversionResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedDepositDirection;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedDepositTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTransferIdPolicy;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
@@ -46,6 +52,7 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTierUpgradeResult;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcDepositAccountRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcEnsembleCustodyGateway;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcHitlApprovalRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIdempotencyRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIncomingTransferRepository;
@@ -64,6 +71,9 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcProgrammableEscrowReposito
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcG2pDisbursementRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedAssetDvpRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositAccountRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositTransferRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -119,6 +129,10 @@ public class CbdcJourneyService {
     private final CbdcMbridgeFxQuoteRepository mbridgeFxQuoteRepository;
     private final CbdcMbridgePvpSettlementRepository mbridgePvpSettlementRepository;
     private final CbdcMbridgeCorridorGateway mbridgeCorridorGateway;
+    private final CbdcTokenisedDepositAccountRepository tokenisedDepositAccountRepository;
+    private final CbdcTokenisedDepositTransferRepository tokenisedDepositTransferRepository;
+    private final CbdcTokenisedAssetDvpRepository tokenisedAssetDvpRepository;
+    private final CbdcEnsembleCustodyGateway ensembleCustodyGateway;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
@@ -152,6 +166,10 @@ public class CbdcJourneyService {
             CbdcMbridgeFxQuoteRepository mbridgeFxQuoteRepository,
             CbdcMbridgePvpSettlementRepository mbridgePvpSettlementRepository,
             CbdcMbridgeCorridorGateway mbridgeCorridorGateway,
+            CbdcTokenisedDepositAccountRepository tokenisedDepositAccountRepository,
+            CbdcTokenisedDepositTransferRepository tokenisedDepositTransferRepository,
+            CbdcTokenisedAssetDvpRepository tokenisedAssetDvpRepository,
+            CbdcEnsembleCustodyGateway ensembleCustodyGateway,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
             CbdcFundRateLimiter fundRateLimiter,
@@ -177,6 +195,10 @@ public class CbdcJourneyService {
         this.mbridgeFxQuoteRepository = mbridgeFxQuoteRepository;
         this.mbridgePvpSettlementRepository = mbridgePvpSettlementRepository;
         this.mbridgeCorridorGateway = mbridgeCorridorGateway;
+        this.tokenisedDepositAccountRepository = tokenisedDepositAccountRepository;
+        this.tokenisedDepositTransferRepository = tokenisedDepositTransferRepository;
+        this.tokenisedAssetDvpRepository = tokenisedAssetDvpRepository;
+        this.ensembleCustodyGateway = ensembleCustodyGateway;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
         this.fundRateLimiter = fundRateLimiter;
@@ -4041,6 +4063,585 @@ public class CbdcJourneyService {
         if (byQuote.isPresent()) {
             throw new CbdcJourneyException(409, "fx_quote_already_settled",
                     "mBridge FX quote already settled: " + quoteId);
+        }
+        return Optional.empty();
+    }
+
+    public CbdcTokenisedDepositConversionResult convertTokenisedDeposit(
+            String callerSubject,
+            String walletId,
+            String issuerBankCode,
+            CbdcTokenisedDepositDirection direction,
+            String currency,
+            BigInteger amountMinor,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (walletId == null || walletId.isBlank() || walletId.trim().length() > 128
+                || issuerBankCode == null || issuerBankCode.isBlank() || issuerBankCode.trim().length() > 64
+                || direction == null
+                || currency == null || currency.isBlank()
+                || amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "walletId, issuerBankCode, direction, currency, and positive amountMinor are required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        String normWallet = walletId.trim();
+        String normIssuer = issuerBankCode.trim().toUpperCase();
+        String normCurr = currency.trim().toUpperCase();
+        String normIdem = idempotencyKey.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normWallet);
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_10_TOK:" + CbdcTraceparentSupport.sha256Hex(normWallet + ":" + callerSubject).substring(0, 32);
+        String reqHash = canonicalHash(Map.of(
+                "walletId", normWallet,
+                "issuerBankCode", normIssuer,
+                "direction", direction.name(),
+                "currency", normCurr,
+                "amountMinor", amountMinor.toString()
+        ));
+
+        try {
+            return executeInTx(() -> {
+                CbdcLedgerWallet wallet = requireWalletForUpdate(normWallet);
+                try {
+                    wallet.assertOwnedBy(callerSubject);
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_10, "DENIED", denied.getMessage(),
+                            callerSubject, null, normWallet, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+                CbdcDepositAccount linkedDeposit = (direction == CbdcTokenisedDepositDirection.REDEEM_TO_CBDC
+                        && wallet.hasLinkedDepositAccount())
+                        ? depositAccountRepository.findByIdForUpdate(wallet.getLinkedDepositAccountId())
+                        .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
+                                "Linked deposit account not found: " + wallet.getLinkedDepositAccountId()))
+                        : null;
+                Optional<CbdcTokenisedDepositAccount> lockedAccount = tokenisedDepositAccountRepository
+                        .findByWalletIssuerCurrencyForUpdate(normWallet, normIssuer, normCurr);
+
+                Optional<CbdcTokenisedDepositConversionResult> postReplay = checkTokenisedDepositReplay(
+                        normWallet, normIdem, reqHash);
+                if (postReplay.isPresent()) {
+                    return postReplay.get();
+                }
+                Optional<CbdcTokenisedDepositConversionResult> postIdem = checkIdempotency(
+                        scope, normIdem, reqHash, now, CbdcTokenisedDepositConversionResult.class);
+                if (postIdem.isPresent()) {
+                    return postIdem.get().asReplay();
+                }
+
+                try {
+                    wallet.assertActive();
+                    wallet.assertCurrency(normCurr);
+                    if (linkedDeposit != null) {
+                        linkedDeposit.assertCurrency(normCurr);
+                    }
+
+                    CbdcTierLimitsProperties.TierLimit limit = tierLimitsProperties.limitFor(wallet.getTier());
+                    CbdcTokenisedDepositAccount tokenAccount = lockedAccount.orElse(null);
+                    BigInteger sweptMinor = BigInteger.ZERO;
+                    String conversionId = "tokc-" + UUID.randomUUID().toString().substring(0, 12);
+                    String execId = "exec-tok-" + UUID.randomUUID().toString().substring(0, 10);
+
+                    if (direction == CbdcTokenisedDepositDirection.MINT_TOKENISED_DEPOSIT) {
+                        LocalDate windowDate = LocalDate.ofInstant(now, ZoneOffset.UTC);
+                        wallet.debitForTransfer(
+                                amountMinor,
+                                true,
+                                limit.getPerTxCapMinor(),
+                                limit.getDailyCapMinor(),
+                                windowDate
+                        );
+                        if (tokenAccount == null) {
+                            tokenAccount = CbdcTokenisedDepositAccount.open(
+                                    "toka-" + UUID.randomUUID().toString().substring(0, 12),
+                                    normWallet,
+                                    normIssuer,
+                                    normCurr,
+                                    now
+                            );
+                        }
+                        tokenAccount.mint(amountMinor, now);
+                        walletRepository.save(wallet);
+                        tokenAccount = tokenisedDepositAccountRepository.save(tokenAccount);
+                        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                "ent-tokm-" + UUID.randomUUID().toString().substring(0, 11),
+                                execId,
+                                CbdcLedgerEntry.EntryType.TOK_DEP_MINT_DEBIT,
+                                normWallet,
+                                null,
+                                amountMinor,
+                                normCurr,
+                                wallet.getBalanceMinor(),
+                                normTrace,
+                                now,
+                                conversionId
+                        ));
+                    } else {
+                        if (tokenAccount == null) {
+                            throw new CbdcJourneyDeniedException(422, "insufficient_tokenised_deposit_balance",
+                                    "No tokenised deposit account found for issuer " + normIssuer);
+                        }
+                        tokenAccount.redeem(amountMinor, now);
+                        sweptMinor = wallet.receiveIncomingWithSweep(amountMinor, limit.getMaxHoldingMinor());
+                        BigInteger creditedMinor = amountMinor.subtract(sweptMinor);
+                        walletRepository.save(wallet);
+                        tokenAccount = tokenisedDepositAccountRepository.save(tokenAccount);
+                        if (creditedMinor.compareTo(BigInteger.ZERO) > 0) {
+                            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                    "ent-tokr-" + UUID.randomUUID().toString().substring(0, 11),
+                                    execId,
+                                    CbdcLedgerEntry.EntryType.TOK_DEP_REDEEM_CREDIT,
+                                    normWallet,
+                                    null,
+                                    creditedMinor,
+                                    normCurr,
+                                    wallet.getBalanceMinor(),
+                                    normTrace,
+                                    now,
+                                    conversionId
+                            ));
+                        }
+                        if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                            linkedDeposit.credit(sweptMinor);
+                            depositAccountRepository.save(linkedDeposit);
+                            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                    "ent-toks-" + UUID.randomUUID().toString().substring(0, 11),
+                                    execId,
+                                    CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                                    normWallet,
+                                    linkedDeposit.getDepositAccountId(),
+                                    sweptMinor,
+                                    normCurr,
+                                    linkedDeposit.getBalanceMinor(),
+                                    normTrace,
+                                    now,
+                                    conversionId
+                            ));
+                        }
+                    }
+
+                    String auditId = recordAudit(
+                            CbdcJourneyCode.CB_10,
+                            "APPROVED",
+                            "Converted CBDC <-> tokenised deposit (" + direction + ") " + amountMinor + " " + normCurr
+                                    + " at issuer " + normIssuer,
+                            callerSubject,
+                            null,
+                            normWallet,
+                            normTrace,
+                            now
+                    );
+
+                    boolean mint = direction == CbdcTokenisedDepositDirection.MINT_TOKENISED_DEPOSIT;
+                    String topic = mint ? "cbdc.tokenised.deposit.minted.v1" : "cbdc.tokenised.deposit.redeemed.v1";
+                    String ceType = mint ? "com.amanahfi.cbdc.tokenised.deposit.minted.v1"
+                            : "com.amanahfi.cbdc.tokenised.deposit.redeemed.v1";
+                    String eventName = mint ? "TokenisedDepositMinted" : "TokenisedDepositRedeemed";
+
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("eventName", eventName);
+                    payload.put("journeyCode", "CB-10");
+                    payload.put("executionId", execId);
+                    payload.put("conversionId", conversionId);
+                    payload.put("tokenAccountId", tokenAccount.getTokenAccountId());
+                    payload.put("walletId", normWallet);
+                    payload.put("issuerBankCode", normIssuer);
+                    payload.put("direction", direction.name());
+                    payload.put("currency", normCurr);
+                    payload.put("amountMinor", amountMinor.toString());
+                    payload.put("sweptToDepositMinor", sweptMinor.toString());
+                    payload.put("cbdcBalanceAfterMinor", wallet.getBalanceMinor().toString());
+                    payload.put("tokenisedBalanceAfterMinor", tokenAccount.getTokenisedBalanceMinor().toString());
+                    payload.put("status", "COMPLETED");
+                    payload.put("occurredAt", now.toString());
+                    String eventId = appendOutbox(topic, ceType, normWallet, normTrace, now, payload);
+
+                    CbdcTokenisedDepositConversionResult result = new CbdcTokenisedDepositConversionResult(
+                            conversionId,
+                            execId,
+                            tokenAccount.getTokenAccountId(),
+                            normWallet,
+                            normIssuer,
+                            direction,
+                            normCurr,
+                            amountMinor,
+                            sweptMinor,
+                            wallet.getBalanceMinor(),
+                            tokenAccount.getTokenisedBalanceMinor(),
+                            "COMPLETED",
+                            auditId,
+                            eventId,
+                            normTrace,
+                            false,
+                            now
+                    );
+                    tokenisedDepositTransferRepository.save(new CbdcTokenisedDepositTransfer(
+                            conversionId,
+                            execId,
+                            tokenAccount.getTokenAccountId(),
+                            normWallet,
+                            normIssuer,
+                            direction,
+                            normIdem,
+                            normCurr,
+                            amountMinor,
+                            sweptMinor,
+                            auditId,
+                            eventId,
+                            normTrace,
+                            reqHash,
+                            toJson(result),
+                            now
+                    ));
+                    saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+                    return result;
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_10, "DENIED", denied.getMessage(),
+                            callerSubject, null, normWallet, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            return executeInTx(() -> {
+                CbdcLedgerWallet wallet = requireWalletForUpdate(normWallet);
+                wallet.assertOwnedBy(callerSubject);
+                Optional<CbdcTokenisedDepositConversionResult> replay = checkTokenisedDepositReplay(
+                        normWallet, normIdem, reqHash);
+                if (replay.isPresent()) {
+                    return replay.get();
+                }
+                return checkIdempotency(scope, normIdem, reqHash, now, CbdcTokenisedDepositConversionResult.class)
+                        .map(CbdcTokenisedDepositConversionResult::asReplay)
+                        .orElseThrow(() -> new CbdcJourneyException(409, "idempotency_conflict",
+                                "Concurrent tokenised deposit conversion conflict"));
+            });
+        }
+    }
+
+    private Optional<CbdcTokenisedDepositConversionResult> checkTokenisedDepositReplay(
+            String walletId,
+            String idempotencyKey,
+            String reqHash
+    ) {
+        Optional<CbdcTokenisedDepositTransfer> existing =
+                tokenisedDepositTransferRepository.findByWalletIdAndIdempotencyKey(walletId, idempotencyKey);
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+        CbdcTokenisedDepositTransfer rec = existing.get();
+        if (!rec.reqHash().equals(reqHash)) {
+            throw new CbdcJourneyException(409, "idempotency_conflict",
+                    "Idempotency-Key already processed with different tokenised deposit payload");
+        }
+        return Optional.of(fromJson(rec.responseJson(), CbdcTokenisedDepositConversionResult.class).asReplay());
+    }
+
+    public CbdcTokenisedAssetDvpResult settleTokenisedAssetDvp(
+            String callerSubject,
+            String dvpOrderId,
+            String buyerWalletId,
+            String sellerWalletId,
+            String assetRegistryId,
+            String assetId,
+            BigInteger assetQuantityUnits,
+            BigInteger cashAmountMinor,
+            String currency,
+            boolean simulateDeliveryFailure,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        if (buyerWalletId == null || buyerWalletId.isBlank() || buyerWalletId.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "dvpOrderId, buyerWalletId, sellerWalletId, assetRegistryId, assetId, and currency are required");
+        }
+        String normIdem = idempotencyKey.trim();
+        String normBuyer = buyerWalletId.trim();
+        String normOrderId = (dvpOrderId == null || dvpOrderId.isBlank())
+                ? "dvp-" + CbdcTraceparentSupport.sha256Hex(normBuyer + ":" + normIdem).substring(0, 16)
+                : CbdcTransferIdPolicy.normalize(dvpOrderId);
+        CbdcTokenisedAssetDvp.validateOrderInputs(
+                normOrderId, buyerWalletId, sellerWalletId, assetRegistryId, assetId,
+                assetQuantityUnits, cashAmountMinor, currency
+        );
+        String normSeller = sellerWalletId.trim();
+        String normRegistry = assetRegistryId.trim().toUpperCase();
+        String normAsset = assetId.trim();
+        String normCurr = currency.trim().toUpperCase();
+        fundRateLimiter.checkAndConsume(callerSubject, normBuyer);
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_11_DVP:" + CbdcTraceparentSupport.sha256Hex(normBuyer + ":" + callerSubject).substring(0, 32);
+        Map<String, Object> canonical = new LinkedHashMap<>();
+        canonical.put("dvpOrderId", normOrderId);
+        canonical.put("buyerWalletId", normBuyer);
+        canonical.put("sellerWalletId", normSeller);
+        canonical.put("assetRegistryId", normRegistry);
+        canonical.put("assetId", normAsset);
+        canonical.put("assetQuantityUnits", assetQuantityUnits.toString());
+        canonical.put("cashAmountMinor", cashAmountMinor.toString());
+        canonical.put("currency", normCurr);
+        canonical.put("simulateDeliveryFailure", simulateDeliveryFailure);
+        String reqHash = canonicalHash(canonical);
+
+        try {
+            return executeInTx(() -> {
+                LockedWallets locked = lockDistinctWallets(normBuyer, normSeller);
+                CbdcLedgerWallet buyerWallet = locked.source();
+                CbdcLedgerWallet sellerWallet = locked.target();
+                CbdcDepositAccount sellerDeposit = locked.targetDeposit();
+
+                try {
+                    buyerWallet.assertOwnedBy(callerSubject);
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_11, "DENIED", denied.getMessage(),
+                            callerSubject, null, normBuyer, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+
+                Optional<CbdcTokenisedAssetDvpResult> postReplay = checkTokenisedAssetDvpReplay(
+                        normBuyer, normIdem, normOrderId, reqHash);
+                if (postReplay.isPresent()) {
+                    return postReplay.get();
+                }
+                Optional<CbdcTokenisedAssetDvpResult> postIdem = checkIdempotency(
+                        scope, normIdem, reqHash, now, CbdcTokenisedAssetDvpResult.class);
+                if (postIdem.isPresent()) {
+                    return postIdem.get().asReplay();
+                }
+
+                try {
+                    buyerWallet.assertActive();
+                    sellerWallet.assertActive();
+                    buyerWallet.assertCurrency(normCurr);
+                    sellerWallet.assertCurrency(normCurr);
+                    if (sellerDeposit != null) {
+                        sellerDeposit.assertCurrency(normCurr);
+                    }
+
+                    CbdcTierLimitsProperties.TierLimit buyerLimit = tierLimitsProperties.limitFor(buyerWallet.getTier());
+                    CbdcTierLimitsProperties.TierLimit sellerLimit = tierLimitsProperties.limitFor(sellerWallet.getTier());
+                    LocalDate windowDate = LocalDate.ofInstant(now, ZoneOffset.UTC);
+
+                    // Pre-validate buyer liquidity/tier caps and seller holding/sweep limits before custody delivery
+                    buyerWallet.assertCanDebitForTransfer(
+                            cashAmountMinor,
+                            true,
+                            buyerLimit.getPerTxCapMinor(),
+                            buyerLimit.getDailyCapMinor(),
+                            windowDate
+                    );
+                    sellerWallet.assertCanReceiveIncomingWithSweep(
+                            cashAmountMinor, sellerLimit.getMaxHoldingMinor());
+
+                    CbdcEnsembleCustodyGateway.DeliveryReceipt receipt = ensembleCustodyGateway.executeAtomicAssetDelivery(
+                            normOrderId,
+                            normBuyer,
+                            normSeller,
+                            normRegistry,
+                            normAsset,
+                            assetQuantityUnits,
+                            cashAmountMinor,
+                            normCurr,
+                            simulateDeliveryFailure,
+                            normTrace
+                    );
+
+                    buyerWallet.debitForTransfer(
+                            cashAmountMinor,
+                            true,
+                            buyerLimit.getPerTxCapMinor(),
+                            buyerLimit.getDailyCapMinor(),
+                            windowDate
+                    );
+                    BigInteger sweptMinor = sellerWallet.receiveIncomingWithSweep(
+                            cashAmountMinor, sellerLimit.getMaxHoldingMinor());
+                    BigInteger sellerCredited = cashAmountMinor.subtract(sweptMinor);
+
+                    walletRepository.save(buyerWallet);
+                    walletRepository.save(sellerWallet);
+
+                    String execId = "exec-dvp-" + UUID.randomUUID().toString().substring(0, 10);
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-dvpd-" + UUID.randomUUID().toString().substring(0, 11),
+                            execId,
+                            CbdcLedgerEntry.EntryType.DVP_CASH_DEBIT,
+                            normBuyer,
+                            null,
+                            cashAmountMinor,
+                            normCurr,
+                            buyerWallet.getBalanceMinor(),
+                            normTrace,
+                            now,
+                            normOrderId
+                    ));
+                    if (sellerCredited.compareTo(BigInteger.ZERO) > 0) {
+                        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                "ent-dvpc-" + UUID.randomUUID().toString().substring(0, 11),
+                                execId,
+                                CbdcLedgerEntry.EntryType.DVP_CASH_CREDIT,
+                                normSeller,
+                                null,
+                                sellerCredited,
+                                normCurr,
+                                sellerWallet.getBalanceMinor(),
+                                normTrace,
+                                now,
+                                normOrderId
+                        ));
+                    }
+                    if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && sellerDeposit != null) {
+                        sellerDeposit.credit(sweptMinor);
+                        depositAccountRepository.save(sellerDeposit);
+                        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                "ent-dvps-" + UUID.randomUUID().toString().substring(0, 11),
+                                execId,
+                                CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                                normSeller,
+                                sellerDeposit.getDepositAccountId(),
+                                sweptMinor,
+                                normCurr,
+                                sellerDeposit.getBalanceMinor(),
+                                normTrace,
+                                now,
+                                normOrderId
+                        ));
+                    }
+
+                    String auditId = recordAudit(
+                            CbdcJourneyCode.CB_11,
+                            "APPROVED",
+                            "Settled atomic DvP " + normOrderId + " for " + assetQuantityUnits + " units of " + normAsset
+                                    + " (" + cashAmountMinor + " " + normCurr + ")",
+                            callerSubject,
+                            null,
+                            normBuyer,
+                            normTrace,
+                            now
+                    );
+
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("eventName", "DvPSettled");
+                    payload.put("journeyCode", "CB-11");
+                    payload.put("executionId", execId);
+                    payload.put("dvpOrderId", normOrderId);
+                    payload.put("buyerWalletId", normBuyer);
+                    payload.put("sellerWalletId", normSeller);
+                    payload.put("assetRegistryId", normRegistry);
+                    payload.put("assetId", normAsset);
+                    payload.put("assetQuantityUnits", assetQuantityUnits.toString());
+                    payload.put("cashAmountMinor", cashAmountMinor.toString());
+                    payload.put("sweptToDepositMinor", sweptMinor.toString());
+                    payload.put("currency", normCurr);
+                    payload.put("custodyTxRef", receipt.custodyTxRef());
+                    payload.put("dryRun", receipt.dryRun());
+                    payload.put("status", "SETTLED");
+                    payload.put("occurredAt", now.toString());
+                    String eventId = appendOutbox("cbdc.dvp.settled.v1",
+                            "com.amanahfi.cbdc.dvp.settled.v1", normBuyer, normTrace, now, payload);
+
+                    CbdcTokenisedAssetDvpResult result = new CbdcTokenisedAssetDvpResult(
+                            normOrderId,
+                            execId,
+                            normBuyer,
+                            normSeller,
+                            normRegistry,
+                            normAsset,
+                            assetQuantityUnits,
+                            cashAmountMinor,
+                            sweptMinor,
+                            buyerWallet.getBalanceMinor(),
+                            sellerWallet.getBalanceMinor(),
+                            normCurr,
+                            receipt.custodyTxRef(),
+                            receipt.dryRun(),
+                            "SETTLED",
+                            auditId,
+                            eventId,
+                            normTrace,
+                            false,
+                            now
+                    );
+                    tokenisedAssetDvpRepository.save(new CbdcTokenisedAssetDvp(
+                            normOrderId,
+                            execId,
+                            normBuyer,
+                            normSeller,
+                            normIdem,
+                            normRegistry,
+                            normAsset,
+                            assetQuantityUnits,
+                            cashAmountMinor,
+                            sweptMinor,
+                            normCurr,
+                            receipt.custodyTxRef(),
+                            receipt.dryRun(),
+                            "SETTLED",
+                            auditId,
+                            eventId,
+                            normTrace,
+                            reqHash,
+                            toJson(result),
+                            now
+                    ));
+                    saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+                    return result;
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_11, "DENIED", denied.getMessage(),
+                            callerSubject, null, normBuyer, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            return executeInTx(() -> {
+                CbdcLedgerWallet buyerWallet = requireWalletForUpdate(normBuyer);
+                buyerWallet.assertOwnedBy(callerSubject);
+                Optional<CbdcTokenisedAssetDvpResult> replay = checkTokenisedAssetDvpReplay(
+                        normBuyer, normIdem, normOrderId, reqHash);
+                if (replay.isPresent()) {
+                    return replay.get();
+                }
+                return checkIdempotency(scope, normIdem, reqHash, now, CbdcTokenisedAssetDvpResult.class)
+                        .map(CbdcTokenisedAssetDvpResult::asReplay)
+                        .orElseThrow(() -> new CbdcJourneyException(409, "idempotency_conflict",
+                                "Concurrent atomic DvP settlement conflict for orderId: " + normOrderId));
+            });
+        }
+    }
+
+    private Optional<CbdcTokenisedAssetDvpResult> checkTokenisedAssetDvpReplay(
+            String buyerWalletId,
+            String idempotencyKey,
+            String dvpOrderId,
+            String reqHash
+    ) {
+        Optional<CbdcTokenisedAssetDvp> byBuyerIdem =
+                tokenisedAssetDvpRepository.findByBuyerWalletIdAndIdempotencyKey(buyerWalletId, idempotencyKey);
+        if (byBuyerIdem.isPresent()) {
+            CbdcTokenisedAssetDvp rec = byBuyerIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different DvP payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcTokenisedAssetDvpResult.class).asReplay());
+        }
+        Optional<CbdcTokenisedAssetDvp> byOrder = tokenisedAssetDvpRepository.findByDvpOrderId(dvpOrderId);
+        if (byOrder.isPresent()) {
+            throw new CbdcJourneyException(409, "dvp_order_already_settled",
+                    "Tokenised asset DvP order already settled: " + dvpOrderId);
         }
         return Optional.empty();
     }

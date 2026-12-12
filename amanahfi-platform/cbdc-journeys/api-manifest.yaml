@@ -35,6 +35,9 @@ spec:
         - cbdc.conditional.payment.released.v1
         - cbdc.g2p.disbursed.v1
         - cbdc.crossborder.settled.v1
+        - cbdc.tokenised.deposit.minted.v1
+        - cbdc.tokenised.deposit.redeemed.v1
+        - cbdc.dvp.settled.v1
         - cbdc.journey.audit.v1
   journeys:
     - CB-J1
@@ -49,6 +52,8 @@ spec:
     - CB-07
     - CB-08
     - CB-09
+    - CB-10
+    - CB-11
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]

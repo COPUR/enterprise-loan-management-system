@@ -49,6 +49,10 @@ public record CbdcLedgerEntry(
         ESCROW_REFUND_CREDIT,
         G2P_PAYROLL_DEBIT,
         G2P_PAYROLL_CREDIT,
-        MBRIDGE_PVP_DEBIT
+        MBRIDGE_PVP_DEBIT,
+        TOK_DEP_MINT_DEBIT,
+        TOK_DEP_REDEEM_CREDIT,
+        DVP_CASH_DEBIT,
+        DVP_CASH_CREDIT
     }
 }

@@ -3042,6 +3042,274 @@ class CbdcJourneysIntegrationTest {
     }
 
     @Test
+    void shouldConvertCbdcToTokenisedDepositAndRedeemIdempotently() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String holder = "agent-tok-" + suffix;
+        String walletId = "wal-tok-" + suffix;
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.fund cbdc:wallet.credit cbdc:wallet.read cbdc:tokenised.deposit";
+        String userToken = issueJwtWithRoles(holder, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String operatorToken = issueJwtWithRoles("ops-tok-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read", List.of("cbdc-operator"), null);
+
+        provisionKycPassed(holder, suffix);
+        openOwnedWallet(userToken, holder, walletId, "TIER_3", null);
+        seedIncoming(userToken, walletId, 100_000L);
+
+        String mintBody = """
+                {"walletId":"%s","issuerBankCode":"FAB-TOK","direction":"MINT_TOKENISED_DEPOSIT","currency":"AED","amountMinor":40000}
+                """.formatted(walletId);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-mint-" + suffix)
+                        .contentType("application/json")
+                        .content(mintBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.direction").value("MINT_TOKENISED_DEPOSIT"))
+                .andExpect(jsonPath("$.cbdcBalanceAfterMinor").value(60000))
+                .andExpect(jsonPath("$.tokenisedBalanceAfterMinor").value(40000))
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-mint-" + suffix)
+                        .contentType("application/json")
+                        .content(mintBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        String redeemBody = """
+                {"walletId":"%s","issuerBankCode":"FAB-TOK","direction":"REDEEM_TO_CBDC","currency":"AED","amountMinor":15000}
+                """.formatted(walletId);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-red-" + suffix)
+                        .contentType("application/json")
+                        .content(redeemBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.direction").value("REDEEM_TO_CBDC"))
+                .andExpect(jsonPath("$.cbdcBalanceAfterMinor").value(75000))
+                .andExpect(jsonPath("$.tokenisedBalanceAfterMinor").value(25000));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-over-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","issuerBankCode":"FAB-TOK","direction":"REDEEM_TO_CBDC","currency":"AED","amountMinor":30000}
+                                """.formatted(walletId)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("insufficient_tokenised_deposit_balance"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.tokenised.deposit.minted.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.tokenised.deposit.minted.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.eventName=='TokenisedDepositMinted' && @.payload.walletId=='" + walletId + "')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + walletId + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId + "/ledger", userToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='TOK_DEP_MINT_DEBIT')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.entryType=='TOK_DEP_REDEEM_CREDIT')]").isNotEmpty());
+
+        String rogueToken = issueJwtWithRoles("rogue-tok-" + suffix, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", rogueToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-mint-" + suffix)
+                        .contentType("application/json")
+                        .content(mintBody))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
+
+        String readOnlyToken = issueJwtWithRoles(holder, CLIENT_EC_KEYPAIR, "cbdc:wallet.read", List.of("wallet-owner"), null);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", readOnlyToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-unauth-" + suffix)
+                        .contentType("application/json")
+                        .content(mintBody))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-mint-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","issuerBankCode":"FAB-TOK","direction":"MINT_TOKENISED_DEPOSIT","currency":"AED","amountMinor":41000}
+                                """.formatted(walletId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+
+        String tokDep = "dep-tokswp-" + suffix;
+        String wTokSwp = "wal-tokswp-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-deptok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"AED","initialBalanceMinor":100000}
+                                """.formatted(tokDep)))
+                .andExpect(status().isCreated());
+        openOwnedWallet(userToken, holder, wTokSwp, "TIER_1", tokDep);
+        seedIncoming(userToken, wTokSwp, 50_000L);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tokswp-m-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","issuerBankCode":"FAB-TOK","direction":"MINT_TOKENISED_DEPOSIT","currency":"AED","amountMinor":10000}
+                                """.formatted(wTokSwp)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.cbdcBalanceAfterMinor").value(40000));
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wTokSwp + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wTokSwp + "/incoming-transfers", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tok-topup-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"T-TOKSWP-%s","amountMinor":10000,"currency":"AED","senderRef":"TOPUP"}
+                                """.formatted(suffix)))
+                .andExpect(status().isOk());
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tokenised-deposits/convert"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert", userToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tokswp-r-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","issuerBankCode":"FAB-TOK","direction":"REDEEM_TO_CBDC","currency":"AED","amountMinor":10000}
+                                """.formatted(wTokSwp)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sweptToDepositMinor").value(10000))
+                .andExpect(jsonPath("$.cbdcBalanceAfterMinor").value(50000));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wTokSwp + "/sweep-ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wTokSwp + "/sweep-ledger", userToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='SWEEP_DEPOSIT_CREDIT')]").isNotEmpty());
+    }
+
+    @Test
+    void shouldSettleAtomicTokenisedAssetDvPAndRollbackCashLegOnDeliveryFailure() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String buyer = "agent-buyer-" + suffix;
+        String seller = "agent-seller-" + suffix;
+        String wBuyer = "wal-dvp-b-" + suffix;
+        String wSeller = "wal-dvp-s-" + suffix;
+        String buyerScopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.read cbdc:dvp.settle";
+        String sellerScopes = "cbdc:mandate.write cbdc:journey.execute cbdc:wallet.credit cbdc:wallet.read";
+        String buyerToken = issueJwtWithRoles(buyer, CLIENT_EC_KEYPAIR, buyerScopes, List.of("wallet-owner"), null);
+        String sellerToken = issueJwtWithRoles(seller, CLIENT_EC_KEYPAIR, sellerScopes, List.of("wallet-owner"), null);
+        String operatorToken = issueJwtWithRoles("ops-dvp-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read", List.of("cbdc-operator"), null);
+
+        provisionKycPassed(buyer, suffix);
+        provisionKycPassed(seller, "s-" + suffix);
+        openOwnedWallet(buyerToken, buyer, wBuyer, "TIER_3", null);
+        openOwnedWallet(sellerToken, seller, wSeller, "TIER_3", null);
+        seedIncoming(buyerToken, wBuyer, 120_000L);
+
+        String dvpOrderId = "dvp-ord-" + suffix;
+        String dvpBody = """
+                {"dvpOrderId":"%s","buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-001","assetQuantityUnits":250,"cashAmountMinor":50000,"currency":"AED","simulateDeliveryFailure":false}
+                """.formatted(dvpOrderId, wBuyer, wSeller);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dvp1-" + suffix)
+                        .contentType("application/json")
+                        .content(dvpBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SETTLED"))
+                .andExpect(jsonPath("$.buyerBalanceAfterMinor").value(70000))
+                .andExpect(jsonPath("$.sellerBalanceAfterMinor").value(50000))
+                .andExpect(jsonPath("$.custodyTxRef").isNotEmpty())
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dvp1-" + suffix)
+                        .contentType("application/json")
+                        .content(dvpBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dvp2-" + suffix)
+                        .contentType("application/json")
+                        .content(dvpBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("dvp_order_already_settled"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dvp-fail-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"dvpOrderId":"%s","buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-001","assetQuantityUnits":100,"cashAmountMinor":20000,"currency":"AED","simulateDeliveryFailure":true}
+                                """.formatted("dvp-fail-" + suffix, wBuyer, wSeller)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("dvp_asset_delivery_failed"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wBuyer + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wBuyer + "/ledger", buyerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='DVP_CASH_DEBIT')]").value(org.hamcrest.Matchers.hasSize(1)));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.dvp.settled.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.dvp.settled.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.eventName=='DvPSettled' && @.payload.dvpOrderId=='" + dvpOrderId + "')]").isNotEmpty());
+
+        String rogueBuyerToken = issueJwtWithRoles("rogue-dvp-" + suffix, CLIENT_EC_KEYPAIR, buyerScopes, List.of("wallet-owner"), null);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", rogueBuyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dvp1-" + suffix)
+                        .contentType("application/json")
+                        .content(dvpBody))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dvp1-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"dvpOrderId":"%s","buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-001","assetQuantityUnits":250,"cashAmountMinor":51000,"currency":"AED","simulateDeliveryFailure":false}
+                                """.formatted(dvpOrderId, wBuyer, wSeller)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-dvp-insuff-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"dvpOrderId":"%s","buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-001","assetQuantityUnits":500,"cashAmountMinor":500000,"currency":"AED","simulateDeliveryFailure":false}
+                                """.formatted("dvp-insuff-" + suffix, wBuyer, wSeller)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("insufficient_cbdc_balance"));
+
+        seedIncoming(sellerToken, wSeller, 60_000L);
+        String sharedDvpIdem = "idem-dvp-shared-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, sharedDvpIdem)
+                        .contentType("application/json")
+                        .content("""
+                                {"buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-002","assetQuantityUnits":10,"cashAmountMinor":5000,"currency":"AED"}
+                                """.formatted(wBuyer, wSeller)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SETTLED"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", sellerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, sharedDvpIdem)
+                        .contentType("application/json")
+                        .content("""
+                                {"buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-003","assetQuantityUnits":10,"cashAmountMinor":5000,"currency":"AED"}
+                                """.formatted(wSeller, wBuyer)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SETTLED"));
+    }
+
+    @Test
     void offlineReconciliationEnforcesTierDailyCapAcrossRepeatedBatches() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String payer = "cb06cap-payer-" + suffix;
