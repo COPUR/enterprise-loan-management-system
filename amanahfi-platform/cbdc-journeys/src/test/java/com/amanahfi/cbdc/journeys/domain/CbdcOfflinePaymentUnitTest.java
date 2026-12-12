@@ -15,6 +15,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -89,5 +90,12 @@ class CbdcOfflinePaymentUnitTest {
                 .isInstanceOf(CbdcJourneyDeniedException.class)
                 .extracting("code")
                 .isEqualTo("insufficient_offline_balance");
+
+        LocalDate utcDay = LocalDate.of(2026, 12, 12);
+        wallet.consumeOfflineBalance(BigInteger.valueOf(1_200L), BigInteger.valueOf(1_500L), utcDay);
+        assertThatThrownBy(() -> wallet.consumeOfflineBalance(BigInteger.valueOf(400L), BigInteger.valueOf(1_500L), utcDay))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .extracting("code")
+                .isEqualTo("daily_limit_exceeded");
     }
 }
