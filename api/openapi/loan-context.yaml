@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Loan Context Service API
-  version: 1.0.0
+  version: 1.1.0
   description: Loan origination and servicing APIs.
   license:
     name: Proprietary
@@ -316,6 +316,114 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/loans/{loanId}/dunning-status:
+    get:
+      tags: [LoanManagement]
+      summary: Assess loan collections and dunning status
+      operationId: assessDunning
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/LoanId'
+        - name: assessmentDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Collections and dunning posture
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningAssessmentResponse'
+        '400':
+          description: Invalid assessment date query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Loan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/loans/{loanId}/dunning:
+    post:
+      tags: [LoanManagement]
+      summary: Record collections dunning action
+      operationId: recordDunningAction
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/LoanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DunningActionRequest'
+      responses:
+        '200':
+          description: Dunning action recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningAssessmentResponse'
+        '400':
+          description: Invalid dunning request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Loan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Loan not eligible for requested dunning action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -388,6 +496,47 @@ components:
       properties:
         reason:
           type: string
+
+    DunningActionRequest:
+      type: object
+      required: [action, notes]
+      properties:
+        assessmentDate:
+          type: string
+          format: date
+        action:
+          type: string
+          enum: [REMINDER, FINAL_NOTICE, DEFAULT_ESCALATION]
+        notes:
+          type: string
+          minLength: 1
+
+    DunningAssessmentResponse:
+      type: object
+      required: [loanId, assessmentDate, overdueInstallmentCount, daysPastDue, overdueAmount, currency, loanStatus]
+      properties:
+        loanId:
+          type: string
+        assessmentDate:
+          type: string
+          format: date
+        overdueInstallmentCount:
+          type: integer
+        daysPastDue:
+          type: integer
+          format: int64
+        overdueAmount:
+          type: number
+          format: double
+        currency:
+          type: string
+          example: AED
+        loanStatus:
+          type: string
+        action:
+          type: string
+          enum: [REMINDER, FINAL_NOTICE, DEFAULT_ESCALATION]
+          nullable: true
 
     LoanResponse:
       type: object

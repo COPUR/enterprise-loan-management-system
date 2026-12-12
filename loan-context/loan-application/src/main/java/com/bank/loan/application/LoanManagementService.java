@@ -1,12 +1,15 @@
 package com.bank.loan.application;
 
 import com.bank.loan.application.dto.CreateLoanRequest;
+import com.bank.loan.application.dto.DunningAssessmentResponse;
 import com.bank.loan.application.dto.LoanResponse;
 import com.bank.loan.domain.*;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
 
 /**
  * Application Service for Loan Management
@@ -167,5 +170,41 @@ public class LoanManagementService {
         Loan savedLoan = loanRepository.save(loan);
         
         return LoanResponse.from(savedLoan);
+    }
+
+    /**
+     * LN-13: Assess overdue installments and days past due for collections.
+     */
+    @Transactional(readOnly = true)
+    public DunningAssessmentResponse assessDunning(String loanId, LocalDate assessmentDate) {
+        LoanId id = LoanId.of(loanId);
+        Loan loan = loanRepository.findById(id)
+            .orElseThrow(() -> LoanNotFoundException.withId(loanId));
+
+        DunningAssessment assessment = loan.assessDunning(
+            assessmentDate != null ? assessmentDate : LocalDate.now()
+        );
+        return DunningAssessmentResponse.from(assessment);
+    }
+
+    /**
+     * LN-13: Record collections/dunning action and persist resulting loan state and events.
+     */
+    public DunningAssessmentResponse recordDunningAction(
+            String loanId,
+            LocalDate assessmentDate,
+            DunningAction action,
+            String notes) {
+        LoanId id = LoanId.of(loanId);
+        Loan loan = loanRepository.findById(id)
+            .orElseThrow(() -> LoanNotFoundException.withId(loanId));
+
+        DunningAssessment assessment = loan.recordDunningAction(
+            assessmentDate != null ? assessmentDate : LocalDate.now(),
+            action,
+            notes
+        );
+        loanRepository.save(loan);
+        return DunningAssessmentResponse.from(assessment);
     }
 }

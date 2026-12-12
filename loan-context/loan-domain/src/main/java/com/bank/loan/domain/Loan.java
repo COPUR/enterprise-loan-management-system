@@ -7,6 +7,7 @@ import com.bank.shared.kernel.domain.Money;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -454,6 +455,103 @@ public class Loan extends AggregateRoot<LoanId> {
         return installments.stream()
             .filter(installment -> !installment.isPaid() && installment.getDueDate().isBefore(today))
             .toList();
+    }
+
+    /**
+     * LN-13: Assesses overdue installments and days past due as of {@code assessmentDate}.
+     */
+    public DunningAssessment assessDunning(LocalDate assessmentDate) {
+        if (assessmentDate == null) {
+            throw new IllegalArgumentException("Assessment date cannot be null");
+        }
+        int overdueCount = 0;
+        long maxDaysPastDue = 0L;
+        Money overdueTotal = Money.zero(principalAmount.getCurrency());
+
+        if (!installments.isEmpty()) {
+            for (LoanInstallment installment : installments) {
+                if (!installment.isPaid() && installment.getDueDate().isBefore(assessmentDate)) {
+                    overdueCount++;
+                    overdueTotal = overdueTotal.add(installment.getRemainingAmount());
+                    long dpd = ChronoUnit.DAYS.between(installment.getDueDate(), assessmentDate);
+                    if (dpd > maxDaysPastDue) {
+                        maxDaysPastDue = dpd;
+                    }
+                }
+            }
+        } else if (status.canAcceptPayments()
+                && maturityDate != null
+                && maturityDate.isBefore(assessmentDate)
+                && outstandingBalance.isPositive()) {
+            overdueCount = 1;
+            overdueTotal = outstandingBalance;
+            maxDaysPastDue = ChronoUnit.DAYS.between(maturityDate, assessmentDate);
+        }
+
+        return new DunningAssessment(
+            loanId,
+            assessmentDate,
+            overdueCount,
+            maxDaysPastDue,
+            overdueTotal,
+            status,
+            null
+        );
+    }
+
+    /**
+     * LN-13: Records a collections/dunning action for an overdue payable loan and escalates to DEFAULTED after 30+ DPD.
+     */
+    public DunningAssessment recordDunningAction(LocalDate assessmentDate, DunningAction action, String notes) {
+        if (action == null) {
+            throw new IllegalArgumentException("Dunning action cannot be null");
+        }
+        if (notes == null || notes.isBlank()) {
+            throw new IllegalArgumentException("Dunning notes cannot be blank");
+        }
+        if (!status.canAcceptPayments()) {
+            throw new IllegalStateException(
+                String.format("Loan in status %s cannot execute dunning action", status)
+            );
+        }
+
+        DunningAssessment current = assessDunning(assessmentDate);
+        if (current.overdueInstallmentCount() == 0 || current.daysPastDue() <= 0) {
+            throw new IllegalStateException("Loan has no overdue installments as of " + assessmentDate);
+        }
+        if (action == DunningAction.FINAL_NOTICE && current.daysPastDue() < 15) {
+            throw new IllegalStateException("FINAL_NOTICE requires at least 15 days past due");
+        }
+        if (action == DunningAction.DEFAULT_ESCALATION && current.daysPastDue() < 30) {
+            throw new IllegalStateException("DEFAULT_ESCALATION requires at least 30 days past due");
+        }
+
+        if (action == DunningAction.DEFAULT_ESCALATION) {
+            this.status = LoanStatus.DEFAULTED;
+        }
+        this.updatedAt = LocalDateTime.now();
+
+        String cleanNotes = notes.trim();
+        addDomainEvent(new LoanDunningRecordedEvent(
+            loanId,
+            customerId,
+            assessmentDate,
+            action,
+            current.daysPastDue(),
+            current.overdueAmount(),
+            this.status,
+            cleanNotes
+        ));
+
+        return new DunningAssessment(
+            loanId,
+            assessmentDate,
+            current.overdueInstallmentCount(),
+            current.daysPastDue(),
+            current.overdueAmount(),
+            this.status,
+            action
+        );
     }
     
     private void generateInstallments() {
