@@ -28,7 +28,7 @@ class PaymentSchemaContractIntegrationTest {
     void shouldMigratePaymentSchemaAndSeedSampleDataInPostgres() throws Exception {
         var result = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration/payment")
+                .locations("classpath:db/migration/payment", "classpath:db/sample-data/payment")
                 .load()
                 .migrate();
 

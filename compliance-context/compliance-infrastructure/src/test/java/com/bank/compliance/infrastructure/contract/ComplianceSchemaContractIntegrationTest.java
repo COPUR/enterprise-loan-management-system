@@ -37,7 +37,7 @@ class ComplianceSchemaContractIntegrationTest {
     void shouldMigrateComplianceSchemaAndSeedSampleDataInPostgres() throws Exception {
         var result = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration/compliance")
+                .locations("classpath:db/migration/compliance", "classpath:db/sample-data/compliance")
                 .load()
                 .migrate();
 

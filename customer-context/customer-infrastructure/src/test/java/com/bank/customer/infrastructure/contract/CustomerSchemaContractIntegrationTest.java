@@ -28,7 +28,7 @@ class CustomerSchemaContractIntegrationTest {
     void shouldMigrateCustomerSchemaAndSeedSampleDataInPostgres() throws Exception {
         var result = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration/customer")
+                .locations("classpath:db/migration/customer", "classpath:db/sample-data/customer")
                 .load()
                 .migrate();
 

@@ -37,7 +37,7 @@ class RiskSchemaContractIntegrationTest {
     void shouldMigrateRiskSchemaAndSeedSampleDataInPostgres() throws Exception {
         var result = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration/risk")
+                .locations("classpath:db/migration/risk", "classpath:db/sample-data/risk")
                 .load()
                 .migrate();
 

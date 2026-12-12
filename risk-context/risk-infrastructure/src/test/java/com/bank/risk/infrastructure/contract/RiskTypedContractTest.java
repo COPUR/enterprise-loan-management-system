@@ -18,6 +18,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -55,10 +57,19 @@ class RiskTypedContractTest {
                         """))
                 .andExpect(status().isBadRequest());
 
+        mockMvc.perform(post("/api/v1/risk/assess")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"transactionId":"TX-DUP-1","transactionId":"TX-DUP-2","amount":250,"currency":"AED","highRiskCountry":false,"velocityScore":10}
+                        """))
+                .andExpect(status().isBadRequest());
+
         var parsed = RiskTypedContractConfiguration.strictContractObjectMapper()
                 .readValue("""
                         {"transactionId":"TX-RSK-4","amount":300,"currency":"AED","highRiskCountry":false,"velocityScore":15}
                         """, EvaluateRiskRequest.class);
         assertThat(parsed.transactionId()).isEqualTo("TX-RSK-4");
+        verify(service).assess(any(RiskEvaluationCommand.class));
+        verifyNoMoreInteractions(service);
     }
 }
