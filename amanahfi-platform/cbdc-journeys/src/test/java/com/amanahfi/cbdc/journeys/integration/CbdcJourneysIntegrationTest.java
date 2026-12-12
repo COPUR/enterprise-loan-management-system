@@ -2331,6 +2331,35 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.entryType=='SWEEP_WALLET_DEBIT')]").isNotEmpty())
                 .andExpect(jsonPath("$[?(@.entryType=='SWEEP_DEPOSIT_CREDIT')]").isNotEmpty());
+
+        String usdDep = "dep-usd-" + suffix;
+        String walUsdCheck = "wal-usdchk-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-depusd-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"USD","initialBalanceMinor":50000}
+                                """.formatted(usdDep)))
+                .andExpect(status().isCreated());
+        String mUsdId = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-musd-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":100000,"dailyCapMinor":200000,"hitlThresholdMinor":200000,"allowedJourneys":["CB-J1"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(owner, walUsdCheck, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                        "/api/v1/cbdc/journeys/wallets", ownerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-wusd-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":"%s","tier":"TIER_1","currency":"AED"}
+                                """.formatted(mUsdId, walUsdCheck, usdDep)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("currency_mismatch"));
     }
 
 }
