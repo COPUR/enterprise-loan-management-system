@@ -168,6 +168,54 @@ class CbdcFlywayBaselineUpgradeTest {
             try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_p2p_transfers")) {
                 assertThat(rs.next()).isTrue();
             }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_merchant_qr_codes")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_merchant_qr_payments")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_offline_devices")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_offline_vouchers")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_programmable_escrows")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_g2p_disbursements")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_mbridge_fx_quotes")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_mbridge_pvp_settlements")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_tokenised_deposit_accounts")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_tokenised_deposit_transfers")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_tokenised_asset_dvp")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_tourist_wallets")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_privacy_payments")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_interbank_settlements")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_supervisory_reports")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_sharia_screenings")) {
+                assertThat(rs.next()).isTrue();
+            }
         }
     }
 

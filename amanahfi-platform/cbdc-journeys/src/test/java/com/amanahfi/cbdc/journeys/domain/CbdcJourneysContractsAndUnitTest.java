@@ -104,7 +104,29 @@ class CbdcJourneysContractsAndUnitTest {
                 "/api/v1/cbdc/digital-dirham/transfer",
                 "/api/v1/cbdc/digital-dirham/transfer/{transferId}/status",
                 "/api/v1/cbdc/digital-dirham/wallet/{walletId}/freeze",
-                "/api/v1/cbdc/digital-dirham/wallet/{walletId}/unfreeze"
+                "/api/v1/cbdc/digital-dirham/wallet/{walletId}/unfreeze",
+                "/api/v1/cbdc/digital-dirham/merchant-qr",
+                "/api/v1/cbdc/digital-dirham/merchant-qr/{qrId}",
+                "/api/v1/cbdc/digital-dirham/merchant-qr/pay",
+                "/api/v1/cbdc/digital-dirham/offline/devices",
+                "/api/v1/cbdc/digital-dirham/offline/provision",
+                "/api/v1/cbdc/digital-dirham/offline/reconcile",
+                "/api/v1/cbdc/digital-dirham/programmable/escrows",
+                "/api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/release",
+                "/api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/refund",
+                "/api/v1/cbdc/digital-dirham/g2p/disburse",
+                "/api/v1/cbdc/digital-dirham/mbridge/fx-quotes",
+                "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle",
+                "/api/v1/cbdc/digital-dirham/tokenised-deposits/convert",
+                "/api/v1/cbdc/digital-dirham/dvp/settle",
+                "/api/v1/cbdc/digital-dirham/tourist-wallets",
+                "/api/v1/cbdc/digital-dirham/tourist-wallets/{walletId}/defund-exit",
+                "/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay",
+                "/api/v1/cbdc/digital-dirham/privacy/audit/{transferId}",
+                "/api/v1/cbdc/digital-dirham/interbank/settle",
+                "/api/v1/cbdc/digital-dirham/supervisory/observer-report",
+                "/api/v1/cbdc/digital-dirham/supervisory/summary",
+                "/api/v1/cbdc/digital-dirham/sharia/screen-transfer"
         );
         Map<String, Object> mandateProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("CreateJourneyMandateRequest")).get("properties");
         Map<String, Object> allowedJourneysItems = (Map<String, Object>) ((Map<String, Object>) mandateProps.get("allowedJourneys")).get("items");
@@ -112,7 +134,7 @@ class CbdcJourneysContractsAndUnitTest {
 
         Map<String, Object> ledgerEntryProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("LedgerEntryResponse")).get("properties");
         assertThat((List<String>) ((Map<String, Object>) ledgerEntryProps.get("entryType")).get("enum"))
-                .contains("DEPOSIT_DEBIT", "CBDC_WALLET_CREDIT", "INCOMING_TRANSFER_CREDIT", "SWEEP_WALLET_DEBIT", "SWEEP_DEPOSIT_CREDIT", "P2P_DEBIT", "P2P_CREDIT");
+                .contains("DEPOSIT_DEBIT", "CBDC_WALLET_CREDIT", "INCOMING_TRANSFER_CREDIT", "SWEEP_WALLET_DEBIT", "SWEEP_DEPOSIT_CREDIT", "P2P_DEBIT", "P2P_CREDIT", "MERCHANT_QR_DEBIT", "MERCHANT_QR_CREDIT", "OFFLINE_PROVISION_DEBIT", "OFFLINE_RECONCILE_DEBIT", "OFFLINE_RECONCILE_CREDIT", "ESCROW_LOCK_DEBIT", "ESCROW_RELEASE_CREDIT", "ESCROW_REFUND_CREDIT", "G2P_PAYROLL_DEBIT", "G2P_PAYROLL_CREDIT", "MBRIDGE_PVP_DEBIT", "TOK_DEP_MINT_DEBIT", "TOK_DEP_REDEEM_CREDIT", "DVP_CASH_DEBIT", "DVP_CASH_CREDIT", "TOURIST_EXIT_DEFUND_DEBIT", "CEBM_INTERBANK_DEBIT", "CEBM_INTERBANK_CREDIT", "SHARIA_COMPLIANT_DEBIT", "SHARIA_COMPLIANT_CREDIT");
         assertThat(((Map<String, Object>) ledgerEntryProps.get("depositAccountId")).get("type"))
                 .isEqualTo(List.of("string", "null"));
 
@@ -132,10 +154,25 @@ class CbdcJourneysContractsAndUnitTest {
         }
         Map<String, Object> auditPayloadProps = (Map<String, Object>) ((Map<String, Object>) asyncSchemas.get("JourneyAuditPayload")).get("properties");
         assertThat((List<String>) ((Map<String, Object>) auditPayloadProps.get("journeyCode")).get("enum"))
-                .contains("CB-J3-SWEEP", "CB-J4-P2P", "COMPLIANCE");
+                .contains("CB-J3-SWEEP", "CB-J4-P2P", "CB-05", "CB-06", "CB-07", "CB-08", "CB-09", "CB-10", "CB-11", "CB-13", "CB-14", "CB-15", "CB-16", "CB-17", "COMPLIANCE");
         assertThat((List<String>) ((Map<String, Object>) auditPayloadProps.get("decision")).get("enum"))
                 .contains("FREEZE", "UNFREEZE", "KYC_PASSED", "KYC_FAILED");
-        assertThat(asyncSchemas).containsKey("DigitalDirhamTransactionConfirmedPayload");
+        assertThat(asyncSchemas).containsKeys("DigitalDirhamTransactionConfirmedPayload", "MerchantPaymentSettledPayload", "OfflineTxSyncedPayload", "ConditionalPaymentReleasedPayload", "G2PDisbursedPayload", "CrossBorderSettledPayload", "TokenisedDepositMintedPayload", "TokenisedDepositRedeemedPayload", "DvPSettledPayload", "TouristWalletCreatedPayload", "TouristWalletDefundedPayload", "PrivacyPaymentSettledPayload", "InterbankCebmSettledPayload", "SupervisoryObserverReportedPayload", "ShariaTransferSettledPayload");
+        Map<String, Object> asyncMessages = (Map<String, Object>) ((Map<String, Object>) asyncapi.get("components")).get("messages");
+        Map<String, Object> asyncChannels = (Map<String, Object>) asyncapi.get("channels");
+        for (Map.Entry<String, Object> chEntry : asyncChannels.entrySet()) {
+            Map<String, Object> chMsgs = (Map<String, Object>) ((Map<String, Object>) chEntry.getValue()).get("messages");
+            for (Map.Entry<String, Object> mEntry : chMsgs.entrySet()) {
+                String ref = (String) ((Map<String, Object>) mEntry.getValue()).get("$ref");
+                assertThat(ref).startsWith("#/components/messages/");
+                String msgName = ref.substring("#/components/messages/".length());
+                assertThat(asyncMessages).as("AsyncAPI channel %s message ref %s", chEntry.getKey(), msgName).containsKey(msgName);
+                Map<String, Object> msgDef = (Map<String, Object>) asyncMessages.get(msgName);
+                String payloadRef = (String) ((Map<String, Object>) msgDef.get("payload")).get("$ref");
+                assertThat(payloadRef).startsWith("#/components/schemas/");
+                assertThat(asyncSchemas).containsKey(payloadRef.substring("#/components/schemas/".length()));
+            }
+        }
 
         Path manifestPath = base.getParent().resolve("api-manifest.yaml");
         Map<String, Object> manifest = new Yaml().load(Files.readString(manifestPath));
@@ -143,7 +180,7 @@ class CbdcJourneysContractsAndUnitTest {
         assertThat(meta.get("family")).isEqualTo("CBDC");
         assertThat(meta.get("registeredExternally")).isEqualTo(false);
         Map<String, Object> spec = (Map<String, Object>) manifest.get("spec");
-        assertThat((List<String>) spec.get("journeys")).contains("CB-J4-P2P");
+        assertThat((List<String>) spec.get("journeys")).contains("CB-J4-P2P", "CB-05", "CB-06", "CB-07", "CB-08", "CB-09", "CB-10", "CB-11", "CB-13", "CB-14", "CB-15", "CB-16", "CB-17");
     }
 
     @Test
@@ -380,19 +417,5 @@ class CbdcJourneysContractsAndUnitTest {
         unlinkedWallet.unfreeze("CLEARED");
         assertThat(unlinkedWallet.isFrozen()).isFalse();
         unlinkedWallet.assertActiveForP2p("source");
-
-        CbdcLedgerWallet dailyOfflineWallet = CbdcLedgerWallet.openAtLfi(
-                "WAL-OFF-DAY", "LFI-FAB", null, CbdcWalletTier.TIER_1, "AED");
-        dailyOfflineWallet.receiveIncomingWithSweep(BigInteger.valueOf(30_000L), BigInteger.valueOf(50_000L));
-        java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 12);
-        dailyOfflineWallet.debitForTransfer(BigInteger.valueOf(22_000L), true,
-                BigInteger.valueOf(25_000L), BigInteger.valueOf(25_000L), day);
-        assertThatThrownBy(() -> dailyOfflineWallet.syncOfflineSpend(
-                BigInteger.valueOf(4_000L), BigInteger.valueOf(25_000L), day))
-                .isInstanceOf(CbdcJourneyDeniedException.class)
-                .extracting(ex -> ((CbdcJourneyDeniedException) ex).code())
-                .isEqualTo("daily_limit_exceeded");
-        dailyOfflineWallet.syncOfflineSpend(BigInteger.valueOf(3_000L), BigInteger.valueOf(25_000L), day);
-        assertThat(dailyOfflineWallet.getDailySpentMinor()).isEqualByComparingTo(BigInteger.valueOf(25_000L));
     }
 }

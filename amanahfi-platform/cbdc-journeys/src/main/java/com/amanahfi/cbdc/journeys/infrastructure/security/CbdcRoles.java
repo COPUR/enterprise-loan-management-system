@@ -16,6 +16,8 @@ public final class CbdcRoles {
     public static final String WALLET_OWNER = "wallet-owner";
     /** Back-office operator; may read the transactional outbox and any transfer status. */
     public static final String CBDC_OPERATOR = "cbdc-operator";
+    /** Compliance officer; may inspect threshold-gated privacy audit records and freeze wallets. */
+    public static final String CBDC_COMPLIANCE_OFFICER = "cbdc-compliance-officer";
 
     private static final String AUTHORITY_PREFIX = "ROLE_";
 
@@ -38,6 +40,7 @@ public final class CbdcRoles {
         return switch (claimRole) {
             case WALLET_OWNER -> Optional.of(authority(WALLET_OWNER));
             case CBDC_OPERATOR -> Optional.of(authority(CBDC_OPERATOR));
+            case CBDC_COMPLIANCE_OFFICER -> Optional.of(authority(CBDC_COMPLIANCE_OFFICER));
             default -> Optional.empty();
         };
     }
