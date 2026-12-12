@@ -207,6 +207,12 @@ class CbdcFlywayBaselineUpgradeTest {
             try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_privacy_payments")) {
                 assertThat(rs.next()).isTrue();
             }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_interbank_settlements")) {
+                assertThat(rs.next()).isTrue();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_supervisory_reports")) {
+                assertThat(rs.next()).isTrue();
+            }
         }
     }
 

@@ -201,7 +201,7 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, CB-10, CB-11, CB-13, CB-14, MANDATE, HITL, COMPLIANCE]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, CB-10, CB-11, CB-13, CB-14, CB-16, CB-17, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
           enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
@@ -720,6 +720,74 @@ components:
         occurredAt:
           type: string
           format: date-time
+    InterbankCebmSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, settlementId, senderWalletId, senderLfiCode, receiverWalletId, receiverLfiCode, settlementWindow, amountMinor, sweptToDepositMinor, currency, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: InterbankCebmSettled
+        journeyCode:
+          type: string
+          const: CB-16
+        executionId:
+          type: string
+        settlementId:
+          type: string
+        senderWalletId:
+          type: string
+        senderLfiCode:
+          type: string
+        receiverWalletId:
+          type: string
+        receiverLfiCode:
+          type: string
+        settlementWindow:
+          type: string
+        amountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    SupervisoryObserverReportedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, reportId, observerSubject, activeWallets, frozenWallets, onlineCirculationMinor, offlineFloatMinor, totalCirculationMinor, totalDailySpentMinor, settledInterbankCount, auditedDecisionCount, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: SupervisoryObserverReported
+        journeyCode:
+          type: string
+          const: CB-17
+        reportId:
+          type: string
+        observerSubject:
+          type: string
+        activeWallets:
+          type: integer
+        frozenWallets:
+          type: integer
+        onlineCirculationMinor:
+          type: string
+        offlineFloatMinor:
+          type: string
+        totalCirculationMinor:
+          type: string
+        totalDailySpentMinor:
+          type: string
+        settledInterbankCount:
+          type: integer
+        auditedDecisionCount:
+          type: integer
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -831,6 +899,16 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/PrivacyPaymentSettledPayload'
+    InterbankCebmSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/InterbankCebmSettledPayload'
+    SupervisoryObserverReported:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/SupervisoryObserverReportedPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -942,6 +1020,16 @@ channels:
     messages:
       PrivacyPaymentSettled:
         $ref: '#/components/messages/PrivacyPaymentSettled'
+  interbankSettled:
+    address: cbdc.interbank.settled.v1
+    messages:
+      InterbankCebmSettled:
+        $ref: '#/components/messages/InterbankCebmSettled'
+  supervisoryReported:
+    address: cbdc.supervisory.reported.v1
+    messages:
+      SupervisoryObserverReported:
+        $ref: '#/components/messages/SupervisoryObserverReported'
 operations:
   publishWalletFunded:
     action: send
@@ -1031,3 +1119,11 @@ operations:
     action: send
     channel:
       $ref: '#/channels/privacyPaymentSettled'
+  publishInterbankCebmSettled:
+    action: send
+    channel:
+      $ref: '#/channels/interbankSettled'
+  publishSupervisoryObserverReported:
+    action: send
+    channel:
+      $ref: '#/channels/supervisoryReported'

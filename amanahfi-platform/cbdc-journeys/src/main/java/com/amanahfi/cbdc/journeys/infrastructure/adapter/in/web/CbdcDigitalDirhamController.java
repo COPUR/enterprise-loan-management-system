@@ -6,7 +6,10 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.G2pDisburseRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.G2pDisburseResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.InterbankSettlementRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.InterbankSettlementResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.IssueMerchantQrRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.SupervisoryObserverReportResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleRequest;
@@ -648,6 +651,69 @@ public class CbdcDigitalDirhamController {
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(PrivacyPaymentAuditResponse.from(record));
+    }
+
+    @PostMapping("/interbank/settle")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.transfer')")
+    public ResponseEntity<InterbankSettlementResponse> settleInterbankCebm24x7(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody InterbankSettlementRequest req
+    ) {
+        var result = journeyService.settleInterbankCebm24x7(
+                requireSubject(principal),
+                req.settlementId(),
+                req.senderWalletId(),
+                req.receiverWalletId(),
+                req.amountMinor(),
+                req.currency(),
+                req.settlementWindow(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = InterbankSettlementResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/interbank/settle/" + result.settlementId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/supervisory/observer-report")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'ROLE_cbdc-compliance-officer')")
+    public ResponseEntity<SupervisoryObserverReportResponse> captureSupervisoryReport(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent
+    ) {
+        var result = journeyService.captureSupervisoryReport(
+                requireSubject(principal),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/supervisory/observer-report/" + result.reportId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(SupervisoryObserverReportResponse.from(result));
+    }
+
+    @GetMapping("/supervisory/summary")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'ROLE_cbdc-compliance-officer')")
+    public ResponseEntity<SupervisoryObserverReportResponse> inspectSupervisorySummary(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent
+    ) {
+        var snapshot = journeyService.inspectSupervisorySummary();
+        String normTrace = com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(SupervisoryObserverReportResponse.fromSnapshot(snapshot, requireSubject(principal), normTrace));
     }
 
     private static VerifiedPrincipal requirePrincipal(VerifiedPrincipal principal) {

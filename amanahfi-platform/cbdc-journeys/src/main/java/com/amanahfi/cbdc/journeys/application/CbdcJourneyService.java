@@ -8,6 +8,8 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcIdempotencyRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcIncomingTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcIncomingTransferResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcInterbankSettlement;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcInterbankSettlementResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
@@ -39,6 +41,8 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcSupervisoryReportResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcSupervisorySnapshot;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristExitDefundResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristWalletResult;
@@ -61,6 +65,7 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcEnsembleCustodyGateway;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcHitlApprovalRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIdempotencyRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIncomingTransferRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcInterbankSettlementRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJourneyMandateRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcKycRecordRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
@@ -77,12 +82,14 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcG2pDisbursementRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcPrivacyPaymentRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcSupervisoryReportRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedAssetDvpRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositAccountRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositTransferRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTouristWalletRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcPrivacyProperties;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcSupervisoryProperties;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -143,9 +150,12 @@ public class CbdcJourneyService {
     private final CbdcEnsembleCustodyGateway ensembleCustodyGateway;
     private final CbdcTouristWalletRepository touristWalletRepository;
     private final CbdcPrivacyPaymentRepository privacyPaymentRepository;
+    private final CbdcInterbankSettlementRepository interbankSettlementRepository;
+    private final CbdcSupervisoryReportRepository supervisoryReportRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
     private final CbdcPrivacyProperties privacyProperties;
+    private final CbdcSupervisoryProperties supervisoryProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -183,9 +193,12 @@ public class CbdcJourneyService {
             CbdcEnsembleCustodyGateway ensembleCustodyGateway,
             CbdcTouristWalletRepository touristWalletRepository,
             CbdcPrivacyPaymentRepository privacyPaymentRepository,
+            CbdcInterbankSettlementRepository interbankSettlementRepository,
+            CbdcSupervisoryReportRepository supervisoryReportRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
             CbdcPrivacyProperties privacyProperties,
+            CbdcSupervisoryProperties supervisoryProperties,
             CbdcFundRateLimiter fundRateLimiter,
             ObjectMapper objectMapper,
             Clock clock
@@ -215,9 +228,12 @@ public class CbdcJourneyService {
         this.ensembleCustodyGateway = ensembleCustodyGateway;
         this.touristWalletRepository = touristWalletRepository;
         this.privacyPaymentRepository = privacyPaymentRepository;
+        this.interbankSettlementRepository = interbankSettlementRepository;
+        this.supervisoryReportRepository = supervisoryReportRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
         this.privacyProperties = privacyProperties;
+        this.supervisoryProperties = supervisoryProperties;
         this.fundRateLimiter = fundRateLimiter;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -5357,6 +5373,348 @@ public class CbdcJourneyService {
             return Optional.of(fromJson(rec.responseJson(), CbdcPrivacyPaymentResult.class).asReplay());
         }
         return Optional.empty();
+    }
+
+    public CbdcInterbankSettlementResult settleInterbankCebm24x7(
+            String callerSubject,
+            String settlementId,
+            String senderWalletId,
+            String receiverWalletId,
+            BigInteger amountMinor,
+            String currency,
+            CbdcInterbankSettlement.SettlementWindow settlementWindow,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (settlementId == null || settlementId.isBlank()
+                || senderWalletId == null || senderWalletId.isBlank()
+                || receiverWalletId == null || receiverWalletId.isBlank()
+                || currency == null || currency.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "settlementId, senderWalletId, receiverWalletId, and currency are required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Interbank settlement amountMinor must be positive");
+        }
+        String normSettleId = CbdcTransferIdPolicy.normalize(settlementId);
+        String normSender = senderWalletId.trim();
+        String normReceiver = receiverWalletId.trim();
+        if (normSender.equals(normReceiver)) {
+            throw new CbdcJourneyDeniedException(422, "same_wallet_not_allowed",
+                    "Sender and receiver CeBM wallets must differ");
+        }
+        fundRateLimiter.checkAndConsume(callerSubject, normSender);
+        String normCurr = currency.trim().toUpperCase();
+        CbdcInterbankSettlement.SettlementWindow effectiveWindow =
+                settlementWindow == null ? CbdcInterbankSettlement.SettlementWindow.OFF_HOURS_24X7 : settlementWindow;
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_16_INTERBANK:" + CbdcTraceparentSupport.sha256Hex(normSender + ":" + callerSubject).substring(0, 32);
+        String reqHash = canonicalHash(Map.of(
+                "settlementId", normSettleId,
+                "senderWalletId", normSender,
+                "receiverWalletId", normReceiver,
+                "amountMinor", amountMinor.toString(),
+                "currency", normCurr,
+                "settlementWindow", effectiveWindow.name()
+        ));
+        try {
+            return executeInTx(() -> {
+                LockedWallets locked = lockDistinctWallets(normSender, normReceiver);
+                CbdcLedgerWallet senderWallet = locked.source();
+                CbdcLedgerWallet receiverWallet = locked.target();
+                CbdcDepositAccount linkedDeposit = locked.targetDeposit();
+                try {
+                    senderWallet.assertOwnedBy(callerSubject);
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_16, "DENIED", denied.getMessage(),
+                            callerSubject, null, normSender, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+                Optional<CbdcInterbankSettlementResult> replay = checkInterbankReplay(
+                        normSender, normIdem, normSettleId, reqHash);
+                if (replay.isPresent()) {
+                    return replay.get();
+                }
+                Optional<CbdcInterbankSettlementResult> idemReplay = checkIdempotency(
+                        scope, normIdem, reqHash, now, CbdcInterbankSettlementResult.class);
+                if (idemReplay.isPresent()) {
+                    return idemReplay.get().asReplay();
+                }
+                try {
+                    senderWallet.assertActive();
+                    receiverWallet.assertActive();
+                    assertTouristActiveForPairIfPresent(normSender, normReceiver, now);
+                    senderWallet.assertCurrency(normCurr);
+                    receiverWallet.assertCurrency(normCurr);
+                    if (linkedDeposit != null) {
+                        linkedDeposit.assertCurrency(normCurr);
+                    }
+                    String execId = "exec-cebm-" + UUID.randomUUID().toString().substring(0, 10);
+                    CbdcInterbankSettlement preview = CbdcInterbankSettlement.settleAtomic(
+                            normSettleId, execId, normSender, senderWallet.getLfiCode(),
+                            normReceiver, receiverWallet.getLfiCode(), amountMinor, BigInteger.ZERO,
+                            normCurr, effectiveWindow, normIdem, "aud-pending", "evt-pending",
+                            normTrace, reqHash, "{}", now
+                    );
+                    senderWallet.debitForTransfer(amountMinor, false, null, null, null);
+                    BigInteger receiverMaxHolding = tierLimitsProperties.limitFor(receiverWallet.getTier()).getMaxHoldingMinor();
+                    BigInteger sweptMinor = receiverWallet.receiveIncomingWithSweep(amountMinor, receiverMaxHolding);
+                    BigInteger creditedMinor = amountMinor.subtract(sweptMinor);
+
+                    walletRepository.save(senderWallet);
+                    walletRepository.save(receiverWallet);
+
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-ibd-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId, CbdcLedgerEntry.EntryType.CEBM_INTERBANK_DEBIT,
+                            normSender, null, amountMinor, normCurr,
+                            senderWallet.getBalanceMinor(), normTrace, now, normSettleId
+                    ));
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-ibc-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId, CbdcLedgerEntry.EntryType.CEBM_INTERBANK_CREDIT,
+                            normReceiver, null, creditedMinor, normCurr,
+                            receiverWallet.getBalanceMinor(), normTrace, now, normSettleId
+                    ));
+                    if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                        linkedDeposit.credit(sweptMinor);
+                        depositAccountRepository.save(linkedDeposit);
+                        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                                execId, CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                                normReceiver, linkedDeposit.getDepositAccountId(), sweptMinor, normCurr,
+                                linkedDeposit.getBalanceMinor(), normTrace, now, normSettleId
+                        ));
+                    }
+
+                    String auditId = recordAudit(
+                            CbdcJourneyCode.CB_16,
+                            "APPROVED",
+                            "Settled 24/7 CeBM interbank " + normSettleId + " " + senderWallet.getLfiCode()
+                                    + "->" + receiverWallet.getLfiCode() + " window=" + preview.settlementWindow(),
+                            callerSubject,
+                            null,
+                            normSender,
+                            normTrace,
+                            now
+                    );
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("eventName", "InterbankCebmSettled");
+                    payload.put("journeyCode", "CB-16");
+                    payload.put("executionId", execId);
+                    payload.put("settlementId", normSettleId);
+                    payload.put("senderWalletId", normSender);
+                    payload.put("senderLfiCode", senderWallet.getLfiCode());
+                    payload.put("receiverWalletId", normReceiver);
+                    payload.put("receiverLfiCode", receiverWallet.getLfiCode());
+                    payload.put("settlementWindow", preview.settlementWindow().name());
+                    payload.put("amountMinor", amountMinor.toString());
+                    payload.put("sweptToDepositMinor", sweptMinor.toString());
+                    payload.put("currency", normCurr);
+                    payload.put("occurredAt", now.toString());
+                    String eventId = appendOutbox(
+                            "cbdc.interbank.settled.v1",
+                            "com.amanahfi.cbdc.interbank.settled.v1",
+                            normSender,
+                            normTrace,
+                            now,
+                            payload
+                    );
+                    CbdcInterbankSettlementResult result = new CbdcInterbankSettlementResult(
+                            normSettleId,
+                            execId,
+                            normSender,
+                            senderWallet.getLfiCode(),
+                            normReceiver,
+                            receiverWallet.getLfiCode(),
+                            preview.settlementWindow(),
+                            CbdcInterbankSettlement.Status.SETTLED,
+                            amountMinor,
+                            sweptMinor,
+                            senderWallet.getBalanceMinor(),
+                            receiverWallet.getBalanceMinor(),
+                            normCurr,
+                            auditId,
+                            eventId,
+                            normTrace,
+                            false,
+                            now
+                    );
+                    interbankSettlementRepository.save(CbdcInterbankSettlement.settleAtomic(
+                            normSettleId, execId, normSender, senderWallet.getLfiCode(),
+                            normReceiver, receiverWallet.getLfiCode(), amountMinor, sweptMinor,
+                            normCurr, preview.settlementWindow(), normIdem, auditId, eventId,
+                            normTrace, reqHash, toJson(result), now
+                    ));
+                    saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+                    return result;
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_16, "DENIED", denied.getMessage(),
+                            callerSubject, null, normSender, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            return executeInTx(() -> {
+                CbdcLedgerWallet src = requireWalletForUpdate(normSender);
+                src.assertOwnedBy(callerSubject);
+                return checkInterbankReplay(normSender, normIdem, normSettleId, reqHash)
+                        .or(() -> checkIdempotency(scope, normIdem, reqHash, now, CbdcInterbankSettlementResult.class)
+                                .map(CbdcInterbankSettlementResult::asReplay))
+                        .orElseThrow(() -> new CbdcJourneyException(409, "idempotency_conflict",
+                                "Concurrent interbank settlement conflict for settlementId=" + normSettleId));
+            });
+        }
+    }
+
+    private Optional<CbdcInterbankSettlementResult> checkInterbankReplay(
+            String senderWalletId,
+            String idempotencyKey,
+            String settlementId,
+            String reqHash
+    ) {
+        Optional<CbdcInterbankSettlement> byId = interbankSettlementRepository.findBySettlementId(settlementId);
+        if (byId.isPresent()) {
+            CbdcInterbankSettlement rec = byId.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "settlementId already processed with different payload: " + settlementId);
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcInterbankSettlementResult.class).asReplay());
+        }
+        Optional<CbdcInterbankSettlement> bySenderIdem =
+                interbankSettlementRepository.findBySenderWalletIdAndIdempotencyKey(senderWalletId, idempotencyKey);
+        if (bySenderIdem.isPresent()) {
+            CbdcInterbankSettlement rec = bySenderIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different interbank settlement payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcInterbankSettlementResult.class).asReplay());
+        }
+        return Optional.empty();
+    }
+
+    public CbdcSupervisoryReportResult captureSupervisoryReport(
+            String observerSubject,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_17_OBSERVER:" + observerSubject;
+        String reqHash = canonicalHash(Map.of("observer", observerSubject, "action", "CAPTURE_SUPERVISORY_REPORT"));
+        return executeInTx(() -> {
+            Optional<CbdcSupervisoryReportResult> replay = checkIdempotency(
+                    scope, normIdem, reqHash, now, CbdcSupervisoryReportResult.class);
+            if (replay.isPresent()) {
+                return replay.get();
+            }
+            String reportId = "obs-" + UUID.randomUUID().toString().substring(0, 12);
+            CbdcSupervisorySnapshot snapshot = computeSupervisorySnapshot(reportId, now);
+            String auditId = recordAudit(
+                    CbdcJourneyCode.CB_17,
+                    "APPROVED",
+                    "CBUAE observer snapshot " + reportId + " active=" + snapshot.activeWallets()
+                            + " frozen=" + snapshot.frozenWallets() + " circulation=" + snapshot.totalCirculationMinor(),
+                    observerSubject,
+                    null,
+                    "CBUAE-OBSERVER",
+                    normTrace,
+                    now
+            );
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("eventName", "SupervisoryObserverReported");
+            payload.put("journeyCode", "CB-17");
+            payload.put("reportId", reportId);
+            payload.put("observerSubject", observerSubject);
+            payload.put("activeWallets", snapshot.activeWallets());
+            payload.put("frozenWallets", snapshot.frozenWallets());
+            payload.put("onlineCirculationMinor", snapshot.onlineCirculationMinor().toString());
+            payload.put("offlineFloatMinor", snapshot.offlineFloatMinor().toString());
+            payload.put("totalCirculationMinor", snapshot.totalCirculationMinor().toString());
+            payload.put("totalDailySpentMinor", snapshot.totalDailySpentMinor().toString());
+            payload.put("settledInterbankCount", snapshot.settledInterbankCount());
+            payload.put("auditedDecisionCount", snapshot.auditedDecisionCount());
+            payload.put("occurredAt", now.toString());
+            String eventId = appendOutbox(
+                    "cbdc.supervisory.reported.v1",
+                    "com.amanahfi.cbdc.supervisory.reported.v1",
+                    "CBUAE-OBSERVER",
+                    normTrace,
+                    now,
+                    payload
+            );
+            CbdcSupervisoryReportResult saved = supervisoryReportRepository.save(
+                    CbdcSupervisoryReportResult.fromSnapshot(snapshot, observerSubject, auditId, eventId, normTrace)
+            );
+            saveIdempotencySuccess(scope, normIdem, reqHash, saved, now);
+            return saved;
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public CbdcSupervisorySnapshot inspectSupervisorySummary() {
+        Instant now = Instant.now(clock);
+        return computeSupervisorySnapshot("live-" + now.toEpochMilli(), now);
+    }
+
+    private CbdcSupervisorySnapshot computeSupervisorySnapshot(String reportId, Instant now) {
+        LocalDate utcToday = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        List<CbdcLedgerWallet> wallets = walletRepository.findAll();
+        long activeCount = 0L;
+        long frozenCount = 0L;
+        List<String> frozenIds = new ArrayList<>();
+        List<String> nearLimitIds = new ArrayList<>();
+        BigInteger onlineTotal = BigInteger.ZERO;
+        BigInteger offlineTotal = BigInteger.ZERO;
+        BigInteger dailyTotal = BigInteger.ZERO;
+        BigInteger bpsScale = BigInteger.valueOf(10_000L);
+        BigInteger nearBps = BigInteger.valueOf(supervisoryProperties.getNearLimitRatioBps());
+
+        for (CbdcLedgerWallet w : wallets) {
+            if (w.isFrozen()) {
+                frozenCount++;
+                frozenIds.add(w.getWalletId());
+            } else {
+                activeCount++;
+            }
+            onlineTotal = onlineTotal.add(w.getBalanceMinor());
+            offlineTotal = offlineTotal.add(w.getOfflineBalanceMinor());
+            BigInteger todaySpent = utcToday.equals(w.getDailySpentDate()) ? w.getDailySpentMinor() : BigInteger.ZERO;
+            dailyTotal = dailyTotal.add(todaySpent);
+            BigInteger dailyCap = tierLimitsProperties.limitFor(w.getTier()).getDailyCapMinor();
+            if (dailyCap.compareTo(BigInteger.ZERO) > 0
+                    && todaySpent.multiply(bpsScale).compareTo(dailyCap.multiply(nearBps)) >= 0) {
+                nearLimitIds.add(w.getWalletId());
+            }
+        }
+        return CbdcSupervisorySnapshot.capture(
+                reportId,
+                activeCount,
+                frozenCount,
+                frozenIds,
+                onlineTotal,
+                offlineTotal,
+                dailyTotal,
+                interbankSettlementRepository.countAll(),
+                auditRepository.countAll(),
+                nearLimitIds,
+                now
+        );
     }
 
     private String toJson(Object value) {
