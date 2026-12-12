@@ -1121,6 +1121,138 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '422':
           $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/offline/devices:
+    post:
+      tags: [Journeys]
+      operationId: registerOfflineDevice
+      summary: Bind a hardware/SIM/card ECDSA P-256 public key for offline CBDC payments (CB-06)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterOfflineDeviceRequest'
+      responses:
+        '201':
+          description: Offline device registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineDeviceResponse'
+        '200':
+          description: Idempotent replay of offline device registration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineDeviceResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/offline/provision:
+    post:
+      tags: [Journeys]
+      operationId: provisionOfflineBalance
+      summary: Lock online CBDC wallet funds into the wallet offline pocket within offlineCapMinor (CB-06)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProvisionOfflineBalanceRequest'
+      responses:
+        '201':
+          description: Offline pocket provisioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineProvisionResponse'
+        '200':
+          description: Idempotent replay of offline provisioning
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineProvisionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/offline/reconcile:
+    post:
+      tags: [Journeys]
+      operationId: reconcileOfflineVoucher
+      summary: Reconcile signed offline CBDC voucher with monotonic nonce/hash-chain & double-spend freeze (CB-06)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconcileOfflineVoucherRequest'
+      responses:
+        '201':
+          description: Offline voucher reconciled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineReconciliationResponse'
+        '200':
+          description: Idempotent replay of reconciled offline voucher
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineReconciliationResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
 components:
   securitySchemes:
     bearerAuth:
@@ -1647,7 +1779,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -2196,6 +2328,170 @@ components:
         idempotentReplay:
           type: boolean
         occurredAt:
+          type: string
+          format: date-time
+    RegisterOfflineDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, deviceId, publicKeyBase64]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        publicKeyBase64:
+          type: string
+          minLength: 1
+          maxLength: 1024
+    OfflineDeviceResponse:
+      type: object
+      additionalProperties: false
+      required: [deviceId, walletId, lastNonce, lastVoucherHash, registeredAt, idempotentReplay]
+      properties:
+        deviceId:
+          type: string
+        walletId:
+          type: string
+        lastNonce:
+          type: integer
+        lastVoucherHash:
+          type: string
+        registeredAt:
+          type: string
+          format: date-time
+        idempotentReplay:
+          type: boolean
+    ProvisionOfflineBalanceRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, amountMinor, currency]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+    OfflineProvisionResponse:
+      type: object
+      additionalProperties: false
+      required: [executionId, walletId, provisionedMinor, onlineBalanceAfterMinor, offlineBalanceAfterMinor, offlineCapMinor, currency, auditId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        executionId:
+          type: string
+        walletId:
+          type: string
+        provisionedMinor:
+          type: integer
+        onlineBalanceAfterMinor:
+          type: integer
+        offlineBalanceAfterMinor:
+          type: integer
+        offlineCapMinor:
+          type: integer
+        currency:
+          type: string
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    ReconcileOfflineVoucherRequest:
+      type: object
+      additionalProperties: false
+      required: [voucherId, payerWalletId, payeeWalletId, deviceId, counterNonce, amountMinor, currency, prevVoucherHash, signatureBase64, issuedAt]
+      properties:
+        voucherId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        payerWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        payeeWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        counterNonce:
+          type: integer
+          minimum: 1
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        prevVoucherHash:
+          type: string
+          minLength: 1
+          maxLength: 128
+        signatureBase64:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        issuedAt:
+          type: string
+          format: date-time
+    OfflineReconciliationResponse:
+      type: object
+      additionalProperties: false
+      required: [voucherId, executionId, payerWalletId, payeeWalletId, deviceId, counterNonce, amountMinor, currency, status, payerOfflineBalanceAfterMinor, payeeBalanceAfterMinor, sweptToDepositMinor, auditId, confirmationEventId, traceparent, idempotentReplay, reconciledAt]
+      properties:
+        voucherId:
+          type: string
+        executionId:
+          type: string
+        payerWalletId:
+          type: string
+        payeeWalletId:
+          type: string
+        deviceId:
+          type: string
+        counterNonce:
+          type: integer
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          const: RECONCILED
+        payerOfflineBalanceAfterMinor:
+          type: integer
+        payeeBalanceAfterMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        auditId:
+          type: string
+        confirmationEventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        reconciledAt:
           type: string
           format: date-time
   responses:

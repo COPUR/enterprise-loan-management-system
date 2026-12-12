@@ -255,22 +255,31 @@ public class CbdcLedgerWallet {
             throw new CbdcJourneyDeniedException(422, "tier_per_tx_limit_exceeded",
                     "Amount exceeds LFI wallet tier per-transaction cap");
         }
-        BigInteger effectiveDailySpent = (windowDate != null && windowDate.equals(dailySpentDate))
-                ? dailySpentMinor
-                : BigInteger.ZERO;
-        if (enforceTierCaps && configuredDailyCapMinor != null
-                && effectiveDailySpent.add(amountMinor).compareTo(configuredDailyCapMinor) > 0) {
-            throw new CbdcJourneyDeniedException(422, "daily_limit_exceeded",
-                    "Amount exceeds LFI wallet tier dailyCapMinor " + configuredDailyCapMinor);
-        }
+        BigInteger nextDailySpent = checkDailyCap(amountMinor, enforceTierCaps ? configuredDailyCapMinor : null, windowDate);
         if (balanceMinor.compareTo(amountMinor) < 0) {
             throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
                     "Insufficient Digital Dirham balance");
         }
         this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        recordDailySpent(windowDate, nextDailySpent);
+    }
+
+    private BigInteger checkDailyCap(BigInteger amountMinor, BigInteger configuredDailyCapMinor, LocalDate windowDate) {
+        BigInteger effectiveDailySpent = (windowDate != null && windowDate.equals(dailySpentDate))
+                ? dailySpentMinor
+                : BigInteger.ZERO;
+        BigInteger nextDailySpent = effectiveDailySpent.add(amountMinor);
+        if (configuredDailyCapMinor != null && nextDailySpent.compareTo(configuredDailyCapMinor) > 0) {
+            throw new CbdcJourneyDeniedException(422, "daily_limit_exceeded",
+                    "Amount exceeds LFI wallet tier dailyCapMinor " + configuredDailyCapMinor);
+        }
+        return nextDailySpent;
+    }
+
+    private void recordDailySpent(LocalDate windowDate, BigInteger nextDailySpent) {
         if (windowDate != null) {
             this.dailySpentDate = windowDate;
-            this.dailySpentMinor = effectiveDailySpent.add(amountMinor);
+            this.dailySpentMinor = nextDailySpent;
         }
     }
 
@@ -321,6 +330,61 @@ public class CbdcLedgerWallet {
         }
         this.offlineBalanceMinor = nextOffline;
         this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+    }
+
+    /**
+     * Locks online Digital Dirham balance into the wallet's offline hardware/SIM/card pocket within configured cap.
+     */
+    public void provisionOfflineBalance(BigInteger amountMinor, BigInteger configuredOfflineCapMinor) {
+        assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Offline provision amountMinor must be positive");
+        }
+        BigInteger cap = configuredOfflineCapMinor != null ? configuredOfflineCapMinor : this.offlineCapMinor;
+        BigInteger nextOffline = this.offlineBalanceMinor.add(amountMinor);
+        if (nextOffline.compareTo(cap) > 0) {
+            throw new CbdcJourneyDeniedException(422, "offline_cap_exceeded",
+                    "Requested offline provision (" + nextOffline + ") exceeds wallet offline cap " + cap);
+        }
+        if (this.balanceMinor.compareTo(amountMinor) < 0) {
+            throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
+                    "Insufficient Digital Dirham balance for offline pocket provisioning");
+        }
+        this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        this.offlineBalanceMinor = nextOffline;
+    }
+
+    /**
+     * Deducts reconciled offline spend from the wallet's provisioned offline pocket, enforcing daily cap when provided.
+     */
+    public void consumeOfflineBalance(BigInteger amountMinor) {
+        consumeOfflineBalance(amountMinor, null, null);
+    }
+
+    public void consumeOfflineBalance(
+            BigInteger amountMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
+        assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Offline payment amountMinor must be positive");
+        }
+        BigInteger nextDailySpent = checkDailyCap(amountMinor, configuredDailyCapMinor, windowDate);
+        if (this.offlineBalanceMinor.compareTo(amountMinor) < 0) {
+            throw new CbdcJourneyDeniedException(422, "insufficient_offline_balance",
+                    "Insufficient offline Digital Dirham balance (" + this.offlineBalanceMinor + ") for " + amountMinor);
+        }
+        this.offlineBalanceMinor = this.offlineBalanceMinor.subtract(amountMinor);
+        recordDailySpent(windowDate, nextDailySpent);
+    }
+
+    /**
+     * Immediately freezes a wallet upon detecting offline double-spend or voucher equivocation.
+     */
+    public void freezeForDoubleSpend(String reason) {
+        this.frozen = true;
+        this.freezeReason = reason;
     }
 
     public void assertCurrency(String requestCurrency) {

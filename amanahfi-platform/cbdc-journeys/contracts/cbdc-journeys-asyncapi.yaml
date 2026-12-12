@@ -201,7 +201,7 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, MANDATE, HITL, COMPLIANCE]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
           enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
@@ -364,6 +364,43 @@ components:
         occurredAt:
           type: string
           format: date-time
+    OfflineTxSyncedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, voucherId, payerWalletId, payeeWalletId, deviceId, counterNonce, amountMinor, creditedPayeeMinor, sweptToDepositMinor, currency, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: OfflineTxSynced
+        journeyCode:
+          type: string
+          const: CB-06
+        executionId:
+          type: string
+        voucherId:
+          type: string
+        payerWalletId:
+          type: string
+        payeeWalletId:
+          type: string
+        deviceId:
+          type: string
+        counterNonce:
+          type: integer
+        amountMinor:
+          type: string
+        creditedPayeeMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          const: RECONCILED
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -425,6 +462,11 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/MerchantPaymentSettledPayload'
+    OfflineTxSynced:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/OfflineTxSyncedPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -486,6 +528,11 @@ channels:
     messages:
       MerchantPaymentSettled:
         $ref: '#/components/messages/MerchantPaymentSettled'
+  offlineSynced:
+    address: cbdc.offline.synced.v1
+    messages:
+      OfflineTxSynced:
+        $ref: '#/components/messages/OfflineTxSynced'
 operations:
   publishWalletFunded:
     action: send
@@ -535,3 +582,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/merchantPaymentSettled'
+  publishOfflineSynced:
+    action: send
+    channel:
+      $ref: '#/channels/offlineSynced'
