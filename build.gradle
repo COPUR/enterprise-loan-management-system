@@ -110,9 +110,10 @@ def applySecurityBomAndExclusions = { Project targetProject ->
                 details.useVersion(log4j2Floor)
             } else if (grp == 'org.apache.commons' && name == 'commons-lang3') {
                 details.useVersion(commonsLang3Floor)
-            } else if (grp == 'com.fasterxml.jackson.core' && name == 'jackson-annotations'
-                    && isJacksonAnnotationsBelowFloor(details.requested.version)) {
-                details.useVersion(jacksonAnnotationsFloor)
+            } else if (grp == 'com.fasterxml.jackson.core' && name == 'jackson-annotations') {
+                if (isJacksonAnnotationsBelowFloor(details.requested.version)) {
+                    details.useVersion(jacksonAnnotationsFloor)
+                }
             } else if (grp in [
                     'com.fasterxml.jackson.core',
                     'com.fasterxml.jackson.datatype',
