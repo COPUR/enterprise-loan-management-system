@@ -1,9 +1,15 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcG2pDisbursement;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.G2pDisburseRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.G2pDisburseResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.IssueMerchantQrRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LockProgrammableEscrowRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProgrammableEscrowResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ReleaseProgrammableEscrowRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MerchantQrPaymentResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MerchantQrResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OfflineDeviceResponse;
@@ -293,6 +299,115 @@ public class CbdcDigitalDirhamController {
                     .body(body);
         }
         return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/offline/reconcile/" + result.voucherId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/programmable/escrows")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:programmable.write', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<ProgrammableEscrowResponse> lockProgrammableEscrow(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody LockProgrammableEscrowRequest req
+    ) {
+        var result = journeyService.lockProgrammableEscrow(
+                requireSubject(principal),
+                req.sourceWalletId(),
+                req.beneficiaryWalletId(),
+                req.programKind(),
+                req.conditionType(),
+                req.allowedMerchantCategory(),
+                req.amountMinor(),
+                req.currency(),
+                req.ttlSeconds(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = ProgrammableEscrowResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/programmable/escrows/" + result.escrowId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/programmable/escrows/{escrowId}/release")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:programmable.write', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<ProgrammableEscrowResponse> releaseProgrammableEscrow(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String escrowId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody ReleaseProgrammableEscrowRequest req
+    ) {
+        var result = journeyService.releaseProgrammableEscrow(
+                requireSubject(principal),
+                escrowId,
+                req.conditionMet(),
+                req.merchantCategory(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(ProgrammableEscrowResponse.from(result));
+    }
+
+    @PostMapping("/programmable/escrows/{escrowId}/refund")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:programmable.write', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<ProgrammableEscrowResponse> refundProgrammableEscrow(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String escrowId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent
+    ) {
+        var result = journeyService.refundProgrammableEscrow(
+                requireSubject(principal),
+                escrowId,
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(ProgrammableEscrowResponse.from(result));
+    }
+
+    @PostMapping("/g2p/disburse")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:g2p.disburse', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<G2pDisburseResponse> disburseG2p(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody G2pDisburseRequest req
+    ) {
+        var allocations = req.allocations().stream()
+                .map(a -> new CbdcG2pDisbursement.Allocation(a.recipientWalletId(), a.amountMinor()))
+                .toList();
+        var result = journeyService.disburseG2pBatch(
+                requireSubject(principal),
+                req.sourceWalletId(),
+                req.batchId(),
+                req.programType(),
+                req.currency(),
+                allocations,
+                idempotencyKey,
+                traceparent
+        );
+        var body = G2pDisburseResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/g2p/disburse/" + result.batchId()))
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(body);
     }

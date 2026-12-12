@@ -17,6 +17,11 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrPaymentResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineDeviceRegistrationResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineProvisionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineReconciliationResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrow;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrowResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcG2pDisbursement;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
@@ -1003,6 +1008,127 @@ public final class CbdcJourneysDtos {
                     r.traceparent(),
                     r.idempotentReplay(),
                     r.reconciledAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record LockProgrammableEscrowRequest(
+            @NotBlank @Size(max = 128) String sourceWalletId,
+            @NotBlank @Size(max = 128) String beneficiaryWalletId,
+            @NotNull CbdcProgrammableEscrow.ProgramKind programKind,
+            @NotBlank @Size(max = 128) String conditionType,
+            @Size(max = 64) String allowedMerchantCategory,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @Min(30) @Max(86400) Long ttlSeconds
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record ReleaseProgrammableEscrowRequest(
+            @NotNull Boolean conditionMet,
+            @Size(max = 64) String merchantCategory
+    ) {
+    }
+
+    public record ProgrammableEscrowResponse(
+            String escrowId,
+            String executionId,
+            String sourceWalletId,
+            String beneficiaryWalletId,
+            String programKind,
+            String conditionType,
+            String allowedMerchantCategory,
+            BigInteger amountMinor,
+            BigInteger sweptToDepositMinor,
+            String currency,
+            String status,
+            BigInteger sourceBalanceAfterMinor,
+            BigInteger beneficiaryBalanceAfterMinor,
+            String auditId,
+            String confirmationEventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static ProgrammableEscrowResponse from(CbdcProgrammableEscrowResult r) {
+            return new ProgrammableEscrowResponse(
+                    r.escrowId(),
+                    r.executionId(),
+                    r.sourceWalletId(),
+                    r.beneficiaryWalletId(),
+                    r.programKind().name(),
+                    r.conditionType(),
+                    r.allowedMerchantCategory(),
+                    r.amountMinor(),
+                    r.sweptToDepositMinor(),
+                    r.currency(),
+                    r.status().name(),
+                    r.sourceBalanceAfterMinor(),
+                    r.beneficiaryBalanceAfterMinor(),
+                    r.auditId(),
+                    r.confirmationEventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record G2pAllocationItem(
+            @NotBlank @Size(max = 128) String recipientWalletId,
+            @NotNull @Positive BigInteger amountMinor
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record G2pDisburseRequest(
+            @NotBlank @Size(max = 128) String sourceWalletId,
+            @Size(min = 3, max = 128) String batchId,
+            @NotNull CbdcG2pDisbursement.ProgramType programType,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @NotEmpty @Size(max = 100) List<@Valid G2pAllocationItem> allocations
+    ) {
+    }
+
+    public record G2pDisburseResponse(
+            String batchId,
+            String executionId,
+            String sourceWalletId,
+            String programType,
+            int recipientCount,
+            BigInteger totalDisbursedMinor,
+            BigInteger totalSweptMinor,
+            BigInteger sourceBalanceAfterMinor,
+            String currency,
+            String status,
+            List<CbdcG2pDisbursement.ItemOutcome> outcomes,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static G2pDisburseResponse from(CbdcG2pDisbursement.Result r) {
+            return new G2pDisburseResponse(
+                    r.batchId(),
+                    r.executionId(),
+                    r.sourceWalletId(),
+                    r.programType().name(),
+                    r.recipientCount(),
+                    r.totalDisbursedMinor(),
+                    r.totalSweptMinor(),
+                    r.sourceBalanceAfterMinor(),
+                    r.currency(),
+                    r.status(),
+                    r.outcomes(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
             );
         }
     }

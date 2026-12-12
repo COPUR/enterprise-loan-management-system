@@ -201,7 +201,7 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, MANDATE, HITL, COMPLIANCE]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
           enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
@@ -401,6 +401,76 @@ components:
         occurredAt:
           type: string
           format: date-time
+    ConditionalPaymentReleasedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, escrowId, sourceWalletId, beneficiaryWalletId, programKind, amountMinor, creditedBeneficiaryMinor, sweptToDepositMinor, currency, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: ConditionalPaymentReleased
+        journeyCode:
+          type: string
+          const: CB-07
+        executionId:
+          type: string
+        escrowId:
+          type: string
+        sourceWalletId:
+          type: string
+        beneficiaryWalletId:
+          type: string
+        programKind:
+          type: string
+          enum: [ESCROW, CONDITIONAL_RELEASE, PREPAID_VOUCHER]
+        amountMinor:
+          type: string
+        creditedBeneficiaryMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          const: RELEASED
+        occurredAt:
+          type: string
+          format: date-time
+    G2PDisbursedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, batchId, sourceWalletId, programType, recipientCount, totalDisbursedMinor, totalSweptMinor, currency, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: G2PDisbursed
+        journeyCode:
+          type: string
+          const: CB-08
+        executionId:
+          type: string
+        batchId:
+          type: string
+        sourceWalletId:
+          type: string
+        programType:
+          type: string
+          enum: [SALARY, SUBSIDY, SOCIAL_GRANT]
+        recipientCount:
+          type: integer
+        totalDisbursedMinor:
+          type: string
+        totalSweptMinor:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          const: DISBURSED
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -467,6 +537,16 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/OfflineTxSyncedPayload'
+    ConditionalPaymentReleased:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/ConditionalPaymentReleasedPayload'
+    G2PDisbursed:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/G2PDisbursedPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -533,6 +613,16 @@ channels:
     messages:
       OfflineTxSynced:
         $ref: '#/components/messages/OfflineTxSynced'
+  conditionalPaymentReleased:
+    address: cbdc.conditional.payment.released.v1
+    messages:
+      ConditionalPaymentReleased:
+        $ref: '#/components/messages/ConditionalPaymentReleased'
+  g2pDisbursed:
+    address: cbdc.g2p.disbursed.v1
+    messages:
+      G2PDisbursed:
+        $ref: '#/components/messages/G2PDisbursed'
 operations:
   publishWalletFunded:
     action: send
@@ -586,3 +676,11 @@ operations:
     action: send
     channel:
       $ref: '#/channels/offlineSynced'
+  publishConditionalPaymentReleased:
+    action: send
+    channel:
+      $ref: '#/channels/conditionalPaymentReleased'
+  publishG2pDisbursed:
+    action: send
+    channel:
+      $ref: '#/channels/g2pDisbursed'

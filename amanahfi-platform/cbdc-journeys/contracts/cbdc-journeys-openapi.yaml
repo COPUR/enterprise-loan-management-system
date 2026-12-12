@@ -1253,6 +1253,166 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '422':
           $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/programmable/escrows:
+    post:
+      tags: [Journeys]
+      operationId: lockProgrammableEscrow
+      summary: Lock funds in a programmable CBDC escrow, conditional release, or prepaid voucher (CB-07)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LockProgrammableEscrowRequest'
+      responses:
+        '201':
+          description: Programmable escrow locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/release:
+    post:
+      tags: [Journeys]
+      operationId: releaseProgrammableEscrow
+      summary: Release a locked programmable escrow or prepaid voucher when oracle/category conditions hold (CB-07)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/EscrowIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseProgrammableEscrowRequest'
+      responses:
+        '200':
+          description: Escrow released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/refund:
+    post:
+      tags: [Journeys]
+      operationId: refundProgrammableEscrow
+      summary: Refund a locked programmable escrow back to source wallet (CB-07)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/EscrowIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      responses:
+        '200':
+          description: Escrow refunded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/g2p/disburse:
+    post:
+      tags: [Journeys]
+      operationId: disburseG2pPayroll
+      summary: Disburse government-to-person / payroll batch across recipient CBDC wallets atomically (CB-08)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/G2pDisburseRequest'
+      responses:
+        '201':
+          description: G2P batch disbursed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/G2pDisburseResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/G2pDisburseResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
 components:
   securitySchemes:
     bearerAuth:
@@ -1298,6 +1458,14 @@ components:
         maxLength: 128
     QrIdPath:
       name: qrId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 128
+    EscrowIdPath:
+      name: escrowId
       in: path
       required: true
       schema:
@@ -1779,7 +1947,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -2492,6 +2660,189 @@ components:
         idempotentReplay:
           type: boolean
         reconciledAt:
+          type: string
+          format: date-time
+    LockProgrammableEscrowRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceWalletId, beneficiaryWalletId, programKind, conditionType, amountMinor, currency]
+      properties:
+        sourceWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        beneficiaryWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        programKind:
+          type: string
+          enum: [ESCROW, CONDITIONAL_RELEASE, PREPAID_VOUCHER]
+        conditionType:
+          type: string
+          minLength: 1
+          maxLength: 128
+        allowedMerchantCategory:
+          type: ["string", "null"]
+          maxLength: 64
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        ttlSeconds:
+          type: ["integer", "null"]
+          minimum: 30
+          maximum: 86400
+    ReleaseProgrammableEscrowRequest:
+      type: object
+      additionalProperties: false
+      required: [conditionMet]
+      properties:
+        conditionMet:
+          type: boolean
+        merchantCategory:
+          type: ["string", "null"]
+          maxLength: 64
+    ProgrammableEscrowResponse:
+      type: object
+      additionalProperties: false
+      required: [escrowId, executionId, sourceWalletId, beneficiaryWalletId, programKind, conditionType, allowedMerchantCategory, amountMinor, sweptToDepositMinor, currency, status, sourceBalanceAfterMinor, beneficiaryBalanceAfterMinor, auditId, confirmationEventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        escrowId:
+          type: string
+        executionId:
+          type: string
+        sourceWalletId:
+          type: string
+        beneficiaryWalletId:
+          type: string
+        programKind:
+          type: string
+          enum: [ESCROW, CONDITIONAL_RELEASE, PREPAID_VOUCHER]
+        conditionType:
+          type: string
+        allowedMerchantCategory:
+          type: ["string", "null"]
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [LOCKED, RELEASED, REFUNDED]
+        sourceBalanceAfterMinor:
+          type: integer
+        beneficiaryBalanceAfterMinor:
+          type: ["integer", "null"]
+        auditId:
+          type: string
+        confirmationEventId:
+          type: ["string", "null"]
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    G2pAllocationItem:
+      type: object
+      additionalProperties: false
+      required: [recipientWalletId, amountMinor]
+      properties:
+        recipientWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        amountMinor:
+          type: integer
+          minimum: 1
+    G2pItemOutcome:
+      type: object
+      additionalProperties: false
+      required: [recipientWalletId, creditedWalletMinor, sweptToDepositMinor, balanceAfterMinor]
+      properties:
+        recipientWalletId:
+          type: string
+        creditedWalletMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        balanceAfterMinor:
+          type: integer
+    G2pDisburseRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceWalletId, programType, currency, allocations]
+      properties:
+        sourceWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        batchId:
+          type: ["string", "null"]
+          minLength: 3
+          maxLength: 128
+        programType:
+          type: string
+          enum: [SALARY, SUBSIDY, SOCIAL_GRANT]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        allocations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/G2pAllocationItem'
+    G2pDisburseResponse:
+      type: object
+      additionalProperties: false
+      required: [batchId, executionId, sourceWalletId, programType, recipientCount, totalDisbursedMinor, totalSweptMinor, sourceBalanceAfterMinor, currency, status, outcomes, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        batchId:
+          type: string
+        executionId:
+          type: string
+        sourceWalletId:
+          type: string
+        programType:
+          type: string
+          enum: [SALARY, SUBSIDY, SOCIAL_GRANT]
+        recipientCount:
+          type: integer
+        totalDisbursedMinor:
+          type: integer
+        totalSweptMinor:
+          type: integer
+        sourceBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          const: DISBURSED
+        outcomes:
+          type: array
+          items:
+            $ref: '#/components/schemas/G2pItemOutcome'
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
           type: string
           format: date-time
   responses:

@@ -110,7 +110,11 @@ class CbdcJourneysContractsAndUnitTest {
                 "/api/v1/cbdc/digital-dirham/merchant-qr/pay",
                 "/api/v1/cbdc/digital-dirham/offline/devices",
                 "/api/v1/cbdc/digital-dirham/offline/provision",
-                "/api/v1/cbdc/digital-dirham/offline/reconcile"
+                "/api/v1/cbdc/digital-dirham/offline/reconcile",
+                "/api/v1/cbdc/digital-dirham/programmable/escrows",
+                "/api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/release",
+                "/api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/refund",
+                "/api/v1/cbdc/digital-dirham/g2p/disburse"
         );
         Map<String, Object> mandateProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("CreateJourneyMandateRequest")).get("properties");
         Map<String, Object> allowedJourneysItems = (Map<String, Object>) ((Map<String, Object>) mandateProps.get("allowedJourneys")).get("items");
@@ -118,7 +122,7 @@ class CbdcJourneysContractsAndUnitTest {
 
         Map<String, Object> ledgerEntryProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("LedgerEntryResponse")).get("properties");
         assertThat((List<String>) ((Map<String, Object>) ledgerEntryProps.get("entryType")).get("enum"))
-                .contains("DEPOSIT_DEBIT", "CBDC_WALLET_CREDIT", "INCOMING_TRANSFER_CREDIT", "SWEEP_WALLET_DEBIT", "SWEEP_DEPOSIT_CREDIT", "P2P_DEBIT", "P2P_CREDIT", "MERCHANT_QR_DEBIT", "MERCHANT_QR_CREDIT", "OFFLINE_PROVISION_DEBIT", "OFFLINE_RECONCILE_DEBIT", "OFFLINE_RECONCILE_CREDIT");
+                .contains("DEPOSIT_DEBIT", "CBDC_WALLET_CREDIT", "INCOMING_TRANSFER_CREDIT", "SWEEP_WALLET_DEBIT", "SWEEP_DEPOSIT_CREDIT", "P2P_DEBIT", "P2P_CREDIT", "MERCHANT_QR_DEBIT", "MERCHANT_QR_CREDIT", "OFFLINE_PROVISION_DEBIT", "OFFLINE_RECONCILE_DEBIT", "OFFLINE_RECONCILE_CREDIT", "ESCROW_LOCK_DEBIT", "ESCROW_RELEASE_CREDIT", "ESCROW_REFUND_CREDIT", "G2P_PAYROLL_DEBIT", "G2P_PAYROLL_CREDIT");
         assertThat(((Map<String, Object>) ledgerEntryProps.get("depositAccountId")).get("type"))
                 .isEqualTo(List.of("string", "null"));
 
@@ -138,10 +142,10 @@ class CbdcJourneysContractsAndUnitTest {
         }
         Map<String, Object> auditPayloadProps = (Map<String, Object>) ((Map<String, Object>) asyncSchemas.get("JourneyAuditPayload")).get("properties");
         assertThat((List<String>) ((Map<String, Object>) auditPayloadProps.get("journeyCode")).get("enum"))
-                .contains("CB-J3-SWEEP", "CB-J4-P2P", "CB-05", "CB-06", "COMPLIANCE");
+                .contains("CB-J3-SWEEP", "CB-J4-P2P", "CB-05", "CB-06", "CB-07", "CB-08", "COMPLIANCE");
         assertThat((List<String>) ((Map<String, Object>) auditPayloadProps.get("decision")).get("enum"))
                 .contains("FREEZE", "UNFREEZE", "KYC_PASSED", "KYC_FAILED");
-        assertThat(asyncSchemas).containsKeys("DigitalDirhamTransactionConfirmedPayload", "MerchantPaymentSettledPayload", "OfflineTxSyncedPayload");
+        assertThat(asyncSchemas).containsKeys("DigitalDirhamTransactionConfirmedPayload", "MerchantPaymentSettledPayload", "OfflineTxSyncedPayload", "ConditionalPaymentReleasedPayload", "G2PDisbursedPayload");
 
         Path manifestPath = base.getParent().resolve("api-manifest.yaml");
         Map<String, Object> manifest = new Yaml().load(Files.readString(manifestPath));
@@ -149,7 +153,7 @@ class CbdcJourneysContractsAndUnitTest {
         assertThat(meta.get("family")).isEqualTo("CBDC");
         assertThat(meta.get("registeredExternally")).isEqualTo(false);
         Map<String, Object> spec = (Map<String, Object>) manifest.get("spec");
-        assertThat((List<String>) spec.get("journeys")).contains("CB-J4-P2P", "CB-05", "CB-06");
+        assertThat((List<String>) spec.get("journeys")).contains("CB-J4-P2P", "CB-05", "CB-06", "CB-07", "CB-08");
     }
 
     @Test
