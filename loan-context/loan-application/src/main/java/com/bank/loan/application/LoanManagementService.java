@@ -43,7 +43,7 @@ public class LoanManagementService {
 
     public LoanManagementService(LoanRepository loanRepository,
                                 CustomerCreditService customerCreditService) {
-        this(loanRepository, customerCreditService, new LoanEligibilityService(), event -> {}, Clock.systemUTC());
+        this(loanRepository, customerCreditService, new LoanEligibilityService(), null, Clock.systemUTC());
     }
 
     @Autowired
@@ -63,7 +63,7 @@ public class LoanManagementService {
         this.loanEligibilityService = loanEligibilityService != null
             ? loanEligibilityService
             : new LoanEligibilityService();
-        this.eventPublisher = eventPublisher != null ? eventPublisher : event -> {};
+        this.eventPublisher = eventPublisher;
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
     
@@ -236,8 +236,10 @@ public class LoanManagementService {
             request.existingMonthlyObligations()
         );
         PreApprovedOffer offer = loanEligibilityService.generatePreApprovedOffer(profile, effectiveDate);
-        for (DomainEvent event : offer.getDomainEvents()) {
-            eventPublisher.publishEvent(event);
+        if (eventPublisher != null) {
+            for (DomainEvent event : offer.getDomainEvents()) {
+                eventPublisher.publishEvent((Object) event);
+            }
         }
         offer.clearDomainEvents();
         return PreApprovedOfferResponse.from(offer, effectiveDate, assessedAt);
