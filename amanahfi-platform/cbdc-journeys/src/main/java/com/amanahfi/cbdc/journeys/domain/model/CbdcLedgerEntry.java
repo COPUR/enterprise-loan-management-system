@@ -40,6 +40,8 @@ public record CbdcLedgerEntry(
         P2P_DEBIT,
         P2P_CREDIT,
         MERCHANT_QR_DEBIT,
-        MERCHANT_QR_CREDIT
+        MERCHANT_QR_CREDIT,
+        OFFLINE_PROVISION_DEBIT,
+        OFFLINE_RECONCILE_CREDIT
     }
 }

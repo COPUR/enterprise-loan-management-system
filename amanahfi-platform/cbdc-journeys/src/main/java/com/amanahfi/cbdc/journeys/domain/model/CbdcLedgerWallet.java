@@ -323,6 +323,51 @@ public class CbdcLedgerWallet {
         this.balanceMinor = this.balanceMinor.subtract(amountMinor);
     }
 
+    /**
+     * Locks online Digital Dirham balance into the wallet's offline hardware/SIM/card pocket within configured cap.
+     */
+    public void provisionOfflineBalance(BigInteger amountMinor, BigInteger configuredOfflineCapMinor) {
+        assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Offline provision amountMinor must be positive");
+        }
+        BigInteger cap = configuredOfflineCapMinor != null ? configuredOfflineCapMinor : this.offlineCapMinor;
+        BigInteger nextOffline = this.offlineBalanceMinor.add(amountMinor);
+        if (nextOffline.compareTo(cap) > 0) {
+            throw new CbdcJourneyDeniedException(422, "offline_cap_exceeded",
+                    "Requested offline provision (" + nextOffline + ") exceeds wallet offline cap " + cap);
+        }
+        if (this.balanceMinor.compareTo(amountMinor) < 0) {
+            throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
+                    "Insufficient Digital Dirham balance for offline pocket provisioning");
+        }
+        this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        this.offlineBalanceMinor = nextOffline;
+    }
+
+    /**
+     * Deducts reconciled offline spend from the wallet's provisioned offline pocket.
+     */
+    public void consumeOfflineBalance(BigInteger amountMinor) {
+        assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Offline payment amountMinor must be positive");
+        }
+        if (this.offlineBalanceMinor.compareTo(amountMinor) < 0) {
+            throw new CbdcJourneyDeniedException(422, "insufficient_offline_balance",
+                    "Insufficient offline Digital Dirham balance (" + this.offlineBalanceMinor + ") for " + amountMinor);
+        }
+        this.offlineBalanceMinor = this.offlineBalanceMinor.subtract(amountMinor);
+    }
+
+    /**
+     * Immediately freezes a wallet upon detecting offline double-spend or voucher equivocation.
+     */
+    public void freezeForDoubleSpend(String reason) {
+        this.frozen = true;
+        this.freezeReason = reason;
+    }
+
     public void assertCurrency(String requestCurrency) {
         if (requestCurrency == null || !this.currency.equalsIgnoreCase(requestCurrency)) {
             throw new CbdcJourneyDeniedException(422, "currency_mismatch",

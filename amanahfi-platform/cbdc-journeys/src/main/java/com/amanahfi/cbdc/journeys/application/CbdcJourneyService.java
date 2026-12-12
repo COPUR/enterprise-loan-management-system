@@ -20,6 +20,12 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrIssueResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrPayment;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrPaymentResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineDevice;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineDeviceRegistrationResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineProvisionResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineReconciliationRecord;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineReconciliationResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
@@ -42,6 +48,8 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcMerchantQrCodeRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcMerchantQrPaymentRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOfflineDeviceRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOfflineVoucherRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
@@ -90,6 +98,8 @@ public class CbdcJourneyService {
     private final CbdcP2pTransferRepository p2pTransferRepository;
     private final CbdcMerchantQrCodeRepository merchantQrCodeRepository;
     private final CbdcMerchantQrPaymentRepository merchantQrPaymentRepository;
+    private final CbdcOfflineDeviceRepository offlineDeviceRepository;
+    private final CbdcOfflineVoucherRepository offlineVoucherRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
@@ -116,6 +126,8 @@ public class CbdcJourneyService {
             CbdcP2pTransferRepository p2pTransferRepository,
             CbdcMerchantQrCodeRepository merchantQrCodeRepository,
             CbdcMerchantQrPaymentRepository merchantQrPaymentRepository,
+            CbdcOfflineDeviceRepository offlineDeviceRepository,
+            CbdcOfflineVoucherRepository offlineVoucherRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
             CbdcFundRateLimiter fundRateLimiter,
@@ -134,6 +146,8 @@ public class CbdcJourneyService {
         this.p2pTransferRepository = p2pTransferRepository;
         this.merchantQrCodeRepository = merchantQrCodeRepository;
         this.merchantQrPaymentRepository = merchantQrPaymentRepository;
+        this.offlineDeviceRepository = offlineDeviceRepository;
+        this.offlineVoucherRepository = offlineVoucherRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
         this.fundRateLimiter = fundRateLimiter;
@@ -2471,6 +2485,453 @@ public class CbdcJourneyService {
                         "Idempotency-Key already processed with different request payload");
             }
             return Optional.of(fromJson(rec.responseJson(), CbdcMerchantQrPaymentResult.class).asReplay());
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcOfflineDeviceRegistrationResult registerOfflineDevice(
+            String callerSubject,
+            String walletId,
+            String deviceId,
+            String publicKeyBase64,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        String normWalletId = walletId == null ? "" : walletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normWalletId);
+        String normDeviceId = deviceId == null ? "" : deviceId.trim();
+        String normPub = publicKeyBase64 == null ? "" : publicKeyBase64.trim();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "OFFLINE_DEV_REG:" + normWalletId + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "walletId", normWalletId,
+                "deviceId", normDeviceId,
+                "publicKeyHash", CbdcTraceparentSupport.sha256Hex(normPub)
+        ));
+        Optional<CbdcOfflineDeviceRegistrationResult> replay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcOfflineDeviceRegistrationResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcLedgerWallet wallet = requireWalletForUpdate(normWalletId);
+        Optional<CbdcOfflineDeviceRegistrationResult> postLock = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcOfflineDeviceRegistrationResult.class);
+        if (postLock.isPresent()) {
+            return postLock.get().asReplay();
+        }
+        try {
+            wallet.assertOwnedBy(callerSubject);
+            wallet.assertActive();
+            if (offlineDeviceRepository.findByDeviceId(normDeviceId).isPresent()
+                    || offlineDeviceRepository.findByWalletId(normWalletId).isPresent()) {
+                throw new CbdcJourneyException(409, "offline_device_already_registered",
+                        "Offline device or wallet already registered");
+            }
+            CbdcOfflineDevice device = CbdcOfflineDevice.register(normDeviceId, normWalletId, normPub, now);
+            CbdcOfflineDevice saved = offlineDeviceRepository.save(device);
+            recordAudit(CbdcJourneyCode.CB_06, "APPROVED",
+                    "Registered offline secure-element device " + saved.getDeviceId() + " for wallet " + normWalletId,
+                    callerSubject, null, normWalletId, normTrace, now);
+            CbdcOfflineDeviceRegistrationResult result = CbdcOfflineDeviceRegistrationResult.from(saved, false);
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_06, "DENIED", denied.getMessage(),
+                    callerSubject, null, normWalletId, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcOfflineProvisionResult provisionOfflineBalance(
+            String callerSubject,
+            String walletId,
+            BigInteger amountMinor,
+            String currency,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        if (currency == null || currency.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "currency is required");
+        }
+        String normWalletId = walletId == null ? "" : walletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normWalletId);
+        String normCurr = currency.trim().toUpperCase();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "OFFLINE_PROVISION:" + normWalletId + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "walletId", normWalletId,
+                "amountMinor", amountMinor == null ? "" : amountMinor.toString(),
+                "currency", normCurr
+        ));
+        Optional<CbdcOfflineProvisionResult> replay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcOfflineProvisionResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcLedgerWallet wallet = requireWalletForUpdate(normWalletId);
+        Optional<CbdcOfflineProvisionResult> postLock = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcOfflineProvisionResult.class);
+        if (postLock.isPresent()) {
+            return postLock.get().asReplay();
+        }
+        try {
+            wallet.assertOwnedBy(callerSubject);
+            wallet.assertCurrency(normCurr);
+            BigInteger offlineCap = tierLimitsProperties.limitFor(wallet.getTier()).getOfflineCapMinor();
+            wallet.provisionOfflineBalance(amountMinor, offlineCap);
+            walletRepository.save(wallet);
+
+            String execId = "exec-offp-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-ofp-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.OFFLINE_PROVISION_DEBIT,
+                    normWalletId,
+                    null,
+                    amountMinor,
+                    normCurr,
+                    wallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    execId
+            ));
+            String auditId = recordAudit(CbdcJourneyCode.CB_06, "APPROVED",
+                    "Provisioned " + amountMinor + " " + normCurr + " into offline pocket for " + normWalletId,
+                    callerSubject, null, normWalletId, normTrace, now);
+            CbdcOfflineProvisionResult result = new CbdcOfflineProvisionResult(
+                    execId,
+                    normWalletId,
+                    amountMinor,
+                    wallet.getBalanceMinor(),
+                    wallet.getOfflineBalanceMinor(),
+                    offlineCap,
+                    normCurr,
+                    auditId,
+                    normTrace,
+                    false,
+                    now
+            );
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_06, "DENIED", denied.getMessage(),
+                    callerSubject, null, normWalletId, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    public CbdcOfflineReconciliationResult reconcileOfflineVoucher(
+            String callerSubject,
+            CbdcOfflineVoucher voucher,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (voucher == null || voucher.voucherId() == null || voucher.voucherId().isBlank()
+                || voucher.payerWalletId() == null || voucher.payerWalletId().isBlank()
+                || voucher.payeeWalletId() == null || voucher.payeeWalletId().isBlank()
+                || voucher.deviceId() == null || voucher.deviceId().isBlank()
+                || voucher.currency() == null || voucher.currency().isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "All offline voucher fields are required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        String normPayer = voucher.payerWalletId().trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normPayer);
+        String normVoucherId = CbdcTransferIdPolicy.normalize(voucher.voucherId());
+        String normPayee = voucher.payeeWalletId().trim();
+        String normDeviceId = voucher.deviceId().trim();
+        String normCurr = voucher.currency().trim().toUpperCase();
+        String normPrevHash = voucher.prevVoucherHash() == null ? "" : voucher.prevVoucherHash().trim();
+        String normSig = voucher.signatureBase64() == null ? "" : voucher.signatureBase64().trim();
+        CbdcOfflineVoucher normVoucher = new CbdcOfflineVoucher(
+                normVoucherId, normPayer, normPayee, normDeviceId, voucher.counterNonce(),
+                voucher.amountMinor(), normCurr, normPrevHash, normSig, voucher.issuedAt()
+        );
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_06_OFFLINE_REC:" + normPayer + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "voucherId", normVoucherId,
+                "payerWalletId", normPayer,
+                "payeeWalletId", normPayee,
+                "deviceId", normDeviceId,
+                "counterNonce", String.valueOf(normVoucher.counterNonce()),
+                "amountMinor", normVoucher.amountMinor() == null ? "" : normVoucher.amountMinor().toString(),
+                "currency", normCurr,
+                "prevVoucherHash", normPrevHash,
+                "signatureHash", CbdcTraceparentSupport.sha256Hex(normSig),
+                "issuedAt", normVoucher.issuedAt() == null ? "" : normVoucher.issuedAt().toString()
+        ));
+        try {
+            return executeInTx(() -> executeOfflineReconcileTx(
+                    callerSubject, normVoucher, normIdem, scope, reqHash, normTrace, now));
+        } catch (DataIntegrityViolationException ex) {
+            return recoverOfflineReconcileConflict(scope, normIdem, normPayer, normVoucherId, reqHash, now);
+        }
+    }
+
+    private CbdcOfflineReconciliationResult executeOfflineReconcileTx(
+            String callerSubject,
+            CbdcOfflineVoucher voucher,
+            String normIdem,
+            String scope,
+            String reqHash,
+            String normTrace,
+            Instant now
+    ) {
+        String normPayer = voucher.payerWalletId();
+        String normPayee = voucher.payeeWalletId();
+        String normVoucherId = voucher.voucherId();
+        String normDeviceId = voucher.deviceId();
+        String normCurr = voucher.currency();
+
+        Optional<CbdcOfflineReconciliationResult> idemReplay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcOfflineReconciliationResult.class);
+        if (idemReplay.isPresent()) {
+            return idemReplay.get().asReplay();
+        }
+        Optional<CbdcOfflineReconciliationResult> vchReplay = checkOfflineVoucherReplay(
+                normPayer, normIdem, normVoucherId, reqHash);
+        if (vchReplay.isPresent()) {
+            return vchReplay.get();
+        }
+
+        if (normPayer.equals(normPayee)) {
+            CbdcJourneyDeniedException denied = new CbdcJourneyDeniedException(422, "self_transfer_not_allowed",
+                    "Payer and payee wallet cannot be the same: " + normPayer);
+            recordAudit(CbdcJourneyCode.CB_06, "DENIED", denied.getMessage(),
+                    callerSubject, null, normPayer, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+
+        CbdcOfflineDevice device = offlineDeviceRepository.findByDeviceIdForUpdate(normDeviceId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "offline_device_not_found",
+                        "Offline device not found: " + normDeviceId));
+        LockedWallets locked = lockDistinctWallets(normPayer, normPayee);
+        CbdcLedgerWallet payerWallet = locked.source();
+        CbdcLedgerWallet payeeWallet = locked.target();
+        CbdcDepositAccount linkedDeposit = locked.targetDeposit();
+
+        Optional<CbdcOfflineReconciliationResult> postLockIdem = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcOfflineReconciliationResult.class);
+        if (postLockIdem.isPresent()) {
+            return postLockIdem.get().asReplay();
+        }
+        Optional<CbdcOfflineReconciliationResult> postLockVch = checkOfflineVoucherReplay(
+                normPayer, normIdem, normVoucherId, reqHash);
+        if (postLockVch.isPresent()) {
+            return postLockVch.get();
+        }
+
+        try {
+            payerWallet.assertOwnedBy(callerSubject);
+            voucher.verifySignature(device);
+            payerWallet.assertCurrency(normCurr);
+            payeeWallet.assertCurrency(normCurr);
+
+            if (offlineVoucherRepository.findByVoucherId(normVoucherId).isPresent()
+                    || voucher.counterNonce() <= device.getLastNonce()
+                    || voucher.counterNonce() != device.getLastNonce() + 1
+                    || !device.getLastVoucherHash().equals(voucher.prevVoucherHash())) {
+                payerWallet.freezeForDoubleSpend("DOUBLE_SPEND_DETECTED:" + normVoucherId);
+                walletRepository.save(payerWallet);
+                String reason = "Offline double-spend detected for voucher " + normVoucherId
+                        + " (device=" + normDeviceId + ", nonce=" + voucher.counterNonce()
+                        + ", expected=" + (device.getLastNonce() + 1) + "); payer wallet auto-frozen";
+                recordAudit(CbdcJourneyCode.CB_06, "FROZEN", reason,
+                        callerSubject, null, normPayer, normTrace, now);
+                CbdcJourneyDeniedException doubleSpend = new CbdcJourneyDeniedException(
+                        409, "offline_double_spend_detected", reason);
+                saveIdempotencyDenial(scope, normIdem, reqHash, doubleSpend, now);
+                throw doubleSpend;
+            }
+
+            payerWallet.assertActiveForP2p("source");
+            payeeWallet.assertActiveForP2p("target");
+
+            device.acceptNextNonce(voucher.counterNonce(), voucher.prevVoucherHash(), voucher.voucherHash());
+            payerWallet.consumeOfflineBalance(voucher.amountMinor());
+
+            BigInteger payeeMaxHolding = tierLimitsProperties.limitFor(payeeWallet.getTier()).getMaxHoldingMinor();
+            BigInteger sweptMinor = payeeWallet.receiveIncomingWithSweep(voucher.amountMinor(), payeeMaxHolding);
+            BigInteger creditedPayeeMinor = voucher.amountMinor().subtract(sweptMinor);
+
+            offlineDeviceRepository.save(device);
+            walletRepository.save(payerWallet);
+            walletRepository.save(payeeWallet);
+
+            String execId = "exec-offr-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-orc-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.OFFLINE_RECONCILE_CREDIT,
+                    normPayee,
+                    null,
+                    creditedPayeeMinor,
+                    normCurr,
+                    payeeWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    normVoucherId
+            ));
+            if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                linkedDeposit.credit(sweptMinor);
+                depositAccountRepository.save(linkedDeposit);
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                        normPayee,
+                        linkedDeposit.getDepositAccountId(),
+                        sweptMinor,
+                        normCurr,
+                        linkedDeposit.getBalanceMinor(),
+                        normTrace,
+                        now,
+                        normVoucherId
+                ));
+            }
+
+            String auditId = recordAudit(
+                    CbdcJourneyCode.CB_06,
+                    "APPROVED",
+                    "Offline voucher " + normVoucherId + " reconciled (device=" + normDeviceId
+                            + ", nonce=" + voucher.counterNonce() + ", amount=" + voucher.amountMinor() + ")",
+                    callerSubject,
+                    null,
+                    normPayer,
+                    normTrace,
+                    now
+            );
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("eventName", "OfflineTxSynced");
+            payload.put("journeyCode", "CB-06");
+            payload.put("executionId", execId);
+            payload.put("voucherId", normVoucherId);
+            payload.put("payerWalletId", normPayer);
+            payload.put("payeeWalletId", normPayee);
+            payload.put("deviceId", normDeviceId);
+            payload.put("counterNonce", voucher.counterNonce());
+            payload.put("amountMinor", voucher.amountMinor().toString());
+            payload.put("creditedPayeeMinor", creditedPayeeMinor.toString());
+            payload.put("sweptToDepositMinor", sweptMinor.toString());
+            payload.put("currency", normCurr);
+            payload.put("status", "RECONCILED");
+            payload.put("occurredAt", now.toString());
+            String eventId = appendOutbox("cbdc.offline.synced.v1",
+                    "com.amanahfi.cbdc.offline.synced.v1", normPayer, normTrace, now, payload);
+
+            CbdcOfflineReconciliationResult result = new CbdcOfflineReconciliationResult(
+                    normVoucherId,
+                    execId,
+                    normPayer,
+                    normPayee,
+                    normDeviceId,
+                    voucher.counterNonce(),
+                    voucher.amountMinor(),
+                    normCurr,
+                    "RECONCILED",
+                    payerWallet.getOfflineBalanceMinor(),
+                    payeeWallet.getBalanceMinor(),
+                    sweptMinor,
+                    auditId,
+                    eventId,
+                    normTrace,
+                    false,
+                    now
+            );
+            offlineVoucherRepository.save(new CbdcOfflineReconciliationRecord(
+                    normVoucherId,
+                    execId,
+                    normPayer,
+                    normPayee,
+                    normDeviceId,
+                    normIdem,
+                    voucher.counterNonce(),
+                    voucher.amountMinor(),
+                    sweptMinor,
+                    normCurr,
+                    voucher.prevVoucherHash(),
+                    voucher.voucherHash(),
+                    voucher.signatureBase64(),
+                    "RECONCILED",
+                    auditId,
+                    eventId,
+                    normTrace,
+                    reqHash,
+                    toJson(result),
+                    voucher.issuedAt(),
+                    now
+            ));
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            if (!"offline_double_spend_detected".equals(denied.code())) {
+                recordAudit(CbdcJourneyCode.CB_06, "DENIED", denied.getMessage(),
+                        callerSubject, null, normPayer, normTrace, now);
+                saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            }
+            throw denied;
+        }
+    }
+
+    private CbdcOfflineReconciliationResult recoverOfflineReconcileConflict(
+            String scope,
+            String normIdem,
+            String normPayer,
+            String normVoucherId,
+            String reqHash,
+            Instant now
+    ) {
+        return executeInTx(() -> {
+            Optional<CbdcOfflineReconciliationResult> vchReplay = checkOfflineVoucherReplay(
+                    normPayer, normIdem, normVoucherId, reqHash);
+            if (vchReplay.isPresent()) {
+                return vchReplay.get();
+            }
+            Optional<CbdcOfflineReconciliationResult> idemReplay = checkIdempotency(
+                    scope, normIdem, reqHash, now, CbdcOfflineReconciliationResult.class);
+            if (idemReplay.isPresent()) {
+                return idemReplay.get().asReplay();
+            }
+            throw new CbdcJourneyException(409, "idempotency_conflict",
+                    "Concurrent offline reconciliation or double-spend conflict for voucherId: " + normVoucherId);
+        });
+    }
+
+    private Optional<CbdcOfflineReconciliationResult> checkOfflineVoucherReplay(
+            String payerWalletId,
+            String idempotencyKey,
+            String voucherId,
+            String reqHash
+    ) {
+        Optional<CbdcOfflineReconciliationRecord> bySourceIdem =
+                offlineVoucherRepository.findByPayerWalletIdAndIdempotencyKey(payerWalletId, idempotencyKey);
+        if (bySourceIdem.isPresent()) {
+            CbdcOfflineReconciliationRecord rec = bySourceIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different offline voucher payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcOfflineReconciliationResult.class).asReplay());
         }
         return Optional.empty();
     }

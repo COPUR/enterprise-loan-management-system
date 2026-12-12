@@ -14,6 +14,9 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrIssueResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrPaymentResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineDeviceRegistrationResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineProvisionResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineReconciliationResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
@@ -877,6 +880,129 @@ public final class CbdcJourneysDtos {
                     r.traceparent(),
                     r.idempotentReplay(),
                     r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record RegisterOfflineDeviceRequest(
+            @NotBlank @Size(max = 128) String walletId,
+            @NotBlank @Size(min = 3, max = 128) String deviceId,
+            @NotBlank @Size(max = 1024) String publicKeyBase64
+    ) {
+    }
+
+    public record OfflineDeviceResponse(
+            String deviceId,
+            String walletId,
+            long lastNonce,
+            String lastVoucherHash,
+            Instant registeredAt,
+            boolean idempotentReplay
+    ) {
+        public static OfflineDeviceResponse from(CbdcOfflineDeviceRegistrationResult r) {
+            return new OfflineDeviceResponse(
+                    r.deviceId(),
+                    r.walletId(),
+                    r.lastNonce(),
+                    r.lastVoucherHash(),
+                    r.registeredAt(),
+                    r.idempotentReplay()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record ProvisionOfflineBalanceRequest(
+            @NotBlank @Size(max = 128) String walletId,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency
+    ) {
+    }
+
+    public record OfflineProvisionResponse(
+            String executionId,
+            String walletId,
+            BigInteger provisionedMinor,
+            BigInteger onlineBalanceAfterMinor,
+            BigInteger offlineBalanceAfterMinor,
+            BigInteger offlineCapMinor,
+            String currency,
+            String auditId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static OfflineProvisionResponse from(CbdcOfflineProvisionResult r) {
+            return new OfflineProvisionResponse(
+                    r.executionId(),
+                    r.walletId(),
+                    r.provisionedMinor(),
+                    r.onlineBalanceAfterMinor(),
+                    r.offlineBalanceAfterMinor(),
+                    r.offlineCapMinor(),
+                    r.currency(),
+                    r.auditId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record ReconcileOfflineVoucherRequest(
+            @NotBlank @Size(min = 3, max = 128) String voucherId,
+            @NotBlank @Size(max = 128) String payerWalletId,
+            @NotBlank @Size(max = 128) String payeeWalletId,
+            @NotBlank @Size(min = 3, max = 128) String deviceId,
+            @Min(1) long counterNonce,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @NotBlank @Size(max = 128) String prevVoucherHash,
+            @NotBlank @Size(max = 1024) String signatureBase64,
+            @NotNull Instant issuedAt
+    ) {
+    }
+
+    public record OfflineReconciliationResponse(
+            String voucherId,
+            String executionId,
+            String payerWalletId,
+            String payeeWalletId,
+            String deviceId,
+            long counterNonce,
+            BigInteger amountMinor,
+            String currency,
+            String status,
+            BigInteger payerOfflineBalanceAfterMinor,
+            BigInteger payeeBalanceAfterMinor,
+            BigInteger sweptToDepositMinor,
+            String auditId,
+            String confirmationEventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant reconciledAt
+    ) {
+        public static OfflineReconciliationResponse from(CbdcOfflineReconciliationResult r) {
+            return new OfflineReconciliationResponse(
+                    r.voucherId(),
+                    r.executionId(),
+                    r.payerWalletId(),
+                    r.payeeWalletId(),
+                    r.deviceId(),
+                    r.counterNonce(),
+                    r.amountMinor(),
+                    r.currency(),
+                    r.status(),
+                    r.payerOfflineBalanceAfterMinor(),
+                    r.payeeBalanceAfterMinor(),
+                    r.sweptToDepositMinor(),
+                    r.auditId(),
+                    r.confirmationEventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.reconciledAt()
             );
         }
     }

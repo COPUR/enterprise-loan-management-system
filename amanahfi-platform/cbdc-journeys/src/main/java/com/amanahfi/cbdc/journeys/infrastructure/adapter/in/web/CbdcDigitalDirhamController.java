@@ -2,12 +2,19 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.IssueMerchantQrRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MerchantQrPaymentResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MerchantQrResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OfflineDeviceResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OfflineProvisionResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OfflineReconciliationResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.P2pTransferRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.P2pTransferResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.PayMerchantQrRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProvisionOfflineBalanceRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ReconcileOfflineVoucherRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.RegisterOfflineDeviceRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletActionRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletFreezeDecisionResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
@@ -192,6 +199,100 @@ public class CbdcDigitalDirhamController {
                     .body(body);
         }
         return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/merchant-qr/" + result.qrId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/offline/devices")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:offline.sync', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<OfflineDeviceResponse> registerOfflineDevice(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody RegisterOfflineDeviceRequest req
+    ) {
+        var result = journeyService.registerOfflineDevice(
+                requireSubject(principal),
+                req.walletId(),
+                req.deviceId(),
+                req.publicKeyBase64(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = OfflineDeviceResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/offline/devices/" + result.deviceId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/offline/provision")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:offline.sync', 'SCOPE_cbdc:wallet.transfer', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<OfflineProvisionResponse> provisionOfflineBalance(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody ProvisionOfflineBalanceRequest req
+    ) {
+        var result = journeyService.provisionOfflineBalance(
+                requireSubject(principal),
+                req.walletId(),
+                req.amountMinor(),
+                req.currency(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = OfflineProvisionResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/offline/provision/" + result.executionId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/offline/reconcile")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:offline.sync', 'SCOPE_cbdc:wallet.transfer', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<OfflineReconciliationResponse> reconcileOfflineVoucher(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody ReconcileOfflineVoucherRequest req
+    ) {
+        var voucher = new CbdcOfflineVoucher(
+                req.voucherId(),
+                req.payerWalletId(),
+                req.payeeWalletId(),
+                req.deviceId(),
+                req.counterNonce(),
+                req.amountMinor(),
+                req.currency(),
+                req.prevVoucherHash(),
+                req.signatureBase64(),
+                req.issuedAt()
+        );
+        var result = journeyService.reconcileOfflineVoucher(
+                requireSubject(principal),
+                voucher,
+                idempotencyKey,
+                traceparent
+        );
+        var body = OfflineReconciliationResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/offline/reconcile/" + result.voucherId()))
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(body);
     }
