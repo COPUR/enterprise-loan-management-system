@@ -61,6 +61,8 @@ import java.util.regex.Pattern;
 @Slf4j
 public class MtlsCertificateRevocationValidator {
 
+    private static final Duration MAX_REVOCATION_AGE = Duration.ofHours(24);
+    private static final Duration MAX_CLOCK_SKEW = Duration.ofMinutes(5);
     private static final Pattern PEM_CERT_PATTERN = Pattern.compile(
             "-----BEGIN CERTIFICATE-----\\s*(.+?)\\s*-----END CERTIFICATE-----",
             Pattern.DOTALL);
@@ -106,6 +108,9 @@ public class MtlsCertificateRevocationValidator {
             if (i > 0 && !isCaCertificate(cert)) {
                 errors.add("Intermediate/root certificate at index " + i + " lacks CA basicConstraints/keyUsage");
             }
+            if (i > 0 && cert.getBasicConstraints() >= 0 && cert.getBasicConstraints() < (i - 1)) {
+                errors.add("CA pathLenConstraint violated at index " + i);
+            }
             if (i < chain.size() - 1) {
                 X509Certificate issuer = chain.get(i + 1);
                 if (!verifySignature(cert, issuer)) {
@@ -115,7 +120,7 @@ public class MtlsCertificateRevocationValidator {
         }
 
         if (!isAnchoredInTrustedRoots(chain)) {
-            errors.add("Certificate chain does not terminate at a configured trusted root CA");
+            errors.add("Certificate chain does not terminate at an eligible trusted root CA or violates pathLenConstraint");
         }
 
         // Prevent pre-trust SSRF: do not contact untrusted cert CDP/AIA URIs when chain/trust already failed
@@ -128,35 +133,53 @@ public class MtlsCertificateRevocationValidator {
         }
 
         X509Certificate leaf = chain.get(0);
-        Optional<X509Certificate> issuerOpt = resolveIssuerCertificate(leaf, chain);
-        RevocationCheckOutcome revocation = evaluateRevocation(leaf, issuerOpt.orElse(null));
+        RevocationStatus aggregateStatus = RevocationStatus.VALID;
+        String aggregateDetail = null;
 
-        if (revocation.status() == RevocationStatus.REVOKED) {
-            errors.add("Certificate serial " + leaf.getSerialNumber() + " is revoked (" + revocation.detail() + ")");
-        } else if (revocation.status() != RevocationStatus.VALID && policy.failClosedOnUnavailable()) {
-            errors.add("Revocation check unavailable under fail-closed policy (" + revocation.detail() + ")");
+        for (int i = 0; i < chain.size(); i++) {
+            X509Certificate cert = chain.get(i);
+            if (isDirectTrustedRoot(cert)) {
+                continue;
+            }
+            Optional<X509Certificate> issuerOpt = resolveIssuerCertificate(cert, chain, i);
+            RevocationCheckOutcome outcome = evaluateRevocation(cert, issuerOpt.orElse(null));
+            if (outcome.status() == RevocationStatus.REVOKED) {
+                aggregateStatus = RevocationStatus.REVOKED;
+                errors.add("Certificate at index " + i + " serial " + cert.getSerialNumber()
+                        + " is revoked (" + outcome.detail() + ")");
+                break;
+            }
+            if (outcome.status() != RevocationStatus.VALID) {
+                aggregateStatus = outcome.status();
+                aggregateDetail = outcome.detail();
+                if (policy.failClosedOnUnavailable()) {
+                    errors.add("Revocation check unavailable at index " + i
+                            + " under fail-closed policy (" + outcome.detail() + ")");
+                    break;
+                }
+            }
         }
 
         boolean valid = errors.isEmpty();
         if (!valid) {
             return ValidationResult.rejected(
-                    revocation.status() == RevocationStatus.REVOKED ? "CERT_REVOKED" : "CERT_VALIDATION_FAILED",
+                    aggregateStatus == RevocationStatus.REVOKED ? "CERT_REVOKED" : "CERT_VALIDATION_FAILED",
                     String.join("; ", errors),
-                    revocation.status(),
+                    aggregateStatus,
                     List.copyOf(errors));
         }
 
-        boolean softFailUsed = revocation.status() != RevocationStatus.VALID;
+        boolean softFailUsed = aggregateStatus != RevocationStatus.VALID;
         if (softFailUsed) {
             log.warn("Allowing certificate serial={} under soft-fail policy because revocation status was {}: {}",
-                    leaf.getSerialNumber(), revocation.status(), revocation.detail());
+                    leaf.getSerialNumber(), aggregateStatus, aggregateDetail);
         }
 
         return new ValidationResult(
                 true,
                 null,
                 null,
-                revocation.status(),
+                aggregateStatus,
                 softFailUsed,
                 sha256Fingerprint(leaf),
                 leaf.getSubjectX500Principal().getName(),
@@ -208,8 +231,9 @@ public class MtlsCertificateRevocationValidator {
                     failures.add(uri + ": invalid CRL signature");
                     continue;
                 }
-                if (crl.getNextUpdate() != null && crl.getNextUpdate().toInstant().isBefore(Instant.now())) {
-                    failures.add(uri + ": stale CRL nextUpdate=" + crl.getNextUpdate());
+                String freshnessError = checkFreshnessWindow(crl.getThisUpdate(), crl.getNextUpdate(), Instant.now());
+                if (freshnessError != null) {
+                    failures.add(uri + ": stale CRL (" + freshnessError + ")");
                     continue;
                 }
                 if (crl.isRevoked(leaf)) {
@@ -277,9 +301,10 @@ public class MtlsCertificateRevocationValidator {
                     for (SingleResp singleResp : basicResp.getResponses()) {
                         if (singleResp.getCertID().equals(certId)) {
                             matchedCert = true;
-                            if (singleResp.getNextUpdate() != null
-                                    && singleResp.getNextUpdate().toInstant().isBefore(Instant.now())) {
-                                failures.add(uri + ": stale OCSP nextUpdate=" + singleResp.getNextUpdate());
+                            String freshnessError = checkFreshnessWindow(
+                                    singleResp.getThisUpdate(), singleResp.getNextUpdate(), Instant.now());
+                            if (freshnessError != null) {
+                                failures.add(uri + ": stale OCSP (" + freshnessError + ")");
                                 continue;
                             }
                             CertificateStatus status = singleResp.getCertStatus();
@@ -308,6 +333,23 @@ public class MtlsCertificateRevocationValidator {
         return new RevocationCheckOutcome(RevocationStatus.UNAVAILABLE, String.join("; ", failures));
     }
 
+    private static String checkFreshnessWindow(Date thisUpdate, Date nextUpdate, Instant now) {
+        if (thisUpdate == null) {
+            return "missing thisUpdate";
+        }
+        Instant tu = thisUpdate.toInstant();
+        if (tu.isAfter(now.plus(MAX_CLOCK_SKEW))) {
+            return "future thisUpdate=" + thisUpdate;
+        }
+        if (tu.isBefore(now.minus(MAX_REVOCATION_AGE))) {
+            return "thisUpdate=" + thisUpdate + " exceeds max age " + MAX_REVOCATION_AGE;
+        }
+        if (nextUpdate != null && nextUpdate.toInstant().isBefore(now)) {
+            return "nextUpdate=" + nextUpdate + " expired";
+        }
+        return null;
+    }
+
     private boolean isAnchoredInTrustedRoots(List<X509Certificate> chain) {
         if (trustedRoots.isEmpty()) {
             return false;
@@ -322,25 +364,33 @@ public class MtlsCertificateRevocationValidator {
             } catch (Exception ignored) {
                 continue;
             }
-            if (last.equals(ca)) {
-                return true;
+            int intermediateCasBelowAnchor = Math.max(0, last.equals(ca) ? chain.size() - 2 : chain.size() - 1);
+            if (ca.getBasicConstraints() < intermediateCasBelowAnchor) {
+                continue;
             }
-            if (verifySignature(last, ca)) {
+            if (last.equals(ca) || verifySignature(last, ca)) {
                 return true;
             }
         }
         return false;
     }
 
-    private Optional<X509Certificate> resolveIssuerCertificate(X509Certificate leaf, List<X509Certificate> chain) {
-        for (int i = 1; i < chain.size(); i++) {
+    private boolean isDirectTrustedRoot(X509Certificate cert) {
+        return trustedRoots.stream().anyMatch(ca -> ca.equals(cert));
+    }
+
+    private Optional<X509Certificate> resolveIssuerCertificate(
+            X509Certificate cert, List<X509Certificate> chain, int certIndex) {
+        for (int i = certIndex + 1; i < chain.size(); i++) {
             X509Certificate candidate = chain.get(i);
-            if (candidate.getSubjectX500Principal().equals(leaf.getIssuerX500Principal()) && verifySignature(leaf, candidate)) {
+            if (candidate.getSubjectX500Principal().equals(cert.getIssuerX500Principal())
+                    && verifySignature(cert, candidate)) {
                 return Optional.of(candidate);
             }
         }
         for (X509Certificate ca : trustedRoots) {
-            if (ca.getSubjectX500Principal().equals(leaf.getIssuerX500Principal()) && verifySignature(leaf, ca)) {
+            if (ca.getSubjectX500Principal().equals(cert.getIssuerX500Principal())
+                    && verifySignature(cert, ca)) {
                 return Optional.of(ca);
             }
         }

@@ -106,15 +106,25 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
                 validationErrors.add("Certificate chain does not lead to a trusted root CA");
             }
 
-            // Prevent pre-trust SSRF: only run leaf revocation checks once chain trust & validity pass
+            // Prevent pre-trust SSRF: only run revocation checks on every non-root cert once chain trust & validity pass
             X509Certificate leafCert = certificateChain.get(0);
             if (validationErrors.isEmpty()) {
-                RevocationStatus revocationStatus = checkRevocationStatus(leafCert);
-                if (revocationStatus == RevocationStatus.REVOKED) {
-                    validationErrors.add("Certificate has been revoked");
-                } else if ((revocationStatus == RevocationStatus.UNKNOWN || revocationStatus == RevocationStatus.UNAVAILABLE)
-                        && failClosedOnUnavailable && (crlCheckEnabled || ocspCheckEnabled)) {
-                    validationErrors.add("Certificate revocation status could not be determined");
+                for (int i = 0; i < certificateChain.size(); i++) {
+                    X509Certificate cert = certificateChain.get(i);
+                    if (isDirectTrustedRoot(cert)) {
+                        continue;
+                    }
+                    List<X509Certificate> subChain = certificateChain.subList(i, certificateChain.size());
+                    RevocationStatus revocationStatus = checkRevocationStatus(cert, subChain);
+                    if (revocationStatus == RevocationStatus.REVOKED) {
+                        validationErrors.add("Certificate at index " + i + " has been revoked");
+                        break;
+                    }
+                    if ((revocationStatus == RevocationStatus.UNKNOWN || revocationStatus == RevocationStatus.UNAVAILABLE)
+                            && failClosedOnUnavailable && (crlCheckEnabled || ocspCheckEnabled)) {
+                        validationErrors.add("Certificate revocation status could not be determined at index " + i);
+                        break;
+                    }
                 }
             }
             CertificateInfo certInfo = extractCertificateInfo(leafCert);
@@ -217,13 +227,17 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
     
     @Override
     public RevocationStatus checkRevocationStatus(X509Certificate certificate) {
-        log.debug("Checking revocation status for certificate: {}", 
+        return checkRevocationStatus(certificate, List.of(certificate));
+    }
+
+    private RevocationStatus checkRevocationStatus(X509Certificate certificate, List<X509Certificate> chainContext) {
+        log.debug("Checking revocation status for certificate: {}",
             certificate.getSubjectX500Principal().getName());
-        
+
         try {
             // Check CRL first if enabled; fall through to OCSP if status is UNKNOWN or UNAVAILABLE
             if (crlCheckEnabled) {
-                RevocationStatus crlStatus = checkCRLStatus(certificate);
+                RevocationStatus crlStatus = checkCRLStatus(certificate, chainContext);
                 if (crlStatus == RevocationStatus.VALID || crlStatus == RevocationStatus.REVOKED) {
                     return crlStatus;
                 }
@@ -231,15 +245,15 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
 
             // Check OCSP if enabled
             if (ocspCheckEnabled) {
-                RevocationStatus ocspStatus = checkOCSPStatus(certificate);
+                RevocationStatus ocspStatus = checkOCSPStatus(certificate, chainContext);
                 if (ocspStatus == RevocationStatus.VALID || ocspStatus == RevocationStatus.REVOKED) {
                     return ocspStatus;
                 }
             }
-            
+
             log.warn("Revocation status could not be determined (failClosed={})", failClosedOnUnavailable);
             return RevocationStatus.UNAVAILABLE;
-            
+
         } catch (Exception e) {
             log.error("Error checking revocation status", e);
             return RevocationStatus.UNKNOWN;
@@ -453,11 +467,21 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
         return isTrustedCA(rootCert);
     }
     
-    private RevocationStatus checkCRLStatus(X509Certificate certificate) {
+    private boolean isDirectTrustedRoot(X509Certificate cert) {
+        return trustedCAs.stream().anyMatch(ca -> ca.equals(cert));
+    }
+
+    private RevocationStatus checkCRLStatus(X509Certificate certificate, List<X509Certificate> chainContext) {
         byte[] cdpExt = certificate.getExtensionValue("2.5.29.31");
-        if (cdpExt == null || trustedCAs.isEmpty()) {
+        if (cdpExt == null || (trustedCAs.isEmpty() && chainContext.size() <= 1)) {
             return RevocationStatus.UNAVAILABLE;
         }
+        List<X509Certificate> candidateIssuers = new ArrayList<>();
+        if (chainContext.size() > 1) {
+            candidateIssuers.addAll(chainContext.subList(1, chainContext.size()));
+        }
+        candidateIssuers.addAll(trustedCAs);
+        Instant now = Instant.now();
         try {
             for (URI crlUri : extractUrisFromExtension(cdpExt)) {
                 byte[] bytes = fetchHttpBytes(crlUri);
@@ -465,11 +489,16 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
                     continue;
                 }
                 X509CRL crl = (X509CRL) certificateFactory.generateCRL(new ByteArrayInputStream(bytes));
-                if (crl.getNextUpdate() != null && crl.getNextUpdate().toInstant().isBefore(Instant.now())) {
+                if (crl.getThisUpdate() == null
+                        || crl.getThisUpdate().toInstant().isAfter(now.plusSeconds(300))
+                        || crl.getThisUpdate().toInstant().isBefore(now.minus(Duration.ofHours(24)))) {
+                    continue;
+                }
+                if (crl.getNextUpdate() != null && crl.getNextUpdate().toInstant().isBefore(now)) {
                     continue;
                 }
                 boolean verified = false;
-                for (X509Certificate ca : trustedCAs) {
+                for (X509Certificate ca : candidateIssuers) {
                     try {
                         crl.verify(ca.getPublicKey());
                         verified = true;
@@ -490,7 +519,7 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
         }
     }
 
-    private RevocationStatus checkOCSPStatus(X509Certificate certificate) {
+    private RevocationStatus checkOCSPStatus(X509Certificate certificate, List<X509Certificate> chainContext) {
         if (trustedCAs.isEmpty()) {
             return RevocationStatus.UNAVAILABLE;
         }
@@ -498,7 +527,16 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
             Set<TrustAnchor> anchors = trustedCAs.stream()
                 .map(ca -> new TrustAnchor(ca, null))
                 .collect(Collectors.toSet());
-            CertPath certPath = certificateFactory.generateCertPath(List.of(certificate));
+            List<X509Certificate> nonRootCerts = new ArrayList<>();
+            for (X509Certificate c : chainContext) {
+                if (!isDirectTrustedRoot(c)) {
+                    nonRootCerts.add(c);
+                }
+            }
+            if (nonRootCerts.isEmpty()) {
+                nonRootCerts.add(certificate);
+            }
+            CertPath certPath = certificateFactory.generateCertPath(nonRootCerts);
             PKIXParameters params = new PKIXParameters(anchors);
             CertPathValidator cpv = CertPathValidator.getInstance("PKIX");
             PKIXRevocationChecker revocationChecker = (PKIXRevocationChecker) cpv.getRevocationChecker();

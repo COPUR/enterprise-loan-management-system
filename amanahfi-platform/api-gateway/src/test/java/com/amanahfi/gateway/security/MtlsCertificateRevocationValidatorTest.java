@@ -428,6 +428,132 @@ class MtlsCertificateRevocationValidatorTest {
         assertThat(validator.validateChain(List.of(validCert, rogueCa, rootCa)).valid()).isFalse();
     }
 
+    @Test
+    void shouldCheckRevocationForNonRootIntermediatesEnforceFreshnessWindowAndPathLenConstraint() throws Exception {
+        KeyPair rootKeys = generateRsa2048();
+        KeyPair interKeys = generateRsa2048();
+        KeyPair subInterKeys = generateRsa2048();
+        KeyPair leafKeys = generateRsa2048();
+
+        X509Certificate rootCa = createCaCert("CN=AmanahFi Top Root CA", rootKeys);
+        Path rootPem = writePem(tempDir.resolve("top-root.pem"), rootCa);
+
+        AtomicReference<byte[]> rootCrlBytes = new AtomicReference<>();
+        AtomicReference<byte[]> interCrlBytes = new AtomicReference<>();
+        AtomicReference<Date> ocspThisUpdate = new AtomicReference<>(new Date());
+        AtomicReference<Date> ocspNextUpdate = new AtomicReference<>(Date.from(Instant.now().plusSeconds(3600)));
+
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/root.crl", ex -> {
+            byte[] b = rootCrlBytes.get();
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.createContext("/inter.crl", ex -> {
+            byte[] b = interCrlBytes.get();
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.createContext("/ocsp", ex -> {
+            byte[] reqBytes = ex.getRequestBody().readAllBytes();
+            try {
+                OCSPReq req = new OCSPReq(reqBytes);
+                BasicOCSPRespBuilder respBuilder = new BasicOCSPRespBuilder(
+                        new org.bouncycastle.cert.ocsp.RespID(new X500Name(rootCa.getSubjectX500Principal().getName())));
+                for (Req singleReq : req.getRequestList()) {
+                    respBuilder.addResponse(singleReq.getCertID(), CertificateStatus.GOOD,
+                            ocspThisUpdate.get(), ocspNextUpdate.get(), null);
+                }
+                ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(rootKeys.getPrivate());
+                OCSPResp fullResp = new OCSPRespBuilder().build(
+                        OCSPRespBuilder.SUCCESSFUL, respBuilder.build(signer, null, new Date()));
+                byte[] b = fullResp.getEncoded();
+                ex.sendResponseHeaders(200, b.length);
+                ex.getResponseBody().write(b);
+                ex.close();
+            } catch (Exception e) {
+                ex.sendResponseHeaders(500, 0);
+                ex.close();
+            }
+        });
+        server.start();
+
+        String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+        X509Certificate intermediateCa = createIntermediateCaCert(
+                "CN=AmanahFi Intermediate CA", BigInteger.valueOf(5001), interKeys, rootCa, rootKeys,
+                baseUrl + "/root.crl", null, null);
+        X509Certificate leafCert = createClientCert(
+                "CN=Leaf Under Intermediate", BigInteger.valueOf(5002), leafKeys, intermediateCa, interKeys,
+                baseUrl + "/inter.crl", null, false);
+
+        rootCrlBytes.set(buildCrlWithTimes(rootCa, rootKeys, BigInteger.valueOf(9999),
+                Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600)));
+        interCrlBytes.set(buildCrlWithTimes(intermediateCa, interKeys, BigInteger.valueOf(9999),
+                Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600)));
+
+        MtlsCertificateRevocationValidator validator = new MtlsCertificateRevocationValidator(
+                new MtlsCertificateRevocationValidator.RevocationPolicy(
+                        rootPem.toString(), true, true, true, Duration.ofSeconds(2)));
+
+        // 1. Valid multi-tier chain [leaf, intermediate, root] passes when both leaf & intermediate are GOOD
+        assertThat(validator.validateChain(List.of(leafCert, intermediateCa, rootCa)).valid()).isTrue();
+
+        // 2. Revoking the intermediate CA MUST reject the chain even while the leaf CRL reports GOOD
+        rootCrlBytes.set(buildCrlWithTimes(rootCa, rootKeys, BigInteger.valueOf(5001),
+                Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600)));
+        var revokedIntermediateResult = validator.validateChain(List.of(leafCert, intermediateCa, rootCa));
+        assertThat(revokedIntermediateResult.valid()).isFalse();
+        assertThat(revokedIntermediateResult.errorCode()).isEqualTo("CERT_REVOKED");
+        assertThat(revokedIntermediateResult.revocationStatus())
+                .isEqualTo(MtlsCertificateRevocationValidator.RevocationStatus.REVOKED);
+
+        // Restore unrevoked root CRL
+        rootCrlBytes.set(buildCrlWithTimes(rootCa, rootKeys, BigInteger.valueOf(9999),
+                Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600)));
+
+        // 3. Stale CRL thisUpdate (>24h old) with future nextUpdate MUST be rejected
+        interCrlBytes.set(buildCrlWithTimes(intermediateCa, interKeys, BigInteger.valueOf(9999),
+                Instant.now().minus(Duration.ofHours(25)), Instant.now().plusSeconds(3600)));
+        var staleCrlThisUpdateResult = validator.validateChain(List.of(leafCert, intermediateCa, rootCa));
+        assertThat(staleCrlThisUpdateResult.valid()).isFalse();
+        assertThat(staleCrlThisUpdateResult.revocationStatus())
+                .isEqualTo(MtlsCertificateRevocationValidator.RevocationStatus.UNAVAILABLE);
+
+        // 4. Stale OCSP thisUpdate (>24h old) with future nextUpdate MUST be rejected
+        X509Certificate ocspLeaf = createClientCert(
+                "CN=OCSP Freshness Leaf", BigInteger.valueOf(5003), leafKeys, rootCa, rootKeys,
+                null, baseUrl + "/ocsp", false);
+        ocspThisUpdate.set(Date.from(Instant.now().minus(Duration.ofHours(25))));
+        var staleOcspThisUpdateResult = validator.validateChain(List.of(ocspLeaf, rootCa));
+        assertThat(staleOcspThisUpdateResult.valid()).isFalse();
+        assertThat(staleOcspThisUpdateResult.revocationStatus())
+                .isEqualTo(MtlsCertificateRevocationValidator.RevocationStatus.UNAVAILABLE);
+        ocspThisUpdate.set(new Date());
+
+        // 5. CA pathLenConstraint enforcement: root with pathLen=0 cannot authorize sub-intermediate CA below it
+        X509Certificate constrainedRoot = createIntermediateCaCert(
+                "CN=Constrained Root CA", BigInteger.valueOf(6000), rootKeys, rootCa, rootKeys,
+                null, null, 0);
+        // Self-signed constrained root saved to PEM
+        X509Certificate selfSignedConstrainedRoot = createCaCertWithPathLen("CN=Constrained Root CA", rootKeys, 0);
+        Path constrainedPem = writePem(tempDir.resolve("constrained-root.pem"), selfSignedConstrainedRoot);
+        MtlsCertificateRevocationValidator pathLenValidator = new MtlsCertificateRevocationValidator(
+                new MtlsCertificateRevocationValidator.RevocationPolicy(
+                        constrainedPem.toString(), false, false, true, Duration.ofSeconds(2)));
+        X509Certificate level1SubCa = createIntermediateCaCert(
+                "CN=Level1 SubCA", BigInteger.valueOf(6001), subInterKeys, selfSignedConstrainedRoot, rootKeys,
+                null, null, null);
+        X509Certificate leafUnderSubCa = createClientCert(
+                "CN=Leaf Under SubCA", BigInteger.valueOf(6002), leafKeys, level1SubCa, subInterKeys,
+                null, null, false);
+        var pathLenViolation = pathLenValidator.validateChain(List.of(leafUnderSubCa, level1SubCa, selfSignedConstrainedRoot));
+        assertThat(pathLenViolation.valid()).isFalse();
+        assertThat(pathLenViolation.errorMessage()).contains("pathLenConstraint");
+        assertThat(constrainedRoot).isNotNull();
+    }
+
     private static SslInfo sslInfo(X509Certificate... certs) {
         return new SslInfo() {
             @Override
@@ -461,6 +587,71 @@ class MtlsCertificateRevocationValidatorTest {
         builder.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.keyCertSign | KeyUsage.cRLSign));
         ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(keys.getPrivate());
         return new JcaX509CertificateConverter().setProvider("BC").getCertificate(builder.build(signer));
+    }
+
+    private static X509Certificate createCaCertWithPathLen(String dn, KeyPair keys, int pathLenConstraint) throws Exception {
+        Instant now = Instant.now();
+        X509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
+                new X500Name(dn),
+                BigInteger.ONE,
+                Date.from(now.minusSeconds(3600)),
+                Date.from(now.plusSeconds(86400)),
+                new X500Name(dn),
+                keys.getPublic());
+        builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(pathLenConstraint));
+        builder.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.keyCertSign | KeyUsage.cRLSign));
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(keys.getPrivate());
+        return new JcaX509CertificateConverter().setProvider("BC").getCertificate(builder.build(signer));
+    }
+
+    private static X509Certificate createIntermediateCaCert(
+            String dn,
+            BigInteger serial,
+            KeyPair keys,
+            X509Certificate issuerCert,
+            KeyPair issuerKeys,
+            String crlUri,
+            String ocspUri,
+            Integer pathLenConstraint) throws Exception {
+        Instant now = Instant.now();
+        X509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
+                issuerCert, serial, Date.from(now.minusSeconds(300)), Date.from(now.plusSeconds(86400)),
+                new X500Name(dn), keys.getPublic());
+        builder.addExtension(Extension.basicConstraints, true,
+                pathLenConstraint != null ? new BasicConstraints(pathLenConstraint) : new BasicConstraints(true));
+        builder.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.keyCertSign | KeyUsage.cRLSign));
+        if (crlUri != null) {
+            DistributionPoint dp = new DistributionPoint(
+                    new DistributionPointName(new GeneralNames(new GeneralName(GeneralName.uniformResourceIdentifier, crlUri))),
+                    null, null);
+            builder.addExtension(Extension.cRLDistributionPoints, false, new CRLDistPoint(new DistributionPoint[]{dp}));
+        }
+        if (ocspUri != null) {
+            AuthorityInformationAccess aia = new AuthorityInformationAccess(
+                    new AccessDescription(new ASN1ObjectIdentifier(AccessDescription.id_ad_ocsp.getId()),
+                            new GeneralName(GeneralName.uniformResourceIdentifier, ocspUri)));
+            builder.addExtension(Extension.authorityInfoAccess, false, aia);
+        }
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(issuerKeys.getPrivate());
+        return new JcaX509CertificateConverter().setProvider("BC").getCertificate(builder.build(signer));
+    }
+
+    private static byte[] buildCrlWithTimes(
+            X509Certificate caCert,
+            KeyPair caKeys,
+            BigInteger revokedSerial,
+            Instant thisUpdate,
+            Instant nextUpdate) throws Exception {
+        X509v2CRLBuilder crlBuilder = new X509v2CRLBuilder(
+                new X500Name(caCert.getSubjectX500Principal().getName()),
+                Date.from(thisUpdate));
+        if (nextUpdate != null) {
+            crlBuilder.setNextUpdate(Date.from(nextUpdate));
+        }
+        crlBuilder.addCRLEntry(revokedSerial, Date.from(thisUpdate.plusSeconds(1)), CRLReason.keyCompromise);
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(caKeys.getPrivate());
+        X509CRLHolder holder = crlBuilder.build(signer);
+        return new JcaX509CRLConverter().setProvider("BC").getCRL(holder).getEncoded();
     }
 
     private static X509Certificate createClientCert(
