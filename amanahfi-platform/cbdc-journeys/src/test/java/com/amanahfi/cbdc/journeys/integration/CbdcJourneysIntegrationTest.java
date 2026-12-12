@@ -2649,7 +2649,8 @@ class CbdcJourneysIntegrationTest {
         mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wPayer + "/ledger"), "GET",
                         "/api/v1/cbdc/journeys/wallets/" + wPayer + "/ledger", payerToken, CLIENT_EC_KEYPAIR))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.entryType=='OFFLINE_PROVISION_DEBIT')]").isNotEmpty());
+                .andExpect(jsonPath("$[?(@.entryType=='OFFLINE_PROVISION_DEBIT')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.entryType=='OFFLINE_RECONCILE_DEBIT' && @.amountMinor==1200 && @.balanceAfterMinor==1800)]").isNotEmpty());
 
         mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wPayee + "/ledger"), "GET",
                         "/api/v1/cbdc/journeys/wallets/" + wPayee + "/ledger", payeeToken, CLIENT_EC_KEYPAIR))
@@ -2666,6 +2667,82 @@ class CbdcJourneysIntegrationTest {
                         "/api/v1/cbdc/journeys/outbox?topic=cbdc.offline.synced.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.payload.eventName=='OfflineTxSynced' && @.payload.payerWalletId=='" + wPayer + "')]").isNotEmpty());
+    }
+
+    @Test
+    void offlineReconciliationEnforcesTierDailyCapAcrossRepeatedBatches() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String payer = "cb06cap-payer-" + suffix;
+        String payee = "cb06cap-payee-" + suffix;
+        String wPayer = "w-cb06cap-p-" + suffix;
+        String wPayee = "w-cb06cap-m-" + suffix;
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read cbdc:offline.sync";
+        String payerToken = issueJwtWithRoles(payer, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String payeeToken = issueJwtWithRoles(payee, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+
+        provisionKycPassed(payer, suffix);
+        provisionKycPassed(payee, suffix);
+        openOwnedWallet(payerToken, payer, wPayer, "TIER_1", null);
+        openOwnedWallet(payeeToken, payee, wPayee, "TIER_2", null);
+        seedIncoming(payerToken, wPayer, 30_000L);
+
+        var kpg = java.security.KeyPairGenerator.getInstance("EC");
+        kpg.initialize(256);
+        var deviceKp = kpg.generateKeyPair();
+        String pubB64 = Base64.getEncoder().encodeToString(deviceKp.getPublic().getEncoded());
+        String deviceId = "DEVCAP-" + suffix;
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/offline/devices"), "POST",
+                        "/api/v1/cbdc/digital-dirham/offline/devices", payerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-capdev-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","deviceId":"%s","publicKeyBase64":"%s"}
+                                """.formatted(wPayer, deviceId, pubB64)))
+                .andExpect(status().isCreated());
+
+        String prevHash = "GENESIS";
+        for (int i = 1; i <= 6; i++) {
+            long amt = i <= 5 ? 5_000L : 1_000L;
+            mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/offline/provision"), "POST",
+                            "/api/v1/cbdc/digital-dirham/offline/provision", payerToken, CLIENT_EC_KEYPAIR)
+                            .header(IDEMPOTENCY_HEADER, "idem-cap-prov-" + i + "-" + suffix)
+                            .contentType("application/json")
+                            .content("""
+                                    {"walletId":"%s","amountMinor":%d,"currency":"AED"}
+                                    """.formatted(wPayer, amt)))
+                    .andExpect(status().isCreated());
+
+            String vchId = "VCH-CAP-" + i + "-" + suffix;
+            Instant issuedAt = Instant.now();
+            String canonical = com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher.canonicalSigningPayload(
+                    vchId, wPayer, wPayee, deviceId, i, BigInteger.valueOf(amt), "AED", prevHash, issuedAt);
+            var sig = java.security.Signature.getInstance("SHA256withECDSA");
+            sig.initSign(deviceKp.getPrivate());
+            sig.update(canonical.getBytes(StandardCharsets.UTF_8));
+            String sigB64 = Base64.getEncoder().encodeToString(sig.sign());
+
+            var vch = new com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher(
+                    vchId, wPayer, wPayee, deviceId, i, BigInteger.valueOf(amt), "AED", prevHash, sigB64, issuedAt);
+            prevHash = vch.voucherHash();
+
+            String recBody = """
+                    {"voucherId":"%s","payerWalletId":"%s","payeeWalletId":"%s","deviceId":"%s","counterNonce":%d,"amountMinor":%d,"currency":"AED","prevVoucherHash":"%s","signatureBase64":"%s","issuedAt":"%s"}
+                    """.formatted(vchId, wPayer, wPayee, deviceId, i, amt, vch.prevVoucherHash(), sigB64, issuedAt.toString());
+
+            var result = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/offline/reconcile"), "POST",
+                            "/api/v1/cbdc/digital-dirham/offline/reconcile", payerToken, CLIENT_EC_KEYPAIR)
+                            .header(IDEMPOTENCY_HEADER, "idem-cap-rec-" + i + "-" + suffix)
+                            .contentType("application/json")
+                            .content(recBody));
+            if (i <= 5) {
+                result.andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.status").value("RECONCILED"));
+            } else {
+                result.andExpect(status().is(422))
+                        .andExpect(jsonPath("$.code").value("daily_limit_exceeded"));
+            }
+        }
     }
 
 }

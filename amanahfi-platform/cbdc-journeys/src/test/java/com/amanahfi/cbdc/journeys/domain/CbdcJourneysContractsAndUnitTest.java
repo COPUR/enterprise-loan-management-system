@@ -118,7 +118,7 @@ class CbdcJourneysContractsAndUnitTest {
 
         Map<String, Object> ledgerEntryProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("LedgerEntryResponse")).get("properties");
         assertThat((List<String>) ((Map<String, Object>) ledgerEntryProps.get("entryType")).get("enum"))
-                .contains("DEPOSIT_DEBIT", "CBDC_WALLET_CREDIT", "INCOMING_TRANSFER_CREDIT", "SWEEP_WALLET_DEBIT", "SWEEP_DEPOSIT_CREDIT", "P2P_DEBIT", "P2P_CREDIT", "MERCHANT_QR_DEBIT", "MERCHANT_QR_CREDIT", "OFFLINE_PROVISION_DEBIT", "OFFLINE_RECONCILE_CREDIT");
+                .contains("DEPOSIT_DEBIT", "CBDC_WALLET_CREDIT", "INCOMING_TRANSFER_CREDIT", "SWEEP_WALLET_DEBIT", "SWEEP_DEPOSIT_CREDIT", "P2P_DEBIT", "P2P_CREDIT", "MERCHANT_QR_DEBIT", "MERCHANT_QR_CREDIT", "OFFLINE_PROVISION_DEBIT", "OFFLINE_RECONCILE_DEBIT", "OFFLINE_RECONCILE_CREDIT");
         assertThat(((Map<String, Object>) ledgerEntryProps.get("depositAccountId")).get("type"))
                 .isEqualTo(List.of("string", "null"));
 
