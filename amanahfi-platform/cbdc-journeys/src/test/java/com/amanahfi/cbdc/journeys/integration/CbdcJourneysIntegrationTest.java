@@ -2668,4 +2668,177 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$[?(@.payload.eventName=='OfflineTxSynced' && @.payload.payerWalletId=='" + wPayer + "')]").isNotEmpty());
     }
 
+    @Test
+    void shouldLockReleaseRefundProgrammableEscrowVoucherAndDisburseG2pPayrollIdempotently() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String gov = "agent-gov26-" + suffix;
+        String ben1 = "agent-b126-" + suffix;
+        String ben2 = "agent-b226-" + suffix;
+        String wGov = "wal-gov26-" + suffix;
+        String wBen1 = "wal-b126-" + suffix;
+        String wBen2 = "wal-b226-" + suffix;
+
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read cbdc:programmable.write cbdc:g2p.disburse";
+        String govToken = issueJwtWithRoles(gov, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String ben1Token = issueJwtWithRoles(ben1, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String ben2Token = issueJwtWithRoles(ben2, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String operatorToken = issueJwtWithRoles("ops-pg26-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read", List.of("cbdc-operator"), null);
+
+        provisionKycPassed(gov, suffix);
+        provisionKycPassed(ben1, suffix);
+        provisionKycPassed(ben2, suffix);
+        openOwnedWallet(govToken, gov, wGov, "TIER_3", null);
+        openOwnedWallet(ben1Token, ben1, wBen1, "TIER_2", null);
+        openOwnedWallet(ben2Token, ben2, wBen2, "TIER_2", null);
+        seedIncoming(govToken, wGov, 100_000L);
+
+        // 1. CB-07: Lock PREPAID_VOUCHER escrow (5,000 minor restricted to EDUCATION)
+        String lockJson = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-lock1-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","beneficiaryWalletId":"%s","programKind":"PREPAID_VOUCHER","conditionType":"DELIVERY_ORACLE","allowedMerchantCategory":"EDUCATION","amountMinor":5000,"currency":"AED","ttlSeconds":600}
+                                """.formatted(wGov, wBen1)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("LOCKED"))
+                .andExpect(jsonPath("$.sourceBalanceAfterMinor").value(95000))
+                .andReturn().getResponse().getContentAsString();
+        String escrowId = objectMapper.readTree(lockJson).path("escrowId").asText();
+
+        // Oracle condition false -> 422, wrong category -> 422
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-relbad1-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"conditionMet":false,"merchantCategory":"EDUCATION"}
+                                """))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("escrow_condition_not_met"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-relbad2-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"conditionMet":true,"merchantCategory":"LUXURY"}
+                                """))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("voucher_category_mismatch"));
+
+        // Release when conditionMet=true & EDUCATION -> RELEASED + idempotent 200 OK replay + 409 on new key
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-relok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"conditionMet":true,"merchantCategory":"EDUCATION"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RELEASED"))
+                .andExpect(jsonPath("$.beneficiaryBalanceAfterMinor").value(5000))
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-relok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"conditionMet":true,"merchantCategory":"EDUCATION"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        // Lock a second escrow and refund it back to wGov (95000 -> 92000 -> 95000)
+        String lock2Json = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-lock2-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","beneficiaryWalletId":"%s","programKind":"ESCROW","conditionType":"MILESTONE","amountMinor":3000,"currency":"AED","ttlSeconds":600}
+                                """.formatted(wGov, wBen2)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String escrow2Id = objectMapper.readTree(lock2Json).path("escrowId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrow2Id + "/refund"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrow2Id + "/refund", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-ref2-" + suffix))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REFUNDED"))
+                .andExpect(jsonPath("$.sourceBalanceAfterMinor").value(95000));
+
+        // 2. CB-08: Bulk G2P / payroll disbursement (4,000 -> wBen1, 6,000 -> wBen2) + idempotent replay
+        String g2pBody = """
+                {"sourceWalletId":"%s","batchId":"PAYROLL-%s","programType":"SALARY","currency":"AED","allocations":[{"recipientWalletId":"%s","amountMinor":4000},{"recipientWalletId":"%s","amountMinor":6000}]}
+                """.formatted(wGov, suffix, wBen1, wBen2);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/g2p/disburse"), "POST",
+                        "/api/v1/cbdc/digital-dirham/g2p/disburse", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-g2p-" + suffix)
+                        .contentType("application/json")
+                        .content(g2pBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.batchId").value("PAYROLL-" + suffix))
+                .andExpect(jsonPath("$.recipientCount").value(2))
+                .andExpect(jsonPath("$.totalDisbursedMinor").value(10000))
+                .andExpect(jsonPath("$.sourceBalanceAfterMinor").value(85000))
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/g2p/disburse"), "POST",
+                        "/api/v1/cbdc/digital-dirham/g2p/disburse", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-g2p-" + suffix)
+                        .contentType("application/json")
+                        .content(g2pBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wBen1), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wBen1, ben1Token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balanceMinor").value(9000));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.conditional.payment.released.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.conditional.payment.released.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.eventName=='ConditionalPaymentReleased' && @.payload.escrowId=='" + escrowId + "')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.g2p.disbursed.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.g2p.disbursed.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.eventName=='G2PDisbursed' && @.payload.batchId=='PAYROLL-" + suffix + "')]").isNotEmpty());
+
+        // Second release on settled escrow fails closed with 409 escrow_already_settled
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-rel2-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"conditionMet":true,"merchantCategory":"EDUCATION"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("escrow_already_settled"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wGov + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wGov + "/ledger", govToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='ESCROW_LOCK_DEBIT')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.entryType=='ESCROW_REFUND_CREDIT')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.entryType=='G2P_PAYROLL_DEBIT')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wBen1 + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wBen1 + "/ledger", ben1Token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='ESCROW_RELEASE_CREDIT')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.entryType=='G2P_PAYROLL_CREDIT')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET",
+                        "/api/v1/cbdc/journeys/audit", govToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.journeyCode=='CB-07' && @.decision=='APPROVED' && @.walletId=='" + wGov + "')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.journeyCode=='CB-07' && @.decision=='DENIED' && @.walletId=='" + wGov + "')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.journeyCode=='CB-08' && @.decision=='APPROVED' && @.walletId=='" + wGov + "')]").isNotEmpty());
+    }
+
 }
