@@ -25,7 +25,12 @@ import java.util.Map;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({CbdcFapi2SecurityProperties.class, CbdcTierLimitsProperties.class})
+@EnableConfigurationProperties({
+        CbdcFapi2SecurityProperties.class,
+        CbdcTierLimitsProperties.class,
+        CbdcPrivacyProperties.class,
+        CbdcSupervisoryProperties.class
+})
 public class CbdcJourneysSecurityConfig {
 
     @Bean

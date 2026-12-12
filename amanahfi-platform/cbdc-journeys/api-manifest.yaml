@@ -30,6 +30,19 @@ spec:
         - cbdc.wallet.freeze.audited.v1
         - cbdc.p2p.confirmed.v1
         - cbdc.wallet.tier-upgraded.v1
+        - cbdc.merchant.payment.settled.v1
+        - cbdc.offline.synced.v1
+        - cbdc.conditional.payment.released.v1
+        - cbdc.g2p.disbursed.v1
+        - cbdc.crossborder.settled.v1
+        - cbdc.tokenised.deposit.minted.v1
+        - cbdc.tokenised.deposit.redeemed.v1
+        - cbdc.dvp.settled.v1
+        - cbdc.wallet.tourist.created.v1
+        - cbdc.wallet.tourist.defunded.v1
+        - cbdc.privacy.payment.settled.v1
+        - cbdc.interbank.settled.v1
+        - cbdc.supervisory.reported.v1
         - cbdc.journey.audit.v1
   journeys:
     - CB-J1
@@ -39,6 +52,17 @@ spec:
     - CB-J3-SWEEP
     - CB-J4
     - CB-J4-P2P
+    - CB-05
+    - CB-06
+    - CB-07
+    - CB-08
+    - CB-09
+    - CB-10
+    - CB-11
+    - CB-13
+    - CB-14
+    - CB-16
+    - CB-17
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]

@@ -1008,6 +1008,853 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '422':
           $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/merchant-qr:
+    post:
+      tags: [Journeys]
+      operationId: issueMerchantQrCode
+      summary: Issue a unified Digital Dirham merchant QR code for IN_STORE or ONLINE checkout (CB-05)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueMerchantQrRequest'
+      responses:
+        '201':
+          description: Unified merchant QR code issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantQrResponse'
+        '200':
+          description: Idempotent replay of merchant QR issuance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantQrResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/merchant-qr/{qrId}:
+    get:
+      tags: [Journeys]
+      operationId: getMerchantQrCode
+      summary: Retrieve unified merchant QR status and metadata (CB-05)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/QrIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Unified merchant QR code status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantQrResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/digital-dirham/merchant-qr/pay:
+    post:
+      tags: [Journeys]
+      operationId: payMerchantQrCode
+      summary: Settle a consumer payment against a unified IN_STORE or ONLINE merchant QR code (CB-05)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayMerchantQrRequest'
+      responses:
+        '201':
+          description: Merchant QR payment settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantQrPaymentResponse'
+        '200':
+          description: Idempotent replay of merchant QR payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantQrPaymentResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/offline/devices:
+    post:
+      tags: [Journeys]
+      operationId: registerOfflineDevice
+      summary: Bind a hardware/SIM/card ECDSA P-256 public key for offline CBDC payments (CB-06)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterOfflineDeviceRequest'
+      responses:
+        '201':
+          description: Offline device registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineDeviceResponse'
+        '200':
+          description: Idempotent replay of offline device registration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineDeviceResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/offline/provision:
+    post:
+      tags: [Journeys]
+      operationId: provisionOfflineBalance
+      summary: Lock online CBDC wallet funds into the wallet offline pocket within offlineCapMinor (CB-06)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProvisionOfflineBalanceRequest'
+      responses:
+        '201':
+          description: Offline pocket provisioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineProvisionResponse'
+        '200':
+          description: Idempotent replay of offline provisioning
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineProvisionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/offline/reconcile:
+    post:
+      tags: [Journeys]
+      operationId: reconcileOfflineVoucher
+      summary: Reconcile signed offline CBDC voucher with monotonic nonce/hash-chain & double-spend freeze (CB-06)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconcileOfflineVoucherRequest'
+      responses:
+        '201':
+          description: Offline voucher reconciled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineReconciliationResponse'
+        '200':
+          description: Idempotent replay of reconciled offline voucher
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineReconciliationResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/programmable/escrows:
+    post:
+      tags: [Journeys]
+      operationId: lockProgrammableEscrow
+      summary: Lock funds in a programmable CBDC escrow, conditional release, or prepaid voucher (CB-07)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LockProgrammableEscrowRequest'
+      responses:
+        '201':
+          description: Programmable escrow locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/release:
+    post:
+      tags: [Journeys]
+      operationId: releaseProgrammableEscrow
+      summary: Release a locked programmable escrow or prepaid voucher when oracle/category conditions hold (CB-07)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/EscrowIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseProgrammableEscrowRequest'
+      responses:
+        '200':
+          description: Escrow released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/programmable/escrows/{escrowId}/refund:
+    post:
+      tags: [Journeys]
+      operationId: refundProgrammableEscrow
+      summary: Refund a locked programmable escrow back to source wallet (CB-07)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/EscrowIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      responses:
+        '200':
+          description: Escrow refunded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammableEscrowResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/g2p/disburse:
+    post:
+      tags: [Journeys]
+      operationId: disburseG2pPayroll
+      summary: Disburse government-to-person / payroll batch across recipient CBDC wallets atomically (CB-08)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/G2pDisburseRequest'
+      responses:
+        '201':
+          description: G2P batch disbursed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/G2pDisburseResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/G2pDisburseResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/mbridge/fx-quotes:
+    post:
+      tags: [Journeys]
+      operationId: issueMbridgeFxQuote
+      summary: Issue time-bounded mBridge corridor FX quote (CB-09)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MbridgeFxQuoteRequest'
+      responses:
+        '201':
+          description: mBridge FX quote issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgeFxQuoteResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgeFxQuoteResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/mbridge/pvp/settle:
+    post:
+      tags: [Journeys]
+      operationId: settleMbridgePvp
+      summary: Settle atomic cross-border mBridge PvP transfer using an open FX quote (CB-09)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MbridgePvpSettleRequest'
+      responses:
+        '201':
+          description: Atomic mBridge PvP settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgePvpSettleResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgePvpSettleResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/tokenised-deposits/convert:
+    post:
+      tags: [Journeys]
+      operationId: convertTokenisedDeposit
+      summary: Convert Digital Dirham CBDC to/from LFI tokenised deposit (e-HKD+ / CB-10)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenisedDepositConvertRequest'
+      responses:
+        '201':
+          description: Tokenised deposit conversion completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedDepositConvertResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedDepositConvertResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/dvp/settle:
+    post:
+      tags: [Journeys]
+      operationId: settleTokenisedAssetDvp
+      summary: Settle atomic Delivery-versus-Payment (DvP) of tokenised assets against Digital Dirham (Ensemble TX / CB-11)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenisedAssetDvpSettleRequest'
+      responses:
+        '201':
+          description: Atomic tokenised asset DvP settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedAssetDvpSettleResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedAssetDvpSettleResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
+  /api/v1/cbdc/digital-dirham/tourist-wallets:
+    post:
+      tags: [Journeys]
+      operationId: openTouristWallet
+      summary: Onboard non-resident/tourist Digital Dirham wallet via Passport KYC with lower-tier limits (CB-13)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenTouristWalletRequest'
+      responses:
+        '201':
+          description: Tourist wallet created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TouristWalletResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TouristWalletResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/tourist-wallets/{walletId}/defund-exit:
+    post:
+      tags: [Journeys]
+      operationId: defundTouristWalletOnExit
+      summary: Defund full balance on visitor exit and deactivate tourist wallet idempotently (CB-13)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+        - name: walletId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TouristExitDefundRequest'
+      responses:
+        '200':
+          description: Tourist wallet defunded on exit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TouristExitDefundResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay:
+    post:
+      tags: [Journeys]
+      operationId: settlePseudonymousPayment
+      summary: Settle P2P Digital Dirham payment under controlled anonymity below threshold and regulator traceability above threshold (CB-14)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PseudonymousPaymentRequest'
+      responses:
+        '201':
+          description: Payment settled under controlled privacy policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PseudonymousPaymentResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PseudonymousPaymentResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/privacy/audit/{transferId}:
+    get:
+      tags: [Journeys]
+      operationId: inspectPrivacyPaymentAudit
+      summary: Regulator-only controlled traceability view (returns real identities only above anonymity threshold) (CB-14)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - name: transferId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Privacy traceability audit record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyPaymentAuditResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/digital-dirham/interbank/settle:
+    post:
+      tags: [Journeys]
+      operationId: settleInterbankCebm24x7
+      summary: Settle 24/7 interbank obligation in tokenised central bank money across distinct LFI wallets (CB-16)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InterbankSettlementRequest'
+      responses:
+        '201':
+          description: 24/7 CeBM interbank settlement committed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterbankSettlementResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterbankSettlementResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/supervisory/observer-report:
+    post:
+      tags: [Journeys]
+      operationId: captureSupervisoryReport
+      summary: Capture real-time CBUAE observer snapshot for circulation, frozen wallets, and limit pressure (CB-17)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      responses:
+        '201':
+          description: Supervisory observer snapshot recorded and emitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupervisoryObserverReportResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/supervisory/summary:
+    get:
+      tags: [Journeys]
+      operationId: inspectSupervisorySummary
+      summary: Read live CBUAE supervisory observer circulation and limit monitoring metrics (CB-17)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Live supervisory summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupervisoryObserverReportResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
 components:
   securitySchemes:
     bearerAuth:
@@ -1045,6 +1892,22 @@ components:
         maxLength: 128
     DepositAccountIdPath:
       name: depositAccountId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 128
+    QrIdPath:
+      name: qrId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 128
+    EscrowIdPath:
+      name: escrowId
       in: path
       required: true
       schema:
@@ -1526,7 +2389,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT, TOK_DEP_MINT_DEBIT, TOK_DEP_REDEEM_CREDIT, DVP_CASH_DEBIT, DVP_CASH_CREDIT, TOURIST_EXIT_DEFUND_DEBIT, CEBM_INTERBANK_DEBIT, CEBM_INTERBANK_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -1940,6 +2803,1075 @@ components:
         occurredAt:
           type: string
           format: date-time
+    IssueMerchantQrRequest:
+      type: object
+      additionalProperties: false
+      required: [merchantWalletId, merchantId, channel, qrType, currency]
+      properties:
+        merchantWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        merchantId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        channel:
+          type: string
+          enum: [IN_STORE, ONLINE]
+        qrType:
+          type: string
+          enum: [DYNAMIC, STATIC]
+        amountMinor:
+          type: ["integer", "null"]
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        ttlSeconds:
+          type: ["integer", "null"]
+          minimum: 30
+          maximum: 86400
+    MerchantQrResponse:
+      type: object
+      additionalProperties: false
+      required: [qrId, merchantWalletId, merchantId, channel, qrType, amountMinor, currency, qrPayload, status, createdAt, expiresAt, idempotentReplay]
+      properties:
+        qrId:
+          type: string
+        merchantWalletId:
+          type: string
+        merchantId:
+          type: string
+        channel:
+          type: string
+          enum: [IN_STORE, ONLINE]
+        qrType:
+          type: string
+          enum: [DYNAMIC, STATIC]
+        amountMinor:
+          type: ["integer", "null"]
+        currency:
+          type: string
+        qrPayload:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, SETTLED]
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        idempotentReplay:
+          type: boolean
+    PayMerchantQrRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceWalletId, qrPayload, currency]
+      properties:
+        sourceWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        qrPayload:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        amountMinor:
+          type: ["integer", "null"]
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        transferId:
+          type: ["string", "null"]
+          minLength: 3
+          maxLength: 128
+    MerchantQrPaymentResponse:
+      type: object
+      additionalProperties: false
+      required: [paymentId, executionId, qrId, merchantId, sourceWalletId, merchantWalletId, channel, qrType, amountMinor, currency, status, consumerBalanceAfterMinor, merchantBalanceAfterMinor, sweptToDepositMinor, auditId, confirmationEventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        paymentId:
+          type: string
+        executionId:
+          type: string
+        qrId:
+          type: string
+        merchantId:
+          type: string
+        sourceWalletId:
+          type: string
+        merchantWalletId:
+          type: string
+        channel:
+          type: string
+          enum: [IN_STORE, ONLINE]
+        qrType:
+          type: string
+          enum: [DYNAMIC, STATIC]
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          const: CONFIRMED
+        consumerBalanceAfterMinor:
+          type: integer
+        merchantBalanceAfterMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        auditId:
+          type: string
+        confirmationEventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    RegisterOfflineDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, deviceId, publicKeyBase64]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        publicKeyBase64:
+          type: string
+          minLength: 1
+          maxLength: 1024
+    OfflineDeviceResponse:
+      type: object
+      additionalProperties: false
+      required: [deviceId, walletId, lastNonce, lastVoucherHash, registeredAt, idempotentReplay]
+      properties:
+        deviceId:
+          type: string
+        walletId:
+          type: string
+        lastNonce:
+          type: integer
+        lastVoucherHash:
+          type: string
+        registeredAt:
+          type: string
+          format: date-time
+        idempotentReplay:
+          type: boolean
+    ProvisionOfflineBalanceRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, amountMinor, currency]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+    OfflineProvisionResponse:
+      type: object
+      additionalProperties: false
+      required: [executionId, walletId, provisionedMinor, onlineBalanceAfterMinor, offlineBalanceAfterMinor, offlineCapMinor, currency, auditId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        executionId:
+          type: string
+        walletId:
+          type: string
+        provisionedMinor:
+          type: integer
+        onlineBalanceAfterMinor:
+          type: integer
+        offlineBalanceAfterMinor:
+          type: integer
+        offlineCapMinor:
+          type: integer
+        currency:
+          type: string
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    ReconcileOfflineVoucherRequest:
+      type: object
+      additionalProperties: false
+      required: [voucherId, payerWalletId, payeeWalletId, deviceId, counterNonce, amountMinor, currency, prevVoucherHash, signatureBase64, issuedAt]
+      properties:
+        voucherId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        payerWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        payeeWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        counterNonce:
+          type: integer
+          minimum: 1
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        prevVoucherHash:
+          type: string
+          minLength: 1
+          maxLength: 128
+        signatureBase64:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        issuedAt:
+          type: string
+          format: date-time
+    OfflineReconciliationResponse:
+      type: object
+      additionalProperties: false
+      required: [voucherId, executionId, payerWalletId, payeeWalletId, deviceId, counterNonce, amountMinor, currency, status, payerOfflineBalanceAfterMinor, payeeBalanceAfterMinor, sweptToDepositMinor, auditId, confirmationEventId, traceparent, idempotentReplay, reconciledAt]
+      properties:
+        voucherId:
+          type: string
+        executionId:
+          type: string
+        payerWalletId:
+          type: string
+        payeeWalletId:
+          type: string
+        deviceId:
+          type: string
+        counterNonce:
+          type: integer
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          const: RECONCILED
+        payerOfflineBalanceAfterMinor:
+          type: integer
+        payeeBalanceAfterMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        auditId:
+          type: string
+        confirmationEventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        reconciledAt:
+          type: string
+          format: date-time
+    LockProgrammableEscrowRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceWalletId, beneficiaryWalletId, programKind, conditionType, amountMinor, currency]
+      properties:
+        sourceWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        beneficiaryWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        programKind:
+          type: string
+          enum: [ESCROW, CONDITIONAL_RELEASE, PREPAID_VOUCHER]
+        conditionType:
+          type: string
+          minLength: 1
+          maxLength: 128
+        allowedMerchantCategory:
+          type: ["string", "null"]
+          maxLength: 64
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        ttlSeconds:
+          type: ["integer", "null"]
+          minimum: 30
+          maximum: 86400
+    ReleaseProgrammableEscrowRequest:
+      type: object
+      additionalProperties: false
+      required: [conditionMet]
+      properties:
+        conditionMet:
+          type: boolean
+        merchantCategory:
+          type: ["string", "null"]
+          maxLength: 64
+    ProgrammableEscrowResponse:
+      type: object
+      additionalProperties: false
+      required: [escrowId, executionId, sourceWalletId, beneficiaryWalletId, programKind, conditionType, allowedMerchantCategory, amountMinor, sweptToDepositMinor, currency, status, sourceBalanceAfterMinor, beneficiaryBalanceAfterMinor, auditId, confirmationEventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        escrowId:
+          type: string
+        executionId:
+          type: string
+        sourceWalletId:
+          type: string
+        beneficiaryWalletId:
+          type: string
+        programKind:
+          type: string
+          enum: [ESCROW, CONDITIONAL_RELEASE, PREPAID_VOUCHER]
+        conditionType:
+          type: string
+        allowedMerchantCategory:
+          type: ["string", "null"]
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [LOCKED, RELEASED, REFUNDED]
+        sourceBalanceAfterMinor:
+          type: integer
+        beneficiaryBalanceAfterMinor:
+          type: ["integer", "null"]
+        auditId:
+          type: string
+        confirmationEventId:
+          type: ["string", "null"]
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    G2pAllocationItem:
+      type: object
+      additionalProperties: false
+      required: [recipientWalletId, amountMinor]
+      properties:
+        recipientWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        amountMinor:
+          type: integer
+          minimum: 1
+    G2pItemOutcome:
+      type: object
+      additionalProperties: false
+      required: [recipientWalletId, creditedWalletMinor, sweptToDepositMinor, balanceAfterMinor]
+      properties:
+        recipientWalletId:
+          type: string
+        creditedWalletMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        balanceAfterMinor:
+          type: integer
+    G2pDisburseRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceWalletId, programType, currency, allocations]
+      properties:
+        sourceWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        batchId:
+          type: ["string", "null"]
+          minLength: 3
+          maxLength: 128
+        programType:
+          type: string
+          enum: [SALARY, SUBSIDY, SOCIAL_GRANT]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        allocations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/G2pAllocationItem'
+    G2pDisburseResponse:
+      type: object
+      additionalProperties: false
+      required: [batchId, executionId, sourceWalletId, programType, recipientCount, totalDisbursedMinor, totalSweptMinor, sourceBalanceAfterMinor, currency, status, outcomes, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        batchId:
+          type: string
+        executionId:
+          type: string
+        sourceWalletId:
+          type: string
+        programType:
+          type: string
+          enum: [SALARY, SUBSIDY, SOCIAL_GRANT]
+        recipientCount:
+          type: integer
+        totalDisbursedMinor:
+          type: integer
+        totalSweptMinor:
+          type: integer
+        sourceBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          const: DISBURSED
+        outcomes:
+          type: array
+          items:
+            $ref: '#/components/schemas/G2pItemOutcome'
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    MbridgeFxQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, corridor, sourceCurrency, targetCurrency, sourceAmountMinor]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        corridor:
+          type: string
+          minLength: 1
+          maxLength: 32
+        sourceCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        targetCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        sourceAmountMinor:
+          type: integer
+          minimum: 1
+        ttlSeconds:
+          type: ["integer", "null"]
+          minimum: 30
+          maximum: 86400
+    MbridgeFxQuoteResponse:
+      type: object
+      additionalProperties: false
+      required: [quoteId, walletId, corridor, sourceCurrency, targetCurrency, sourceAmountMinor, fxRateBps, targetAmountMinor, status, createdAt, expiresAt, idempotentReplay]
+      properties:
+        quoteId:
+          type: string
+        walletId:
+          type: string
+        corridor:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        sourceAmountMinor:
+          type: integer
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        status:
+          type: string
+          enum: [OPEN, SETTLED]
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        idempotentReplay:
+          type: boolean
+    MbridgePvpSettleRequest:
+      type: object
+      additionalProperties: false
+      required: [quoteId, sourceWalletId, targetParticipantId]
+      properties:
+        quoteId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sourceWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        targetParticipantId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sanctionsHit:
+          type: ["boolean", "null"]
+    MbridgePvpSettleResponse:
+      type: object
+      additionalProperties: false
+      required: [settlementId, executionId, quoteId, sourceWalletId, targetParticipantId, corridor, sourceCurrency, targetCurrency, aedLegDebitedMinor, fxRateBps, targetAmountMinor, sourceBalanceAfterMinor, mbridgeTxRef, dryRun, status, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        quoteId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetParticipantId:
+          type: string
+        corridor:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        aedLegDebitedMinor:
+          type: integer
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        sourceBalanceAfterMinor:
+          type: integer
+        mbridgeTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    TokenisedDepositConvertRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, issuerBankCode, direction, currency, amountMinor]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        issuerBankCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        direction:
+          type: string
+          enum: [MINT_TOKENISED_DEPOSIT, REDEEM_TO_CBDC]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        amountMinor:
+          type: integer
+          minimum: 1
+    TokenisedDepositConvertResponse:
+      type: object
+      additionalProperties: false
+      required: [conversionId, executionId, tokenAccountId, walletId, issuerBankCode, direction, currency, amountMinor, sweptToDepositMinor, cbdcBalanceAfterMinor, tokenisedBalanceAfterMinor, status, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        conversionId:
+          type: string
+        executionId:
+          type: string
+        tokenAccountId:
+          type: string
+        walletId:
+          type: string
+        issuerBankCode:
+          type: string
+        direction:
+          type: string
+          enum: [MINT_TOKENISED_DEPOSIT, REDEEM_TO_CBDC]
+        currency:
+          type: string
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        cbdcBalanceAfterMinor:
+          type: integer
+        tokenisedBalanceAfterMinor:
+          type: integer
+        status:
+          type: string
+          const: COMPLETED
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    TokenisedAssetDvpSettleRequest:
+      type: object
+      additionalProperties: false
+      required: [buyerWalletId, sellerWalletId, assetRegistryId, assetId, assetQuantityUnits, cashAmountMinor, currency]
+      properties:
+        dvpOrderId:
+          type: ["string", "null"]
+          pattern: '^[A-Za-z0-9._~:@-]+$'
+          minLength: 3
+          maxLength: 128
+        buyerWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sellerWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        assetRegistryId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        assetId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        assetQuantityUnits:
+          type: integer
+          minimum: 1
+        cashAmountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        simulateDeliveryFailure:
+          type: ["boolean", "null"]
+    TokenisedAssetDvpSettleResponse:
+      type: object
+      additionalProperties: false
+      required: [dvpOrderId, executionId, buyerWalletId, sellerWalletId, assetRegistryId, assetId, assetQuantityUnits, cashAmountMinor, sweptToDepositMinor, buyerBalanceAfterMinor, sellerBalanceAfterMinor, currency, custodyTxRef, dryRun, status, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        dvpOrderId:
+          type: string
+        executionId:
+          type: string
+        buyerWalletId:
+          type: string
+        sellerWalletId:
+          type: string
+        assetRegistryId:
+          type: string
+        assetId:
+          type: string
+        assetQuantityUnits:
+          type: integer
+        cashAmountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        buyerBalanceAfterMinor:
+          type: integer
+        sellerBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        custodyTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    OpenTouristWalletRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, lfiCode, passportCountry, passportNumber, currency, exitExpiresAt]
+      properties:
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        passportCountry:
+          type: string
+          pattern: '^[A-Z]{2,3}$'
+        passportNumber:
+          type: string
+        linkedDepositAccountId:
+          type: ["string", "null"]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        exitExpiresAt:
+          type: string
+          format: date-time
+    TouristWalletResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, ownerSubject, lfiCode, passportCountry, passportHash, tier, residencyStatus, status, balanceMinor, currency, maxHoldingMinor, dailyCapMinor, exitExpiresAt, defundedMinor, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        walletId:
+          type: string
+        ownerSubject:
+          type: string
+        lfiCode:
+          type: string
+        passportCountry:
+          type: string
+        passportHash:
+          type: string
+        tier:
+          type: string
+        residencyStatus:
+          type: string
+          const: NON_RESIDENT_TOURIST
+        status:
+          type: string
+          enum: [ACTIVE, EXITED]
+        balanceMinor:
+          type: integer
+        currency:
+          type: string
+        maxHoldingMinor:
+          type: integer
+        dailyCapMinor:
+          type: integer
+        exitExpiresAt:
+          type: string
+          format: date-time
+        defundedMinor:
+          type: integer
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    TouristExitDefundRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        exitBorderPort:
+          type: ["string", "null"]
+        redemptionAccountRef:
+          type: ["string", "null"]
+    TouristExitDefundResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, status, defundedMinor, balanceAfterMinor, currency, redemptionAccountRef, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        walletId:
+          type: string
+        status:
+          type: string
+          const: EXITED
+        defundedMinor:
+          type: integer
+        balanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        redemptionAccountRef:
+          type: string
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    PseudonymousPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [transferId, sourceWalletId, targetWalletId, amountMinor, currency]
+      properties:
+        transferId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetWalletId:
+          type: string
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    PseudonymousPaymentResponse:
+      type: object
+      additionalProperties: false
+      required: [transferId, executionId, payerAlias, payeeAlias, disclosureLevel, identityDisclosed, smallValueThresholdMinor, amountMinor, sweptToDepositMinor, sourceBalanceAfterMinor, targetBalanceAfterMinor, currency, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        transferId:
+          type: string
+        executionId:
+          type: string
+        payerAlias:
+          type: string
+        payeeAlias:
+          type: string
+        disclosureLevel:
+          type: string
+          enum: [CONTROLLED_ANONYMOUS, FULL_IDENTITY]
+        identityDisclosed:
+          type: boolean
+        smallValueThresholdMinor:
+          type: integer
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        sourceBalanceAfterMinor:
+          type: integer
+        targetBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    PrivacyPaymentAuditResponse:
+      type: object
+      additionalProperties: false
+      required: [transferId, payerAlias, payeeAlias, disclosureLevel, identityDisclosed, payerWalletId, payeeWalletId, amountMinor, currency, smallValueThresholdMinor, traceparent, occurredAt]
+      properties:
+        transferId:
+          type: string
+        payerAlias:
+          type: string
+        payeeAlias:
+          type: string
+        disclosureLevel:
+          type: string
+          enum: [CONTROLLED_ANONYMOUS, FULL_IDENTITY]
+        identityDisclosed:
+          type: boolean
+        payerWalletId:
+          type: ["string", "null"]
+        payeeWalletId:
+          type: ["string", "null"]
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        smallValueThresholdMinor:
+          type: integer
+        traceparent:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    InterbankSettlementRequest:
+      type: object
+      additionalProperties: false
+      required: [settlementId, senderWalletId, receiverWalletId, amountMinor, currency]
+      properties:
+        settlementId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        senderWalletId:
+          type: string
+          maxLength: 128
+        receiverWalletId:
+          type: string
+          maxLength: 128
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        settlementWindow:
+          type: string
+          enum: [OFF_HOURS_24X7, CONTINUOUS_CEBM, RTGS_WINDOW]
+    InterbankSettlementResponse:
+      type: object
+      additionalProperties: false
+      required: [settlementId, executionId, senderWalletId, senderLfiCode, receiverWalletId, receiverLfiCode, settlementWindow, status, amountMinor, sweptToDepositMinor, senderBalanceAfterMinor, receiverBalanceAfterMinor, currency, auditId, eventId, traceparent, idempotentReplay, settledAt]
+      properties:
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        senderWalletId:
+          type: string
+        senderLfiCode:
+          type: string
+        receiverWalletId:
+          type: string
+        receiverLfiCode:
+          type: string
+        settlementWindow:
+          type: string
+        status:
+          type: string
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        senderBalanceAfterMinor:
+          type: integer
+        receiverBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        settledAt:
+          type: string
+          format: date-time
+    SupervisoryObserverReportResponse:
+      type: object
+      additionalProperties: false
+      required: [reportId, observerSubject, totalWallets, activeWallets, frozenWallets, frozenWalletIds, onlineCirculationMinor, offlineFloatMinor, totalCirculationMinor, totalDailySpentMinor, settledInterbankCount, auditedDecisionCount, nearDailyLimitWalletIds, traceparent, observedAt]
+      properties:
+        reportId:
+          type: string
+        observerSubject:
+          type: string
+        totalWallets:
+          type: integer
+        activeWallets:
+          type: integer
+        frozenWallets:
+          type: integer
+        frozenWalletIds:
+          type: array
+          items:
+            type: string
+        onlineCirculationMinor:
+          type: integer
+        offlineFloatMinor:
+          type: integer
+        totalCirculationMinor:
+          type: integer
+        totalDailySpentMinor:
+          type: integer
+        settledInterbankCount:
+          type: integer
+        auditedDecisionCount:
+          type: integer
+        nearDailyLimitWalletIds:
+          type: array
+          items:
+            type: string
+        auditId:
+          type: ["string", "null"]
+        eventId:
+          type: ["string", "null"]
+        traceparent:
+          type: string
+        observedAt:
+          type: string
+          format: date-time
   responses:
     ProblemBadRequest:
       description: Bad request
@@ -1979,6 +3911,12 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
     ProblemTooManyRequests:
       description: Rate limit exceeded
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemServiceUnavailable:
+      description: Downstream registry or participant node unavailable
       content:
         application/problem+json:
           schema:

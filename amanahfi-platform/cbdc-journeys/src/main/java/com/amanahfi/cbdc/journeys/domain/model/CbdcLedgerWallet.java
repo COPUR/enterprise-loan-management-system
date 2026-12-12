@@ -198,6 +198,22 @@ public class CbdcLedgerWallet {
     }
 
     public BigInteger receiveIncomingWithSweep(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
+        BigInteger swept = computeIncomingSweepExcess(amountMinor, configuredMaxHoldingMinor);
+        if (swept.compareTo(BigInteger.ZERO) > 0) {
+            BigInteger cap = configuredMaxHoldingMinor != null ? configuredMaxHoldingMinor : tier.maxHoldingMinor();
+            this.balanceMinor = cap;
+            this.depositSweptMinor = this.depositSweptMinor.add(swept);
+            return swept;
+        }
+        this.balanceMinor = this.balanceMinor.add(amountMinor);
+        return BigInteger.ZERO;
+    }
+
+    public void assertCanReceiveIncomingWithSweep(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
+        computeIncomingSweepExcess(amountMinor, configuredMaxHoldingMinor);
+    }
+
+    private BigInteger computeIncomingSweepExcess(BigInteger amountMinor, BigInteger configuredMaxHoldingMinor) {
         assertActive();
         if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
             throw new CbdcJourneyException(400, "invalid_amount", "Incoming transfer amountMinor must be positive");
@@ -210,11 +226,8 @@ public class CbdcLedgerWallet {
                 throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
                         "Wallet " + walletId + " has no linked deposit account to sweep excess " + swept);
             }
-            this.balanceMinor = cap;
-            this.depositSweptMinor = this.depositSweptMinor.add(swept);
             return swept;
         }
-        this.balanceMinor = projected;
         return BigInteger.ZERO;
     }
 
@@ -249,28 +262,63 @@ public class CbdcLedgerWallet {
             BigInteger configuredDailyCapMinor,
             LocalDate windowDate
     ) {
+        BigInteger nextDailySpent = validateDebitAndComputeDailySpent(
+                amountMinor, enforceTierCaps, configuredPerTxCapMinor, configuredDailyCapMinor, windowDate);
+        this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        recordDailySpent(windowDate, nextDailySpent);
+    }
+
+    public void assertCanDebitForTransfer(
+            BigInteger amountMinor,
+            boolean enforceTierCaps,
+            BigInteger configuredPerTxCapMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
+        validateDebitAndComputeDailySpent(
+                amountMinor, enforceTierCaps, configuredPerTxCapMinor, configuredDailyCapMinor, windowDate);
+    }
+
+    private BigInteger validateDebitAndComputeDailySpent(
+            BigInteger amountMinor,
+            boolean enforceTierCaps,
+            BigInteger configuredPerTxCapMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
         assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Transfer amountMinor must be positive");
+        }
         BigInteger perTxCap = configuredPerTxCapMinor != null ? configuredPerTxCapMinor : tier.perTxCapMinor();
         if (enforceTierCaps && amountMinor.compareTo(perTxCap) > 0) {
             throw new CbdcJourneyDeniedException(422, "tier_per_tx_limit_exceeded",
                     "Amount exceeds LFI wallet tier per-transaction cap");
         }
-        BigInteger effectiveDailySpent = (windowDate != null && windowDate.equals(dailySpentDate))
-                ? dailySpentMinor
-                : BigInteger.ZERO;
-        if (enforceTierCaps && configuredDailyCapMinor != null
-                && effectiveDailySpent.add(amountMinor).compareTo(configuredDailyCapMinor) > 0) {
-            throw new CbdcJourneyDeniedException(422, "daily_limit_exceeded",
-                    "Amount exceeds LFI wallet tier dailyCapMinor " + configuredDailyCapMinor);
-        }
+        BigInteger nextDailySpent = checkDailyCap(amountMinor, enforceTierCaps ? configuredDailyCapMinor : null, windowDate);
         if (balanceMinor.compareTo(amountMinor) < 0) {
             throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
                     "Insufficient Digital Dirham balance");
         }
-        this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        return nextDailySpent;
+    }
+
+    private BigInteger checkDailyCap(BigInteger amountMinor, BigInteger configuredDailyCapMinor, LocalDate windowDate) {
+        BigInteger effectiveDailySpent = (windowDate != null && windowDate.equals(dailySpentDate))
+                ? dailySpentMinor
+                : BigInteger.ZERO;
+        BigInteger nextDailySpent = effectiveDailySpent.add(amountMinor);
+        if (configuredDailyCapMinor != null && nextDailySpent.compareTo(configuredDailyCapMinor) > 0) {
+            throw new CbdcJourneyDeniedException(422, "daily_limit_exceeded",
+                    "Amount exceeds LFI wallet tier dailyCapMinor " + configuredDailyCapMinor);
+        }
+        return nextDailySpent;
+    }
+
+    private void recordDailySpent(LocalDate windowDate, BigInteger nextDailySpent) {
         if (windowDate != null) {
             this.dailySpentDate = windowDate;
-            this.dailySpentMinor = effectiveDailySpent.add(amountMinor);
+            this.dailySpentMinor = nextDailySpent;
         }
     }
 
@@ -309,27 +357,11 @@ public class CbdcLedgerWallet {
     }
 
     public void syncOfflineSpend(BigInteger amountMinor) {
-        syncOfflineSpend(amountMinor, null, null);
-    }
-
-    public void syncOfflineSpend(
-            BigInteger amountMinor,
-            BigInteger configuredDailyCapMinor,
-            LocalDate windowDate
-    ) {
         assertActive();
         BigInteger nextOffline = offlineBalanceMinor.add(amountMinor);
         if (nextOffline.compareTo(offlineCapMinor) > 0) {
             throw new CbdcJourneyDeniedException(422, "offline_cap_exceeded",
                     "Offline fallback spend exceeds wallet offline cap");
-        }
-        BigInteger effectiveDailySpent = (windowDate != null && windowDate.equals(dailySpentDate))
-                ? dailySpentMinor
-                : BigInteger.ZERO;
-        if (configuredDailyCapMinor != null
-                && effectiveDailySpent.add(amountMinor).compareTo(configuredDailyCapMinor) > 0) {
-            throw new CbdcJourneyDeniedException(422, "daily_limit_exceeded",
-                    "Offline settlement exceeds LFI wallet tier dailyCapMinor " + configuredDailyCapMinor);
         }
         if (balanceMinor.compareTo(amountMinor) < 0) {
             throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
@@ -337,10 +369,61 @@ public class CbdcLedgerWallet {
         }
         this.offlineBalanceMinor = nextOffline;
         this.balanceMinor = this.balanceMinor.subtract(amountMinor);
-        if (windowDate != null) {
-            this.dailySpentDate = windowDate;
-            this.dailySpentMinor = effectiveDailySpent.add(amountMinor);
+    }
+
+    /**
+     * Locks online Digital Dirham balance into the wallet's offline hardware/SIM/card pocket within configured cap.
+     */
+    public void provisionOfflineBalance(BigInteger amountMinor, BigInteger configuredOfflineCapMinor) {
+        assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Offline provision amountMinor must be positive");
         }
+        BigInteger cap = configuredOfflineCapMinor != null ? configuredOfflineCapMinor : this.offlineCapMinor;
+        BigInteger nextOffline = this.offlineBalanceMinor.add(amountMinor);
+        if (nextOffline.compareTo(cap) > 0) {
+            throw new CbdcJourneyDeniedException(422, "offline_cap_exceeded",
+                    "Requested offline provision (" + nextOffline + ") exceeds wallet offline cap " + cap);
+        }
+        if (this.balanceMinor.compareTo(amountMinor) < 0) {
+            throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
+                    "Insufficient Digital Dirham balance for offline pocket provisioning");
+        }
+        this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        this.offlineBalanceMinor = nextOffline;
+    }
+
+    /**
+     * Deducts reconciled offline spend from the wallet's provisioned offline pocket, enforcing daily cap when provided.
+     */
+    public void consumeOfflineBalance(BigInteger amountMinor) {
+        consumeOfflineBalance(amountMinor, null, null);
+    }
+
+    public void consumeOfflineBalance(
+            BigInteger amountMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
+        assertActive();
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Offline payment amountMinor must be positive");
+        }
+        BigInteger nextDailySpent = checkDailyCap(amountMinor, configuredDailyCapMinor, windowDate);
+        if (this.offlineBalanceMinor.compareTo(amountMinor) < 0) {
+            throw new CbdcJourneyDeniedException(422, "insufficient_offline_balance",
+                    "Insufficient offline Digital Dirham balance (" + this.offlineBalanceMinor + ") for " + amountMinor);
+        }
+        this.offlineBalanceMinor = this.offlineBalanceMinor.subtract(amountMinor);
+        recordDailySpent(windowDate, nextDailySpent);
+    }
+
+    /**
+     * Immediately freezes a wallet upon detecting offline double-spend or voucher equivocation.
+     */
+    public void freezeForDoubleSpend(String reason) {
+        this.frozen = true;
+        this.freezeReason = reason;
     }
 
     public void assertCurrency(String requestCurrency) {
@@ -348,6 +431,17 @@ public class CbdcLedgerWallet {
             throw new CbdcJourneyDeniedException(422, "currency_mismatch",
                     "Request currency " + requestCurrency + " does not match wallet currency " + this.currency);
         }
+    }
+
+    /** Defunds the full active balance back to a redemption rail on non-resident tourist exit (CB-13). */
+    public BigInteger defundAllOnExit() {
+        assertActive();
+        BigInteger total = this.balanceMinor;
+        this.balanceMinor = BigInteger.ZERO;
+        if (total.compareTo(BigInteger.ZERO) > 0) {
+            this.depositSweptMinor = this.depositSweptMinor.add(total);
+        }
+        return total;
     }
 
     public void freeze(String reason) {

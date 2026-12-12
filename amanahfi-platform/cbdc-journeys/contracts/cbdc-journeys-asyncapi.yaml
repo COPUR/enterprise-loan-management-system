@@ -201,7 +201,7 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, MANDATE, HITL, COMPLIANCE]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, CB-10, CB-11, CB-13, CB-14, CB-16, CB-17, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
           enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
@@ -321,6 +321,473 @@ components:
         occurredAt:
           type: string
           format: date-time
+    MerchantPaymentSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, paymentId, qrId, merchantId, sourceWalletId, merchantWalletId, channel, qrType, amountMinor, creditedMerchantMinor, sweptToDepositMinor, currency, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: MerchantPaymentSettled
+        journeyCode:
+          type: string
+          const: CB-05
+        executionId:
+          type: string
+        paymentId:
+          type: string
+        qrId:
+          type: string
+        merchantId:
+          type: string
+        sourceWalletId:
+          type: string
+        merchantWalletId:
+          type: string
+        channel:
+          type: string
+          enum: [IN_STORE, ONLINE]
+        qrType:
+          type: string
+          enum: [DYNAMIC, STATIC]
+        amountMinor:
+          type: string
+        creditedMerchantMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          const: CONFIRMED
+        occurredAt:
+          type: string
+          format: date-time
+    OfflineTxSyncedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, voucherId, payerWalletId, payeeWalletId, deviceId, counterNonce, amountMinor, creditedPayeeMinor, sweptToDepositMinor, currency, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: OfflineTxSynced
+        journeyCode:
+          type: string
+          const: CB-06
+        executionId:
+          type: string
+        voucherId:
+          type: string
+        payerWalletId:
+          type: string
+        payeeWalletId:
+          type: string
+        deviceId:
+          type: string
+        counterNonce:
+          type: integer
+        amountMinor:
+          type: string
+        creditedPayeeMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          const: RECONCILED
+        occurredAt:
+          type: string
+          format: date-time
+    ConditionalPaymentReleasedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, escrowId, sourceWalletId, beneficiaryWalletId, programKind, amountMinor, creditedBeneficiaryMinor, sweptToDepositMinor, currency, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: ConditionalPaymentReleased
+        journeyCode:
+          type: string
+          const: CB-07
+        executionId:
+          type: string
+        escrowId:
+          type: string
+        sourceWalletId:
+          type: string
+        beneficiaryWalletId:
+          type: string
+        programKind:
+          type: string
+          enum: [ESCROW, CONDITIONAL_RELEASE, PREPAID_VOUCHER]
+        amountMinor:
+          type: string
+        creditedBeneficiaryMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          const: RELEASED
+        occurredAt:
+          type: string
+          format: date-time
+    G2PDisbursedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, batchId, sourceWalletId, programType, recipientCount, totalDisbursedMinor, totalSweptMinor, currency, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: G2PDisbursed
+        journeyCode:
+          type: string
+          const: CB-08
+        executionId:
+          type: string
+        batchId:
+          type: string
+        sourceWalletId:
+          type: string
+        programType:
+          type: string
+          enum: [SALARY, SUBSIDY, SOCIAL_GRANT]
+        recipientCount:
+          type: integer
+        totalDisbursedMinor:
+          type: string
+        totalSweptMinor:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          const: DISBURSED
+        occurredAt:
+          type: string
+          format: date-time
+    CrossBorderSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, settlementId, quoteId, sourceWalletId, targetParticipantId, corridor, sourceCurrency, targetCurrency, aedLegDebitedMinor, fxRateBps, targetAmountMinor, mbridgeTxRef, dryRun, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: CrossBorderSettled
+        journeyCode:
+          type: string
+          const: CB-09
+        executionId:
+          type: string
+        settlementId:
+          type: string
+        quoteId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetParticipantId:
+          type: string
+        corridor:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        aedLegDebitedMinor:
+          type: string
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: string
+        mbridgeTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
+        occurredAt:
+          type: string
+          format: date-time
+    TokenisedDepositMintedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, conversionId, tokenAccountId, walletId, issuerBankCode, direction, currency, amountMinor, sweptToDepositMinor, cbdcBalanceAfterMinor, tokenisedBalanceAfterMinor, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TokenisedDepositMinted
+        journeyCode:
+          type: string
+          const: CB-10
+        executionId:
+          type: string
+        conversionId:
+          type: string
+        tokenAccountId:
+          type: string
+        walletId:
+          type: string
+        issuerBankCode:
+          type: string
+        direction:
+          type: string
+          const: MINT_TOKENISED_DEPOSIT
+        currency:
+          type: string
+        amountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        cbdcBalanceAfterMinor:
+          type: string
+        tokenisedBalanceAfterMinor:
+          type: string
+        status:
+          type: string
+          const: COMPLETED
+        occurredAt:
+          type: string
+          format: date-time
+    TokenisedDepositRedeemedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, conversionId, tokenAccountId, walletId, issuerBankCode, direction, currency, amountMinor, sweptToDepositMinor, cbdcBalanceAfterMinor, tokenisedBalanceAfterMinor, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TokenisedDepositRedeemed
+        journeyCode:
+          type: string
+          const: CB-10
+        executionId:
+          type: string
+        conversionId:
+          type: string
+        tokenAccountId:
+          type: string
+        walletId:
+          type: string
+        issuerBankCode:
+          type: string
+        direction:
+          type: string
+          const: REDEEM_TO_CBDC
+        currency:
+          type: string
+        amountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        cbdcBalanceAfterMinor:
+          type: string
+        tokenisedBalanceAfterMinor:
+          type: string
+        status:
+          type: string
+          const: COMPLETED
+        occurredAt:
+          type: string
+          format: date-time
+    DvPSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, dvpOrderId, buyerWalletId, sellerWalletId, assetRegistryId, assetId, assetQuantityUnits, cashAmountMinor, sweptToDepositMinor, currency, custodyTxRef, dryRun, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: DvPSettled
+        journeyCode:
+          type: string
+          const: CB-11
+        executionId:
+          type: string
+        dvpOrderId:
+          type: string
+        buyerWalletId:
+          type: string
+        sellerWalletId:
+          type: string
+        assetRegistryId:
+          type: string
+        assetId:
+          type: string
+        assetQuantityUnits:
+          type: string
+        cashAmountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        custodyTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
+        occurredAt:
+          type: string
+          format: date-time
+    TouristWalletCreatedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, walletId, lfiCode, passportCountry, passportHash, tier, exitExpiresAt, currency, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TouristWalletCreated
+        journeyCode:
+          type: string
+          const: CB-13
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        passportCountry:
+          type: string
+        passportHash:
+          type: string
+        tier:
+          type: string
+        exitExpiresAt:
+          type: string
+          format: date-time
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    TouristWalletDefundedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, walletId, defundedMinor, currency, redemptionAccountRef, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TouristWalletDefunded
+        journeyCode:
+          type: string
+          const: CB-13
+        walletId:
+          type: string
+        defundedMinor:
+          type: string
+        currency:
+          type: string
+        redemptionAccountRef:
+          type: string
+        status:
+          type: string
+          const: EXITED
+        occurredAt:
+          type: string
+          format: date-time
+    PrivacyPaymentSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, transferId, payerAlias, payeeAlias, disclosureLevel, identityDisclosed, amountMinor, currency, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: PrivacyPaymentSettled
+        journeyCode:
+          type: string
+          const: CB-14
+        executionId:
+          type: string
+        transferId:
+          type: string
+        payerAlias:
+          type: string
+        payeeAlias:
+          type: string
+        disclosureLevel:
+          type: string
+          enum: [CONTROLLED_ANONYMOUS, FULL_IDENTITY]
+        identityDisclosed:
+          type: boolean
+        amountMinor:
+          type: string
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    InterbankCebmSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, settlementId, senderWalletId, senderLfiCode, receiverWalletId, receiverLfiCode, settlementWindow, amountMinor, sweptToDepositMinor, currency, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: InterbankCebmSettled
+        journeyCode:
+          type: string
+          const: CB-16
+        executionId:
+          type: string
+        settlementId:
+          type: string
+        senderWalletId:
+          type: string
+        senderLfiCode:
+          type: string
+        receiverWalletId:
+          type: string
+        receiverLfiCode:
+          type: string
+        settlementWindow:
+          type: string
+        amountMinor:
+          type: string
+        sweptToDepositMinor:
+          type: string
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    SupervisoryObserverReportedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, reportId, observerSubject, activeWallets, frozenWallets, onlineCirculationMinor, offlineFloatMinor, totalCirculationMinor, totalDailySpentMinor, settledInterbankCount, auditedDecisionCount, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: SupervisoryObserverReported
+        journeyCode:
+          type: string
+          const: CB-17
+        reportId:
+          type: string
+        observerSubject:
+          type: string
+        activeWallets:
+          type: integer
+        frozenWallets:
+          type: integer
+        onlineCirculationMinor:
+          type: string
+        offlineFloatMinor:
+          type: string
+        totalCirculationMinor:
+          type: string
+        totalDailySpentMinor:
+          type: string
+        settledInterbankCount:
+          type: integer
+        auditedDecisionCount:
+          type: integer
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -377,6 +844,71 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/WalletTierUpgradedPayload'
+    MerchantPaymentSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/MerchantPaymentSettledPayload'
+    OfflineTxSynced:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/OfflineTxSyncedPayload'
+    ConditionalPaymentReleased:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/ConditionalPaymentReleasedPayload'
+    G2PDisbursed:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/G2PDisbursedPayload'
+    CrossBorderSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/CrossBorderSettledPayload'
+    TokenisedDepositMinted:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TokenisedDepositMintedPayload'
+    TokenisedDepositRedeemed:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TokenisedDepositRedeemedPayload'
+    DvPSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/DvPSettledPayload'
+    TouristWalletCreated:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TouristWalletCreatedPayload'
+    TouristWalletDefunded:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TouristWalletDefundedPayload'
+    PrivacyPaymentSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/PrivacyPaymentSettledPayload'
+    InterbankCebmSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/InterbankCebmSettledPayload'
+    SupervisoryObserverReported:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/SupervisoryObserverReportedPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -433,6 +965,71 @@ channels:
     messages:
       WalletTierUpgraded:
         $ref: '#/components/messages/WalletTierUpgraded'
+  merchantPaymentSettled:
+    address: cbdc.merchant.payment.settled.v1
+    messages:
+      MerchantPaymentSettled:
+        $ref: '#/components/messages/MerchantPaymentSettled'
+  offlineSynced:
+    address: cbdc.offline.synced.v1
+    messages:
+      OfflineTxSynced:
+        $ref: '#/components/messages/OfflineTxSynced'
+  conditionalPaymentReleased:
+    address: cbdc.conditional.payment.released.v1
+    messages:
+      ConditionalPaymentReleased:
+        $ref: '#/components/messages/ConditionalPaymentReleased'
+  g2pDisbursed:
+    address: cbdc.g2p.disbursed.v1
+    messages:
+      G2PDisbursed:
+        $ref: '#/components/messages/G2PDisbursed'
+  crossBorderSettled:
+    address: cbdc.crossborder.settled.v1
+    messages:
+      CrossBorderSettled:
+        $ref: '#/components/messages/CrossBorderSettled'
+  tokenisedDepositMinted:
+    address: cbdc.tokenised.deposit.minted.v1
+    messages:
+      TokenisedDepositMinted:
+        $ref: '#/components/messages/TokenisedDepositMinted'
+  tokenisedDepositRedeemed:
+    address: cbdc.tokenised.deposit.redeemed.v1
+    messages:
+      TokenisedDepositRedeemed:
+        $ref: '#/components/messages/TokenisedDepositRedeemed'
+  dvpSettled:
+    address: cbdc.dvp.settled.v1
+    messages:
+      DvPSettled:
+        $ref: '#/components/messages/DvPSettled'
+  touristWalletCreated:
+    address: cbdc.wallet.tourist.created.v1
+    messages:
+      TouristWalletCreated:
+        $ref: '#/components/messages/TouristWalletCreated'
+  touristWalletDefunded:
+    address: cbdc.wallet.tourist.defunded.v1
+    messages:
+      TouristWalletDefunded:
+        $ref: '#/components/messages/TouristWalletDefunded'
+  privacyPaymentSettled:
+    address: cbdc.privacy.payment.settled.v1
+    messages:
+      PrivacyPaymentSettled:
+        $ref: '#/components/messages/PrivacyPaymentSettled'
+  interbankSettled:
+    address: cbdc.interbank.settled.v1
+    messages:
+      InterbankCebmSettled:
+        $ref: '#/components/messages/InterbankCebmSettled'
+  supervisoryReported:
+    address: cbdc.supervisory.reported.v1
+    messages:
+      SupervisoryObserverReported:
+        $ref: '#/components/messages/SupervisoryObserverReported'
 operations:
   publishWalletFunded:
     action: send
@@ -478,3 +1075,55 @@ operations:
     action: send
     channel:
       $ref: '#/channels/walletTierUpgraded'
+  publishMerchantPaymentSettled:
+    action: send
+    channel:
+      $ref: '#/channels/merchantPaymentSettled'
+  publishOfflineSynced:
+    action: send
+    channel:
+      $ref: '#/channels/offlineSynced'
+  publishConditionalPaymentReleased:
+    action: send
+    channel:
+      $ref: '#/channels/conditionalPaymentReleased'
+  publishG2pDisbursed:
+    action: send
+    channel:
+      $ref: '#/channels/g2pDisbursed'
+  publishCrossBorderSettled:
+    action: send
+    channel:
+      $ref: '#/channels/crossBorderSettled'
+  publishTokenisedDepositMinted:
+    action: send
+    channel:
+      $ref: '#/channels/tokenisedDepositMinted'
+  publishTokenisedDepositRedeemed:
+    action: send
+    channel:
+      $ref: '#/channels/tokenisedDepositRedeemed'
+  publishDvPSettled:
+    action: send
+    channel:
+      $ref: '#/channels/dvpSettled'
+  publishTouristWalletCreated:
+    action: send
+    channel:
+      $ref: '#/channels/touristWalletCreated'
+  publishTouristWalletDefunded:
+    action: send
+    channel:
+      $ref: '#/channels/touristWalletDefunded'
+  publishPrivacyPaymentSettled:
+    action: send
+    channel:
+      $ref: '#/channels/privacyPaymentSettled'
+  publishInterbankCebmSettled:
+    action: send
+    channel:
+      $ref: '#/channels/interbankSettled'
+  publishSupervisoryObserverReported:
+    action: send
+    channel:
+      $ref: '#/channels/supervisoryReported'
