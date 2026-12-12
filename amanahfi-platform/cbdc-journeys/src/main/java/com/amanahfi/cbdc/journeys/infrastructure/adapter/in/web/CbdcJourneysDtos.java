@@ -1533,4 +1533,131 @@ public final class CbdcJourneysDtos {
             );
         }
     }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record InterbankSettlementRequest(
+            @NotBlank @Size(min = 3, max = 128) String settlementId,
+            @NotBlank @Size(max = 128) String senderWalletId,
+            @NotBlank @Size(max = 128) String receiverWalletId,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            com.amanahfi.cbdc.journeys.domain.model.CbdcInterbankSettlement.SettlementWindow settlementWindow
+    ) {
+    }
+
+    public record InterbankSettlementResponse(
+            String settlementId,
+            String executionId,
+            String senderWalletId,
+            String senderLfiCode,
+            String receiverWalletId,
+            String receiverLfiCode,
+            String settlementWindow,
+            String status,
+            BigInteger amountMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger senderBalanceAfterMinor,
+            BigInteger receiverBalanceAfterMinor,
+            String currency,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant settledAt
+    ) {
+        public static InterbankSettlementResponse from(
+                com.amanahfi.cbdc.journeys.domain.model.CbdcInterbankSettlementResult r
+        ) {
+            return new InterbankSettlementResponse(
+                    r.settlementId(),
+                    r.executionId(),
+                    r.senderWalletId(),
+                    r.senderLfiCode(),
+                    r.receiverWalletId(),
+                    r.receiverLfiCode(),
+                    r.settlementWindow().name(),
+                    r.status().name(),
+                    r.amountMinor(),
+                    r.sweptToDepositMinor(),
+                    r.senderBalanceAfterMinor(),
+                    r.receiverBalanceAfterMinor(),
+                    r.currency(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.settledAt()
+            );
+        }
+    }
+
+    public record SupervisoryObserverReportResponse(
+            String reportId,
+            String observerSubject,
+            long totalWallets,
+            long activeWallets,
+            long frozenWallets,
+            java.util.List<String> frozenWalletIds,
+            BigInteger onlineCirculationMinor,
+            BigInteger offlineFloatMinor,
+            BigInteger totalCirculationMinor,
+            BigInteger totalDailySpentMinor,
+            long settledInterbankCount,
+            long auditedDecisionCount,
+            java.util.List<String> nearDailyLimitWalletIds,
+            String auditId,
+            String eventId,
+            String traceparent,
+            Instant observedAt
+    ) {
+        public static SupervisoryObserverReportResponse from(
+                com.amanahfi.cbdc.journeys.domain.model.CbdcSupervisoryReportResult r
+        ) {
+            return new SupervisoryObserverReportResponse(
+                    r.reportId(),
+                    r.observerSubject(),
+                    r.totalWallets(),
+                    r.activeWallets(),
+                    r.frozenWallets(),
+                    r.frozenWalletIds(),
+                    r.onlineCirculationMinor(),
+                    r.offlineFloatMinor(),
+                    r.totalCirculationMinor(),
+                    r.totalDailySpentMinor(),
+                    r.settledInterbankCount(),
+                    r.auditedDecisionCount(),
+                    r.nearDailyLimitWalletIds(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.observedAt()
+            );
+        }
+
+        public static SupervisoryObserverReportResponse fromSnapshot(
+                com.amanahfi.cbdc.journeys.domain.model.CbdcSupervisorySnapshot s,
+                String observerSubject,
+                String traceparent
+        ) {
+            return new SupervisoryObserverReportResponse(
+                    s.reportId(),
+                    observerSubject,
+                    s.totalWallets(),
+                    s.activeWallets(),
+                    s.frozenWallets(),
+                    s.frozenWalletIds(),
+                    s.onlineCirculationMinor(),
+                    s.offlineFloatMinor(),
+                    s.totalCirculationMinor(),
+                    s.totalDailySpentMinor(),
+                    s.settledInterbankCount(),
+                    s.auditedDecisionCount(),
+                    s.nearDailyLimitWalletIds(),
+                    null,
+                    null,
+                    traceparent,
+                    s.observedAt()
+            );
+        }
+    }
 }

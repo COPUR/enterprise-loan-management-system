@@ -1761,6 +1761,100 @@ paths:
           $ref: '#/components/responses/ProblemForbidden'
         '404':
           $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/digital-dirham/interbank/settle:
+    post:
+      tags: [Journeys]
+      operationId: settleInterbankCebm24x7
+      summary: Settle 24/7 interbank obligation in tokenised central bank money across distinct LFI wallets (CB-16)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InterbankSettlementRequest'
+      responses:
+        '201':
+          description: 24/7 CeBM interbank settlement committed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterbankSettlementResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterbankSettlementResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/supervisory/observer-report:
+    post:
+      tags: [Journeys]
+      operationId: captureSupervisoryReport
+      summary: Capture real-time CBUAE observer snapshot for circulation, frozen wallets, and limit pressure (CB-17)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      responses:
+        '201':
+          description: Supervisory observer snapshot recorded and emitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupervisoryObserverReportResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/supervisory/summary:
+    get:
+      tags: [Journeys]
+      operationId: inspectSupervisorySummary
+      summary: Read live CBUAE supervisory observer circulation and limit monitoring metrics (CB-17)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Live supervisory summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupervisoryObserverReportResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
 components:
   securitySchemes:
     bearerAuth:
@@ -2295,7 +2389,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT, TOK_DEP_MINT_DEBIT, TOK_DEP_REDEEM_CREDIT, DVP_CASH_DEBIT, DVP_CASH_CREDIT, TOURIST_EXIT_DEFUND_DEBIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT, TOK_DEP_MINT_DEBIT, TOK_DEP_REDEEM_CREDIT, DVP_CASH_DEBIT, DVP_CASH_CREDIT, TOURIST_EXIT_DEFUND_DEBIT, CEBM_INTERBANK_DEBIT, CEBM_INTERBANK_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -3666,6 +3760,116 @@ components:
         traceparent:
           type: string
         occurredAt:
+          type: string
+          format: date-time
+    InterbankSettlementRequest:
+      type: object
+      additionalProperties: false
+      required: [settlementId, senderWalletId, receiverWalletId, amountMinor, currency]
+      properties:
+        settlementId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        senderWalletId:
+          type: string
+          maxLength: 128
+        receiverWalletId:
+          type: string
+          maxLength: 128
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        settlementWindow:
+          type: string
+          enum: [OFF_HOURS_24X7, CONTINUOUS_CEBM, RTGS_WINDOW]
+    InterbankSettlementResponse:
+      type: object
+      additionalProperties: false
+      required: [settlementId, executionId, senderWalletId, senderLfiCode, receiverWalletId, receiverLfiCode, settlementWindow, status, amountMinor, sweptToDepositMinor, senderBalanceAfterMinor, receiverBalanceAfterMinor, currency, auditId, eventId, traceparent, idempotentReplay, settledAt]
+      properties:
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        senderWalletId:
+          type: string
+        senderLfiCode:
+          type: string
+        receiverWalletId:
+          type: string
+        receiverLfiCode:
+          type: string
+        settlementWindow:
+          type: string
+        status:
+          type: string
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        senderBalanceAfterMinor:
+          type: integer
+        receiverBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        settledAt:
+          type: string
+          format: date-time
+    SupervisoryObserverReportResponse:
+      type: object
+      additionalProperties: false
+      required: [reportId, observerSubject, totalWallets, activeWallets, frozenWallets, frozenWalletIds, onlineCirculationMinor, offlineFloatMinor, totalCirculationMinor, totalDailySpentMinor, settledInterbankCount, auditedDecisionCount, nearDailyLimitWalletIds, traceparent, observedAt]
+      properties:
+        reportId:
+          type: string
+        observerSubject:
+          type: string
+        totalWallets:
+          type: integer
+        activeWallets:
+          type: integer
+        frozenWallets:
+          type: integer
+        frozenWalletIds:
+          type: array
+          items:
+            type: string
+        onlineCirculationMinor:
+          type: integer
+        offlineFloatMinor:
+          type: integer
+        totalCirculationMinor:
+          type: integer
+        totalDailySpentMinor:
+          type: integer
+        settledInterbankCount:
+          type: integer
+        auditedDecisionCount:
+          type: integer
+        nearDailyLimitWalletIds:
+          type: array
+          items:
+            type: string
+        auditId:
+          type: ["string", "null"]
+        eventId:
+          type: ["string", "null"]
+        traceparent:
+          type: string
+        observedAt:
           type: string
           format: date-time
   responses:

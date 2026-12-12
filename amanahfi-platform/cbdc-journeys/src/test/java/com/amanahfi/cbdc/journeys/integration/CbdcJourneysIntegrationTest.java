@@ -3572,4 +3572,99 @@ class CbdcJourneysIntegrationTest {
         }
     }
 
+    @Test
+    void shouldSettle24x7InterbankCebmAndCaptureCbuaeSupervisoryObserverReport() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String fabSub = "bank-fab-" + suffix;
+        String adcbSub = "bank-adcb-" + suffix;
+        String wFab = "w-cebm-fab-" + suffix;
+        String wFabPeer = "w-cebm-fab2-" + suffix;
+        String wAdcb = "w-cebm-adcb-" + suffix;
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.fund cbdc:wallet.transfer cbdc:wallet.read";
+        String fabToken = issueJwtWithRoles(fabSub, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String adcbToken = issueJwtWithRoles(adcbSub, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String complianceToken = issueJwtWithRoles("supv-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read cbdc:compliance.freeze", List.of("cbdc-compliance-officer"), null);
+
+        provisionKycPassed(fabSub, suffix);
+        provisionKycPassed(adcbSub, suffix);
+        openOwnedWallet(fabToken, fabSub, wFab, "TIER_4", null);
+        openOwnedWallet(fabToken, fabSub, wFabPeer, "TIER_3", null);
+
+        String adcbMandateId = objectMapper.readTree(mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", adcbToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-adcb-m-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":10000000,"dailyCapMinor":50000000,"hitlThresholdMinor":50000000,"allowedJourneys":["CB-J1"],"allowedCounterparties":["LFI-ADCB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(adcbSub, wAdcb, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("mandateId").asText();
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                        "/api/v1/cbdc/journeys/wallets", adcbToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-adcb-w-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-ADCB","linkedDepositAccountId":null,"tier":"TIER_4","currency":"AED"}
+                                """.formatted(adcbMandateId, wAdcb)))
+                .andExpect(status().isCreated());
+
+        seedIncoming(fabToken, wFab, 300_000L);
+
+        // Same-LFI interbank transfer refused
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/interbank/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/interbank/settle", fabToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cebm-same-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"settlementId":"%s","senderWalletId":"%s","receiverWalletId":"%s","amountMinor":10000,"currency":"AED","settlementWindow":"OFF_HOURS_24X7"}
+                                """.formatted("cebm-same-" + suffix, wFab, wFabPeer)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("same_lfi_interbank_not_allowed"));
+
+        // 24/7 cross-LFI CeBM settlement + idempotent replay + conflict
+        String settleId = "cebm-set-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/interbank/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/interbank/settle", fabToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cebm-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"settlementId":"%s","senderWalletId":"%s","receiverWalletId":"%s","amountMinor":125000,"currency":"AED","settlementWindow":"OFF_HOURS_24X7"}
+                                """.formatted(settleId, wFab, wAdcb)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SETTLED"))
+                .andExpect(jsonPath("$.senderLfiCode").value("LFI-FAB"))
+                .andExpect(jsonPath("$.receiverLfiCode").value("LFI-ADCB"))
+                .andExpect(jsonPath("$.senderBalanceAfterMinor").value(175000))
+                .andExpect(jsonPath("$.receiverBalanceAfterMinor").value(125000));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/interbank/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/interbank/settle", fabToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-cebm-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"settlementId":"%s","senderWalletId":"%s","receiverWalletId":"%s","amountMinor":125000,"currency":"AED","settlementWindow":"OFF_HOURS_24X7"}
+                                """.formatted(settleId, wFab, wAdcb)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        // CB-17 CBUAE supervisory observer requires operator/compliance-officer RBAC
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/supervisory/summary"), "GET",
+                        "/api/v1/cbdc/digital-dirham/supervisory/summary", fabToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/supervisory/observer-report"), "POST",
+                        "/api/v1/cbdc/digital-dirham/supervisory/observer-report", complianceToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-obs-rep-" + suffix))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.settledInterbankCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.totalCirculationMinor").value(org.hamcrest.Matchers.greaterThanOrEqualTo(300000)))
+                .andExpect(jsonPath("$.auditId").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/supervisory/summary"), "GET",
+                        "/api/v1/cbdc/digital-dirham/supervisory/summary", complianceToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeWallets").value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)))
+                .andExpect(jsonPath("$.settledInterbankCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+    }
+
 }

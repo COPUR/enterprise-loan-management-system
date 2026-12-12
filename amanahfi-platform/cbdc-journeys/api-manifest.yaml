@@ -41,6 +41,8 @@ spec:
         - cbdc.wallet.tourist.created.v1
         - cbdc.wallet.tourist.defunded.v1
         - cbdc.privacy.payment.settled.v1
+        - cbdc.interbank.settled.v1
+        - cbdc.supervisory.reported.v1
         - cbdc.journey.audit.v1
   journeys:
     - CB-J1
@@ -59,6 +61,8 @@ spec:
     - CB-11
     - CB-13
     - CB-14
+    - CB-16
+    - CB-17
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]
