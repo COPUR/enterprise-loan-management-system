@@ -83,6 +83,8 @@ public class JdbcLoanRepository implements LoanRepository {
             .addValue("disbursementDate", toSqlDate(loan.getDisbursementDate()))
             .addValue("maturityDate", toSqlDate(loan.getMaturityDate()))
             .addValue("outstandingBalance", loan.getOutstandingBalance().getAmount())
+            .addValue("restructuredPrincipal",
+                loan.getRestructuredPrincipal() != null ? loan.getRestructuredPrincipal().getAmount() : null)
             .addValue("createdAt", Timestamp.valueOf(loan.getCreatedAt()))
             .addValue("updatedAt", Timestamp.valueOf(loan.getUpdatedAt()))
             .addValue("expectedVersion", expectedVersion);
@@ -91,11 +93,11 @@ public class JdbcLoanRepository implements LoanRepository {
             INSERT INTO loan_service.loans (
                 loan_id, customer_id, principal_amount, currency, annual_interest_rate, term_months,
                 status, application_date, approval_date, disbursement_date, maturity_date,
-                outstanding_balance, created_at, updated_at, version
+                outstanding_balance, restructured_principal, created_at, updated_at, version
             ) VALUES (
                 :loanId, :customerId, :principalAmount, :currency, :annualInterestRate, :termMonths,
                 :status, :applicationDate, :approvalDate, :disbursementDate, :maturityDate,
-                :outstandingBalance, :createdAt, :updatedAt, 0
+                :outstandingBalance, :restructuredPrincipal, :createdAt, :updatedAt, 0
             )
             ON CONFLICT (loan_id) DO NOTHING
             """, params);
@@ -110,6 +112,7 @@ public class JdbcLoanRepository implements LoanRepository {
                     disbursement_date = :disbursementDate,
                     maturity_date = :maturityDate,
                     outstanding_balance = :outstandingBalance,
+                    restructured_principal = :restructuredPrincipal,
                     updated_at = :updatedAt,
                     version = version + 1
                 WHERE loan_id = :loanId AND version = :expectedVersion
@@ -241,6 +244,10 @@ public class JdbcLoanRepository implements LoanRepository {
                 );
             }
         );
+        BigDecimal restructuredPrincipalAmount = rs.getBigDecimal("restructured_principal");
+        Money restructuredPrincipal = restructuredPrincipalAmount != null
+            ? Money.of(restructuredPrincipalAmount, currency)
+            : null;
         return Loan.rehydrate(
             LoanId.of(loanIdValue),
             CustomerId.of(rs.getString("customer_id")),
@@ -256,7 +263,8 @@ public class JdbcLoanRepository implements LoanRepository {
             installments,
             rs.getTimestamp("created_at").toLocalDateTime(),
             rs.getTimestamp("updated_at").toLocalDateTime(),
-            rs.getLong("version")
+            rs.getLong("version"),
+            restructuredPrincipal
         );
     }
 

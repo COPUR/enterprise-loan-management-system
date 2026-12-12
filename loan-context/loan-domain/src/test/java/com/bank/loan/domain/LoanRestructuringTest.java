@@ -119,4 +119,69 @@ class LoanRestructuringTest {
             " "
         )).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void restructuredMonthlyPaymentAndTotalInterestShouldStayStableAcrossPartialAndFullPayments() {
+        Loan loan = Loan.createWithInstallments(
+            LoanId.of("LOAN-RST-J4-STABLE"),
+            CustomerId.of("CUST-RST-J4-STABLE"),
+            Money.aed(new BigDecimal("36000.00")),
+            InterestRate.of(new BigDecimal("9.0")),
+            LoanTerm.ofMonths(12)
+        );
+        loan.approve();
+        loan.disburse();
+        // Partial payment before restructure reduces outstanding balance to 30,000.00
+        loan.makePayment(Money.aed(new BigDecimal("6000.00")));
+        assertThat(loan.getOutstandingBalance()).isEqualTo(Money.aed(new BigDecimal("30000.00")));
+
+        loan.restructure(
+            InterestRate.of(new BigDecimal("6.0")),
+            LoanTerm.ofMonths(24),
+            "Post-partial-payment restructure"
+        );
+
+        Money expectedMonthlyPayment = loan.getInstallments().get(0).getAmount();
+        Money expectedTotalInterest = loan.getTotalInstallmentAmount()
+            .subtract(Money.aed(new BigDecimal("30000.00")));
+        assertThat(loan.calculateMonthlyPayment()).isEqualTo(expectedMonthlyPayment);
+        assertThat(loan.getTotalInterest()).isEqualTo(expectedTotalInterest);
+
+        // Partial payment after restructure must not inflate getTotalInterest()
+        loan.makePayment(Money.aed(new BigDecimal("5000.00")));
+        assertThat(loan.getStatus()).isEqualTo(LoanStatus.RESTRUCTURED);
+        assertThat(loan.getOutstandingBalance()).isEqualTo(Money.aed(new BigDecimal("25000.00")));
+        assertThat(loan.calculateMonthlyPayment()).isEqualTo(expectedMonthlyPayment);
+        assertThat(loan.getTotalInterest()).isEqualTo(expectedTotalInterest);
+
+        // Full payoff after restructure transitions status to FULLY_PAID without reverting basis to 36,000
+        loan.makePayment(Money.aed(new BigDecimal("25000.00")));
+        assertThat(loan.getStatus()).isEqualTo(LoanStatus.FULLY_PAID);
+        assertThat(loan.getOutstandingBalance()).isEqualTo(Money.aed(new BigDecimal("0.00")));
+        assertThat(loan.calculateMonthlyPayment()).isEqualTo(expectedMonthlyPayment);
+        assertThat(loan.getTotalInterest()).isEqualTo(expectedTotalInterest);
+
+        // Rehydrated loan without installments still uses persisted restructuredPrincipal basis
+        Loan rehydratedPaidAfterRestructure = Loan.rehydrate(
+            loan.getId(),
+            loan.getCustomerId(),
+            loan.getPrincipalAmount(),
+            loan.getInterestRate(),
+            loan.getLoanTerm(),
+            LoanStatus.FULLY_PAID,
+            loan.getApplicationDate(),
+            loan.getApprovalDate(),
+            loan.getDisbursementDate(),
+            loan.getMaturityDate(),
+            Money.aed(new BigDecimal("0.00")),
+            java.util.List.of(),
+            loan.getCreatedAt(),
+            loan.getUpdatedAt(),
+            3L,
+            Money.aed(new BigDecimal("30000.00"))
+        );
+        assertThat(rehydratedPaidAfterRestructure.calculateMonthlyPayment()).isEqualTo(expectedMonthlyPayment);
+        assertThat(rehydratedPaidAfterRestructure.getRestructuredPrincipal())
+            .isEqualTo(Money.aed(new BigDecimal("30000.00")));
+    }
 }

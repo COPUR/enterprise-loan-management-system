@@ -35,6 +35,7 @@ public class Loan extends AggregateRoot<LoanId> {
     private LocalDate disbursementDate;
     private LocalDate maturityDate;
     private Money outstandingBalance;
+    private Money restructuredPrincipal;
     private List<LoanInstallment> installments;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -128,6 +129,33 @@ public class Loan extends AggregateRoot<LoanId> {
             LocalDateTime createdAt,
             LocalDateTime updatedAt,
             long version) {
+        return rehydrate(
+            loanId, customerId, principalAmount, interestRate, loanTerm, status,
+            applicationDate, approvalDate, disbursementDate, maturityDate,
+            outstandingBalance, installments, createdAt, updatedAt, version, null
+        );
+    }
+
+    /**
+     * Rehydrates a Loan aggregate from persistent storage including optimistic lock version and restructure basis.
+     */
+    public static Loan rehydrate(
+            LoanId loanId,
+            CustomerId customerId,
+            Money principalAmount,
+            InterestRate interestRate,
+            LoanTerm loanTerm,
+            LoanStatus status,
+            LocalDate applicationDate,
+            LocalDate approvalDate,
+            LocalDate disbursementDate,
+            LocalDate maturityDate,
+            Money outstandingBalance,
+            List<LoanInstallment> installments,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            long version,
+            Money restructuredPrincipal) {
         Loan loan = new Loan();
         loan.loanId = Objects.requireNonNull(loanId, "Loan ID cannot be null");
         loan.customerId = Objects.requireNonNull(customerId, "Customer ID cannot be null");
@@ -140,6 +168,7 @@ public class Loan extends AggregateRoot<LoanId> {
         loan.disbursementDate = disbursementDate;
         loan.maturityDate = maturityDate;
         loan.outstandingBalance = Objects.requireNonNull(outstandingBalance, "Outstanding balance cannot be null");
+        loan.restructuredPrincipal = restructuredPrincipal;
         loan.installments = installments != null ? new ArrayList<>(installments) : new ArrayList<>();
         loan.createdAt = createdAt != null ? createdAt : LocalDateTime.now();
         loan.updatedAt = updatedAt != null ? updatedAt : LocalDateTime.now();
@@ -300,17 +329,18 @@ public class Loan extends AggregateRoot<LoanId> {
         this.interestRate = newInterestRate;
         this.loanTerm = newLoanTerm;
         this.status = LoanStatus.RESTRUCTURED;
+        this.restructuredPrincipal = this.outstandingBalance;
         LocalDate baseDate = LocalDate.now();
         this.maturityDate = baseDate.plusMonths(newLoanTerm.getMonths());
         this.updatedAt = LocalDateTime.now();
-        generateInstallmentsForAmount(outstandingBalance, baseDate);
+        generateInstallmentsForAmount(this.restructuredPrincipal, baseDate);
 
         addDomainEvent(new LoanRestructuredEvent(
             loanId,
             customerId,
             newInterestRate,
             newLoanTerm.getMonths(),
-            outstandingBalance,
+            this.restructuredPrincipal,
             reason.trim()
         ));
     }
@@ -496,14 +526,25 @@ public class Loan extends AggregateRoot<LoanId> {
         return LocalDate.now().isAfter(maturityDate) && !outstandingBalance.isZero();
     }
     
-    public Money calculateMonthlyPayment() {
-        if (status == LoanStatus.RESTRUCTURED) {
-            if (!installments.isEmpty()) {
-                return installments.get(0).getAmount();
-            }
-            return calculateAmortizedPayment(outstandingBalance, interestRate, loanTerm);
+    public Money getRestructuredPrincipal() {
+        return restructuredPrincipal;
+    }
+
+    private Money resolveAmortizedPrincipalBasis() {
+        if (restructuredPrincipal != null) {
+            return restructuredPrincipal;
         }
-        return calculateAmortizedPayment(principalAmount, interestRate, loanTerm);
+        if (status == LoanStatus.RESTRUCTURED) {
+            return outstandingBalance;
+        }
+        return principalAmount;
+    }
+
+    public Money calculateMonthlyPayment() {
+        if ((restructuredPrincipal != null || status == LoanStatus.RESTRUCTURED) && !installments.isEmpty()) {
+            return installments.get(0).getAmount();
+        }
+        return calculateAmortizedPayment(resolveAmortizedPrincipalBasis(), interestRate, loanTerm);
     }
 
     private Money calculateAmortizedPayment(Money baseAmount, InterestRate rate, LoanTerm term) {
@@ -543,8 +584,7 @@ public class Loan extends AggregateRoot<LoanId> {
     }
     
     public Money getTotalInterest() {
-        Money amortizedBase = status == LoanStatus.RESTRUCTURED ? outstandingBalance : principalAmount;
-        return getTotalInstallmentAmount().subtract(amortizedBase);
+        return getTotalInstallmentAmount().subtract(resolveAmortizedPrincipalBasis());
     }
     
     public Money getRemainingInstallmentAmount() {
