@@ -17,7 +17,9 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletSweepResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTierUpgradeResult;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -659,6 +661,74 @@ public final class CbdcJourneysDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record WalletActionRequest(@Size(min = 3, max = 256) String reason) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record UpgradeWalletTierRequest(@NotNull CbdcWalletTier targetTier) {
+    }
+
+    public record WalletTierUpgradeResponse(
+            String walletId,
+            String previousTier,
+            String tier,
+            BigInteger maxHoldingMinor,
+            BigInteger perTxCapMinor,
+            BigInteger dailyCapMinor,
+            BigInteger offlineCapMinor,
+            String auditId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static WalletTierUpgradeResponse from(CbdcWalletTierUpgradeResult r) {
+            return new WalletTierUpgradeResponse(
+                    r.walletId(),
+                    r.previousTier().name(),
+                    r.tier().name(),
+                    r.maxHoldingMinor(),
+                    r.perTxCapMinor(),
+                    r.dailyCapMinor(),
+                    r.offlineCapMinor(),
+                    r.auditId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record SweepWalletRequest(@PositiveOrZero BigInteger retainCapMinor) {
+    }
+
+    public record WalletSweepResponse(
+            String executionId,
+            String walletId,
+            String depositAccountId,
+            BigInteger sweptToDepositMinor,
+            BigInteger walletBalanceMinor,
+            BigInteger depositBalanceAfterMinor,
+            String currency,
+            String auditId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static WalletSweepResponse from(CbdcWalletSweepResult r) {
+            return new WalletSweepResponse(
+                    r.executionId(),
+                    r.walletId(),
+                    r.depositAccountId(),
+                    r.sweptToDepositMinor(),
+                    r.walletBalanceMinor(),
+                    r.depositBalanceAfterMinor(),
+                    r.currency(),
+                    r.auditId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
     }
 
     public record OutboxEventResponse(

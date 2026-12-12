@@ -499,6 +499,84 @@ paths:
           $ref: '#/components/responses/ProblemUnprocessable'
         '429':
           $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/journeys/wallets/{walletId}/tier:
+    put:
+      tags: [Journeys]
+      operationId: upgradeCbdcWalletTier
+      summary: Upgrade a Digital Dirham wallet KYC tier after trusted KYC verification
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeWalletTierRequest'
+      responses:
+        '200':
+          description: Wallet tier upgraded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletTierUpgradeResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/journeys/wallets/{walletId}/sweep:
+    post:
+      tags: [Journeys]
+      operationId: sweepCbdcWalletToDeposit
+      summary: Execute explicit reverse-waterfall sweep above retain cap back 1:1 to linked deposit
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SweepWalletRequest'
+      responses:
+        '200':
+          description: Explicit reverse-waterfall sweep completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletSweepResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
   /api/v1/cbdc/journeys/wallets:
     post:
       tags: [LedgerAndOutbox]
@@ -1791,6 +1869,77 @@ components:
           type: string
         interactionId:
           type: ["string", "null"]
+    UpgradeWalletTierRequest:
+      type: object
+      additionalProperties: false
+      required: [targetTier]
+      properties:
+        targetTier:
+          type: string
+          enum: [TIER_1, TIER_2, TIER_3, TIER_4]
+    WalletTierUpgradeResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, previousTier, tier, maxHoldingMinor, perTxCapMinor, dailyCapMinor, offlineCapMinor, auditId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        walletId:
+          type: string
+        previousTier:
+          type: string
+        tier:
+          type: string
+        maxHoldingMinor:
+          type: integer
+        perTxCapMinor:
+          type: integer
+        dailyCapMinor:
+          type: integer
+        offlineCapMinor:
+          type: integer
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    SweepWalletRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        retainCapMinor:
+          type: ["integer", "null"]
+          minimum: 0
+    WalletSweepResponse:
+      type: object
+      additionalProperties: false
+      required: [executionId, walletId, depositAccountId, sweptToDepositMinor, walletBalanceMinor, depositBalanceAfterMinor, currency, auditId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        executionId:
+          type: string
+        walletId:
+          type: string
+        depositAccountId:
+          type: ["string", "null"]
+        sweptToDepositMinor:
+          type: integer
+        walletBalanceMinor:
+          type: integer
+        depositBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
   responses:
     ProblemBadRequest:
       description: Bad request
