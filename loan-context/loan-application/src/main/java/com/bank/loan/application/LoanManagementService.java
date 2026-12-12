@@ -1,12 +1,18 @@
 package com.bank.loan.application;
 
 import com.bank.loan.application.dto.CreateLoanRequest;
+import com.bank.loan.application.dto.GeneratePreApprovedOfferRequest;
 import com.bank.loan.application.dto.LoanResponse;
+import com.bank.loan.application.dto.PreApprovedOfferResponse;
 import com.bank.loan.domain.*;
+import com.bank.loan.domain.service.LoanEligibilityService;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.Objects;
 
 /**
  * Application Service for Loan Management
@@ -23,6 +29,7 @@ public class LoanManagementService {
     
     private final LoanRepository loanRepository;
     private final CustomerCreditService customerCreditService;
+    private final LoanEligibilityService loanEligibilityService = new LoanEligibilityService();
     
     public LoanManagementService(LoanRepository loanRepository, 
                                 CustomerCreditService customerCreditService) {
@@ -167,5 +174,19 @@ public class LoanManagementService {
         Loan savedLoan = loanRepository.save(loan);
         
         return LoanResponse.from(savedLoan);
+    }
+
+    /**
+     * LN-11: Evaluate and generate a 15-day pre-approved limit and offer using soft assessment only
+     * (no hard credit bureau impact until customer acceptance).
+     */
+    public PreApprovedOfferResponse generatePreApprovedOffer(GeneratePreApprovedOfferRequest request) {
+        Objects.requireNonNull(request, "Pre-approved offer request cannot be null");
+        LocalDate effectiveDate = request.asOfDate() != null ? request.asOfDate() : LocalDate.now();
+        PreApprovedOffer offer = loanEligibilityService.generatePreApprovedOffer(
+            request.toDomainCustomer(),
+            effectiveDate
+        );
+        return PreApprovedOfferResponse.from(offer, effectiveDate);
     }
 }

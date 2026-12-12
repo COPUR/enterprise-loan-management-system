@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Loan Context Service API
-  version: 1.0.0
+  version: 1.1.0
   description: Loan origination and servicing APIs.
   license:
     name: Proprietary
@@ -316,6 +316,56 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/loans/pre-approved-offers:
+    post:
+      summary: Generate a 15-day pre-approved loan offer (LN-11)
+      description: Evaluates customer eligibility via soft pre-qualification without triggering a hard credit bureau pull.
+      operationId: generatePreApprovedOffer
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/X-FAPI-Interaction-ID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeneratePreApprovedOfferRequest'
+      responses:
+        '200':
+          description: Pre-approved limit and offer generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreApprovedOfferResponse'
+        '400':
+          description: Invalid pre-approved offer request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Customer does not meet pre-qualification criteria
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -447,5 +497,98 @@ components:
         interactionId:
           type: string
         timestamp:
+          type: string
+          format: date-time
+
+    GeneratePreApprovedOfferRequest:
+      type: object
+      required:
+        - customerId
+        - creditScore
+        - dateOfBirth
+        - monthlyIncome
+        - existingMonthlyObligations
+      properties:
+        customerId:
+          type: string
+        creditScore:
+          type: integer
+          format: int32
+          minimum: 300
+          maximum: 850
+        dateOfBirth:
+          type: string
+          format: date
+        monthlyIncome:
+          type: number
+          format: double
+        existingMonthlyObligations:
+          type: number
+          format: double
+        active:
+          type: boolean
+          nullable: true
+        asOfDate:
+          type: string
+          format: date
+          nullable: true
+
+    PreApprovedOfferResponse:
+      type: object
+      required:
+        - offerId
+        - customerId
+        - preApprovedLimit
+        - currency
+        - offeredAnnualInterestRate
+        - recommendedTermMonths
+        - estimatedMonthlyPayment
+        - creditScore
+        - hardBureauPullRequired
+        - creditCheckType
+        - issuedDate
+        - expiresOn
+        - remainingValidityDays
+        - status
+        - assessedAt
+      properties:
+        offerId:
+          type: string
+        customerId:
+          type: string
+        preApprovedLimit:
+          type: number
+          format: double
+        currency:
+          type: string
+        offeredAnnualInterestRate:
+          type: number
+          format: double
+        recommendedTermMonths:
+          type: integer
+          format: int32
+        estimatedMonthlyPayment:
+          type: number
+          format: double
+        creditScore:
+          type: integer
+          format: int32
+        hardBureauPullRequired:
+          type: boolean
+        creditCheckType:
+          type: string
+        issuedDate:
+          type: string
+          format: date
+        expiresOn:
+          type: string
+          format: date
+        remainingValidityDays:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [PRE_APPROVED, ACCEPTED, EXPIRED]
+        assessedAt:
           type: string
           format: date-time

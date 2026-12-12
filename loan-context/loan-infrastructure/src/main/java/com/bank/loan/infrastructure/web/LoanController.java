@@ -2,12 +2,15 @@ package com.bank.loan.infrastructure.web;
 
 import com.bank.loan.application.LoanManagementService;
 import com.bank.loan.application.dto.CreateLoanRequest;
+import com.bank.loan.application.dto.GeneratePreApprovedOfferRequest;
 import com.bank.loan.application.dto.LoanResponse;
+import com.bank.loan.application.dto.PreApprovedOfferResponse;
 import com.bank.shared.kernel.domain.Money;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Currency;
@@ -16,9 +19,10 @@ import java.util.Currency;
  * REST Controller for Loan Management
  * 
  * Implements Hexagonal Architecture - Adapter for HTTP requests
- * Functional Requirements: FR-005 through FR-008
+ * Functional Requirements: FR-005 through FR-008, LN-11
  */
 @RestController
+@Validated
 @RequestMapping("/api/v1/loans")
 public class LoanController {
     
@@ -103,6 +107,17 @@ public class LoanController {
             @PathVariable String loanId,
             @RequestBody CancelLoanRequest request) {
         LoanResponse response = loanService.cancelLoan(loanId, request.reason());
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * LN-11: Evaluate and generate a 15-day pre-approved loan offer (soft assessment only)
+     */
+    @PostMapping("/pre-approved-offers")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
+    public ResponseEntity<PreApprovedOfferResponse> generatePreApprovedOffer(
+            @Valid @RequestBody GeneratePreApprovedOfferRequest request) {
+        PreApprovedOfferResponse response = loanService.generatePreApprovedOffer(request);
         return ResponseEntity.ok(response);
     }
     

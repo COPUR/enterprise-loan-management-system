@@ -2,8 +2,11 @@ package com.bank.loan.domain.service;
 
 import com.bank.shared.kernel.domain.Money;
 import com.bank.loan.domain.Customer;
+import com.bank.loan.domain.InterestRate;
 import com.bank.loan.domain.LoanEligibilityResult;
 import com.bank.loan.domain.LoanEligibilityChecks;
+import com.bank.loan.domain.LoanTerm;
+import com.bank.loan.domain.PreApprovedOffer;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -108,6 +111,64 @@ public class LoanEligibilityService {
         checkEmploymentStability(customer, checks);
 
         return checks.getFailedChecks().isEmpty();
+    }
+
+    /**
+     * LN-11: Generate a soft-qualification pre-approved limit and offer (15-day expiry,
+     * no hard bureau pull until the customer accepts the offer).
+     */
+    public PreApprovedOffer generatePreApprovedOffer(Customer customer) {
+        return generatePreApprovedOffer(customer, LocalDate.now());
+    }
+
+    /**
+     * LN-11: Generate a soft-qualification pre-approved limit and offer as of a specific date.
+     */
+    public PreApprovedOffer generatePreApprovedOffer(Customer customer, LocalDate issuedOn) {
+        if (issuedOn == null) {
+            throw new IllegalArgumentException("Issued date cannot be null");
+        }
+        if (customer == null || !isPreQualified(customer)) {
+            throw new IllegalStateException("Customer is not pre-qualified for a pre-approved loan offer");
+        }
+        if (estimateActiveLoansCount(customer) >= MAX_ACTIVE_LOANS) {
+            throw new IllegalStateException("Customer is not pre-qualified due to maximum active loan obligations");
+        }
+        BigDecimal availableCapacity = calculateAvailableDebtCapacity(customer);
+        if (availableCapacity.compareTo(new BigDecimal("10000")) < 0) {
+            throw new IllegalStateException("Customer is not pre-qualified due to insufficient debt capacity");
+        }
+
+        Money preApprovedLimit = calculateMaximumAmountBasedOnProfile(customer);
+        InterestRate offeredRate = determineOfferedAnnualRate(customer.getCreditScore());
+        LoanTerm recommendedTerm = LoanTerm.ofMonths(DEFAULT_LOAN_TERM_MONTHS);
+        return PreApprovedOffer.issue(
+            customer.getId(),
+            preApprovedLimit,
+            offeredRate,
+            recommendedTerm,
+            customer.getCreditScore(),
+            issuedOn
+        );
+    }
+
+    /**
+     * Score-tiered annual interest rate (percentage) for LN-11 pre-approved offers.
+     */
+    public InterestRate determineOfferedAnnualRate(int creditScore) {
+        if (creditScore >= 800) {
+            return InterestRate.of(new BigDecimal("4.50"));
+        }
+        if (creditScore >= 750) {
+            return InterestRate.of(new BigDecimal("5.25"));
+        }
+        if (creditScore >= 700) {
+            return InterestRate.of(new BigDecimal("6.00"));
+        }
+        if (creditScore >= 650) {
+            return InterestRate.of(new BigDecimal("7.25"));
+        }
+        return InterestRate.of(new BigDecimal("8.50"));
     }
 
     // Private helper methods implementing specific business rules
