@@ -60,7 +60,19 @@ class LoanEarlyPayoffServiceTest {
         when(loanRepository.findById(LoanId.of("LOAN-SVC-EP-2"))).thenReturn(Optional.of(loan));
         when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        LoanResponse response = loanService.executeEarlyPayoff("LOAN-SVC-EP-2", LocalDate.now());
+        assertThatThrownBy(() -> loanService.executeEarlyPayoff(
+            "LOAN-SVC-EP-2", LocalDate.now(), Money.aed(new BigDecimal("100.00")), "PAY-SHORT"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("less than early payoff quote");
+        assertThat(loan.getStatus()).isEqualTo(LoanStatus.DISBURSED);
+
+        EarlyPayoffQuoteResponse quote = loanService.quoteEarlyPayoff("LOAN-SVC-EP-2", LocalDate.now());
+        LoanResponse response = loanService.executeEarlyPayoff(
+            "LOAN-SVC-EP-2",
+            LocalDate.now(),
+            Money.aed(quote.totalPayoffAmount()),
+            "PAY-SVC-EP-2"
+        );
 
         assertThat(response.status()).isEqualTo(LoanStatus.FULLY_PAID.name());
         assertThat(response.outstandingBalance()).isEqualByComparingTo("0.00");

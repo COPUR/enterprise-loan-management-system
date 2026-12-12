@@ -100,7 +100,7 @@ class LoanEarlyPayoffHttpJourneyTest {
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
         LocalDate quoteDate = LocalDate.now().plusDays(14);
-        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
+        MvcResult quoteResult = mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
                 .param("quoteDate", quoteDate.toString()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.loanId").value(loanId))
@@ -108,7 +108,10 @@ class LoanEarlyPayoffHttpJourneyTest {
             .andExpect(jsonPath("$.outstandingPrincipal").value(12000.00))
             .andExpect(jsonPath("$.accruedInterest").value(org.hamcrest.Matchers.greaterThan(0.0)))
             .andExpect(jsonPath("$.projectedInterestSavings").value(org.hamcrest.Matchers.greaterThan(0.0)))
-            .andExpect(jsonPath("$.totalPayoffAmount").value(org.hamcrest.Matchers.greaterThan(12000.0)));
+            .andExpect(jsonPath("$.totalPayoffAmount").value(org.hamcrest.Matchers.greaterThan(12000.0)))
+            .andReturn();
+        BigDecimal totalPayoffAmount = objectMapper.readTree(quoteResult.getResponse().getContentAsString())
+            .get("totalPayoffAmount").decimalValue();
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -116,9 +119,39 @@ class LoanEarlyPayoffHttpJourneyTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 
+        // Must reject settlement without confirmed payment amount, currency, and payment reference
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"settlementDate\":\"" + quoteDate + "\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        assertThat(creditService.releasedAmount).isNull();
+
+        // Must reject underpayment without settling loan or releasing reserved credit
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "settlementDate": "%s",
+                      "paymentAmount": 5000.00,
+                      "currency": "AED",
+                      "paymentReference": "PAY-LN12-UNDERPAID"
+                    }
+                    """.formatted(quoteDate)))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+        assertThat(creditService.releasedAmount).isNull();
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "settlementDate": "%s",
+                      "paymentAmount": %s,
+                      "currency": "AED",
+                      "paymentReference": "PAY-LN12-CONFIRMED-1"
+                    }
+                    """.formatted(quoteDate, totalPayoffAmount)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("FULLY_PAID"))
             .andExpect(jsonPath("$.outstandingBalance").value(0.00));
@@ -130,7 +163,14 @@ class LoanEarlyPayoffHttpJourneyTest {
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}"))
+                .content("""
+                    {
+                      "settlementDate": "%s",
+                      "paymentAmount": %s,
+                      "currency": "AED",
+                      "paymentReference": "PAY-LN12-REPEAT"
+                    }
+                    """.formatted(quoteDate, totalPayoffAmount)))
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 

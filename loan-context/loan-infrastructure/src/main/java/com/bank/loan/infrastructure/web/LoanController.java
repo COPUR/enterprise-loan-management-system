@@ -127,14 +127,31 @@ public class LoanController {
     @PreAuthorize("hasAnyRole('BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
     public ResponseEntity<LoanResponse> executeEarlyPayoff(
             @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
-            @Valid @RequestBody(required = false) EarlyPayoffRequest request) {
-        java.time.LocalDate settlementDate = request != null ? request.settlementDate() : null;
-        return ResponseEntity.ok(loanService.executeEarlyPayoff(loanId, settlementDate));
+            @Valid @RequestBody EarlyPayoffRequest request) {
+        com.bank.shared.kernel.domain.Money confirmedPayment = com.bank.shared.kernel.domain.Money.of(
+            request.paymentAmount(),
+            java.util.Currency.getInstance(request.currency().trim().toUpperCase(java.util.Locale.ROOT))
+        );
+        return ResponseEntity.ok(loanService.executeEarlyPayoff(
+            loanId,
+            request.settlementDate(),
+            confirmedPayment,
+            request.paymentReference()
+        ));
     }
     
     // Request DTOs
     public record RejectLoanRequest(String reason) {}
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
-    public record EarlyPayoffRequest(java.time.LocalDate settlementDate) {}
+    public record EarlyPayoffRequest(
+        java.time.LocalDate settlementDate,
+        @jakarta.validation.constraints.NotNull
+        @jakarta.validation.constraints.Positive
+        java.math.BigDecimal paymentAmount,
+        @jakarta.validation.constraints.NotBlank
+        String currency,
+        @jakarta.validation.constraints.NotBlank
+        String paymentReference
+    ) {}
 }

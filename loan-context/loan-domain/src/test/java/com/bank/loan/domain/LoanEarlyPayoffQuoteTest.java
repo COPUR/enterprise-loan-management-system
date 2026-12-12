@@ -106,7 +106,29 @@ class LoanEarlyPayoffQuoteTest {
         loan.clearDomainEvents();
 
         LocalDate settlementDate = loan.getDisbursementDate().plusDays(10);
-        PaymentResult result = loan.executeEarlyPayoff(settlementDate);
+        EarlyPayoffQuote quote = loan.quoteEarlyPayoff(settlementDate);
+
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(settlementDate, quote.totalPayoffAmount(), " "))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("reference");
+
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(settlementDate, null, "PAY-CONF-001"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Confirmed payment amount");
+
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(
+            settlementDate, Money.usd(quote.totalPayoffAmount().getAmount()), "PAY-CONF-001"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("currency");
+
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(
+            settlementDate, Money.aed(new BigDecimal("5000.00")), "PAY-CONF-001"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("less than early payoff quote");
+        assertThat(loan.getStatus()).isEqualTo(LoanStatus.DISBURSED);
+
+        PaymentResult result = loan.executeEarlyPayoff(
+            settlementDate, quote.totalPayoffAmount(), "PAY-CONF-LN12-002");
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.FULLY_PAID);

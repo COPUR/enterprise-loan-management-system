@@ -186,14 +186,22 @@ public class LoanManagementService {
     }
 
     /**
-     * LN-12: Execute full early payoff settlement and release reserved customer credit.
+     * LN-12: Execute full early payoff settlement after verifying confirmed payment and release reserved credit.
      */
-    public LoanResponse executeEarlyPayoff(String loanId, LocalDate settlementDate) {
+    public LoanResponse executeEarlyPayoff(
+            String loanId,
+            LocalDate settlementDate,
+            Money confirmedPayment,
+            String paymentReference) {
         LoanId id = LoanId.of(loanId);
         Loan loan = loanRepository.findById(id)
             .orElseThrow(() -> LoanNotFoundException.withId(loanId));
 
-        loan.executeEarlyPayoff(settlementDate != null ? settlementDate : LocalDate.now());
+        loan.executeEarlyPayoff(
+            settlementDate != null ? settlementDate : LocalDate.now(),
+            confirmedPayment,
+            paymentReference
+        );
         customerCreditService.releaseCredit(loan.getCustomerId(), loan.getPrincipalAmount());
 
         Loan savedLoan = loanRepository.save(loan);

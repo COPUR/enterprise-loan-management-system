@@ -511,10 +511,30 @@ public class Loan extends AggregateRoot<LoanId> {
     }
 
     /**
-     * LN-12: Executes full early payoff as of {@code settlementDate} and transitions loan to FULLY_PAID.
+     * LN-12: Executes full early payoff as of {@code settlementDate} after verifying confirmed payment.
      */
-    public PaymentResult executeEarlyPayoff(LocalDate settlementDate) {
+    public PaymentResult executeEarlyPayoff(LocalDate settlementDate, Money confirmedPayment, String paymentReference) {
         EarlyPayoffQuote quote = quoteEarlyPayoff(settlementDate);
+        if (paymentReference == null || paymentReference.isBlank()) {
+            throw new IllegalArgumentException("Confirmed payment reference is required for early payoff settlement");
+        }
+        if (confirmedPayment == null) {
+            throw new IllegalArgumentException("Confirmed payment amount is required for early payoff settlement");
+        }
+        if (!confirmedPayment.getCurrency().equals(quote.totalPayoffAmount().getCurrency())) {
+            throw new IllegalArgumentException(
+                "Payment currency must match loan currency " + quote.totalPayoffAmount().getCurrency().getCurrencyCode()
+            );
+        }
+        if (confirmedPayment.compareTo(quote.totalPayoffAmount()) < 0) {
+            throw new IllegalArgumentException(
+                String.format(
+                    "Confirmed payment (%s) is less than early payoff quote (%s)",
+                    confirmedPayment,
+                    quote.totalPayoffAmount()
+                )
+            );
+        }
         Money previousBalance = this.outstandingBalance;
 
         PaymentDistribution distribution = PaymentDistribution.builder()

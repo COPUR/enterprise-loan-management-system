@@ -387,7 +387,7 @@ paths:
         - $ref: '#/components/parameters/InteractionId'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -505,10 +505,23 @@ components:
 
     EarlyPayoffRequest:
       type: object
+      required: [paymentAmount, currency, paymentReference]
       properties:
         settlementDate:
           type: string
           format: date
+        paymentAmount:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        paymentReference:
+          type: string
+          minLength: 1
 
     EarlyPayoffQuoteResponse:
       type: object
