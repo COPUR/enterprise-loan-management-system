@@ -19,8 +19,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.time.Clock;
 import java.time.Instant;
-import java.util.regex.Pattern;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -31,7 +32,16 @@ import java.util.stream.Collectors;
 public class LoanControllerExceptionHandler {
 
     private static final String INTERACTION_HEADER = "X-FAPI-Interaction-ID";
-    private static final Pattern SAFE_INTERACTION_ID = Pattern.compile("^[A-Za-z0-9._:-]{1,64}$");
+
+    private final Clock clock;
+
+    public LoanControllerExceptionHandler() {
+        this(Clock.systemUTC());
+    }
+
+    public LoanControllerExceptionHandler(Clock clock) {
+        this.clock = Objects.requireNonNull(clock, "Clock cannot be null");
+    }
 
     public record ErrorResponse(String code, String message, String interactionId, Instant timestamp) {}
 
@@ -96,15 +106,15 @@ public class LoanControllerExceptionHandler {
         return request == null ? null : request.getHeader(INTERACTION_HEADER);
     }
 
-    private static ResponseEntity<ErrorResponse> buildError(
+    private ResponseEntity<ErrorResponse> buildError(
             HttpStatus status,
             String code,
             String message,
             String interactionId) {
-        String safeInteractionId = interactionId != null && SAFE_INTERACTION_ID.matcher(interactionId).matches()
+        String safeInteractionId = interactionId != null && LoanController.SAFE_INTERACTION_ID.matcher(interactionId).matches()
             ? interactionId
             : "unknown";
         String safeMessage = message == null || message.isBlank() ? status.getReasonPhrase() : message;
-        return ResponseEntity.status(status).body(new ErrorResponse(code, safeMessage, safeInteractionId, Instant.now()));
+        return ResponseEntity.status(status).body(new ErrorResponse(code, safeMessage, safeInteractionId, clock.instant()));
     }
 }

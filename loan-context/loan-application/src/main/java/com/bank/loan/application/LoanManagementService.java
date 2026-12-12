@@ -7,6 +7,7 @@ import com.bank.loan.application.dto.PreContractDisclosureResponse;
 import com.bank.loan.domain.*;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
+import com.bank.shared.kernel.event.DomainEventPublisher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -34,19 +35,25 @@ public class LoanManagementService {
     private final LoanRepository loanRepository;
     private final CustomerCreditService customerCreditService;
     private final ConsumerCreditComplianceCalculator complianceCalculator;
-    private final ApplicationEventPublisher eventPublisher;
+    private final DomainEventPublisher domainEventPublisher;
     private final Clock clock;
 
     public LoanManagementService(LoanRepository loanRepository,
                                 CustomerCreditService customerCreditService) {
-        this(loanRepository, customerCreditService, new ConsumerCreditComplianceCalculator(), null, Clock.systemUTC());
+        this(loanRepository, customerCreditService, new ConsumerCreditComplianceCalculator(), (DomainEventPublisher) null, Clock.systemUTC());
     }
 
     @Autowired
     public LoanManagementService(LoanRepository loanRepository,
                                 CustomerCreditService customerCreditService,
                                 ApplicationEventPublisher eventPublisher) {
-        this(loanRepository, customerCreditService, new ConsumerCreditComplianceCalculator(), eventPublisher, Clock.systemUTC());
+        this(
+            loanRepository,
+            customerCreditService,
+            new ConsumerCreditComplianceCalculator(),
+            eventPublisher != null ? new DomainEventPublisher(eventPublisher) : null,
+            Clock.systemUTC()
+        );
     }
 
     LoanManagementService(LoanRepository loanRepository,
@@ -54,12 +61,26 @@ public class LoanManagementService {
                           ConsumerCreditComplianceCalculator complianceCalculator,
                           ApplicationEventPublisher eventPublisher,
                           Clock clock) {
+        this(
+            loanRepository,
+            customerCreditService,
+            complianceCalculator,
+            eventPublisher != null ? new DomainEventPublisher(eventPublisher) : null,
+            clock
+        );
+    }
+
+    LoanManagementService(LoanRepository loanRepository,
+                          CustomerCreditService customerCreditService,
+                          ConsumerCreditComplianceCalculator complianceCalculator,
+                          DomainEventPublisher domainEventPublisher,
+                          Clock clock) {
         this.loanRepository = Objects.requireNonNull(loanRepository, "LoanRepository cannot be null");
         this.customerCreditService = Objects.requireNonNull(customerCreditService, "CustomerCreditService cannot be null");
         this.complianceCalculator = complianceCalculator != null
             ? complianceCalculator
             : new ConsumerCreditComplianceCalculator();
-        this.eventPublisher = eventPublisher;
+        this.domainEventPublisher = domainEventPublisher;
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
     
@@ -228,7 +249,7 @@ public class LoanManagementService {
             issuedOn
         );
 
-        if (eventPublisher != null) {
+        if (domainEventPublisher != null) {
             Money totalTax = disclosure.totalBsmvAmount().add(disclosure.totalKkdfAmount());
             PreContractDisclosureGeneratedEvent event = new PreContractDisclosureGeneratedEvent(
                 disclosure.disclosureId(),
@@ -236,9 +257,10 @@ public class LoanManagementService {
                 disclosure.purpose(),
                 disclosure.principalAmount(),
                 disclosure.effectiveAnnualApr(),
-                totalTax
+                totalTax,
+                generatedAt
             );
-            eventPublisher.publishEvent((Object) event);
+            domainEventPublisher.publish(event);
         }
 
         return PreContractDisclosureResponse.from(disclosure, generatedAt);

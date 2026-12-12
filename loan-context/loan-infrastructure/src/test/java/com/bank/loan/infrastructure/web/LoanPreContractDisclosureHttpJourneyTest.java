@@ -33,13 +33,17 @@ import java.io.IOException;
 import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -53,6 +57,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @DisplayName("LN-18 Pre-Contract Disclosure HTTP Journey & Security Tests")
 class LoanPreContractDisclosureHttpJourneyTest {
+
+    private static final Instant FIXED_INSTANT = Instant.parse("2026-12-12T08:00:00Z");
 
     private LoanRepository loanRepository;
     private CustomerCreditService customerCreditService;
@@ -84,11 +90,14 @@ class LoanPreContractDisclosureHttpJourneyTest {
                     FilterChain filterChain) throws ServletException, IOException {
                 if ("/api/v1/loans/disclosures/pre-contract".equals(request.getRequestURI())
                         && "POST".equalsIgnoreCase(request.getMethod())) {
+                    String rawHeader = request.getHeader("X-FAPI-Interaction-ID");
+                    String safeId = rawHeader != null && LoanController.SAFE_INTERACTION_ID.matcher(rawHeader).matches()
+                        ? rawHeader
+                        : "unknown";
                     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
                     if (auth == null || !auth.isAuthenticated()) {
-                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                        response.getWriter().write("{\"code\":\"UNAUTHORIZED\"}");
+                        writeSecurityError(response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED",
+                            "Authentication is required", safeId);
                         return;
                     }
                     try {
@@ -102,9 +111,8 @@ class LoanPreContractDisclosureHttpJourneyTest {
                             methodInvocation(controller, targetMethod)
                         );
                         if (decision == null || !decision.isGranted()) {
-                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                            response.getWriter().write("{\"code\":\"FORBIDDEN\"}");
+                            writeSecurityError(response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN",
+                                "Access denied", safeId);
                             return;
                         }
                     } catch (NoSuchMethodException ex) {
@@ -113,11 +121,28 @@ class LoanPreContractDisclosureHttpJourneyTest {
                 }
                 filterChain.doFilter(request, response);
             }
+
+            private void writeSecurityError(
+                    HttpServletResponse response,
+                    int httpStatus,
+                    String code,
+                    String message,
+                    String interactionId) throws IOException {
+                response.setStatus(httpStatus);
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.getWriter().write(String.format(
+                    "{\"code\":\"%s\",\"message\":\"%s\",\"interactionId\":\"%s\",\"timestamp\":\"%s\"}",
+                    code,
+                    message,
+                    interactionId,
+                    FIXED_INSTANT
+                ));
+            }
         };
 
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
             .addFilters(preAuthorizeFilter)
-            .setControllerAdvice(new LoanControllerExceptionHandler())
+            .setControllerAdvice(new LoanControllerExceptionHandler(Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC)))
             .setValidator(validator)
             .build();
     }
@@ -157,7 +182,13 @@ class LoanPreContractDisclosureHttpJourneyTest {
             .andExpect(jsonPath("$.currency").value("TRY"))
             .andExpect(jsonPath("$.bsmvRate").value(0.15))
             .andExpect(jsonPath("$.kkdfRate").value(0.15))
-            .andExpect(jsonPath("$.effectiveAnnualApr").value(greaterThan(24.0)))
+            .andExpect(jsonPath("$.monthlyInstallmentWithTaxes").value(9807.83))
+            .andExpect(jsonPath("$.totalBsmvAmount").value(greaterThan(2000.0)))
+            .andExpect(jsonPath("$.totalKkdfAmount").value(greaterThan(2000.0)))
+            .andExpect(jsonPath("$.totalRepayableAmount").value(greaterThan(117000.0)))
+            .andExpect(jsonPath("$.totalCostOfCredit").value(greaterThan(17500.0)))
+            .andExpect(jsonPath("$.effectiveAnnualApr").value(greaterThan(37.0)))
+            .andExpect(jsonPath("$.effectiveAnnualApr").value(lessThan(38.0)))
             .andExpect(jsonPath("$.mandatoryCoolingOffDays").value(14))
             .andExpect(jsonPath("$.issuedDate").value(today.toString()))
             .andExpect(jsonPath("$.withdrawalDeadline").value(today.plusDays(14).toString()))
@@ -170,7 +201,7 @@ class LoanPreContractDisclosureHttpJourneyTest {
     }
 
     @Test
-    @DisplayName("enforces runtime @PreAuthorize returning 401 unauthenticated and 403 for ROLE_CUSTOMER")
+    @DisplayName("enforces runtime @PreAuthorize returning OpenAPI ErrorResponse for 401 and 403")
     void shouldEnforcePreAuthorizeOverHttp() throws Exception {
         String payload = """
             {
@@ -190,7 +221,10 @@ class LoanPreContractDisclosureHttpJourneyTest {
                 .header("X-FAPI-Interaction-ID", "corr-unauth")
                 .content(payload))
             .andExpect(status().isUnauthorized())
-            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+            .andExpect(jsonPath("$.message").value("Authentication is required"))
+            .andExpect(jsonPath("$.interactionId").value("corr-unauth"))
+            .andExpect(jsonPath("$.timestamp").isNotEmpty());
 
         authenticateAs("cust-1", "ROLE_CUSTOMER");
         mockMvc.perform(post("/api/v1/loans/disclosures/pre-contract")
@@ -198,7 +232,10 @@ class LoanPreContractDisclosureHttpJourneyTest {
                 .header("X-FAPI-Interaction-ID", "corr-403")
                 .content(payload))
             .andExpect(status().isForbidden())
-            .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+            .andExpect(jsonPath("$.message").value("Access denied"))
+            .andExpect(jsonPath("$.interactionId").value("corr-403"))
+            .andExpect(jsonPath("$.timestamp").isNotEmpty());
     }
 
     @Test
@@ -321,7 +358,8 @@ class LoanPreContractDisclosureHttpJourneyTest {
                 .header("X-FAPI-Interaction-ID", "corr-500"))
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
-            .andExpect(jsonPath("$.message").value("An unexpected error occurred"));
+            .andExpect(jsonPath("$.message").value("An unexpected error occurred"))
+            .andExpect(jsonPath("$.timestamp").value(FIXED_INSTANT.toString()));
     }
 
     private static void authenticateAs(String principal, String role) {

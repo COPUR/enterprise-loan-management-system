@@ -5,6 +5,7 @@ import com.bank.shared.kernel.domain.Money;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Currency;
 import java.util.Objects;
 
 /**
@@ -62,8 +63,26 @@ public record PreContractDisclosure(
         }
         Objects.requireNonNull(issuedDate, "Issued date cannot be null");
         Objects.requireNonNull(withdrawalDeadline, "Withdrawal deadline cannot be null");
+        if (!withdrawalDeadline.equals(issuedDate.plusDays(STATUTORY_COOLING_OFF_DAYS))) {
+            throw new IllegalArgumentException("Withdrawal deadline must equal issued date plus 14 days");
+        }
         if (regulationReference == null || regulationReference.isBlank()) {
             throw new IllegalArgumentException("Regulation reference cannot be blank");
+        }
+
+        Currency expectedCurrency = principalAmount.getCurrency();
+        assertMatchingCurrency(expectedCurrency, allocationFee, "Allocation fee");
+        assertMatchingCurrency(expectedCurrency, monthlyInstallmentWithTaxes, "Monthly installment");
+        assertMatchingCurrency(expectedCurrency, totalInterestAmount, "Total interest");
+        assertMatchingCurrency(expectedCurrency, totalBsmvAmount, "Total BSMV");
+        assertMatchingCurrency(expectedCurrency, totalKkdfAmount, "Total KKDF");
+        assertMatchingCurrency(expectedCurrency, totalRepayableAmount, "Total repayable");
+        assertMatchingCurrency(expectedCurrency, totalCostOfCredit, "Total cost of credit");
+    }
+
+    private static void assertMatchingCurrency(Currency expected, Money candidate, String fieldName) {
+        if (!expected.equals(candidate.getCurrency())) {
+            throw new IllegalArgumentException(fieldName + " currency must match principal currency");
         }
     }
 }

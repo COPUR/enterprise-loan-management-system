@@ -39,11 +39,13 @@ class PreContractDisclosureApplicationTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    private Instant fixedInstant;
     private LoanManagementService loanService;
 
     @BeforeEach
     void setUp() {
-        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-12T08:00:00Z"), ZoneOffset.UTC);
+        fixedInstant = Instant.parse("2026-12-12T08:00:00Z");
+        Clock fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC);
         loanService = new LoanManagementService(
             loanRepository,
             customerCreditService,
@@ -54,7 +56,7 @@ class PreContractDisclosureApplicationTest {
     }
 
     @Test
-    @DisplayName("should calculate BSMV/KKDF/APR disclosure, emit event, and avoid modifying credit or loans")
+    @DisplayName("should calculate BSMV/KKDF/APR disclosure, emit event with deterministic timestamp, and avoid repo writes")
     void shouldGeneratePreContractDisclosureAndEmitEvent() {
         GeneratePreContractDisclosureRequest request = new GeneratePreContractDisclosureRequest(
             "  CUST-TR-APP1  ",
@@ -74,18 +76,25 @@ class PreContractDisclosureApplicationTest {
         assertThat(response.currency()).isEqualTo("TRY");
         assertThat(response.bsmvRate()).isEqualByComparingTo("0.1500");
         assertThat(response.kkdfRate()).isEqualByComparingTo("0.1500");
-        assertThat(response.effectiveAnnualApr()).isGreaterThan(new BigDecimal("24.00"));
+        assertThat(response.monthlyInstallmentWithTaxes()).isEqualByComparingTo("9807.83");
+        assertThat(response.effectiveAnnualApr()).isBetween(new BigDecimal("37.00"), new BigDecimal("38.00"));
+        assertThat(response.totalCostOfCredit()).isEqualByComparingTo(
+            response.totalRepayableAmount()
+                .subtract(response.principalAmount())
+                .add(response.allocationFee())
+        );
         assertThat(response.mandatoryCoolingOffDays()).isEqualTo(14);
         assertThat(response.issuedDate()).isEqualTo(LocalDate.of(2026, 12, 12));
         assertThat(response.withdrawalDeadline()).isEqualTo(LocalDate.of(2026, 12, 26));
         assertThat(response.regulationReference()).isEqualTo("TKHK-6502-V1");
-        assertThat(response.generatedAt()).isEqualTo(Instant.parse("2026-12-12T08:00:00Z"));
+        assertThat(response.generatedAt()).isEqualTo(fixedInstant);
 
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher).publishEvent(captor.capture());
         assertThat(captor.getValue()).isInstanceOf(PreContractDisclosureGeneratedEvent.class);
         PreContractDisclosureGeneratedEvent event = (PreContractDisclosureGeneratedEvent) captor.getValue();
         assertThat(event.getDisclosureId()).isEqualTo(response.disclosureId());
+        assertThat(event.getOccurredOn()).isEqualTo(fixedInstant);
         assertThat(event.getTotalTaxAmount().getAmount())
             .isEqualByComparingTo(response.totalBsmvAmount().add(response.totalKkdfAmount()));
 
@@ -94,8 +103,12 @@ class PreContractDisclosureApplicationTest {
     }
 
     @Test
-    @DisplayName("should reject unsupported ISO currency code")
-    void shouldRejectUnsupportedCurrencyCode() {
+    @DisplayName("should reject null request or unsupported ISO currency code and support 2-arg compatibility constructor")
+    void shouldValidateInputsAndSupportLegacyConstructor() {
+        assertThatThrownBy(() -> loanService.generatePreContractDisclosure(null))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("request cannot be null");
+
         GeneratePreContractDisclosureRequest invalidCurrency = new GeneratePreContractDisclosureRequest(
             "CUST-TR-BADCUR",
             LoanCompliancePurpose.CONSUMER_CASH,
@@ -105,10 +118,24 @@ class PreContractDisclosureApplicationTest {
             12,
             BigDecimal.ZERO
         );
-
         assertThatThrownBy(() -> loanService.generatePreContractDisclosure(invalidCurrency))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("ISO-4217");
         verifyNoInteractions(eventPublisher);
+
+        LoanManagementService legacyService = new LoanManagementService(loanRepository, customerCreditService);
+        PreContractDisclosureResponse housingResp = legacyService.generatePreContractDisclosure(
+            new GeneratePreContractDisclosureRequest(
+                "CUST-TR-HSG",
+                LoanCompliancePurpose.HOUSING,
+                new BigDecimal("200000.00"),
+                "TRY",
+                new BigDecimal("18.0000"),
+                24,
+                BigDecimal.ZERO
+            )
+        );
+        assertThat(housingResp.monthlyInstallmentWithTaxes()).isEqualByComparingTo("9984.82");
+        assertThat(housingResp.totalBsmvAmount()).isEqualByComparingTo("0.00");
     }
 }

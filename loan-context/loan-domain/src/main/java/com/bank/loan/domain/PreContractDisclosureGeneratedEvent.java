@@ -30,6 +30,25 @@ public class PreContractDisclosureGeneratedEvent implements DomainEvent {
             Money principalAmount,
             BigDecimal effectiveAnnualApr,
             Money totalTaxAmount) {
+        this(
+            disclosureId,
+            customerId,
+            purpose,
+            principalAmount,
+            effectiveAnnualApr,
+            totalTaxAmount,
+            Instant.now()
+        );
+    }
+
+    public PreContractDisclosureGeneratedEvent(
+            String disclosureId,
+            CustomerId customerId,
+            LoanCompliancePurpose purpose,
+            Money principalAmount,
+            BigDecimal effectiveAnnualApr,
+            Money totalTaxAmount,
+            Instant occurredOn) {
         if (disclosureId == null || disclosureId.isBlank()) {
             throw new IllegalArgumentException("Disclosure ID cannot be blank");
         }
@@ -40,7 +59,7 @@ public class PreContractDisclosureGeneratedEvent implements DomainEvent {
         this.principalAmount = Objects.requireNonNull(principalAmount, "Principal cannot be null");
         this.effectiveAnnualApr = Objects.requireNonNull(effectiveAnnualApr, "Effective APR cannot be null");
         this.totalTaxAmount = Objects.requireNonNull(totalTaxAmount, "Total tax amount cannot be null");
-        this.occurredOn = Instant.now();
+        this.occurredOn = Objects.requireNonNull(occurredOn, "Occurred timestamp cannot be null");
     }
 
     @Override

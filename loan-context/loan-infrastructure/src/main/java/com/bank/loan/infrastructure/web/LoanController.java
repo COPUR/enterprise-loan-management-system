@@ -7,15 +7,13 @@ import com.bank.loan.application.dto.LoanResponse;
 import com.bank.loan.application.dto.PreContractDisclosureResponse;
 import com.bank.shared.kernel.domain.Money;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Currency;
+import java.util.regex.Pattern;
 
 /**
  * REST Controller for Loan Management
@@ -24,12 +22,11 @@ import java.util.Currency;
  * Functional Requirements: FR-005 through FR-008, LN-18
  */
 @RestController
-@Validated
 @RequestMapping("/api/v1/loans")
 public class LoanController {
 
-    private static final java.util.regex.Pattern SAFE_INTERACTION_ID =
-        java.util.regex.Pattern.compile("^[A-Za-z0-9._:-]{1,64}$");
+    static final String INTERACTION_ID_REGEX = "^[A-Za-z0-9._:-]{1,64}$";
+    static final Pattern SAFE_INTERACTION_ID = Pattern.compile(INTERACTION_ID_REGEX);
     
     private final LoanManagementService loanService;
     
@@ -121,10 +118,7 @@ public class LoanController {
     @PostMapping("/disclosures/pre-contract")
     @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
     public ResponseEntity<PreContractDisclosureResponse> generatePreContractDisclosure(
-            @RequestHeader("X-FAPI-Interaction-ID")
-            @NotBlank(message = "X-FAPI-Interaction-ID header is required")
-            @Pattern(regexp = "^[A-Za-z0-9._:-]{1,64}$", message = "Invalid X-FAPI-Interaction-ID format")
-            String interactionId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @Valid @RequestBody GeneratePreContractDisclosureRequest request) {
         if (!SAFE_INTERACTION_ID.matcher(interactionId).matches()) {
             throw new IllegalArgumentException("Invalid X-FAPI-Interaction-ID format");

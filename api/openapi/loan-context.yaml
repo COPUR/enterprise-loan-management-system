@@ -511,16 +511,19 @@ components:
           type: string
           minLength: 3
           maxLength: 64
+          pattern: '^[A-Za-z0-9._-]+$'
         purpose:
           type: string
           enum: [CONSUMER_CASH, VEHICLE, HOUSING, COMMERCIAL]
         principalAmount:
           type: number
           format: double
+          minimum: 0.01
         currency:
           type: string
           minLength: 3
           maxLength: 3
+          pattern: '^[A-Z]{3}$'
         nominalAnnualInterestRate:
           type: number
           format: double
