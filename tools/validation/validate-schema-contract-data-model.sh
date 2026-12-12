@@ -14,10 +14,11 @@ if [[ -n "${DOCKER_HOST:-}" && "${DOCKER_HOST}" == "unix://${HOME}/.colima/defau
   export TESTCONTAINERS_CHECKS_DISABLE="${TESTCONTAINERS_CHECKS_DISABLE:-true}"
 fi
 
-./gradlew --no-daemon \
+./gradlew --no-daemon --max-workers=1 \
   :customer-context:customer-infrastructure:test \
   :loan-context:loan-infrastructure:test \
   :payment-context:payment-infrastructure:test \
   :risk-context:risk-infrastructure:test \
   :compliance-context:compliance-infrastructure:test \
-  --tests '*OpenApiContractTest'
+  --tests '*OpenApiContractTest' \
+  --tests '*SchemaContractIntegrationTest'
