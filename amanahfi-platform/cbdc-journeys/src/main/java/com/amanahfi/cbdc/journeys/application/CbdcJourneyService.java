@@ -2834,8 +2834,9 @@ public class CbdcJourneyService {
             payerWallet.assertActiveForP2p("source");
             payeeWallet.assertActiveForP2p("target");
 
+            BigInteger payerDailyCap = tierLimitsProperties.limitFor(payerWallet.getTier()).getDailyCapMinor();
+            payerWallet.consumeOfflineBalance(voucher.amountMinor(), payerDailyCap, LocalDate.ofInstant(now, ZoneOffset.UTC));
             device.acceptNextNonce(voucher.counterNonce(), voucher.prevVoucherHash(), voucher.voucherHash());
-            payerWallet.consumeOfflineBalance(voucher.amountMinor());
 
             BigInteger payeeMaxHolding = tierLimitsProperties.limitFor(payeeWallet.getTier()).getMaxHoldingMinor();
             BigInteger sweptMinor = payeeWallet.receiveIncomingWithSweep(voucher.amountMinor(), payeeMaxHolding);
@@ -2846,6 +2847,19 @@ public class CbdcJourneyService {
             walletRepository.save(payeeWallet);
 
             String execId = "exec-offr-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-ord-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.OFFLINE_RECONCILE_DEBIT,
+                    normPayer,
+                    null,
+                    voucher.amountMinor(),
+                    normCurr,
+                    payerWallet.getOfflineBalanceMinor(),
+                    normTrace,
+                    now,
+                    normVoucherId
+            ));
             ledgerEntryRepository.save(new CbdcLedgerEntry(
                     "ent-orc-" + UUID.randomUUID().toString().substring(0, 12),
                     execId,
