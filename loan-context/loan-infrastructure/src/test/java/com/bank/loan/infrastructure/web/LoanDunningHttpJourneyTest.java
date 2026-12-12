@@ -52,7 +52,7 @@ class LoanDunningHttpJourneyTest {
         Clock mutableClock = new Clock() {
             @Override
             public ZoneId getZone() {
-                return ZoneOffset.UTC;
+                return ZoneId.systemDefault();
             }
 
             @Override
@@ -129,7 +129,7 @@ class LoanDunningHttpJourneyTest {
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
-        LocalDate firstInstallmentOverdue10 = LocalDate.now(ZoneOffset.UTC).plusMonths(1).plusDays(10);
+        LocalDate firstInstallmentOverdue10 = LocalDate.now().plusMonths(1).plusDays(10);
         // P1: Read-only assessment counts first missed installment before maturity
         mockMvc.perform(get("/api/v1/loans/{loanId}/dunning-status", loanId)
                 .param("assessmentDate", firstInstallmentOverdue10.toString()))
@@ -150,7 +150,7 @@ class LoanDunningHttpJourneyTest {
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
-        currentClockInstant.set(firstInstallmentOverdue10.atStartOfDay(ZoneOffset.UTC).toInstant());
+        currentClockInstant.set(firstInstallmentOverdue10.atStartOfDay(ZoneId.systemDefault()).toInstant());
         mockMvc.perform(post("/api/v1/loans/{loanId}/dunning", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -165,8 +165,8 @@ class LoanDunningHttpJourneyTest {
             .andExpect(jsonPath("$.loanStatus").value("DISBURSED"))
             .andExpect(jsonPath("$.action").value("REMINDER"));
 
-        LocalDate firstInstallmentOverdue35 = LocalDate.now(ZoneOffset.UTC).plusMonths(1).plusDays(35);
-        currentClockInstant.set(firstInstallmentOverdue35.atStartOfDay(ZoneOffset.UTC).toInstant());
+        LocalDate firstInstallmentOverdue35 = LocalDate.now().plusMonths(1).plusDays(35);
+        currentClockInstant.set(firstInstallmentOverdue35.atStartOfDay(ZoneId.systemDefault()).toInstant());
         mockMvc.perform(post("/api/v1/loans/{loanId}/dunning", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""

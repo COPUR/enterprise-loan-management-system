@@ -153,5 +153,27 @@ class LoanDunningTest {
             firstDueDate.plusDays(20), DunningAction.DEFAULT_ESCALATION, "Under 30 DPD", firstDueDate.plusDays(20)))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("30");
+
+        // Non-payable loans (CREATED / APPROVED / CANCELLED) and paid loans must never report overdue installments
+        Loan createdLoan = Loan.createWithInstallments(
+            LoanId.of("LOAN-LN13-NONPAYABLE"),
+            CustomerId.of("CUST-LN13-NONPAYABLE"),
+            Money.aed(new BigDecimal("12000.00")),
+            InterestRate.of(new BigDecimal("8.00")),
+            LoanTerm.ofMonths(12)
+        );
+        LocalDate futureCheckDate = createdLoan.getInstallments().get(0).getDueDate().plusDays(40);
+        assertThat(createdLoan.assessDunning(futureCheckDate).overdueInstallmentCount()).isZero();
+
+        createdLoan.approve();
+        createdLoan.disburse();
+        Money firstInstallmentAmount = createdLoan.getInstallments().get(0).getAmount();
+        createdLoan.makePayment(firstInstallmentAmount);
+        assertThat(createdLoan.assessDunning(createdLoan.getInstallments().get(0).getDueDate().plusDays(20))
+            .overdueInstallmentCount()).isZero();
+
+        createdLoan.makePayment(createdLoan.getOutstandingBalance());
+        assertThat(createdLoan.getStatus()).isEqualTo(LoanStatus.FULLY_PAID);
+        assertThat(createdLoan.assessDunning(futureCheckDate).overdueInstallmentCount()).isZero();
     }
 }

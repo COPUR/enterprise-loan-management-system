@@ -227,11 +227,30 @@ public class Loan extends AggregateRoot<LoanId> {
         validatePaymentPreconditions(paymentAmount);
         
         PaymentDistribution distribution = distributePaymentAcrossInstallments(paymentAmount);
+        applyPaymentToInstallments(paymentAmount);
         updateLoanBalance(distribution);
         updateLoanStatus();
         publishPaymentEvents(distribution);
         
         return createPaymentResult(distribution);
+    }
+
+    private void applyPaymentToInstallments(Money paymentAmount) {
+        Money remainingToApply = paymentAmount;
+        for (LoanInstallment installment : installments) {
+            if (remainingToApply.isZero()) {
+                break;
+            }
+            if (installment.isPaid()) {
+                continue;
+            }
+            Money dueRemaining = installment.getRemainingAmount();
+            Money slice = remainingToApply.compareTo(dueRemaining) >= 0 ? dueRemaining : remainingToApply;
+            if (slice.isPositive()) {
+                installment.makePayment(slice);
+                remainingToApply = remainingToApply.subtract(slice);
+            }
+        }
     }
 
     /**
@@ -464,6 +483,17 @@ public class Loan extends AggregateRoot<LoanId> {
         if (assessmentDate == null) {
             throw new IllegalArgumentException("Assessment date cannot be null");
         }
+        if (!status.canAcceptPayments() || !outstandingBalance.isPositive()) {
+            return new DunningAssessment(
+                loanId,
+                assessmentDate,
+                0,
+                0L,
+                Money.zero(principalAmount.getCurrency()),
+                status,
+                null
+            );
+        }
         int overdueCount = 0;
         long maxDaysPastDue = 0L;
         Money overdueTotal = Money.zero(principalAmount.getCurrency());
@@ -479,7 +509,10 @@ public class Loan extends AggregateRoot<LoanId> {
                     }
                 }
             }
-        } else if (status.canAcceptPayments() && outstandingBalance.isPositive()) {
+            if (overdueTotal.compareTo(outstandingBalance) > 0) {
+                overdueTotal = outstandingBalance;
+            }
+        } else {
             if (maturityDate != null && maturityDate.isBefore(assessmentDate)) {
                 overdueCount = 1;
                 overdueTotal = outstandingBalance;
@@ -540,7 +573,8 @@ public class Loan extends AggregateRoot<LoanId> {
         if (assessmentDate == null) {
             throw new IllegalArgumentException("Assessment date cannot be null");
         }
-        if (businessDate != null && assessmentDate.isAfter(businessDate)) {
+        LocalDate effectiveBusinessDate = businessDate != null ? businessDate : LocalDate.now();
+        if (assessmentDate.isAfter(effectiveBusinessDate)) {
             throw new IllegalArgumentException(
                 "Assessment date cannot be in the future when recording a dunning action: " + assessmentDate
             );
