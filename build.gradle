@@ -15,10 +15,10 @@ version = '1.0.0-SNAPSHOT'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(26)
+        languageVersion = JavaLanguageVersion.of(25)
     }
-    sourceCompatibility = JavaVersion.VERSION_26
-    targetCompatibility = JavaVersion.VERSION_26
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
 }
 
 sourceSets {
@@ -168,10 +168,10 @@ subprojects { subproject ->
 
     java {
         toolchain {
-            languageVersion = JavaLanguageVersion.of(26)
+            languageVersion = JavaLanguageVersion.of(25)
         }
-        sourceCompatibility = JavaVersion.VERSION_26
-        targetCompatibility = JavaVersion.VERSION_26
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
     }
     
     // Apply dependency management from convention plugins
@@ -206,7 +206,7 @@ subprojects { subproject ->
     plugins.withId('io.spring.dependency-management') {
         dependencyManagement {
             dependencies {
-                // Override older BOM-managed Byte Buddy versions for JDK 26.
+                // Override older BOM-managed Byte Buddy versions for JDK 25 LTS.
                 dependency 'net.bytebuddy:byte-buddy:1.18.17'
                 dependency 'net.bytebuddy:byte-buddy-agent:1.18.17'
             }
@@ -227,7 +227,7 @@ subprojects { subproject ->
         systemProperty 'junit.jupiter.execution.parallel.enabled',
                 System.getProperty('junit.jupiter.execution.parallel.enabled', 'true')
         systemProperty 'junit.jupiter.execution.parallel.mode.default', 'concurrent'
-        // Required for Mockito/ByteBuddy on Java 26.
+        // Required for Mockito/ByteBuddy on Java 25 LTS.
         systemProperty 'net.bytebuddy.experimental', 'true'
     }
     

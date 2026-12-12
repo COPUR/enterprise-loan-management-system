@@ -8,7 +8,7 @@ This repository is the current source authority for a domain-driven banking, len
 
 | Area | Baseline |
 |---|---|
-| Java | OpenJDK 26 |
+| Java | OpenJDK 25 LTS |
 | Application framework | Spring Boot 4.1 / Spring Framework 7 |
 | Persistence | PostgreSQL, Hibernate 7, Flyway |
 | Event integration | Transactional outbox/inbox, Debezium, Kafka, Kafka Connect |
@@ -49,7 +49,7 @@ Audit evidence is append-only and correlation-aware. CI evidence supports decisi
 
 ## Build and Verify
 
-Prerequisites are OpenJDK 26, Docker where integration tests require containers, and access to configured dependency repositories.
+Prerequisites are OpenJDK 25 LTS, Docker where integration tests require containers, and access to configured dependency repositories.
 
 ```bash
 ./gradlew clean test

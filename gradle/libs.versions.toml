@@ -1,9 +1,9 @@
 # Version catalog for enterprise banking system
-# Gradle 9.6.1 with Java 26 runtime support
+# Gradle 9.6.1 with Java 25 LTS runtime support
 
 [versions]
 # Core platform versions
-java = "26"
+java = "25"
 spring-boot = "4.2.0"
 spring-cloud = "2025.1.2"
 spring-dependency-management = "1.1.7"

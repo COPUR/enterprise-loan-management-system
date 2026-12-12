@@ -16,10 +16,10 @@ subprojects {
 
     java {
         toolchain {
-            languageVersion = JavaLanguageVersion.of(26)
+            languageVersion = JavaLanguageVersion.of(25)
         }
-        sourceCompatibility = JavaVersion.VERSION_26
-        targetCompatibility = JavaVersion.VERSION_26
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
     }
 
     repositories {
@@ -84,7 +84,7 @@ subprojects {
             events "passed", "skipped", "failed"
             exceptionFormat = "full"
         }
-        // Enable virtual threads for testing on the Java 26 baseline.
+        // Enable virtual threads for testing on the Java 25 LTS baseline.
     }
 
     tasks.withType(JavaCompile) {

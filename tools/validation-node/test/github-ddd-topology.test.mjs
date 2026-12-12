@@ -210,7 +210,7 @@ test("repository bootstrap renders ownership and fail-closed governance metadata
   const files = renderRepositoryBootstrapFiles(topology.organization.login, repository);
   assert.match(files["README.md"], /API Edge/);
   assert.match(files["README.md"], /production cutover is \*\*Not Started\*\*/);
-  assert.match(files["README.md"], /Java 26 and Spring Boot 4\.1/);
+  assert.match(files["README.md"], /Java 25 LTS and Spring Boot 4\.2/);
   assert.match(files["README.md"], /Redis is cache-aside acceleration only/);
   assert.match(files["README.md"], /Kubernetes and OpenShift/);
   assert.match(files["OWNERSHIP.yaml"], /owningTeam: "platform-runtime"/);

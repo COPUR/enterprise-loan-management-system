@@ -1,4 +1,4 @@
-ARG RUNTIME_IMAGE=eclipse-temurin:26-jre-jammy
+ARG RUNTIME_IMAGE=eclipse-temurin:25-jre-jammy
 FROM ${RUNTIME_IMAGE}
 
 WORKDIR /opt/open-finance
