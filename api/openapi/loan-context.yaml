@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Loan Context Service API
-  version: 1.0.0
+  version: 1.1.0
   description: Loan origination and servicing APIs.
   license:
     name: Proprietary
@@ -316,6 +316,52 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/loans/disclosures/pre-contract:
+    post:
+      tags:
+        - LoanManagement
+      summary: Generate BSMV/KKDF/APR pre-contract consumer-credit disclosure (LN-18)
+      description: Computes statutory BSMV/KKDF taxes, effective annual APR, and TKHK-6502 pre-contract disclosure sheet.
+      operationId: generatePreContractDisclosure
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeneratePreContractDisclosureRequest'
+      responses:
+        '200':
+          description: Pre-contract compliance disclosure generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreContractDisclosureResponse'
+        '400':
+          description: Invalid pre-contract disclosure request or statutory cap violation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -447,5 +493,134 @@ components:
         interactionId:
           type: string
         timestamp:
+          type: string
+          format: date-time
+
+    GeneratePreContractDisclosureRequest:
+      type: object
+      required:
+        - customerId
+        - purpose
+        - principalAmount
+        - currency
+        - nominalAnnualInterestRate
+        - termInMonths
+        - allocationFee
+      properties:
+        customerId:
+          type: string
+          minLength: 3
+          maxLength: 64
+        purpose:
+          type: string
+          enum: [CONSUMER_CASH, VEHICLE, HOUSING, COMMERCIAL]
+        principalAmount:
+          type: number
+          format: double
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        nominalAnnualInterestRate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        termInMonths:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 360
+        allocationFee:
+          type: number
+          format: double
+          minimum: 0
+
+    PreContractDisclosureResponse:
+      type: object
+      required:
+        - disclosureId
+        - customerId
+        - purpose
+        - principalAmount
+        - currency
+        - nominalAnnualInterestRate
+        - termInMonths
+        - allocationFee
+        - bsmvRate
+        - kkdfRate
+        - monthlyInstallmentWithTaxes
+        - totalInterestAmount
+        - totalBsmvAmount
+        - totalKkdfAmount
+        - totalRepayableAmount
+        - totalCostOfCredit
+        - effectiveAnnualApr
+        - mandatoryCoolingOffDays
+        - issuedDate
+        - withdrawalDeadline
+        - regulationReference
+        - generatedAt
+      properties:
+        disclosureId:
+          type: string
+        customerId:
+          type: string
+        purpose:
+          type: string
+          enum: [CONSUMER_CASH, VEHICLE, HOUSING, COMMERCIAL]
+        principalAmount:
+          type: number
+          format: double
+        currency:
+          type: string
+        nominalAnnualInterestRate:
+          type: number
+          format: double
+        termInMonths:
+          type: integer
+          format: int32
+        allocationFee:
+          type: number
+          format: double
+        bsmvRate:
+          type: number
+          format: double
+        kkdfRate:
+          type: number
+          format: double
+        monthlyInstallmentWithTaxes:
+          type: number
+          format: double
+        totalInterestAmount:
+          type: number
+          format: double
+        totalBsmvAmount:
+          type: number
+          format: double
+        totalKkdfAmount:
+          type: number
+          format: double
+        totalRepayableAmount:
+          type: number
+          format: double
+        totalCostOfCredit:
+          type: number
+          format: double
+        effectiveAnnualApr:
+          type: number
+          format: double
+        mandatoryCoolingOffDays:
+          type: integer
+          format: int32
+        issuedDate:
+          type: string
+          format: date
+        withdrawalDeadline:
+          type: string
+          format: date
+        regulationReference:
+          type: string
+        generatedAt:
           type: string
           format: date-time

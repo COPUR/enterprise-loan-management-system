@@ -1,0 +1,114 @@
+package com.bank.loan.application;
+
+import com.bank.loan.application.dto.GeneratePreContractDisclosureRequest;
+import com.bank.loan.application.dto.PreContractDisclosureResponse;
+import com.bank.loan.domain.ConsumerCreditComplianceCalculator;
+import com.bank.loan.domain.LoanCompliancePurpose;
+import com.bank.loan.domain.LoanRepository;
+import com.bank.loan.domain.PreContractDisclosureGeneratedEvent;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("LN-18 Pre-Contract Compliance Disclosure Application Tests")
+class PreContractDisclosureApplicationTest {
+
+    @Mock
+    private LoanRepository loanRepository;
+
+    @Mock
+    private CustomerCreditService customerCreditService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    private LoanManagementService loanService;
+
+    @BeforeEach
+    void setUp() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-12T08:00:00Z"), ZoneOffset.UTC);
+        loanService = new LoanManagementService(
+            loanRepository,
+            customerCreditService,
+            new ConsumerCreditComplianceCalculator(),
+            eventPublisher,
+            fixedClock
+        );
+    }
+
+    @Test
+    @DisplayName("should calculate BSMV/KKDF/APR disclosure, emit event, and avoid modifying credit or loans")
+    void shouldGeneratePreContractDisclosureAndEmitEvent() {
+        GeneratePreContractDisclosureRequest request = new GeneratePreContractDisclosureRequest(
+            "  CUST-TR-APP1  ",
+            LoanCompliancePurpose.CONSUMER_CASH,
+            new BigDecimal("100000.00"),
+            "TRY",
+            new BigDecimal("24.0000"),
+            12,
+            new BigDecimal("500.00")
+        );
+
+        PreContractDisclosureResponse response = loanService.generatePreContractDisclosure(request);
+
+        assertThat(response.disclosureId()).startsWith("DISC-");
+        assertThat(response.customerId()).isEqualTo("CUST-TR-APP1");
+        assertThat(response.purpose()).isEqualTo("CONSUMER_CASH");
+        assertThat(response.currency()).isEqualTo("TRY");
+        assertThat(response.bsmvRate()).isEqualByComparingTo("0.1500");
+        assertThat(response.kkdfRate()).isEqualByComparingTo("0.1500");
+        assertThat(response.effectiveAnnualApr()).isGreaterThan(new BigDecimal("24.00"));
+        assertThat(response.mandatoryCoolingOffDays()).isEqualTo(14);
+        assertThat(response.issuedDate()).isEqualTo(LocalDate.of(2026, 12, 12));
+        assertThat(response.withdrawalDeadline()).isEqualTo(LocalDate.of(2026, 12, 26));
+        assertThat(response.regulationReference()).isEqualTo("TKHK-6502-V1");
+        assertThat(response.generatedAt()).isEqualTo(Instant.parse("2026-12-12T08:00:00Z"));
+
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue()).isInstanceOf(PreContractDisclosureGeneratedEvent.class);
+        PreContractDisclosureGeneratedEvent event = (PreContractDisclosureGeneratedEvent) captor.getValue();
+        assertThat(event.getDisclosureId()).isEqualTo(response.disclosureId());
+        assertThat(event.getTotalTaxAmount().getAmount())
+            .isEqualByComparingTo(response.totalBsmvAmount().add(response.totalKkdfAmount()));
+
+        verifyNoInteractions(loanRepository);
+        verifyNoInteractions(customerCreditService);
+    }
+
+    @Test
+    @DisplayName("should reject unsupported ISO currency code")
+    void shouldRejectUnsupportedCurrencyCode() {
+        GeneratePreContractDisclosureRequest invalidCurrency = new GeneratePreContractDisclosureRequest(
+            "CUST-TR-BADCUR",
+            LoanCompliancePurpose.CONSUMER_CASH,
+            new BigDecimal("50000.00"),
+            "ZZZ",
+            new BigDecimal("18.0000"),
+            12,
+            BigDecimal.ZERO
+        );
+
+        assertThatThrownBy(() -> loanService.generatePreContractDisclosure(invalidCurrency))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISO-4217");
+        verifyNoInteractions(eventPublisher);
+    }
+}
