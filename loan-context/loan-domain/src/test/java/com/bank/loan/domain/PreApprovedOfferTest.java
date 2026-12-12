@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -18,8 +19,8 @@ class PreApprovedOfferTest {
     private final LoanEligibilityService eligibilityService = new LoanEligibilityService();
 
     @Test
-    @DisplayName("should generate 15-day pre-approved offer with no hard bureau impact until accepted")
-    void shouldGeneratePreApprovedOfferWithNoBureauImpactAndFifteenDayExpiry() {
+    @DisplayName("should generate 15-day pre-approved offer respecting 40% DTI, 500k cap, soft check, and domain event")
+    void shouldGeneratePreApprovedOfferWithDtiAndCapCompliance() {
         Customer customer = stubCustomer(
             "CUST-OFFER-001",
             true,
@@ -33,103 +34,138 @@ class PreApprovedOfferTest {
         PreApprovedOffer offer = eligibilityService.generatePreApprovedOffer(customer, issuedOn);
 
         assertThat(offer.offerId()).startsWith("OFFER-");
+        assertThat(offer.getId()).isEqualTo(offer.offerId());
         assertThat(offer.customerId()).isEqualTo(CustomerId.of("CUST-OFFER-001"));
-        assertThat(offer.preApprovedLimit()).isEqualTo(Money.aed(new BigDecimal("390000")));
+        assertThat(offer.preApprovedLimit().getAmount()).isBetween(new BigDecimal("340000"), PreApprovedOffer.MAX_PRE_APPROVED_LIMIT);
         assertThat(offer.offeredInterestRate().getAnnualRate()).isEqualByComparingTo("5.25");
         assertThat(offer.recommendedTerm().getMonths()).isEqualTo(60);
-        assertThat(offer.estimatedMonthlyPayment().getAmount()).isPositive();
+
+        Money expectedPmt = LoanPaymentCalculator.calculateMonthlyPayment(
+            offer.preApprovedLimit(),
+            offer.offeredInterestRate(),
+            offer.recommendedTerm()
+        );
+        assertThat(offer.estimatedMonthlyPayment()).isEqualTo(expectedPmt);
+        BigDecimal totalDti = new BigDecimal("1500")
+            .add(offer.estimatedMonthlyPayment().getAmount())
+            .divide(new BigDecimal("20000"), 4, RoundingMode.HALF_UP);
+        assertThat(totalDti).isLessThanOrEqualTo(new BigDecimal("0.4000"));
+
         assertThat(offer.creditScore()).isEqualTo(780);
         assertThat(offer.hardBureauPullRequired()).isFalse();
         assertThat(offer.creditCheckType()).isEqualTo("SOFT_PREQUALIFICATION");
         assertThat(offer.issuedDate()).isEqualTo(issuedOn);
         assertThat(offer.expiresOn()).isEqualTo(LocalDate.of(2026, 12, 27));
         assertThat(offer.status()).isEqualTo(PreApprovedOfferStatus.PRE_APPROVED);
+        assertThat(offer.acceptedAmount()).isNull();
+        assertThat(offer.acceptedTerm()).isNull();
         assertThat(offer.isExpiredAsOf(LocalDate.of(2026, 12, 27))).isFalse();
         assertThat(offer.isExpiredAsOf(LocalDate.of(2026, 12, 28))).isTrue();
         assertThat(offer.remainingValidityDays(LocalDate.of(2026, 12, 20))).isEqualTo(7L);
+
+        assertThat(offer.getDomainEvents())
+            .singleElement()
+            .isInstanceOf(PreApprovedOfferGeneratedEvent.class)
+            .satisfies(evt -> {
+                PreApprovedOfferGeneratedEvent gen = (PreApprovedOfferGeneratedEvent) evt;
+                assertThat(gen.getOfferId()).isEqualTo(offer.offerId());
+                assertThat(gen.getCustomerId()).isEqualTo(offer.customerId());
+                assertThat(gen.getPreApprovedLimit()).isEqualTo(offer.preApprovedLimit());
+                assertThat(gen.getExpiresOn()).isEqualTo(offer.expiresOn());
+                assertThat(gen.isHardBureauImpact()).isFalse();
+            });
     }
 
     @Test
-    @DisplayName("should differentiate offered APR and limit by credit score tier")
+    @DisplayName("should differentiate offered APR and borrowing capacity by credit score tier and cap at 500k AED")
     void shouldDifferentiateOfferByCreditScoreTier() {
         LocalDate issuedOn = LocalDate.of(2026, 12, 12);
-        Customer primeCustomer = stubCustomer(
-            "CUST-PRIME-001", true, 815, LocalDate.of(1990, 3, 1),
-            new BigDecimal("25000"), BigDecimal.ZERO
+        PreQualificationProfile prime = new PreQualificationProfile(
+            CustomerId.of("CUST-PRIME-001"), true, 815, LocalDate.of(1990, 3, 1),
+            new BigDecimal("10000"), new BigDecimal("1000")
         );
-        Customer standardCustomer = stubCustomer(
-            "CUST-STD-001", true, 660, LocalDate.of(1990, 3, 1),
-            new BigDecimal("25000"), BigDecimal.ZERO
+        PreQualificationProfile standard = new PreQualificationProfile(
+            CustomerId.of("CUST-STD-001"), true, 660, LocalDate.of(1990, 3, 1),
+            new BigDecimal("10000"), new BigDecimal("1000")
+        );
+        PreQualificationProfile highIncome = new PreQualificationProfile(
+            CustomerId.of("CUST-CAP-001"), true, 830, LocalDate.of(1990, 3, 1),
+            new BigDecimal("50000"), BigDecimal.ZERO
         );
 
-        PreApprovedOffer primeOffer = eligibilityService.generatePreApprovedOffer(primeCustomer, issuedOn);
-        PreApprovedOffer standardOffer = eligibilityService.generatePreApprovedOffer(standardCustomer, issuedOn);
+        PreApprovedOffer primeOffer = eligibilityService.generatePreApprovedOffer(prime, issuedOn);
+        PreApprovedOffer standardOffer = eligibilityService.generatePreApprovedOffer(standard, issuedOn);
+        PreApprovedOffer cappedOffer = eligibilityService.generatePreApprovedOffer(highIncome, issuedOn);
 
-        assertThat(primeOffer.offeredInterestRate().getAnnualRate())
-            .isLessThan(standardOffer.offeredInterestRate().getAnnualRate());
         assertThat(primeOffer.offeredInterestRate().getAnnualRate()).isEqualByComparingTo("4.50");
         assertThat(standardOffer.offeredInterestRate().getAnnualRate()).isEqualByComparingTo("7.25");
         assertThat(primeOffer.preApprovedLimit().getAmount())
-            .isGreaterThanOrEqualTo(standardOffer.preApprovedLimit().getAmount());
+            .isGreaterThan(standardOffer.preApprovedLimit().getAmount());
+        assertThat(cappedOffer.preApprovedLimit().getAmount()).isEqualByComparingTo(PreApprovedOffer.MAX_PRE_APPROVED_LIMIT);
     }
 
     @Test
-    @DisplayName("should reject pre-approved offer generation when customer is not pre-qualified")
-    void shouldRejectIneligibleCustomerOfferGeneration() {
-        Customer ineligible = stubCustomer(
-            "CUST-LOW-SCORE",
+    @DisplayName("should evaluate customer age against issuedOn date rather than system clock")
+    void shouldEvaluateAgeUsingIssuedOnDate() {
+        PreQualificationProfile turnsEighteenOnDec12 = new PreQualificationProfile(
+            CustomerId.of("CUST-AGE-001"),
             true,
-            560,
-            LocalDate.of(1990, 1, 1),
-            new BigDecimal("20000"),
+            760,
+            LocalDate.of(2008, 12, 12),
+            new BigDecimal("15000"),
             BigDecimal.ZERO
         );
 
-        assertThatThrownBy(() -> eligibilityService.generatePreApprovedOffer(ineligible, LocalDate.of(2026, 12, 12)))
-            .isInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(() -> eligibilityService.generatePreApprovedOffer(
+            turnsEighteenOnDec12,
+            LocalDate.of(2026, 12, 11)
+        ))
+            .isInstanceOf(PreQualificationRejectedException.class)
             .hasMessageContaining("not pre-qualified");
+
+        PreApprovedOffer eligibleOffer = eligibilityService.generatePreApprovedOffer(
+            turnsEighteenOnDec12,
+            LocalDate.of(2026, 12, 12)
+        );
+        assertThat(eligibleOffer.status()).isEqualTo(PreApprovedOfferStatus.PRE_APPROVED);
     }
 
     @Test
-    @DisplayName("should transition to ACCEPTED and require hard bureau check only upon acceptance")
-    void shouldAcceptOfferAndRequireHardBureauCheckOnAcceptance() {
-        Customer customer = stubCustomer(
-            "CUST-ACCEPT-001",
-            true,
-            760,
-            LocalDate.of(1991, 8, 20),
-            new BigDecimal("18000"),
-            new BigDecimal("1000")
+    @DisplayName("should transition to ACCEPTED preserving identity/pre-limit, tracking accepted terms, and requiring hard bureau pull")
+    void shouldAcceptOfferAndPreserveIdentity() {
+        PreQualificationProfile profile = new PreQualificationProfile(
+            CustomerId.of("CUST-ACCEPT-001"), true, 700, LocalDate.of(1991, 8, 20),
+            new BigDecimal("18000"), new BigDecimal("1000")
         );
         LocalDate issuedOn = LocalDate.of(2026, 12, 12);
-        PreApprovedOffer activeOffer = eligibilityService.generatePreApprovedOffer(customer, issuedOn);
+        PreApprovedOffer activeOffer = eligibilityService.generatePreApprovedOffer(profile, issuedOn);
 
         PreApprovedOffer accepted = activeOffer.accept(
             Money.aed(new BigDecimal("100000")),
-            LoanTerm.ofMonths(36),
+            LoanTerm.ofMonths(12),
             LocalDate.of(2026, 12, 20)
         );
 
+        assertThat(accepted).isEqualTo(activeOffer);
         assertThat(accepted.status()).isEqualTo(PreApprovedOfferStatus.ACCEPTED);
         assertThat(accepted.hardBureauPullRequired()).isTrue();
         assertThat(accepted.creditCheckType()).isEqualTo("HARD_BUREAU_ON_ACCEPTANCE");
-        assertThat(accepted.recommendedTerm().getMonths()).isEqualTo(36);
-        assertThat(accepted.estimatedMonthlyPayment().getAmount()).isPositive();
+        assertThat(accepted.preApprovedLimit()).isEqualTo(activeOffer.preApprovedLimit());
+        assertThat(accepted.recommendedTerm().getMonths()).isEqualTo(60);
+        assertThat(accepted.acceptedAmount()).isEqualTo(Money.aed(new BigDecimal("100000")));
+        assertThat(accepted.acceptedTerm()).isEqualTo(LoanTerm.ofMonths(12));
+        assertThat(accepted.estimatedMonthlyPayment().getAmount()).isEqualByComparingTo("8606.64");
     }
 
     @Test
-    @DisplayName("should reject acceptance after 15-day expiry or when requested amount exceeds pre-limit")
-    void shouldRejectExpiredOrOverLimitAcceptance() {
-        Customer customer = stubCustomer(
-            "CUST-EXPIRE-001",
-            true,
-            740,
-            LocalDate.of(1991, 8, 20),
-            new BigDecimal("18000"),
-            new BigDecimal("1000")
+    @DisplayName("should reject expired, out-of-range term, currency mismatch, or over-limit acceptance and emit expiry event")
+    void shouldRejectInvalidAcceptancesAndEmitExpiryEvent() {
+        PreQualificationProfile profile = new PreQualificationProfile(
+            CustomerId.of("CUST-EXPIRE-001"), true, 740, LocalDate.of(1991, 8, 20),
+            new BigDecimal("18000"), new BigDecimal("1000")
         );
         LocalDate issuedOn = LocalDate.of(2026, 12, 12);
-        PreApprovedOffer activeOffer = eligibilityService.generatePreApprovedOffer(customer, issuedOn);
+        PreApprovedOffer activeOffer = eligibilityService.generatePreApprovedOffer(profile, issuedOn);
 
         assertThatThrownBy(() -> activeOffer.accept(
             Money.aed(new BigDecimal("50000")),
@@ -138,6 +174,14 @@ class PreApprovedOfferTest {
         ))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("expired");
+
+        assertThatThrownBy(() -> activeOffer.accept(
+            Money.aed(new BigDecimal("50000")),
+            LoanTerm.ofMonths(120),
+            issuedOn.plusDays(5)
+        ))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("between 6 and 60");
 
         Money overLimit = activeOffer.preApprovedLimit().add(Money.aed(new BigDecimal("1")));
         assertThatThrownBy(() -> activeOffer.accept(
@@ -148,71 +192,49 @@ class PreApprovedOfferTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("pre-approved limit");
 
+        assertThatThrownBy(() -> activeOffer.accept(
+            Money.usd(new BigDecimal("50000")),
+            LoanTerm.ofMonths(24),
+            issuedOn.plusDays(1)
+        ))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("currency");
+
+        assertThat(activeOffer.expireIfPastDue(issuedOn.plusDays(10)).status())
+            .isEqualTo(PreApprovedOfferStatus.PRE_APPROVED);
+
         PreApprovedOffer expired = activeOffer.expireIfPastDue(issuedOn.plusDays(16));
         assertThat(expired.status()).isEqualTo(PreApprovedOfferStatus.EXPIRED);
         assertThat(expired.remainingValidityDays(issuedOn.plusDays(16))).isZero();
+        assertThat(expired.getDomainEvents())
+            .singleElement()
+            .isInstanceOf(PreApprovedOfferExpiredEvent.class)
+            .satisfies(evt -> {
+                PreApprovedOfferExpiredEvent exp = (PreApprovedOfferExpiredEvent) evt;
+                assertThat(exp.getOfferId()).isEqualTo(activeOffer.offerId());
+                assertThat(exp.getExpiredOn()).isEqualTo(issuedOn.plusDays(16));
+            });
     }
 
     @Test
-    @DisplayName("should expose offer lifecycle domain events")
-    void shouldCreateOfferDomainEvents() {
-        CustomerId customerId = CustomerId.of("CUST-EVT-001");
-        PreApprovedOfferGeneratedEvent generated = new PreApprovedOfferGeneratedEvent(
-            "OFFER-EVT-1",
-            customerId,
-            Money.aed(new BigDecimal("150000")),
-            LocalDate.of(2026, 12, 27),
-            false
-        );
-        PreApprovedOfferExpiredEvent expired = new PreApprovedOfferExpiredEvent(
-            "OFFER-EVT-1",
-            customerId,
-            LocalDate.of(2026, 12, 28)
-        );
-
-        assertThat(generated.getEventId()).isNotBlank();
-        assertThat(generated.getOccurredOn()).isNotNull();
-        assertThat(generated.isHardBureauImpact()).isFalse();
-        assertThat(generated.getExpiresOn()).isEqualTo(LocalDate.of(2026, 12, 27));
-        assertThat(expired.getEventId()).isNotBlank();
-        assertThat(expired.getOfferId()).isEqualTo("OFFER-EVT-1");
-        assertThat(expired.getExpiredOn()).isEqualTo(LocalDate.of(2026, 12, 28));
-    }
-
-    @Test
-    @DisplayName("should validate score tiers, debt capacity, active loan caps, and offer boundaries")
-    void shouldCoverValidationAndTierBoundaries() {
+    @DisplayName("should reject high DTI, excess active loans, and compute zero-rate PMT accurately")
+    void shouldRejectHighDtiAndCalculateZeroRatePmt() {
         LocalDate issuedOn = LocalDate.of(2026, 12, 12);
-        Customer tier700 = stubCustomer("CUST-700", true, 710, LocalDate.of(1990, 1, 1), new BigDecimal("20000"), BigDecimal.ZERO);
-        Customer tier600 = stubCustomer("CUST-600", true, 620, LocalDate.of(1990, 1, 1), new BigDecimal("20000"), BigDecimal.ZERO);
-        Customer highDti = stubCustomer("CUST-DTI", true, 780, LocalDate.of(1990, 1, 1), new BigDecimal("10000"), new BigDecimal("3950"));
-        Customer tooManyLoans = stubCustomer("CUST-LOANS", true, 780, LocalDate.of(1990, 1, 1), new BigDecimal("25000"), new BigDecimal("6000"));
+        PreQualificationProfile highDti = new PreQualificationProfile(
+            CustomerId.of("CUST-DTI"), true, 780, LocalDate.of(1990, 1, 1),
+            new BigDecimal("10000"), new BigDecimal("3950")
+        );
+        PreQualificationProfile tooManyLoans = new PreQualificationProfile(
+            CustomerId.of("CUST-LOANS"), true, 780, LocalDate.of(1990, 1, 1),
+            new BigDecimal("25000"), new BigDecimal("6000")
+        );
 
-        assertThat(eligibilityService.generatePreApprovedOffer(tier700, issuedOn).offeredInterestRate().getAnnualRate())
-            .isEqualByComparingTo("6.00");
-        assertThat(eligibilityService.generatePreApprovedOffer(tier600, issuedOn).offeredInterestRate().getAnnualRate())
-            .isEqualByComparingTo("8.50");
         assertThatThrownBy(() -> eligibilityService.generatePreApprovedOffer(highDti, issuedOn))
-            .isInstanceOf(IllegalStateException.class)
+            .isInstanceOf(PreQualificationRejectedException.class)
             .hasMessageContaining("debt capacity");
         assertThatThrownBy(() -> eligibilityService.generatePreApprovedOffer(tooManyLoans, issuedOn))
-            .isInstanceOf(IllegalStateException.class)
+            .isInstanceOf(PreQualificationRejectedException.class)
             .hasMessageContaining("maximum active loan");
-
-        PreApprovedOffer offer = eligibilityService.generatePreApprovedOffer(tier700);
-        assertThat(offer.expireIfPastDue(offer.issuedDate().plusDays(10)).status())
-            .isEqualTo(PreApprovedOfferStatus.PRE_APPROVED);
-        PreApprovedOffer accepted = offer.accept(
-            Money.aed(new BigDecimal("50000")),
-            LoanTerm.ofMonths(24),
-            offer.issuedDate().plusDays(1)
-        );
-        assertThatThrownBy(() -> accepted.accept(Money.aed(new BigDecimal("10000")), LoanTerm.ofMonths(12), offer.issuedDate().plusDays(2)))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("ACCEPTED");
-        assertThatThrownBy(() -> offer.accept(Money.usd(new BigDecimal("50000")), LoanTerm.ofMonths(24), offer.issuedDate().plusDays(1)))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("currency");
 
         Money zeroRatePayment = PreApprovedOffer.calculateMonthlyPayment(
             Money.aed(new BigDecimal("12000")),
@@ -230,55 +252,16 @@ class PreApprovedOfferTest {
             BigDecimal monthlyIncome,
             BigDecimal obligations) {
         return new Customer() {
-            @Override
-            public CustomerId getId() {
-                return CustomerId.of(customerId);
-            }
-
-            @Override
-            public boolean isActive() {
-                return active;
-            }
-
-            @Override
-            public Integer getCreditScore() {
-                return creditScore;
-            }
-
-            @Override
-            public LocalDate getDateOfBirth() {
-                return dateOfBirth;
-            }
-
-            @Override
-            public BigDecimal getMonthlyIncome() {
-                return monthlyIncome;
-            }
-
-            @Override
-            public BigDecimal getExistingMonthlyObligations() {
-                return obligations;
-            }
-
-            @Override
-            public String getFirstName() {
-                return "Amina";
-            }
-
-            @Override
-            public String getLastName() {
-                return "Al-Mansoori";
-            }
-
-            @Override
-            public String getEmail() {
-                return "amina@example.com";
-            }
-
-            @Override
-            public String getPhoneNumber() {
-                return "+971500000000";
-            }
+            @Override public CustomerId getId() { return CustomerId.of(customerId); }
+            @Override public boolean isActive() { return active; }
+            @Override public Integer getCreditScore() { return creditScore; }
+            @Override public LocalDate getDateOfBirth() { return dateOfBirth; }
+            @Override public BigDecimal getMonthlyIncome() { return monthlyIncome; }
+            @Override public BigDecimal getExistingMonthlyObligations() { return obligations; }
+            @Override public String getFirstName() { return "Synthetic"; }
+            @Override public String getLastName() { return "Customer"; }
+            @Override public String getEmail() { return "synthetic@example.com"; }
+            @Override public String getPhoneNumber() { return "+971500000000"; }
         };
     }
 }

@@ -318,16 +318,18 @@ paths:
 
   /api/v1/loans/pre-approved-offers:
     post:
+      tags:
+        - LoanManagement
       summary: Generate a 15-day pre-approved loan offer (LN-11)
       description: Evaluates customer eligibility via soft pre-qualification without triggering a hard credit bureau pull.
       operationId: generatePreApprovedOffer
       security:
         - bearerAuth: []
-        - dpopAuth: []
+          dpopAuth: []
       parameters:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
-        - $ref: '#/components/parameters/X-FAPI-Interaction-ID'
+        - $ref: '#/components/parameters/InteractionId'
       requestBody:
         required: true
         content:
@@ -511,6 +513,8 @@ components:
       properties:
         customerId:
           type: string
+          minLength: 3
+          maxLength: 64
         creditScore:
           type: integer
           format: int32
@@ -525,13 +529,6 @@ components:
         existingMonthlyObligations:
           type: number
           format: double
-        active:
-          type: boolean
-          nullable: true
-        asOfDate:
-          type: string
-          format: date
-          nullable: true
 
     PreApprovedOfferResponse:
       type: object

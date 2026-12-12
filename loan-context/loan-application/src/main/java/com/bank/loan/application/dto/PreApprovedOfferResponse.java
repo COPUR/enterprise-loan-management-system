@@ -26,7 +26,7 @@ public record PreApprovedOfferResponse(
     String status,
     Instant assessedAt
 ) {
-    public static PreApprovedOfferResponse from(PreApprovedOffer offer, LocalDate asOfDate) {
+    public static PreApprovedOfferResponse from(PreApprovedOffer offer, LocalDate asOfDate, Instant assessedAt) {
         return new PreApprovedOfferResponse(
             offer.offerId(),
             offer.customerId().getValue(),
@@ -42,7 +42,7 @@ public record PreApprovedOfferResponse(
             offer.expiresOn(),
             offer.remainingValidityDays(asOfDate),
             offer.status().name(),
-            Instant.now()
+            assessedAt
         );
     }
 }

@@ -2,6 +2,7 @@ package com.bank.loan.infrastructure.web;
 
 import com.bank.loan.application.InsufficientCreditException;
 import com.bank.loan.application.LoanNotFoundException;
+import com.bank.loan.domain.PreQualificationRejectedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.core.Ordered;
@@ -9,7 +10,11 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -39,7 +44,7 @@ public class LoanControllerExceptionHandler {
         return buildError(HttpStatus.NOT_FOUND, "LOAN_NOT_FOUND", ex.getMessage(), interactionId(request));
     }
 
-    @ExceptionHandler({InsufficientCreditException.class, IllegalStateException.class})
+    @ExceptionHandler({InsufficientCreditException.class, PreQualificationRejectedException.class})
     public ResponseEntity<ErrorResponse> handleBusinessRuleViolation(
             RuntimeException ex,
             HttpServletRequest request) {
@@ -47,35 +52,49 @@ public class LoanControllerExceptionHandler {
         return buildError(HttpStatus.UNPROCESSABLE_CONTENT, code, ex.getMessage(), interactionId(request));
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleBeanValidation(
-            MethodArgumentNotValidException ex,
+    @ExceptionHandler({
+        MethodArgumentNotValidException.class,
+        ConstraintViolationException.class,
+        HandlerMethodValidationException.class,
+        MissingRequestHeaderException.class,
+        MissingServletRequestParameterException.class,
+        HttpMessageNotReadableException.class,
+        MethodArgumentTypeMismatchException.class,
+        IllegalArgumentException.class
+    })
+    public ResponseEntity<ErrorResponse> handleBadRequest(
+            Exception ex,
             HttpServletRequest request) {
-        String message = ex.getBindingResult().getFieldErrors().stream()
-            .map(err -> err.getField() + ": " + err.getDefaultMessage())
-            .distinct()
-            .collect(Collectors.joining("; "));
+        String message = switch (ex) {
+            case MethodArgumentNotValidException validEx -> validEx.getBindingResult().getFieldErrors().stream()
+                .map(err -> err.getField() + ": " + err.getDefaultMessage())
+                .distinct()
+                .collect(Collectors.joining("; "));
+            case MissingRequestHeaderException headerEx -> "Missing required header: " + headerEx.getHeaderName();
+            case IllegalArgumentException illegalEx when illegalEx.getMessage() != null -> illegalEx.getMessage();
+            default -> "Invalid request parameters";
+        };
         if (message.isBlank()) {
             message = "Invalid request parameters";
         }
         return buildError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", message, interactionId(request));
     }
 
-    @ExceptionHandler({
-        ConstraintViolationException.class,
-        HandlerMethodValidationException.class,
-        HttpMessageNotReadableException.class,
-        MethodArgumentTypeMismatchException.class,
-        MissingServletRequestParameterException.class,
-        IllegalArgumentException.class
-    })
-    public ResponseEntity<ErrorResponse> handleBadRequest(
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(
             Exception ex,
             HttpServletRequest request) {
-        String message = ex instanceof IllegalArgumentException && ex.getMessage() != null
-            ? ex.getMessage()
-            : "Invalid request parameters";
-        return buildError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", message, interactionId(request));
+        if (ex instanceof AccessDeniedException
+                || ex instanceof AuthorizationDeniedException
+                || ex instanceof AuthenticationException) {
+            throw (RuntimeException) ex;
+        }
+        return buildError(
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            "INTERNAL_ERROR",
+            "An unexpected error occurred",
+            interactionId(request)
+        );
     }
 
     private static String interactionId(HttpServletRequest request) {

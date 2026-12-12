@@ -1,14 +1,15 @@
 package com.bank.loan.application.dto;
 
-import com.bank.loan.domain.Customer;
-import com.bank.shared.kernel.domain.CustomerId;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Past;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -18,6 +19,8 @@ import java.time.LocalDate;
  */
 public record GeneratePreApprovedOfferRequest(
     @NotBlank(message = "Customer ID is required")
+    @Size(min = 3, max = 64, message = "Customer ID must be between 3 and 64 characters")
+    @Pattern(regexp = "^[A-Za-z0-9._-]+$", message = "Customer ID contains unsupported characters")
     String customerId,
 
     @NotNull(message = "Credit score is required")
@@ -31,69 +34,12 @@ public record GeneratePreApprovedOfferRequest(
 
     @NotNull(message = "Monthly income is required")
     @Positive(message = "Monthly income must be positive")
+    @Digits(integer = 10, fraction = 2, message = "Monthly income exceeds numeric precision bounds")
     BigDecimal monthlyIncome,
 
     @NotNull(message = "Existing monthly obligations are required")
     @PositiveOrZero(message = "Existing monthly obligations cannot be negative")
-    BigDecimal existingMonthlyObligations,
-
-    Boolean active,
-
-    LocalDate asOfDate
+    @Digits(integer = 10, fraction = 2, message = "Existing monthly obligations exceed numeric precision bounds")
+    BigDecimal existingMonthlyObligations
 ) {
-    public Customer toDomainCustomer() {
-        CustomerId id = CustomerId.of(customerId.trim());
-        boolean isCustomerActive = active == null || active;
-        return new Customer() {
-            @Override
-            public CustomerId getId() {
-                return id;
-            }
-
-            @Override
-            public boolean isActive() {
-                return isCustomerActive;
-            }
-
-            @Override
-            public Integer getCreditScore() {
-                return creditScore;
-            }
-
-            @Override
-            public LocalDate getDateOfBirth() {
-                return dateOfBirth;
-            }
-
-            @Override
-            public BigDecimal getMonthlyIncome() {
-                return monthlyIncome;
-            }
-
-            @Override
-            public BigDecimal getExistingMonthlyObligations() {
-                return existingMonthlyObligations;
-            }
-
-            @Override
-            public String getFirstName() {
-                return "";
-            }
-
-            @Override
-            public String getLastName() {
-                return "";
-            }
-
-            @Override
-            public String getEmail() {
-                return "";
-            }
-
-            @Override
-            public String getPhoneNumber() {
-                return "";
-            }
-        };
-    }
 }
