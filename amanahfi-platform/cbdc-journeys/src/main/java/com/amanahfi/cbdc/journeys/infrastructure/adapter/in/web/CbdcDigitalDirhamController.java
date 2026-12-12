@@ -11,6 +11,10 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedAssetDvpSettleRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedAssetDvpSettleResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedDepositConvertRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedDepositConvertResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LockProgrammableEscrowRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProgrammableEscrowResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ReleaseProgrammableEscrowRequest;
@@ -473,6 +477,70 @@ public class CbdcDigitalDirhamController {
                     .body(body);
         }
         return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle/" + result.settlementId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/tokenised-deposits/convert")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:tokenised.deposit', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<TokenisedDepositConvertResponse> convertTokenisedDeposit(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody TokenisedDepositConvertRequest req
+    ) {
+        var result = journeyService.convertTokenisedDeposit(
+                requireSubject(principal),
+                req.walletId(),
+                req.issuerBankCode(),
+                req.direction(),
+                req.currency(),
+                req.amountMinor(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = TokenisedDepositConvertResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/tokenised-deposits/" + result.conversionId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/dvp/settle")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:dvp.settle', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<TokenisedAssetDvpSettleResponse> settleTokenisedAssetDvp(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody TokenisedAssetDvpSettleRequest req
+    ) {
+        var result = journeyService.settleTokenisedAssetDvp(
+                requireSubject(principal),
+                req.dvpOrderId(),
+                req.buyerWalletId(),
+                req.sellerWalletId(),
+                req.assetRegistryId(),
+                req.assetId(),
+                req.assetQuantityUnits(),
+                req.cashAmountMinor(),
+                req.currency(),
+                Boolean.TRUE.equals(req.simulateDeliveryFailure()),
+                idempotencyKey,
+                traceparent
+        );
+        var body = TokenisedAssetDvpSettleResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/dvp/settle/" + result.dvpOrderId()))
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(body);
     }

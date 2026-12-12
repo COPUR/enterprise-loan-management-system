@@ -1505,6 +1505,100 @@ paths:
           $ref: '#/components/responses/ProblemUnprocessable'
         '429':
           $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/tokenised-deposits/convert:
+    post:
+      tags: [Journeys]
+      operationId: convertTokenisedDeposit
+      summary: Convert Digital Dirham CBDC to/from LFI tokenised deposit (e-HKD+ / CB-10)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenisedDepositConvertRequest'
+      responses:
+        '201':
+          description: Tokenised deposit conversion completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedDepositConvertResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedDepositConvertResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/dvp/settle:
+    post:
+      tags: [Journeys]
+      operationId: settleTokenisedAssetDvp
+      summary: Settle atomic Delivery-versus-Payment (DvP) of tokenised assets against Digital Dirham (Ensemble TX / CB-11)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenisedAssetDvpSettleRequest'
+      responses:
+        '201':
+          description: Atomic tokenised asset DvP settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedAssetDvpSettleResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenisedAssetDvpSettleResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -2039,7 +2133,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT, TOK_DEP_MINT_DEBIT, TOK_DEP_REDEEM_CREDIT, DVP_CASH_DEBIT, DVP_CASH_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -3065,6 +3159,158 @@ components:
         occurredAt:
           type: string
           format: date-time
+    TokenisedDepositConvertRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, issuerBankCode, direction, currency, amountMinor]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        issuerBankCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        direction:
+          type: string
+          enum: [MINT_TOKENISED_DEPOSIT, REDEEM_TO_CBDC]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        amountMinor:
+          type: integer
+          minimum: 1
+    TokenisedDepositConvertResponse:
+      type: object
+      additionalProperties: false
+      required: [conversionId, executionId, tokenAccountId, walletId, issuerBankCode, direction, currency, amountMinor, sweptToDepositMinor, cbdcBalanceAfterMinor, tokenisedBalanceAfterMinor, status, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        conversionId:
+          type: string
+        executionId:
+          type: string
+        tokenAccountId:
+          type: string
+        walletId:
+          type: string
+        issuerBankCode:
+          type: string
+        direction:
+          type: string
+          enum: [MINT_TOKENISED_DEPOSIT, REDEEM_TO_CBDC]
+        currency:
+          type: string
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        cbdcBalanceAfterMinor:
+          type: integer
+        tokenisedBalanceAfterMinor:
+          type: integer
+        status:
+          type: string
+          const: COMPLETED
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    TokenisedAssetDvpSettleRequest:
+      type: object
+      additionalProperties: false
+      required: [buyerWalletId, sellerWalletId, assetRegistryId, assetId, assetQuantityUnits, cashAmountMinor, currency]
+      properties:
+        dvpOrderId:
+          type: ["string", "null"]
+          pattern: '^[A-Za-z0-9._~:@-]+$'
+          minLength: 3
+          maxLength: 128
+        buyerWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sellerWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        assetRegistryId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        assetId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        assetQuantityUnits:
+          type: integer
+          minimum: 1
+        cashAmountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        simulateDeliveryFailure:
+          type: ["boolean", "null"]
+    TokenisedAssetDvpSettleResponse:
+      type: object
+      additionalProperties: false
+      required: [dvpOrderId, executionId, buyerWalletId, sellerWalletId, assetRegistryId, assetId, assetQuantityUnits, cashAmountMinor, sweptToDepositMinor, buyerBalanceAfterMinor, sellerBalanceAfterMinor, currency, custodyTxRef, dryRun, status, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        dvpOrderId:
+          type: string
+        executionId:
+          type: string
+        buyerWalletId:
+          type: string
+        sellerWalletId:
+          type: string
+        assetRegistryId:
+          type: string
+        assetId:
+          type: string
+        assetQuantityUnits:
+          type: integer
+        cashAmountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        buyerBalanceAfterMinor:
+          type: integer
+        sellerBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        custodyTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
   responses:
     ProblemBadRequest:
       description: Bad request
@@ -3104,6 +3350,12 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
     ProblemTooManyRequests:
       description: Rate limit exceeded
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemServiceUnavailable:
+      description: Downstream registry or participant node unavailable
       content:
         application/problem+json:
           schema:
