@@ -6,7 +6,8 @@ plugins {
 description = 'Kafka Connect SMT enforcing Open Finance event contracts and PII policy'
 
 tasks.withType(JavaCompile).configureEach {
-    options.release = 25
+    // Keep bytecode compatible with quay.io/debezium/connect JVM (Java 21 runtime).
+    options.release = 21
 }
 
 dependencies {

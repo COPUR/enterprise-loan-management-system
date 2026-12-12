@@ -84,7 +84,7 @@ subprojects {
             events "passed", "skipped", "failed"
             exceptionFormat = "full"
         }
-        // Enable virtual threads for testing on the Java 26 baseline.
+        // Enable virtual threads for testing on the Java 25 LTS baseline.
     }
 
     tasks.withType(JavaCompile) {

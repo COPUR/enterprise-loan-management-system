@@ -82,6 +82,16 @@ test("root and subproject Gradle builds declare Java 25 LTS toolchains for fallb
     "buildSrc/src/main/groovy/banking-base-conventions.gradle",
     "amanahfi-platform/build.gradle",
     "masrufi-framework/build.gradle",
+    "templates/microservice/build.gradle",
+    "gradle/builds/build-native.gradle",
+    "gradle/builds/temp-build.gradle",
+    "services/openfinance-atm-directory-service/build.gradle",
+    "services/openfinance-banking-metadata-service/build.gradle",
+    "services/openfinance-business-financial-data-service/build.gradle",
+    "services/openfinance-confirmation-of-payee-service/build.gradle",
+    "services/openfinance-consent-authorization-service/build.gradle",
+    "services/openfinance-open-products-service/build.gradle",
+    "services/openfinance-personal-financial-data-service/build.gradle",
   ]) {
     const content = readRepoFile(gradleFile);
     assert.match(
@@ -90,4 +100,15 @@ test("root and subproject Gradle builds declare Java 25 LTS toolchains for fallb
       `${gradleFile} must declare JavaLanguageVersion.of(25) toolchain`,
     );
   }
+
+  assert.match(
+    readRepoFile("gradle/builds/build-simple.gradle"),
+    /sourceCompatibility\s*=\s*['"]25['"]/,
+    "gradle/builds/build-simple.gradle must declare sourceCompatibility = '25'",
+  );
+  assert.match(
+    readRepoFile(".java-version").trim(),
+    /^25$/,
+    ".java-version must pin 25",
+  );
 });
