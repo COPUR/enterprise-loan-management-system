@@ -3,31 +3,37 @@ plugins {
     id 'jvm-test-suite'
 }
 
+def libsCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
+def springBootStarterTestDep = libsCatalog.findLibrary('spring-boot-starter-test').get()
+def testcontainersPostgresDep = libsCatalog.findLibrary('testcontainers-postgresql').get()
+def restAssuredDep = libsCatalog.findLibrary('rest-assured').get()
+def jmhCoreDep = libsCatalog.findLibrary('jmh-core').get()
+
 // Testing-specific dependencies - High cohesion for testing concerns
 dependencies {
     // Core testing framework
-    testImplementation 'org.junit.jupiter:junit-jupiter-params:6.0.3'
-    testImplementation 'org.junit.vintage:junit-vintage-engine:6.0.3'
-    testImplementation 'org.hamcrest:hamcrest:3.0'
+    testImplementation libsCatalog.findLibrary('junit-jupiter-params').get()
+    testImplementation libsCatalog.findLibrary('junit-vintage-engine').get()
+    testImplementation libsCatalog.findLibrary('hamcrest').get()
     
     // Mocking
-    testImplementation 'org.mockito:mockito-core:5.23.0'
-    testImplementation 'org.mockito:mockito-junit-jupiter:5.23.0'
+    testImplementation libsCatalog.findLibrary('mockito-core').get()
+    testImplementation libsCatalog.findLibrary('mockito-junit-jupiter').get()
     
     // Test containers
-    testImplementation 'org.testcontainers:testcontainers:2.0.5'
-    testImplementation 'org.testcontainers:testcontainers-junit-jupiter:2.0.5'
-    testImplementation 'org.testcontainers:testcontainers-postgresql:2.0.5'
+    testImplementation libsCatalog.findLibrary('testcontainers').get()
+    testImplementation libsCatalog.findLibrary('testcontainers-junit-jupiter').get()
+    testImplementation testcontainersPostgresDep
     
     // API testing
-    testImplementation 'io.rest-assured:rest-assured:6.0.0'
-    testImplementation 'io.rest-assured:json-schema-validator:6.0.0'
+    testImplementation restAssuredDep
+    testImplementation libsCatalog.findLibrary('rest-assured-json-schema-validator').get()
     
     // Async testing
-    testImplementation 'org.awaitility:awaitility:4.3.0'
+    testImplementation libsCatalog.findLibrary('awaitility').get()
     
-    // External service mocking
-    testImplementation 'com.github.tomakehurst:wiremock-jre8:2.35.1'
+    // External service mocking (WireMock 3.x eliminates EOL Jetty 9.4.x)
+    testImplementation libsCatalog.findLibrary('wiremock-standalone').get()
 }
 
 // Test suite configuration - Configuration cache safe
@@ -36,8 +42,8 @@ testing {
         integrationTest(JvmTestSuite) {
             dependencies {
                 implementation project()
-                implementation 'org.springframework.boot:spring-boot-starter-test:4.1.0'
-                implementation 'org.testcontainers:testcontainers-postgresql:2.0.5'
+                implementation springBootStarterTestDep
+                implementation testcontainersPostgresDep
             }
             
             targets {
@@ -61,7 +67,7 @@ testing {
         functionalTest(JvmTestSuite) {
             dependencies {
                 implementation project()
-                implementation 'io.rest-assured:rest-assured:6.0.0'
+                implementation restAssuredDep
             }
             
             targets {
@@ -82,7 +88,7 @@ testing {
         performanceTest(JvmTestSuite) {
             dependencies {
                 implementation project()
-                implementation 'org.openjdk.jmh:jmh-core:1.37'
+                implementation jmhCoreDep
             }
             
             targets {

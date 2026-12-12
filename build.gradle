@@ -38,9 +38,10 @@ repositories {
 // Versions are governed by gradle/libs.versions.toml and the Spring Boot/Cloud
 // BOMs imported by the convention plugins. These two properties remain for
 // bounded-context build scripts that consume annotation processors directly.
+def rootCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
 ext {
-    mapstructVersion = '1.6.3'
-    lombokVersion = '1.18.46'
+    mapstructVersion = rootCatalog.findVersion('mapstruct').get().requiredVersion
+    lombokVersion = rootCatalog.findVersion('lombok').get().requiredVersion
 }
 
 dependencies {
@@ -177,25 +178,61 @@ subprojects { subproject ->
     // Apply dependency management from convention plugins
     
     // Common configurations for all subprojects
+    def catalog = rootProject.extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
+    def bcProvFloor = catalog.findVersion('bouncycastle-provider').get().requiredVersion
+    def bcPkixFloor = catalog.findVersion('bouncycastle-pkix').get().requiredVersion
+    def log4j2Floor = catalog.findVersion('log4j2').get().requiredVersion
+    def jacksonFloor = catalog.findVersion('jackson').get().requiredVersion
+    def jacksonAnnotationsFloor = catalog.findVersion('jackson-annotations').get().requiredVersion
+    def commonsLang3Floor = catalog.findVersion('commons-lang3').get().requiredVersion
+    def nimbusFloor = catalog.findVersion('nimbus-jose-jwt').get().requiredVersion
+    def rhinoFloor = catalog.findVersion('rhino').get().requiredVersion
+
     configurations {
         compileOnly {
             extendsFrom annotationProcessor
         }
         configureEach {
-            resolutionStrategy.force(
-                    'org.junit.jupiter:junit-jupiter:6.1.3',
-                    'org.junit.jupiter:junit-jupiter-api:6.1.3',
-                    'org.junit.jupiter:junit-jupiter-engine:6.1.3',
-                    'org.junit.jupiter:junit-jupiter-params:6.1.3',
-                    'org.junit.vintage:junit-vintage-engine:6.1.3',
-                    'org.junit.platform:junit-platform-commons:6.1.3',
-                    'org.junit.platform:junit-platform-engine:6.1.3',
-                    'org.junit.platform:junit-platform-launcher:6.1.3',
-                    'org.junit.platform:junit-platform-suite:6.1.3',
-                    'org.junit.platform:junit-platform-suite-api:6.1.3',
-                    'org.junit.platform:junit-platform-suite-commons:6.0.3',
-                    'org.junit.platform:junit-platform-suite-engine:6.1.3'
-            )
+            // Exclude unused legacy MVEL2 expression parser (CVE/no-patch risk).
+            exclude group: 'org.mvel', module: 'mvel2'
+
+            resolutionStrategy {
+                force(
+                        'org.junit.jupiter:junit-jupiter:6.1.3',
+                        'org.junit.jupiter:junit-jupiter-api:6.1.3',
+                        'org.junit.jupiter:junit-jupiter-engine:6.1.3',
+                        'org.junit.jupiter:junit-jupiter-params:6.1.3',
+                        'org.junit.vintage:junit-vintage-engine:6.1.3',
+                        'org.junit.platform:junit-platform-commons:6.1.3',
+                        'org.junit.platform:junit-platform-engine:6.1.3',
+                        'org.junit.platform:junit-platform-launcher:6.1.3',
+                        'org.junit.platform:junit-platform-suite:6.1.3',
+                        'org.junit.platform:junit-platform-suite-api:6.1.3',
+                        'org.junit.platform:junit-platform-suite-commons:6.0.3',
+                        'org.junit.platform:junit-platform-suite-engine:6.1.3'
+                )
+                eachDependency { details ->
+                    def grp = details.requested.group
+                    def name = details.requested.name
+                    if (grp == 'org.bouncycastle' && name == 'bcprov-jdk18on') {
+                        details.useVersion(bcProvFloor)
+                    } else if (grp == 'org.bouncycastle' && name == 'bcpkix-jdk18on') {
+                        details.useVersion(bcPkixFloor)
+                    } else if (grp == 'org.apache.logging.log4j' && name in ['log4j-core', 'log4j-api', 'log4j-to-slf4j']) {
+                        details.useVersion(log4j2Floor)
+                    } else if (grp == 'org.apache.commons' && name == 'commons-lang3') {
+                        details.useVersion(commonsLang3Floor)
+                    } else if (grp == 'com.fasterxml.jackson.core' && name in ['jackson-databind', 'jackson-core']) {
+                        details.useVersion(jacksonFloor)
+                    } else if (grp == 'com.fasterxml.jackson.core' && name == 'jackson-annotations') {
+                        details.useVersion(jacksonAnnotationsFloor)
+                    } else if (grp == 'com.nimbusds' && name == 'nimbus-jose-jwt' && details.requested.version?.startsWith('9.')) {
+                        details.useVersion(nimbusFloor)
+                    } else if (grp == 'org.mozilla' && name == 'rhino') {
+                        details.useVersion(rhinoFloor)
+                    }
+                }
+            }
         }
     }
 

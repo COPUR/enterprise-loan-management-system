@@ -3,25 +3,27 @@ plugins {
     id 'org.owasp.dependencycheck'
 }
 
+def libsCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
+
 dependencies {
     // Security dependencies
-    implementation 'org.springframework.security:spring-security-core:7.1.0'
-    implementation 'org.springframework.security:spring-security-config:7.1.0'
-    implementation 'org.springframework.security:spring-security-web:7.1.0'
-    implementation 'org.springframework.security:spring-security-oauth2-resource-server:7.1.0'
-    implementation 'org.springframework.security:spring-security-oauth2-jose:7.1.0'
+    implementation libsCatalog.findLibrary('spring-security-core').get()
+    implementation libsCatalog.findLibrary('spring-security-config').get()
+    implementation libsCatalog.findLibrary('spring-security-web').get()
+    implementation libsCatalog.findLibrary('spring-security-oauth2-resource-server').get()
+    implementation libsCatalog.findLibrary('spring-security-oauth2-jose').get()
     
     // FAPI 2.0 and DPoP support
-    implementation 'com.nimbusds:nimbus-jose-jwt:9.37.3'
-    implementation 'com.nimbusds:oauth2-oidc-sdk:11.34'
+    implementation libsCatalog.findLibrary('nimbus-jose-jwt').get()
+    implementation libsCatalog.findLibrary('oauth2-oidc-sdk').get()
     
     // Cryptography
-    implementation 'org.bouncycastle:bcprov-jdk18on:1.83'
-    implementation 'org.bouncycastle:bcpkix-jdk18on:1.83'
+    implementation libsCatalog.findLibrary('bouncycastle-provider').get()
+    implementation libsCatalog.findLibrary('bouncycastle-pkix').get()
     
     // Security testing
-    testImplementation 'org.springframework.security:spring-security-test:7.1.0'
-    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.2'
+    testImplementation libsCatalog.findLibrary('spring-security-test').get()
+    testImplementation libsCatalog.findLibrary('archunit-junit5').get()
 }
 
 def nvdApiKey = System.getenv('NVD_API_KEY')?.trim()

@@ -66,14 +66,15 @@ assertj = "3.27.7"
 testcontainers = "2.0.5"
 archunit = "1.5.1"
 rest-assured = "6.3.0"
-wiremock = "2.35.1"
+wiremock = "3.9.1"
 awaitility = "4.3.0"
 jqwik = "1.10.2"
 
 # Code Quality & Analysis
 spotbugs = "6.5.15"
-checkstyle = "10.12.7"
-pmd = "7.21.0"
+spotbugs-tool = "4.9.8"
+checkstyle = "13.9.0"
+pmd = "7.22.0"
 jacoco = "0.8.14"
 sonarqube = "7.6.0.18749"
 owasp-dependency-check = "12.2.2"
@@ -106,8 +107,8 @@ vavr = "0.10.4"
 mapstruct = "1.6.3"
 
 # Financial & Banking Libraries
-java-money = "1.4.2"
-java-money-ri = "1.4.5"
+java-money = "1.1"
+java-money-ri = "1.4.2"
 iban4j = "3.2.14-RELEASE"
 currency-converter = "3.0.0"
 
@@ -138,6 +139,11 @@ freemarker = "2.3.34"
 # Validation
 hibernate-validator = "9.2.0.Final"
 javax-validation = "2.0.1.Final"
+jakarta-validation = "3.1.1"
+jakarta-servlet = "6.1.0"
+hamcrest = "3.0"
+threeten-extra = "1.7.2"
+rhino = "1.7.14.1"
 
 # Resilience & Circuit Breaker
 resilience4j = "2.4.0"
@@ -145,7 +151,7 @@ resilience4j = "2.4.0"
 # Logging
 slf4j = "2.0.20"
 logback = "1.6.8"
-log4j2 = "2.25.4"
+log4j2 = "2.26.1"
 logstash-logback-encoder = "9.0"
 
 # Cache
@@ -165,6 +171,8 @@ jenkins = "2.426.1"
 
 [libraries]
 # Spring Boot Starters
+spring-boot-dependencies = { group = "org.springframework.boot", name = "spring-boot-dependencies", version.ref = "spring-boot" }
+spring-cloud-dependencies = { group = "org.springframework.cloud", name = "spring-cloud-dependencies", version.ref = "spring-cloud" }
 spring-boot-starter = { group = "org.springframework.boot", name = "spring-boot-starter", version.ref = "spring-boot" }
 spring-boot-starter-web = { group = "org.springframework.boot", name = "spring-boot-starter-web", version.ref = "spring-boot" }
 spring-boot-starter-webflux = { group = "org.springframework.boot", name = "spring-boot-starter-webflux", version.ref = "spring-boot" }
@@ -177,6 +185,8 @@ spring-boot-starter-test = { group = "org.springframework.boot", name = "spring-
 spring-boot-starter-validation = { group = "org.springframework.boot", name = "spring-boot-starter-validation", version.ref = "spring-boot" }
 spring-boot-starter-cache = { group = "org.springframework.boot", name = "spring-boot-starter-cache", version.ref = "spring-boot" }
 spring-aspects = { group = "org.springframework", name = "spring-aspects", version.ref = "spring-framework" }
+spring-context = { group = "org.springframework", name = "spring-context", version.ref = "spring-framework" }
+spring-tx = { group = "org.springframework", name = "spring-tx", version.ref = "spring-framework" }
 spring-boot-starter-kafka = { group = "org.springframework.kafka", name = "spring-kafka", version.ref = "spring-kafka" }
 
 # Spring Cloud
@@ -235,6 +245,8 @@ junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform
 mockito-core = { group = "org.mockito", name = "mockito-core", version.ref = "mockito" }
 mockito-junit-jupiter = { group = "org.mockito", name = "mockito-junit-jupiter", version.ref = "mockito" }
 assertj-core = { group = "org.assertj", name = "assertj-core", version.ref = "assertj" }
+hamcrest = { group = "org.hamcrest", name = "hamcrest", version.ref = "hamcrest" }
+testcontainers = { group = "org.testcontainers", name = "testcontainers", version.ref = "testcontainers" }
 testcontainers-junit-jupiter = { group = "org.testcontainers", name = "testcontainers-junit-jupiter", version.ref = "testcontainers" }
 testcontainers-postgresql = { group = "org.testcontainers", name = "testcontainers-postgresql", version.ref = "testcontainers" }
 testcontainers-kafka = { group = "org.testcontainers", name = "testcontainers-kafka", version.ref = "testcontainers" }
@@ -244,7 +256,7 @@ rest-assured = { group = "io.rest-assured", name = "rest-assured", version.ref =
 rest-assured-json-path = { group = "io.rest-assured", name = "json-path", version.ref = "rest-assured" }
 rest-assured-xml-path = { group = "io.rest-assured", name = "xml-path", version.ref = "rest-assured" }
 rest-assured-json-schema-validator = { group = "io.rest-assured", name = "json-schema-validator", version.ref = "rest-assured" }
-wiremock-jre8 = { group = "com.github.tomakehurst", name = "wiremock-jre8", version.ref = "wiremock" }
+wiremock-standalone = { group = "org.wiremock", name = "wiremock-standalone", version.ref = "wiremock" }
 awaitility = { group = "org.awaitility", name = "awaitility", version.ref = "awaitility" }
 jqwik = { group = "net.jqwik", name = "jqwik", version.ref = "jqwik" }
 jqwik-time = { group = "net.jqwik", name = "jqwik-time", version.ref = "jqwik" }
@@ -255,6 +267,9 @@ jackson-core = { group = "com.fasterxml.jackson.core", name = "jackson-core", ve
 jackson-databind = { group = "com.fasterxml.jackson.core", name = "jackson-databind", version.ref = "jackson" }
 jackson-annotations = { group = "com.fasterxml.jackson.core", name = "jackson-annotations", version.ref = "jackson-annotations" }
 jackson-datatype-jsr310 = { group = "com.fasterxml.jackson.datatype", name = "jackson-datatype-jsr310", version.ref = "jackson" }
+jackson-module-parameter-names = { group = "com.fasterxml.jackson.module", name = "jackson-module-parameter-names", version.ref = "jackson" }
+threeten-extra = { group = "org.threeten", name = "threeten-extra", version.ref = "threeten-extra" }
+rhino = { group = "org.mozilla", name = "rhino", version.ref = "rhino" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 protobuf-java = { group = "com.google.protobuf", name = "protobuf-java", version.ref = "protobuf" }
 avro = { group = "org.apache.avro", name = "avro", version.ref = "avro" }
@@ -292,15 +307,20 @@ openapi-generator = { group = "org.openapitools", name = "openapi-generator", ve
 
 # Code Quality
 owasp-dependency-check = { group = "org.owasp", name = "dependency-check-gradle", version.ref = "owasp-dependency-check" }
+spotbugs-tool = { group = "com.github.spotbugs", name = "spotbugs", version.ref = "spotbugs-tool" }
 
 # Validation
 hibernate-validator = { group = "org.hibernate.validator", name = "hibernate-validator", version.ref = "hibernate-validator" }
 javax-validation-api = { group = "javax.validation", name = "validation-api", version.ref = "javax-validation" }
+jakarta-validation-api = { group = "jakarta.validation", name = "jakarta.validation-api", version.ref = "jakarta-validation" }
+jakarta-servlet-api = { group = "jakarta.servlet", name = "jakarta.servlet-api", version.ref = "jakarta-servlet" }
 
 # Logging
 slf4j-api = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4j" }
 logback-classic = { group = "ch.qos.logback", name = "logback-classic", version.ref = "logback" }
 logback-core = { group = "ch.qos.logback", name = "logback-core", version.ref = "logback" }
+log4j-core = { group = "org.apache.logging.log4j", name = "log4j-core", version.ref = "log4j2" }
+log4j-api = { group = "org.apache.logging.log4j", name = "log4j-api", version.ref = "log4j2" }
 
 # Reporting
 allure-junit5 = { group = "io.qameta.allure", name = "allure-junit5", version = "2.35.6" }
@@ -333,7 +353,7 @@ spring-cloud-basic = ["spring-cloud-starter-gateway", "spring-cloud-starter-open
 testing-basic = ["junit-jupiter", "mockito-core", "assertj-core", "spring-boot-starter-test"]
 
 # Testing Advanced Bundle
-testing-advanced = ["junit-jupiter", "junit-jupiter-params", "mockito-core", "mockito-junit-jupiter", "assertj-core", "testcontainers-junit-jupiter", "rest-assured", "wiremock-jre8", "awaitility"]
+testing-advanced = ["junit-jupiter", "junit-jupiter-params", "mockito-core", "mockito-junit-jupiter", "assertj-core", "testcontainers-junit-jupiter", "rest-assured", "wiremock-standalone", "awaitility"]
 
 # Banking Core Bundle
 banking-core = ["java-money-api", "java-money-ri", "iban4j"]

@@ -107,12 +107,12 @@ sourceSets {
 
 dependencyManagement {
     imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.2.0'
+        mavenBom "org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}"
     }
 }
 
 dependencies {
-    implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:4.2.0')
+    implementation enforcedPlatform("org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}")
 
     // Internal dependencies
     api project(':open-finance-context:open-finance-application')
@@ -155,7 +155,7 @@ dependencies {
     implementation 'io.netty:netty-resolver-dns-native-macos:4.1.104.Final:osx-aarch_64'
     
     // JSON processing
-    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'
+    implementation libs.jackson.annotations
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
     

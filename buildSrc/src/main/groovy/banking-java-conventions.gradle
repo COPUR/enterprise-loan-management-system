@@ -5,7 +5,9 @@ plugins {
     id 'banking-quality-conventions'
 }
 
+def libsCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
+
 // Additional legacy dependencies if needed
 dependencies {
-    implementation 'com.google.guava:guava:33.5.0-jre'
+    implementation libsCatalog.findLibrary('guava').get()
 }

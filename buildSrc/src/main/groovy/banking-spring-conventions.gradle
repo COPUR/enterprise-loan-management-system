@@ -4,6 +4,7 @@ plugins {
     id 'io.spring.dependency-management'
 }
 
+def libsCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
 def projectName = project.name
 def projectVersion = project.version.toString()
 def projectBuildDir = project.layout.buildDirectory.get().asFile
@@ -12,7 +13,7 @@ def springBootVersionValue = dependencyManagement.importedProperties['spring-boo
 
 dependencies {
     // Spring Boot Core
-    implementation platform('org.springframework.boot:spring-boot-dependencies:4.1.0')
+    implementation platform(libsCatalog.findLibrary('spring-boot-dependencies').get())
     implementation 'org.springframework.boot:spring-boot-starter'
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
@@ -25,7 +26,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     
     // Spring Cloud
-    implementation platform('org.springframework.cloud:spring-cloud-dependencies:2025.1.2')
+    implementation platform(libsCatalog.findLibrary('spring-cloud-dependencies').get())
     implementation 'org.springframework.cloud:spring-cloud-starter-config'
     implementation 'org.springframework.cloud:spring-cloud-starter-bootstrap'
     implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
@@ -46,11 +47,11 @@ dependencies {
     implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation 'io.micrometer:micrometer-tracing-bridge-brave'
     implementation 'io.zipkin.reporter2:zipkin-reporter-brave'
-    implementation 'net.logstash.logback:logstash-logback-encoder:9.0'
+    implementation libsCatalog.findLibrary('logstash-logback-encoder').get()
     
     // Banking specific
-    implementation 'org.javamoney:moneta:1.4.2'
-    implementation 'javax.money:money-api:1.1'
+    implementation libsCatalog.findLibrary('java-money-ri').get()
+    implementation libsCatalog.findLibrary('java-money-api').get()
     
     // JSON Processing
     implementation 'com.fasterxml.jackson.core:jackson-databind'
@@ -65,11 +66,11 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testImplementation 'org.testcontainers:testcontainers-kafka'
-    testImplementation 'io.rest-assured:rest-assured:6.3.0'
-    testImplementation 'io.rest-assured:json-path:6.3.0'
-    testImplementation 'io.rest-assured:xml-path:6.3.0'
-    testImplementation 'com.tngtech.archunit:archunit-junit5'
-    testImplementation 'org.awaitility:awaitility'
+    testImplementation libsCatalog.findLibrary('rest-assured').get()
+    testImplementation libsCatalog.findLibrary('rest-assured-json-path').get()
+    testImplementation libsCatalog.findLibrary('rest-assured-xml-path').get()
+    testImplementation libsCatalog.findLibrary('archunit-junit5').get()
+    testImplementation libsCatalog.findLibrary('awaitility').get()
 }
 
 // Spring Boot specific configurations
