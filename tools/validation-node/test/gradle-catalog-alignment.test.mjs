@@ -55,19 +55,29 @@ test("version catalog and root build enforce ELMS-58 BOM and CVE remediation flo
   const catalog = readRepo("gradle/libs.versions.toml");
   const testingConventions = readRepo("buildSrc/src/main/groovy/banking-testing-conventions.gradle");
   const rootBuild = readRepo("build.gradle");
+  const openFinanceApp = readRepo("open-finance-context/open-finance-application/build.gradle");
 
   assert.doesNotMatch(catalog, /wiremock-jre8/, "libs.versions.toml must replace wiremock-jre8 with wiremock-standalone");
   assert.doesNotMatch(testingConventions, /wiremock-jre8/, "banking-testing-conventions.gradle must use wiremock-standalone");
+  assert.doesNotMatch(openFinanceApp, /spring-boot-dependencies:4\.[0-9]+\.[0-9]+/, "open-finance-application must resolve BOM version from libs catalog");
   assert.match(catalog, /wiremock = "3\.9\.1"/);
   assert.match(catalog, /java-money = "1\.1"/);
+  assert.match(catalog, /java-money-ri = "1\.4\.5"/);
   assert.match(catalog, /pmd = "7\.22\.0"/);
   assert.match(catalog, /log4j2 = "2\.26\.1"/);
+  assert.match(catalog, /jackson = "2\.21\.8"/);
+  assert.match(catalog, /jackson-annotations = "2\.21"/);
+  assert.match(catalog, /commons-lang3 = "3\.21\.0"/);
   assert.match(catalog, /bouncycastle-provider = "1\.8[5-9]"/);
   assert.match(catalog, /bouncycastle-pkix = "1\.8[5-9]"/);
   assert.match(catalog, /nimbus-jose-jwt = "9\.37\.4"/);
   assert.match(catalog, /rhino = "1\.7\.14\.1"/);
 
+  assert.match(rootBuild, /applySecurityBomAndExclusions/);
   assert.match(rootBuild, /exclude group: 'org\.mvel', module: 'mvel2'/);
+  assert.match(rootBuild, /com\.fasterxml\.jackson\.datatype/);
+  assert.match(rootBuild, /com\.fasterxml\.jackson\.module/);
+  assert.match(rootBuild, /isNimbusBelowFloor/);
   assert.match(rootBuild, /bcprov-jdk18on/);
   assert.match(rootBuild, /bcpkix-jdk18on/);
   assert.match(rootBuild, /log4j-core/);

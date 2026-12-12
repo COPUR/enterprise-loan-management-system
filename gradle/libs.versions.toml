@@ -21,11 +21,11 @@ spring-cloud-stream = "5.1.0"
 spring-cloud-contract = "5.0.3"
 
 # Database & Persistence
-postgresql = "42.7.15"
+postgresql = "42.7.14"
 h2 = "2.5.252"
-flyway = "12.4.0"
+flyway = "12.11.0"
 liquibase = "5.0.4"
-hibernate = "7.4.17.Final"
+hibernate = "7.4.15.Final"
 redis = "7.4.9"
 jedis = "7.4.1"
 lettuce = "7.9.0.RELEASE"
@@ -88,15 +88,15 @@ istio = "1.20.0"
 envoy = "1.28.0"
 
 # Serialization & Data Processing
-jackson = "2.23.0"
-jackson-annotations = "2.23"
+jackson = "2.21.8"
+jackson-annotations = "2.21"
 gson = "2.15.0"
 protobuf = "4.36.2"
 avro = "1.12.2"
 json-schema-validator = "1.0.87"
 
 # Utilities & Commons
-commons-lang3 = "3.22.0"
+commons-lang3 = "3.21.0"
 commons-collections4 = "4.6.0"
 commons-io = "2.22.0"
 commons-codec = "1.23.0"
@@ -108,7 +108,7 @@ mapstruct = "1.6.3"
 
 # Financial & Banking Libraries
 java-money = "1.1"
-java-money-ri = "1.4.2"
+java-money-ri = "1.4.5"
 iban4j = "3.2.14-RELEASE"
 currency-converter = "3.0.0"
 
