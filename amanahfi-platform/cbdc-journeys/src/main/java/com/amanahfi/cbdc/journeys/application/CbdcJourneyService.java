@@ -16,6 +16,10 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrIssueResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrPayment;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrPaymentResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
@@ -36,6 +40,8 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJourneyMandateRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcKycRecordRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcMerchantQrCodeRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcMerchantQrPaymentRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
@@ -82,6 +88,8 @@ public class CbdcJourneyService {
     private final CbdcIdempotencyRepository idempotencyRepository;
     private final CbdcIncomingTransferRepository incomingTransferRepository;
     private final CbdcP2pTransferRepository p2pTransferRepository;
+    private final CbdcMerchantQrCodeRepository merchantQrCodeRepository;
+    private final CbdcMerchantQrPaymentRepository merchantQrPaymentRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
@@ -106,6 +114,8 @@ public class CbdcJourneyService {
             CbdcIdempotencyRepository idempotencyRepository,
             CbdcIncomingTransferRepository incomingTransferRepository,
             CbdcP2pTransferRepository p2pTransferRepository,
+            CbdcMerchantQrCodeRepository merchantQrCodeRepository,
+            CbdcMerchantQrPaymentRepository merchantQrPaymentRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
             CbdcFundRateLimiter fundRateLimiter,
@@ -122,6 +132,8 @@ public class CbdcJourneyService {
         this.idempotencyRepository = idempotencyRepository;
         this.incomingTransferRepository = incomingTransferRepository;
         this.p2pTransferRepository = p2pTransferRepository;
+        this.merchantQrCodeRepository = merchantQrCodeRepository;
+        this.merchantQrPaymentRepository = merchantQrPaymentRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
         this.fundRateLimiter = fundRateLimiter;
@@ -964,18 +976,10 @@ public class CbdcJourneyService {
             return xferReplay.get();
         }
 
-        // Lexicographical lock ordering across distinct wallets eliminates P2P AB-BA deadlocks.
-        String firstId = normSource.compareTo(normTarget) < 0 ? normSource : normTarget;
-        String secondId = normSource.compareTo(normTarget) < 0 ? normTarget : normSource;
-        CbdcLedgerWallet firstWallet = requireWalletForUpdate(firstId);
-        CbdcLedgerWallet secondWallet = requireWalletForUpdate(secondId);
-        CbdcLedgerWallet sourceWallet = firstId.equals(normSource) ? firstWallet : secondWallet;
-        CbdcLedgerWallet targetWallet = firstId.equals(normSource) ? secondWallet : firstWallet;
-        CbdcDepositAccount linkedDeposit = targetWallet.hasLinkedDepositAccount()
-                ? depositAccountRepository.findByIdForUpdate(targetWallet.getLinkedDepositAccountId())
-                .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
-                        "Linked deposit account not found: " + targetWallet.getLinkedDepositAccountId()))
-                : null;
+        LockedWallets locked = lockDistinctWallets(normSource, normTarget);
+        CbdcLedgerWallet sourceWallet = locked.source();
+        CbdcLedgerWallet targetWallet = locked.target();
+        CbdcDepositAccount linkedDeposit = locked.targetDeposit();
 
         Optional<CbdcP2pTransferResult> postLockIdem = checkIdempotency(
                 scope, normIdem, reqHash, now, CbdcP2pTransferResult.class);
@@ -2076,6 +2080,429 @@ public class CbdcJourneyService {
             saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
             throw denied;
         }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcMerchantQrIssueResult issueMerchantQr(
+            String callerSubject,
+            String merchantWalletId,
+            String merchantId,
+            CbdcMerchantQrCode.Channel channel,
+            CbdcMerchantQrCode.QrType qrType,
+            BigInteger amountMinor,
+            String currency,
+            Long ttlSeconds,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        long effectiveTtl = ttlSeconds == null ? 300L : ttlSeconds;
+        if (effectiveTtl < 30L || effectiveTtl > 86_400L) {
+            throw new CbdcJourneyException(400, "invalid_request", "ttlSeconds must be between 30 and 86400");
+        }
+        String normWalletId = merchantWalletId == null ? "" : merchantWalletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normWalletId);
+        String normMerchantId = merchantId == null ? "" : merchantId.trim();
+        String normCurr = currency == null ? "" : currency.trim().toUpperCase();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "MERCHANT_QR_ISSUE:" + normWalletId + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "merchantWalletId", normWalletId,
+                "merchantId", normMerchantId,
+                "channel", channel == null ? "" : channel.name(),
+                "qrType", qrType == null ? "" : qrType.name(),
+                "amountMinor", amountMinor == null ? "" : amountMinor.toString(),
+                "currency", normCurr,
+                "ttlSeconds", String.valueOf(effectiveTtl)
+        ));
+        Optional<CbdcMerchantQrIssueResult> replay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcMerchantQrIssueResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcLedgerWallet merchantWallet = requireWalletForUpdate(normWalletId);
+        Optional<CbdcMerchantQrIssueResult> postLockReplay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcMerchantQrIssueResult.class);
+        if (postLockReplay.isPresent()) {
+            return postLockReplay.get().asReplay();
+        }
+        try {
+            merchantWallet.assertOwnedBy(callerSubject);
+            merchantWallet.assertActive();
+            merchantWallet.assertCurrency(normCurr);
+            String qrId = "MQR-" + UUID.randomUUID().toString().substring(0, 12);
+            CbdcMerchantQrCode qr = CbdcMerchantQrCode.issue(
+                    qrId, normWalletId, normMerchantId, channel, qrType,
+                    amountMinor, normCurr, now, now.plusSeconds(effectiveTtl)
+            );
+            CbdcMerchantQrCode saved = merchantQrCodeRepository.save(qr);
+            recordAudit(CbdcJourneyCode.CB_05, "APPROVED",
+                    "Issued " + channel + "/" + qrType + " merchant QR " + saved.getQrId() + " for " + normMerchantId,
+                    callerSubject, null, normWalletId, normTrace, now);
+            CbdcMerchantQrIssueResult result = CbdcMerchantQrIssueResult.from(saved, false);
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_05, "DENIED", denied.getMessage(),
+                    callerSubject, null, normWalletId, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public CbdcMerchantQrIssueResult getMerchantQrFor(String callerSubject, boolean isOperator, String qrId) {
+        CbdcMerchantQrCode qr = merchantQrCodeRepository.findById(qrId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "qr_not_found", "Merchant QR code not found: " + qrId));
+        if (!isOperator) {
+            CbdcLedgerWallet wallet = walletRepository.findById(qr.getMerchantWalletId())
+                    .orElseThrow(() -> new CbdcJourneyException(404, "wallet_not_found",
+                            "Digital Dirham wallet not found: " + qr.getMerchantWalletId()));
+            if (wallet.getOwner() == null || !wallet.getOwner().isSubject(callerSubject)) {
+                throw new CbdcJourneyDeniedException(403, "wallet_ownership_violation",
+                        "Authenticated caller does not own the merchant wallet");
+            }
+        }
+        return CbdcMerchantQrIssueResult.from(qr, false);
+    }
+
+    public CbdcMerchantQrPaymentResult payMerchantQr(
+            String callerSubject,
+            String sourceWalletId,
+            String qrPayload,
+            BigInteger requestedAmountMinor,
+            String currency,
+            String transferId,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (sourceWalletId == null || sourceWalletId.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "sourceWalletId is required");
+        }
+        String normSource = sourceWalletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normSource);
+        if (qrPayload == null || qrPayload.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_qr_payload", "qrPayload is required");
+        }
+        if (currency == null || currency.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "currency is required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        String normQrPayload = qrPayload.trim();
+        CbdcMerchantQrCode.ParsedPayload parsed = CbdcMerchantQrCode.parseAndVerify(normQrPayload);
+        String normIdem = idempotencyKey.trim();
+        String normPaymentId = CbdcTransferIdPolicy.normalize(
+                (transferId == null || transferId.isBlank()) ? normIdem : transferId);
+        String normCurr = currency.trim().toUpperCase();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_05_MQR_PAY:" + normSource + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "sourceWalletId", normSource,
+                "qrId", parsed.qrId(),
+                "qrPayloadHash", CbdcTraceparentSupport.sha256Hex(normQrPayload),
+                "requestedAmountMinor", requestedAmountMinor == null ? "" : requestedAmountMinor.toString(),
+                "currency", normCurr,
+                "paymentId", normPaymentId
+        ));
+        try {
+            return executeInTx(() -> executeMerchantQrPaymentTx(
+                    callerSubject, normSource, normQrPayload, parsed, requestedAmountMinor, normCurr,
+                    normPaymentId, normIdem, scope, reqHash, normTrace, now));
+        } catch (DataIntegrityViolationException ex) {
+            return recoverMerchantQrPayConflict(scope, normIdem, normSource, normPaymentId, reqHash, now);
+        }
+    }
+
+    private CbdcMerchantQrPaymentResult executeMerchantQrPaymentTx(
+            String callerSubject,
+            String normSource,
+            String normQrPayload,
+            CbdcMerchantQrCode.ParsedPayload parsed,
+            BigInteger requestedAmountMinor,
+            String normCurr,
+            String normPaymentId,
+            String normIdem,
+            String scope,
+            String reqHash,
+            String normTrace,
+            Instant now
+    ) {
+        Optional<CbdcMerchantQrPaymentResult> idemReplay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcMerchantQrPaymentResult.class);
+        if (idemReplay.isPresent()) {
+            return idemReplay.get().asReplay();
+        }
+        Optional<CbdcMerchantQrPaymentResult> payReplay = checkMerchantQrPayReplay(
+                normSource, normIdem, normPaymentId, reqHash);
+        if (payReplay.isPresent()) {
+            return payReplay.get();
+        }
+
+        CbdcMerchantQrCode qr = merchantQrCodeRepository.findByIdForUpdate(parsed.qrId())
+                .orElseThrow(() -> new CbdcJourneyException(404, "qr_not_found",
+                        "Merchant QR code not found: " + parsed.qrId()));
+        if (!qr.getQrPayload().equals(normQrPayload)) {
+            throw new CbdcJourneyException(400, "invalid_qr_payload",
+                    "QR payload does not match authoritative issued merchant QR");
+        }
+        if (normSource.equals(qr.getMerchantWalletId())) {
+            try {
+                throw new CbdcJourneyDeniedException(422, "self_transfer_not_allowed",
+                        "Source wallet and merchant wallet cannot be the same: " + normSource);
+            } catch (CbdcJourneyDeniedException denied) {
+                recordAudit(CbdcJourneyCode.CB_05, "DENIED", denied.getMessage(),
+                        callerSubject, null, normSource, normTrace, now);
+                saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                throw denied;
+            }
+        }
+
+        LockedWallets locked = lockDistinctWallets(normSource, qr.getMerchantWalletId());
+        CbdcLedgerWallet consumerWallet = locked.source();
+        CbdcLedgerWallet merchantWallet = locked.target();
+        CbdcDepositAccount linkedDeposit = locked.targetDeposit();
+
+        Optional<CbdcMerchantQrPaymentResult> postLockIdem = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcMerchantQrPaymentResult.class);
+        if (postLockIdem.isPresent()) {
+            return postLockIdem.get().asReplay();
+        }
+        Optional<CbdcMerchantQrPaymentResult> postLockPay = checkMerchantQrPayReplay(
+                normSource, normIdem, normPaymentId, reqHash);
+        if (postLockPay.isPresent()) {
+            return postLockPay.get();
+        }
+
+        try {
+            consumerWallet.assertOwnedBy(callerSubject);
+            consumerWallet.assertActiveForP2p("source");
+            merchantWallet.assertActiveForP2p("target");
+            consumerWallet.assertCurrency(normCurr);
+            merchantWallet.assertCurrency(normCurr);
+
+            BigInteger payableMinor = qr.resolveAndValidatePayable(requestedAmountMinor, normCurr, now);
+            var sourceLimits = tierLimitsProperties.limitFor(consumerWallet.getTier());
+            consumerWallet.debitForTransfer(
+                    payableMinor, true, sourceLimits.getPerTxCapMinor(), sourceLimits.getDailyCapMinor(),
+                    LocalDate.ofInstant(now, ZoneOffset.UTC));
+
+            BigInteger merchantMaxHolding = tierLimitsProperties.limitFor(merchantWallet.getTier()).getMaxHoldingMinor();
+            BigInteger sweptMinor = merchantWallet.receiveIncomingWithSweep(payableMinor, merchantMaxHolding);
+            BigInteger creditedMerchantMinor = payableMinor.subtract(sweptMinor);
+            qr.markSettled();
+
+            walletRepository.save(consumerWallet);
+            walletRepository.save(merchantWallet);
+            merchantQrCodeRepository.save(qr);
+
+            String execId = "exec-mqr-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-mqd-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.MERCHANT_QR_DEBIT,
+                    normSource,
+                    null,
+                    payableMinor,
+                    normCurr,
+                    consumerWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    normPaymentId
+            ));
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-mqc-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.MERCHANT_QR_CREDIT,
+                    merchantWallet.getWalletId(),
+                    null,
+                    creditedMerchantMinor,
+                    normCurr,
+                    merchantWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    normPaymentId
+            ));
+            if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                linkedDeposit.credit(sweptMinor);
+                depositAccountRepository.save(linkedDeposit);
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                        merchantWallet.getWalletId(),
+                        linkedDeposit.getDepositAccountId(),
+                        sweptMinor,
+                        normCurr,
+                        linkedDeposit.getBalanceMinor(),
+                        normTrace,
+                        now,
+                        normPaymentId
+                ));
+            }
+
+            String auditId = recordAudit(
+                    CbdcJourneyCode.CB_05,
+                    "APPROVED",
+                    "Merchant QR payment " + normPaymentId + " settled (" + qr.getChannel() + "/" + qr.getQrType()
+                            + ", merchant=" + qr.getMerchantId() + ", amount=" + payableMinor + ")",
+                    callerSubject,
+                    null,
+                    normSource,
+                    normTrace,
+                    now
+            );
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("eventName", "MerchantPaymentSettled");
+            payload.put("journeyCode", "CB-05");
+            payload.put("executionId", execId);
+            payload.put("paymentId", normPaymentId);
+            payload.put("qrId", qr.getQrId());
+            payload.put("merchantId", qr.getMerchantId());
+            payload.put("sourceWalletId", normSource);
+            payload.put("merchantWalletId", merchantWallet.getWalletId());
+            payload.put("channel", qr.getChannel().name());
+            payload.put("qrType", qr.getQrType().name());
+            payload.put("amountMinor", payableMinor.toString());
+            payload.put("creditedMerchantMinor", creditedMerchantMinor.toString());
+            payload.put("sweptToDepositMinor", sweptMinor.toString());
+            payload.put("currency", normCurr);
+            payload.put("status", "CONFIRMED");
+            payload.put("occurredAt", now.toString());
+            String eventId = appendOutbox("cbdc.merchant.payment.settled.v1",
+                    "com.amanahfi.cbdc.merchant.payment.settled.v1", normSource, normTrace, now, payload);
+
+            CbdcMerchantQrPaymentResult result = new CbdcMerchantQrPaymentResult(
+                    normPaymentId,
+                    execId,
+                    qr.getQrId(),
+                    qr.getMerchantId(),
+                    normSource,
+                    merchantWallet.getWalletId(),
+                    qr.getChannel(),
+                    qr.getQrType(),
+                    payableMinor,
+                    normCurr,
+                    "CONFIRMED",
+                    consumerWallet.getBalanceMinor(),
+                    merchantWallet.getBalanceMinor(),
+                    sweptMinor,
+                    auditId,
+                    eventId,
+                    normTrace,
+                    false,
+                    now
+            );
+            merchantQrPaymentRepository.save(new CbdcMerchantQrPayment(
+                    normPaymentId,
+                    execId,
+                    qr.getQrId(),
+                    qr.getMerchantId(),
+                    normSource,
+                    merchantWallet.getWalletId(),
+                    normIdem,
+                    qr.getChannel(),
+                    qr.getQrType(),
+                    payableMinor,
+                    sweptMinor,
+                    normCurr,
+                    "CONFIRMED",
+                    auditId,
+                    eventId,
+                    normTrace,
+                    reqHash,
+                    toJson(result),
+                    now
+            ));
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_05, "DENIED", denied.getMessage(),
+                    callerSubject, null, normSource, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    private CbdcMerchantQrPaymentResult recoverMerchantQrPayConflict(
+            String scope,
+            String normIdem,
+            String normSource,
+            String normPaymentId,
+            String reqHash,
+            Instant now
+    ) {
+        return executeInTx(() -> {
+            Optional<CbdcMerchantQrPaymentResult> payReplay = checkMerchantQrPayReplay(
+                    normSource, normIdem, normPaymentId, reqHash);
+            if (payReplay.isPresent()) {
+                return payReplay.get();
+            }
+            Optional<CbdcMerchantQrPaymentResult> idemReplay = checkIdempotency(
+                    scope, normIdem, reqHash, now, CbdcMerchantQrPaymentResult.class);
+            if (idemReplay.isPresent()) {
+                return idemReplay.get().asReplay();
+            }
+            throw new CbdcJourneyException(409, "idempotency_conflict",
+                    "Concurrent merchant QR payment or idempotency conflict for paymentId: " + normPaymentId);
+        });
+    }
+
+    private Optional<CbdcMerchantQrPaymentResult> checkMerchantQrPayReplay(
+            String sourceWalletId,
+            String idempotencyKey,
+            String paymentId,
+            String reqHash
+    ) {
+        Optional<CbdcMerchantQrPayment> byId = merchantQrPaymentRepository.findByPaymentId(paymentId);
+        if (byId.isPresent()) {
+            CbdcMerchantQrPayment rec = byId.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "transferId already processed with different request payload: " + paymentId);
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcMerchantQrPaymentResult.class).asReplay());
+        }
+        Optional<CbdcMerchantQrPayment> bySourceIdem =
+                merchantQrPaymentRepository.findBySourceWalletIdAndIdempotencyKey(sourceWalletId, idempotencyKey);
+        if (bySourceIdem.isPresent()) {
+            CbdcMerchantQrPayment rec = bySourceIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different request payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcMerchantQrPaymentResult.class).asReplay());
+        }
+        return Optional.empty();
+    }
+
+    private record LockedWallets(
+            CbdcLedgerWallet source,
+            CbdcLedgerWallet target,
+            CbdcDepositAccount targetDeposit
+    ) {
+    }
+
+    private LockedWallets lockDistinctWallets(String sourceWalletId, String targetWalletId) {
+        String firstId = sourceWalletId.compareTo(targetWalletId) < 0 ? sourceWalletId : targetWalletId;
+        String secondId = sourceWalletId.compareTo(targetWalletId) < 0 ? targetWalletId : sourceWalletId;
+        CbdcLedgerWallet firstWallet = requireWalletForUpdate(firstId);
+        CbdcLedgerWallet secondWallet = requireWalletForUpdate(secondId);
+        CbdcLedgerWallet sourceWallet = firstId.equals(sourceWalletId) ? firstWallet : secondWallet;
+        CbdcLedgerWallet targetWallet = firstId.equals(sourceWalletId) ? secondWallet : firstWallet;
+        CbdcDepositAccount linkedDeposit = targetWallet.hasLinkedDepositAccount()
+                ? depositAccountRepository.findByIdForUpdate(targetWallet.getLinkedDepositAccountId())
+                .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
+                        "Linked deposit account not found: " + targetWallet.getLinkedDepositAccountId()))
+                : null;
+        return new LockedWallets(sourceWallet, targetWallet, linkedDeposit);
     }
 
     private String canonicalHash(Map<String, Object> canonical) {

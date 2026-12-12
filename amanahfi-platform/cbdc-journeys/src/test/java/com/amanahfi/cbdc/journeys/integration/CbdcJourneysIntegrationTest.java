@@ -2362,4 +2362,203 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$.code").value("currency_mismatch"));
     }
 
+    @Test
+    void shouldIssueAndSettleUnifiedOnlineAndInStoreMerchantQrPaymentsIdempotently() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String consumer = "agent-c24-" + suffix;
+        String merchant = "agent-m24-" + suffix;
+        String wConsumer = "wal-c24-" + suffix;
+        String wMerchant = "wal-m24-" + suffix;
+
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read cbdc:merchant.qr";
+        String consumerToken = issueJwtWithRoles(consumer, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String merchantToken = issueJwtWithRoles(merchant, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String readOnlyToken = issueJwtWithRoles("reader-c24-" + suffix, CLIENT_EC_KEYPAIR, "cbdc:wallet.read", List.of("wallet-owner"), null);
+        String operatorToken = issueJwtWithRoles("ops-c24-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read", List.of("cbdc-operator"), null);
+
+        provisionKycPassed(consumer, suffix);
+        provisionKycPassed(merchant, suffix);
+        openOwnedWallet(consumerToken, consumer, wConsumer, "TIER_2", null);
+        openOwnedWallet(merchantToken, merchant, wMerchant, "TIER_3", null);
+        seedIncoming(consumerToken, wConsumer, 80_000L);
+
+        // Scope guard on merchant QR issuance
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr", readOnlyToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qr-noscope-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"merchantWalletId":"%s","merchantId":"MERCH-%s","channel":"IN_STORE","qrType":"DYNAMIC","amountMinor":15000,"currency":"AED","ttlSeconds":300}
+                                """.formatted(wMerchant, suffix)))
+                .andExpect(status().isForbidden());
+
+        // 1. Issue DYNAMIC IN_STORE unified merchant QR (15,000 minor)
+        String dynJson = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr", merchantToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qr-dyn-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"merchantWalletId":"%s","merchantId":"MERCH-%s","channel":"IN_STORE","qrType":"DYNAMIC","amountMinor":15000,"currency":"AED","ttlSeconds":300}
+                                """.formatted(wMerchant, suffix)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.channel").value("IN_STORE"))
+                .andExpect(jsonPath("$.qrType").value("DYNAMIC"))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.qrPayload").isNotEmpty())
+                .andExpect(jsonPath("$.idempotentReplay").value(false))
+                .andReturn().getResponse().getContentAsString();
+        String dynQrId = objectMapper.readTree(dynJson).path("qrId").asText();
+        String dynPayload = objectMapper.readTree(dynJson).path("qrPayload").asText();
+
+        // Settle IN_STORE DYNAMIC QR as consumer + replay safety + single-use 409 check
+        String payResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-dyn-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","currency":"AED","transferId":"MQR-DYN-%s"}
+                                """.formatted(wConsumer, dynPayload, suffix)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qrId").value(dynQrId))
+                .andExpect(jsonPath("$.channel").value("IN_STORE"))
+                .andExpect(jsonPath("$.qrType").value("DYNAMIC"))
+                .andExpect(jsonPath("$.amountMinor").value(15000))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.consumerBalanceAfterMinor").value(65000))
+                .andExpect(jsonPath("$.merchantBalanceAfterMinor").value(15000))
+                .andExpect(jsonPath("$.idempotentReplay").value(false))
+                .andReturn().getResponse().getContentAsString();
+        String dynPaymentId = objectMapper.readTree(payResp).path("paymentId").asText();
+        assertThat(dynPaymentId).isEqualTo("MQR-DYN-" + suffix);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-dyn-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","currency":"AED","transferId":"MQR-DYN-%s"}
+                                """.formatted(wConsumer, dynPayload, suffix)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true))
+                .andExpect(jsonPath("$.merchantBalanceAfterMinor").value(15000));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-dyn2-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","currency":"AED","transferId":"MQR-DYN2-%s"}
+                                """.formatted(wConsumer, dynPayload, suffix)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("qr_already_settled"));
+
+        // GET /merchant-qr/{qrId} reflects SETTLED status
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/merchant-qr/" + dynQrId), "GET",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/" + dynQrId, merchantToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SETTLED"));
+
+        // 2. Issue STATIC ONLINE unified merchant QR and pay twice (8,000 + 7,000)
+        String staticJson = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr", merchantToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qr-stat-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"merchantWalletId":"%s","merchantId":"ECOM-%s","channel":"ONLINE","qrType":"STATIC","currency":"AED","ttlSeconds":600}
+                                """.formatted(wMerchant, suffix)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.channel").value("ONLINE"))
+                .andExpect(jsonPath("$.qrType").value("STATIC"))
+                .andReturn().getResponse().getContentAsString();
+        String staticPayload = objectMapper.readTree(staticJson).path("qrPayload").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-onl1-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":8000,"currency":"AED","transferId":"MQR-ONL1-%s"}
+                                """.formatted(wConsumer, staticPayload, suffix)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.channel").value("ONLINE"))
+                .andExpect(jsonPath("$.merchantBalanceAfterMinor").value(23000));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-onl2-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":7000,"currency":"AED","transferId":"MQR-ONL2-%s"}
+                                """.formatted(wConsumer, staticPayload, suffix)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.channel").value("ONLINE"))
+                .andExpect(jsonPath("$.consumerBalanceAfterMinor").value(50000))
+                .andExpect(jsonPath("$.merchantBalanceAfterMinor").value(30000));
+
+        // Verify MerchantPaymentSettled CloudEvent outbox emitted on cbdc.merchant.payment.settled.v1
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.merchant.payment.settled.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.merchant.payment.settled.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.eventName=='MerchantPaymentSettled' && @.payload.channel=='ONLINE' && @.payload.merchantWalletId=='" + wMerchant + "')]").isNotEmpty());
+
+        // Tampered QR payload fails closed with 400 invalid_qr_payload
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-tamp-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":1000,"currency":"AED","transferId":"MQR-TAMP-%s"}
+                                """.formatted(wConsumer, staticPayload.replace("ECOM-", "EVIL-"), suffix)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_qr_payload"));
+
+        // Non-owner ownership violation (403), unknown QR (404), currency mismatch (422), self-transfer denial + audit (422)
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/merchant-qr/" + dynQrId), "GET",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/" + dynQrId, consumerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/merchant-qr/MQR-MISSING-" + suffix), "GET",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/MQR-MISSING-" + suffix, operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("qr_not_found"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", consumerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-curr-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":1000,"currency":"USD","transferId":"MQR-CUR-%s"}
+                                """.formatted(wConsumer, staticPayload, suffix)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("currency_mismatch"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/merchant-qr/pay", merchantToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-qrpay-self-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":1000,"currency":"AED","transferId":"MQR-SELF-%s"}
+                                """.formatted(wMerchant, staticPayload, suffix)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("self_transfer_not_allowed"));
+
+        // Verify ledger conservation and CB-05 audit trail (both APPROVED & DENIED persisted)
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wConsumer + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wConsumer + "/ledger", consumerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='MERCHANT_QR_DEBIT')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wMerchant + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wMerchant + "/ledger", merchantToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='MERCHANT_QR_CREDIT')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET",
+                        "/api/v1/cbdc/journeys/audit", consumerToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.journeyCode=='CB-05' && @.decision=='APPROVED' && @.walletId=='" + wConsumer + "')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.journeyCode=='CB-05' && @.decision=='DENIED' && @.walletId=='" + wMerchant + "')]").isNotEmpty());
+    }
+
 }

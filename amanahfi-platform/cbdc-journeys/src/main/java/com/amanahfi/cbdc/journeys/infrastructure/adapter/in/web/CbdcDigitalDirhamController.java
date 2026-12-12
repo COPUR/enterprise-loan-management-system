@@ -2,8 +2,12 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.IssueMerchantQrRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MerchantQrPaymentResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MerchantQrResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.P2pTransferRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.P2pTransferResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.PayMerchantQrRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletActionRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletFreezeDecisionResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
@@ -114,6 +118,82 @@ public class CbdcDigitalDirhamController {
         return ResponseEntity.ok()
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(WalletFreezeDecisionResponse.from(result));
+    }
+
+    @PostMapping("/merchant-qr")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:merchant.qr', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<MerchantQrResponse> issueMerchantQr(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody IssueMerchantQrRequest req
+    ) {
+        var result = journeyService.issueMerchantQr(
+                requireSubject(principal),
+                req.merchantWalletId(),
+                req.merchantId(),
+                req.channel(),
+                req.qrType(),
+                req.amountMinor(),
+                req.currency(),
+                req.ttlSeconds(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = MerchantQrResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/merchant-qr/" + result.qrId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @GetMapping("/merchant-qr/{qrId}")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'SCOPE_cbdc:merchant.qr', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<MerchantQrResponse> getMerchantQr(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String qrId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        var result = journeyService.getMerchantQrFor(
+                requireSubject(principal), requirePrincipal(principal).hasRole(CbdcRoles.CBDC_OPERATOR), qrId);
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(MerchantQrResponse.from(result));
+    }
+
+    @PostMapping("/merchant-qr/pay")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:wallet.transfer', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<MerchantQrPaymentResponse> payMerchantQr(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody PayMerchantQrRequest req
+    ) {
+        var result = journeyService.payMerchantQr(
+                requireSubject(principal),
+                req.sourceWalletId(),
+                req.qrPayload(),
+                req.amountMinor(),
+                req.currency(),
+                req.transferId(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = MerchantQrPaymentResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/merchant-qr/" + result.qrId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
     }
 
     private static VerifiedPrincipal requirePrincipal(VerifiedPrincipal principal) {
