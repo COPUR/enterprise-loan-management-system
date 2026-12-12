@@ -112,3 +112,37 @@ test("root and subproject Gradle builds declare Java 25 LTS toolchains for fallb
     ".java-version must pin 25",
   );
 });
+
+test("Dockerfiles target Java 25 LTS runtime base images instead of non-LTS 26", () => {
+  const dockerfiles = [
+    "amanahfi-platform/Dockerfile",
+    "amanahfi-platform/cbdc-journeys/Dockerfile",
+    "open-finance-context/open-finance-infrastructure/Dockerfile",
+    "templates/microservice/infrastructure/Dockerfile",
+    "services/openfinance-atm-directory-service/infrastructure/Dockerfile",
+    "services/openfinance-banking-metadata-service/Dockerfile",
+    "services/openfinance-banking-metadata-service/infrastructure/Dockerfile",
+    "services/openfinance-business-financial-data-service/Dockerfile",
+    "services/openfinance-business-financial-data-service/infrastructure/Dockerfile",
+    "services/openfinance-confirmation-of-payee-service/infrastructure/Dockerfile",
+    "services/openfinance-consent-authorization-service/Dockerfile",
+    "services/openfinance-consent-authorization-service/infrastructure/Dockerfile",
+    "services/openfinance-open-products-service/infrastructure/Dockerfile",
+    "services/openfinance-personal-financial-data-service/Dockerfile",
+    "services/openfinance-personal-financial-data-service/infrastructure/Dockerfile",
+  ];
+
+  for (const dockerfilePath of dockerfiles) {
+    const content = readRepoFile(dockerfilePath);
+    assert.doesNotMatch(
+      content,
+      /(?:eclipse-temurin|liberica-openjdk-alpine-musl|liberica-openjre-alpine-musl):26/,
+      `${dockerfilePath} must not reference non-LTS Java 26 images`,
+    );
+    assert.match(
+      content,
+      /(?:eclipse-temurin:25(?:\.\d+)*(?:_\d+)?-jre|liberica-open(?:jdk|jre)-alpine-musl:25-cds)/,
+      `${dockerfilePath} must target Java 25 LTS runtime image`,
+    );
+  }
+});
