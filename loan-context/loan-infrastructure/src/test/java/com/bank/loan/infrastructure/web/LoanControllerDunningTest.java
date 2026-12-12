@@ -79,9 +79,7 @@ class LoanControllerDunningTest {
     }
 
     @Test
-    void preAuthorizeExpressionsShouldEnforceCustomerOwnershipAndCollectionsRoles() throws Exception {
-        when(loanService.getCustomerIdForLoan("LOAN-CTRL-DN-1")).thenReturn("CUST-OWNER");
-
+    void preAuthorizeExpressionsShouldEnforceOfficerBankerAdminRolesMatchingFilterChain() throws Exception {
         StaticApplicationContext appCtx = new StaticApplicationContext();
         appCtx.getBeanFactory().registerSingleton("loanService", loanService);
         appCtx.refresh();
@@ -105,11 +103,12 @@ class LoanControllerDunningTest {
         String actionSpel = actionMethod.getAnnotation(PreAuthorize.class).value();
         ExpressionParser parser = new SpelExpressionParser();
 
-        assertThat(evaluate(parser, handler, "CUST-ATTACKER", "ROLE_CUSTOMER", statusCall, statusSpel)).isFalse();
-        assertThat(evaluate(parser, handler, "CUST-OWNER", "ROLE_CUSTOMER", statusCall, statusSpel)).isTrue();
-        assertThat(evaluate(parser, handler, "CUST-OWNER", "ROLE_CUSTOMER", actionCall, actionSpel)).isFalse();
-        assertThat(evaluate(parser, handler, "collections-01", "ROLE_COLLECTIONS", actionCall, actionSpel)).isTrue();
+        assertThat(evaluate(parser, handler, "CUST-01", "ROLE_CUSTOMER", statusCall, statusSpel)).isFalse();
+        assertThat(evaluate(parser, handler, "CUST-01", "ROLE_CUSTOMER", actionCall, actionSpel)).isFalse();
+        assertThat(evaluate(parser, handler, "officer-01", "ROLE_LOAN_OFFICER", statusCall, statusSpel)).isTrue();
         assertThat(evaluate(parser, handler, "officer-01", "ROLE_LOAN_OFFICER", actionCall, actionSpel)).isTrue();
+        assertThat(evaluate(parser, handler, "banker-01", "ROLE_BANKER", statusCall, statusSpel)).isTrue();
+        assertThat(evaluate(parser, handler, "admin-01", "ROLE_ADMIN", actionCall, actionSpel)).isTrue();
     }
 
     private static boolean evaluate(

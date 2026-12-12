@@ -73,6 +73,12 @@ class LoanDunningHttpJourneyTest {
         mockMvc.perform(post("/api/v1/loans/{loanId}/disburse", loanId))
             .andExpect(status().isOk());
 
+        mockMvc.perform(get("/api/v1/loans/{loanId}/dunning-status", " ")
+                .header("X-FAPI-Interaction-ID", "valid-id-01"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+            .andExpect(jsonPath("$.interactionId").value("valid-id-01"));
+
         mockMvc.perform(get("/api/v1/loans/{loanId}/dunning-status", loanId)
                 .param("assessmentDate", "bad-date"))
             .andExpect(status().isBadRequest())

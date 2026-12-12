@@ -111,7 +111,7 @@ public class LoanController {
      * LN-13: Assess collections/dunning status
      */
     @GetMapping("/{loanId}/dunning-status")
-    @PreAuthorize("hasAnyRole('COLLECTIONS', 'LOAN_OFFICER', 'BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
     public ResponseEntity<com.bank.loan.application.dto.DunningAssessmentResponse> assessDunning(
             @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
             @RequestParam(required = false)
@@ -124,7 +124,7 @@ public class LoanController {
      * LN-13: Record collections/dunning action
      */
     @PostMapping("/{loanId}/dunning")
-    @PreAuthorize("hasAnyRole('COLLECTIONS', 'LOAN_OFFICER', 'BANKER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
     public ResponseEntity<com.bank.loan.application.dto.DunningAssessmentResponse> recordDunningAction(
             @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
             @Valid @RequestBody DunningActionRequest request) {
@@ -145,6 +145,7 @@ public class LoanController {
         @jakarta.validation.constraints.NotNull(message = "Dunning action is required")
         com.bank.loan.domain.DunningAction action,
         @jakarta.validation.constraints.NotBlank(message = "Dunning notes are required")
+        @jakarta.validation.constraints.Size(max = 500, message = "Dunning notes must not exceed 500 characters")
         String notes
     ) {}
 }
