@@ -20,12 +20,17 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -37,12 +42,34 @@ class LoanDunningHttpJourneyTest {
 
     private MockMvc mockMvc;
     private InMemoryLoanRepository repository;
+    private AtomicReference<Instant> currentClockInstant;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
         repository = new InMemoryLoanRepository();
-        LoanManagementService service = new LoanManagementService(repository, new AllowAllCreditService());
+        currentClockInstant = new AtomicReference<>(Instant.now());
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return currentClockInstant.get();
+            }
+        };
+        LoanManagementService service = LoanManagementService.withClock(
+            repository,
+            new AllowAllCreditService(),
+            mutableClock
+        );
         LoanController controller = new LoanController(service);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new LoanControllerExceptionHandler())
@@ -102,7 +129,28 @@ class LoanDunningHttpJourneyTest {
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
-        LocalDate pastMaturity10 = LocalDate.now().plusMonths(12).plusDays(10);
+        LocalDate firstInstallmentOverdue10 = LocalDate.now(ZoneOffset.UTC).plusMonths(1).plusDays(10);
+        // P1: Read-only assessment counts first missed installment before maturity
+        mockMvc.perform(get("/api/v1/loans/{loanId}/dunning-status", loanId)
+                .param("assessmentDate", firstInstallmentOverdue10.toString()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.overdueInstallmentCount").value(1))
+            .andExpect(jsonPath("$.daysPastDue").value(10));
+
+        // P2: Recording mutating dunning action with a future date must be rejected
+        mockMvc.perform(post("/api/v1/loans/{loanId}/dunning", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "assessmentDate": "%s",
+                      "action": "DEFAULT_ESCALATION",
+                      "notes": "Future escalation attempt"
+                    }
+                    """.formatted(firstInstallmentOverdue10)))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+
+        currentClockInstant.set(firstInstallmentOverdue10.atStartOfDay(ZoneOffset.UTC).toInstant());
         mockMvc.perform(post("/api/v1/loans/{loanId}/dunning", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -111,13 +159,14 @@ class LoanDunningHttpJourneyTest {
                       "action": "REMINDER",
                       "notes": "10 DPD reminder"
                     }
-                    """.formatted(pastMaturity10)))
+                    """.formatted(firstInstallmentOverdue10)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.daysPastDue").value(10))
             .andExpect(jsonPath("$.loanStatus").value("DISBURSED"))
             .andExpect(jsonPath("$.action").value("REMINDER"));
 
-        LocalDate pastMaturity35 = LocalDate.now().plusMonths(12).plusDays(35);
+        LocalDate firstInstallmentOverdue35 = LocalDate.now(ZoneOffset.UTC).plusMonths(1).plusDays(35);
+        currentClockInstant.set(firstInstallmentOverdue35.atStartOfDay(ZoneOffset.UTC).toInstant());
         mockMvc.perform(post("/api/v1/loans/{loanId}/dunning", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -126,7 +175,7 @@ class LoanDunningHttpJourneyTest {
                       "action": "DEFAULT_ESCALATION",
                       "notes": "35 DPD default escalation"
                     }
-                    """.formatted(pastMaturity35)))
+                    """.formatted(firstInstallmentOverdue35)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.daysPastDue").value(35))
             .andExpect(jsonPath("$.loanStatus").value("DEFAULTED"))
@@ -143,7 +192,7 @@ class LoanDunningHttpJourneyTest {
                       "action": "REMINDER",
                       "notes": "Already defaulted"
                     }
-                    """.formatted(pastMaturity35)))
+                    """.formatted(firstInstallmentOverdue35)))
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 

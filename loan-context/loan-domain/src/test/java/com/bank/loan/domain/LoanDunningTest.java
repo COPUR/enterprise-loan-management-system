@@ -31,14 +31,16 @@ class LoanDunningTest {
         assertThat(onTime.daysPastDue()).isZero();
 
         LocalDate day20PastDue = firstDueDate.plusDays(20);
-        DunningAssessment reminder = loan.recordDunningAction(day20PastDue, DunningAction.REMINDER, "First SMS/email reminder");
+        DunningAssessment reminder = loan.recordDunningAction(
+            day20PastDue, DunningAction.REMINDER, "First SMS/email reminder", day20PastDue);
         assertThat(reminder.overdueInstallmentCount()).isGreaterThanOrEqualTo(1);
         assertThat(reminder.daysPastDue()).isEqualTo(20);
         assertThat(reminder.overdueAmount().getAmount()).isGreaterThan(BigDecimal.ZERO);
         assertThat(reminder.action()).isEqualTo(DunningAction.REMINDER);
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.DISBURSED);
 
-        DunningAssessment finalNotice = loan.recordDunningAction(day20PastDue, DunningAction.FINAL_NOTICE, "Final collections warning");
+        DunningAssessment finalNotice = loan.recordDunningAction(
+            day20PastDue, DunningAction.FINAL_NOTICE, "Final collections warning", day20PastDue);
         assertThat(finalNotice.action()).isEqualTo(DunningAction.FINAL_NOTICE);
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.DISBURSED);
         assertThat(loan.getDomainEvents())
@@ -57,7 +59,8 @@ class LoanDunningTest {
 
         loan.clearDomainEvents();
         LocalDate day35PastDue = firstDueDate.plusDays(35);
-        DunningAssessment escalated = loan.recordDunningAction(day35PastDue, DunningAction.DEFAULT_ESCALATION, "30+ DPD escalation");
+        DunningAssessment escalated = loan.recordDunningAction(
+            day35PastDue, DunningAction.DEFAULT_ESCALATION, "30+ DPD escalation", day35PastDue);
         assertThat(escalated.daysPastDue()).isEqualTo(35);
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.DEFAULTED);
         assertThat(loan.getDomainEvents())
@@ -80,13 +83,21 @@ class LoanDunningTest {
         apiLoan.approve();
         apiLoan.disburse();
 
+        // Read-only assessment before maturity derives installment arrears even when schedule is empty
+        LocalDate preMaturityDue12 = apiLoan.getApplicationDate().plusMonths(1).plusDays(12);
+        DunningAssessment preMaturity = apiLoan.assessDunning(preMaturityDue12);
+        assertThat(preMaturity.overdueInstallmentCount()).isEqualTo(1);
+        assertThat(preMaturity.daysPastDue()).isEqualTo(12);
+        assertThat(preMaturity.overdueAmount().getAmount()).isGreaterThan(BigDecimal.ZERO);
+
         LocalDate pastMaturity = apiLoan.getMaturityDate().plusDays(16);
         DunningAssessment assessment = apiLoan.assessDunning(pastMaturity);
         assertThat(assessment.overdueInstallmentCount()).isEqualTo(1);
         assertThat(assessment.daysPastDue()).isEqualTo(16);
         assertThat(assessment.overdueAmount()).isEqualTo(Money.aed(new BigDecimal("10000.00")));
 
-        DunningAssessment noticed = apiLoan.recordDunningAction(pastMaturity, DunningAction.FINAL_NOTICE, "Post-maturity final notice");
+        DunningAssessment noticed = apiLoan.recordDunningAction(
+            pastMaturity, DunningAction.FINAL_NOTICE, "Post-maturity final notice", pastMaturity);
         assertThat(noticed.action()).isEqualTo(DunningAction.FINAL_NOTICE);
     }
 
@@ -111,23 +122,35 @@ class LoanDunningTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Assessment date");
 
-        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate, null, "Null action"))
+        assertThatThrownBy(() -> loan.recordDunningAction(null, DunningAction.REMINDER, "Null date"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Assessment date");
+
+        assertThatThrownBy(() -> loan.recordDunningAction(
+            firstDueDate, DunningAction.DEFAULT_ESCALATION, "Future date rejected"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("future");
+        assertThat(loan.getStatus()).isEqualTo(LoanStatus.DISBURSED);
+
+        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate, null, "Null action", firstDueDate))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("action");
 
-        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate, DunningAction.REMINDER, " "))
+        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate, DunningAction.REMINDER, " ", firstDueDate))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("notes");
 
-        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate, DunningAction.REMINDER, "Too early"))
+        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate, DunningAction.REMINDER, "Too early", firstDueDate))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("overdue");
 
-        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate.plusDays(10), DunningAction.FINAL_NOTICE, "Under 15 DPD"))
+        assertThatThrownBy(() -> loan.recordDunningAction(
+            firstDueDate.plusDays(10), DunningAction.FINAL_NOTICE, "Under 15 DPD", firstDueDate.plusDays(10)))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("15");
 
-        assertThatThrownBy(() -> loan.recordDunningAction(firstDueDate.plusDays(20), DunningAction.DEFAULT_ESCALATION, "Under 30 DPD"))
+        assertThatThrownBy(() -> loan.recordDunningAction(
+            firstDueDate.plusDays(20), DunningAction.DEFAULT_ESCALATION, "Under 30 DPD", firstDueDate.plusDays(20)))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("30");
     }

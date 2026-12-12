@@ -479,13 +479,36 @@ public class Loan extends AggregateRoot<LoanId> {
                     }
                 }
             }
-        } else if (status.canAcceptPayments()
-                && maturityDate != null
-                && maturityDate.isBefore(assessmentDate)
-                && outstandingBalance.isPositive()) {
-            overdueCount = 1;
-            overdueTotal = outstandingBalance;
-            maxDaysPastDue = ChronoUnit.DAYS.between(maturityDate, assessmentDate);
+        } else if (status.canAcceptPayments() && outstandingBalance.isPositive()) {
+            if (maturityDate != null && maturityDate.isBefore(assessmentDate)) {
+                overdueCount = 1;
+                overdueTotal = outstandingBalance;
+                maxDaysPastDue = ChronoUnit.DAYS.between(maturityDate, assessmentDate);
+            } else if (loanTerm != null && loanTerm.getMonths() > 0) {
+                LocalDate scheduleStart = applicationDate != null ? applicationDate : disbursementDate;
+                Money monthlyPayment = calculateMonthlyPayment();
+                Money remainingPaidPrincipal = principalAmount.subtract(outstandingBalance);
+                Money principalPerInstallment = principalAmount.divide(BigDecimal.valueOf(loanTerm.getMonths()));
+                for (int i = 1; i <= loanTerm.getMonths() && scheduleStart != null; i++) {
+                    LocalDate dueDate = scheduleStart.plusMonths(i);
+                    if (!dueDate.isBefore(assessmentDate)) {
+                        break;
+                    }
+                    if (remainingPaidPrincipal.compareTo(principalPerInstallment) >= 0) {
+                        remainingPaidPrincipal = remainingPaidPrincipal.subtract(principalPerInstallment);
+                        continue;
+                    }
+                    overdueCount++;
+                    overdueTotal = overdueTotal.add(monthlyPayment);
+                    long dpd = ChronoUnit.DAYS.between(dueDate, assessmentDate);
+                    if (dpd > maxDaysPastDue) {
+                        maxDaysPastDue = dpd;
+                    }
+                }
+                if (overdueTotal.compareTo(outstandingBalance) > 0) {
+                    overdueTotal = outstandingBalance;
+                }
+            }
         }
 
         return new DunningAssessment(
@@ -503,6 +526,25 @@ public class Loan extends AggregateRoot<LoanId> {
      * LN-13: Records a collections/dunning action for an overdue payable loan and escalates to DEFAULTED after 30+ DPD.
      */
     public DunningAssessment recordDunningAction(LocalDate assessmentDate, DunningAction action, String notes) {
+        return recordDunningAction(assessmentDate, action, notes, LocalDate.now());
+    }
+
+    /**
+     * LN-13: Records a collections/dunning action against an explicit current business date so future dates are rejected.
+     */
+    public DunningAssessment recordDunningAction(
+            LocalDate assessmentDate,
+            DunningAction action,
+            String notes,
+            LocalDate businessDate) {
+        if (assessmentDate == null) {
+            throw new IllegalArgumentException("Assessment date cannot be null");
+        }
+        if (businessDate != null && assessmentDate.isAfter(businessDate)) {
+            throw new IllegalArgumentException(
+                "Assessment date cannot be in the future when recording a dunning action: " + assessmentDate
+            );
+        }
         if (action == null) {
             throw new IllegalArgumentException("Dunning action cannot be null");
         }

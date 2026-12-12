@@ -9,7 +9,10 @@ import com.bank.shared.kernel.domain.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.util.Objects;
 
 /**
  * Application Service for Loan Management
@@ -26,11 +29,26 @@ public class LoanManagementService {
     
     private final LoanRepository loanRepository;
     private final CustomerCreditService customerCreditService;
+    private final Clock clock;
     
     public LoanManagementService(LoanRepository loanRepository, 
                                 CustomerCreditService customerCreditService) {
+        this(loanRepository, customerCreditService, Clock.systemDefaultZone());
+    }
+
+    private LoanManagementService(LoanRepository loanRepository,
+                                  CustomerCreditService customerCreditService,
+                                  Clock clock) {
         this.loanRepository = loanRepository;
         this.customerCreditService = customerCreditService;
+        this.clock = clock != null ? clock : Clock.systemDefaultZone();
+    }
+
+    public static LoanManagementService withClock(
+            LoanRepository loanRepository,
+            CustomerCreditService customerCreditService,
+            Clock clock) {
+        return new LoanManagementService(loanRepository, customerCreditService, clock);
     }
     
     /**
@@ -52,19 +70,35 @@ public class LoanManagementService {
                 availableCredit.toString());
         }
         
-        // Create loan
-        Loan loan = Loan.create(
-            LoanId.generate(),
-            customerId,
-            principalAmount,
-            InterestRate.of(request.annualInterestRate()),
-            LoanTerm.ofMonths(request.termInMonths())
-        );
+        // Create loan with generated installment schedule when within consumer loan bounds
+        Loan loan = supportsGeneratedInstallments(principalAmount, request.termInMonths())
+            ? Loan.createWithInstallments(
+                LoanId.generate(),
+                customerId,
+                principalAmount,
+                InterestRate.of(request.annualInterestRate()),
+                LoanTerm.ofMonths(request.termInMonths())
+            )
+            : Loan.create(
+                LoanId.generate(),
+                customerId,
+                principalAmount,
+                InterestRate.of(request.annualInterestRate()),
+                LoanTerm.ofMonths(request.termInMonths())
+            );
         
         // Save loan
         Loan savedLoan = loanRepository.save(loan);
         
         return LoanResponse.from(savedLoan);
+    }
+
+    private static boolean supportsGeneratedInstallments(Money principalAmount, int termInMonths) {
+        return "AED".equals(principalAmount.getCurrency().getCurrencyCode())
+            && principalAmount.getAmount().compareTo(new BigDecimal("1000.00")) >= 0
+            && principalAmount.getAmount().compareTo(new BigDecimal("500000.00")) <= 0
+            && termInMonths >= 6
+            && termInMonths <= 60;
     }
     
     /**
@@ -182,7 +216,7 @@ public class LoanManagementService {
             .orElseThrow(() -> LoanNotFoundException.withId(loanId));
 
         DunningAssessment assessment = loan.assessDunning(
-            assessmentDate != null ? assessmentDate : LocalDate.now()
+            assessmentDate != null ? assessmentDate : LocalDate.now(clock)
         );
         return DunningAssessmentResponse.from(assessment);
     }
@@ -199,10 +233,12 @@ public class LoanManagementService {
         Loan loan = loanRepository.findById(id)
             .orElseThrow(() -> LoanNotFoundException.withId(loanId));
 
+        LocalDate today = LocalDate.now(clock);
         DunningAssessment assessment = loan.recordDunningAction(
-            assessmentDate != null ? assessmentDate : LocalDate.now(),
+            assessmentDate != null ? assessmentDate : today,
             action,
-            notes
+            notes,
+            today
         );
         loanRepository.save(loan);
         return DunningAssessmentResponse.from(assessment);
