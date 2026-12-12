@@ -201,7 +201,7 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, MANDATE, HITL, COMPLIANCE]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
           enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]

@@ -3783,6 +3783,11 @@ public class CbdcJourneyService {
 
         try {
             return executeInTx(() -> {
+                CbdcMbridgeFxQuote quote = mbridgeFxQuoteRepository.findByIdForUpdate(normQuoteId)
+                        .orElseThrow(() -> new CbdcJourneyException(404, "fx_quote_not_found",
+                                "mBridge FX quote not found: " + normQuoteId));
+                CbdcLedgerWallet sourceWallet = requireWalletForUpdate(normSource);
+
                 Optional<CbdcMbridgePvpSettlementResult> postLockSettlement = checkMbridgePvpReplay(
                         normSource, normIdem, normQuoteId, reqHash);
                 if (postLockSettlement.isPresent()) {
@@ -3793,11 +3798,6 @@ public class CbdcJourneyService {
                 if (postLockIdem.isPresent()) {
                     return postLockIdem.get().asReplay();
                 }
-
-                CbdcMbridgeFxQuote quote = mbridgeFxQuoteRepository.findByIdForUpdate(normQuoteId)
-                        .orElseThrow(() -> new CbdcJourneyException(404, "fx_quote_not_found",
-                                "mBridge FX quote not found: " + normQuoteId));
-                CbdcLedgerWallet sourceWallet = requireWalletForUpdate(normSource);
 
                 try {
                     if (!quote.getWalletId().equals(normSource)) {
@@ -3863,7 +3863,7 @@ public class CbdcJourneyService {
                             normTargetParticipant,
                             normTrace
                     );
-                    quote.markSettled(receipt.settledAt());
+                    quote.markSettled(now);
                     walletRepository.save(sourceWallet);
                     mbridgeFxQuoteRepository.save(quote);
 

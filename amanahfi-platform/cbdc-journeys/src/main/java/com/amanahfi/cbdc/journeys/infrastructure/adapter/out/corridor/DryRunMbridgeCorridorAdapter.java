@@ -47,6 +47,10 @@ public class DryRunMbridgeCorridorAdapter implements CbdcMbridgeCorridorGateway 
             throw new CbdcJourneyDeniedException(422, "unsupported_mbridge_corridor",
                     "Unsupported mBridge FX corridor/currency pair: " + key);
         }
+        if (!dryRun) {
+            throw new CbdcJourneyException(503, "mbridge_node_unavailable",
+                    "Live mBridge participant node connection is not configured");
+        }
         return rateBps;
     }
 

@@ -51,6 +51,13 @@ class CbdcMbridgePvpUnitTest {
                 .extracting("code")
                 .isEqualTo("unsupported_mbridge_corridor");
 
+        assertThatThrownBy(() -> CbdcMbridgeFxQuote.issue(
+                "FXQ-NONAED", "w-corp-1", "UAE-HK", "HKD", "AED",
+                BigInteger.valueOf(1_000L), 10_000L, now, exp))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .extracting("code")
+                .isEqualTo("unsupported_mbridge_corridor");
+
         var dryRunGateway = new com.amanahfi.cbdc.journeys.infrastructure.adapter.out.corridor.DryRunMbridgeCorridorAdapter(
                 true, java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
         assertThat(dryRunGateway.quoteFxRateBps("UAE-HK", "AED", "HKD")).isEqualTo(21_250L);
@@ -61,6 +68,10 @@ class CbdcMbridgePvpUnitTest {
 
         var liveDisabledGateway = new com.amanahfi.cbdc.journeys.infrastructure.adapter.out.corridor.DryRunMbridgeCorridorAdapter(
                 false, java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
+        assertThatThrownBy(() -> liveDisabledGateway.quoteFxRateBps("UAE-HK", "AED", "HKD"))
+                .isInstanceOf(CbdcJourneyException.class)
+                .extracting("code")
+                .isEqualTo("mbridge_node_unavailable");
         assertThatThrownBy(() -> liveDisabledGateway.settlePvp("FXQ-1", "UAE-HK", "AED", "HKD",
                 BigInteger.valueOf(10_000L), BigInteger.valueOf(21_250L), "PART-HKMA-01", "00-11111111111111111111111111111111-1111111111111111-01"))
                 .isInstanceOf(CbdcJourneyException.class)
