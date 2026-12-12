@@ -45,6 +45,25 @@ public class LoanInstallment {
         }
         return new LoanInstallment(loanId, customerId, installmentNumber, amount, dueDate);
     }
+
+    /**
+     * Rehydrates a persisted loan installment without resetting payment state.
+     */
+    public static LoanInstallment rehydrate(
+            LoanId loanId,
+            CustomerId customerId,
+            int installmentNumber,
+            Money amount,
+            LocalDate dueDate,
+            Money paidAmount,
+            LocalDateTime paidDate,
+            InstallmentStatus status) {
+        LoanInstallment installment = create(loanId, customerId, installmentNumber, amount, dueDate);
+        installment.paidAmount = paidAmount != null ? paidAmount : Money.zero(amount.getCurrency());
+        installment.paidDate = paidDate;
+        installment.status = Objects.requireNonNull(status, "Installment status cannot be null");
+        return installment;
+    }
     
     public LoanId getLoanId() {
         return loanId;

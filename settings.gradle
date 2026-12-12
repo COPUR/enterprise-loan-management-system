@@ -26,6 +26,7 @@ include 'customer-context:customer-infrastructure'
 include 'loan-context:loan-domain'
 include 'loan-context:loan-application'
 include 'loan-context:loan-infrastructure'
+include 'loan-context:loan-journeys'
 
 // Payment Context
 include 'payment-context:payment-domain'
