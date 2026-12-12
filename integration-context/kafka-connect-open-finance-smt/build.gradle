@@ -6,7 +6,7 @@ plugins {
 description = 'Kafka Connect SMT enforcing Open Finance event contracts and PII policy'
 
 tasks.withType(JavaCompile).configureEach {
-    options.release = 21
+    options.release = 25
 }
 
 dependencies {

@@ -17,12 +17,19 @@ function countOccurrences(text, pattern) {
   return (text.match(pattern) ?? []).length;
 }
 
-test("all setup-java steps in CI workflows match the configured Java 26 release", () => {
+test("all setup-java steps in CI workflows match the configured Java 25 LTS release", () => {
+  const catalog = readRepoFile("gradle/libs.versions.toml");
+  assert.match(
+    catalog,
+    /^java\s*=\s*"25"$/m,
+    'gradle/libs.versions.toml must pin java = "25" (latest LTS)',
+  );
+
   const rootBuild = readRepoFile("build.gradle");
   const versionMatches = [...rootBuild.matchAll(/JavaVersion\.VERSION_(\d+)/g)];
   assert.ok(versionMatches.length >= 2, "expected JavaVersion.VERSION_<N> in root build.gradle");
   const configuredReleases = new Set(versionMatches.map((match) => match[1]));
-  assert.deepEqual([...configuredReleases], ["26"]);
+  assert.deepEqual([...configuredReleases], ["25"]);
 
   for (const workflowPath of [
     ".github/workflows/ci.yml",
@@ -32,8 +39,8 @@ test("all setup-java steps in CI workflows match the configured Java 26 release"
     const workflow = parseYamlObject(readRepoFile(workflowPath));
     assert.equal(
       String(workflow.env?.JAVA_VERSION ?? ""),
-      "26",
-      `${workflowPath} must pin env.JAVA_VERSION to "26"`,
+      "25",
+      `${workflowPath} must pin env.JAVA_VERSION to "25"`,
     );
 
     const setupJavaSteps = [];
@@ -49,14 +56,14 @@ test("all setup-java steps in CI workflows match the configured Java 26 release"
     for (const { jobId, step } of setupJavaSteps) {
       const javaVersion = String(step.with?.["java-version"] ?? "");
       assert.ok(
-        javaVersion === "26" || javaVersion === "${{ env.JAVA_VERSION }}",
+        javaVersion === "25" || javaVersion === "${{ env.JAVA_VERSION }}",
         `${workflowPath} job '${jobId}' setup-java uses unexpected java-version '${javaVersion}'`,
       );
     }
   }
 });
 
-test("root and subproject Gradle builds declare Java 26 toolchains for fallback-free compilation", () => {
+test("root and subproject Gradle builds declare Java 25 LTS toolchains for fallback-free compilation", () => {
   const settingsGradle = readRepoFile("settings.gradle");
   assert.match(
     settingsGradle,
@@ -66,9 +73,9 @@ test("root and subproject Gradle builds declare Java 26 toolchains for fallback-
 
   const rootBuild = readRepoFile("build.gradle");
   assert.equal(
-    countOccurrences(rootBuild, /languageVersion\s*=\s*JavaLanguageVersion\.of\(26\)/g),
+    countOccurrences(rootBuild, /languageVersion\s*=\s*JavaLanguageVersion\.of\(25\)/g),
     2,
-    "root build.gradle must configure JavaLanguageVersion.of(26) toolchain for both root and subprojects",
+    "root build.gradle must configure JavaLanguageVersion.of(25) toolchain for both root and subprojects",
   );
 
   for (const gradleFile of [
@@ -79,8 +86,8 @@ test("root and subproject Gradle builds declare Java 26 toolchains for fallback-
     const content = readRepoFile(gradleFile);
     assert.match(
       content,
-      /languageVersion\s*=\s*JavaLanguageVersion\.of\(26\)/,
-      `${gradleFile} must declare JavaLanguageVersion.of(26) toolchain`,
+      /languageVersion\s*=\s*JavaLanguageVersion\.of\(25\)/,
+      `${gradleFile} must declare JavaLanguageVersion.of(25) toolchain`,
     );
   }
 });
