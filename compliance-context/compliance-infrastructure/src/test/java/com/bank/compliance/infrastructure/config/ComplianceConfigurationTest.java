@@ -28,4 +28,22 @@ class ComplianceConfigurationTest {
 
         assertNotNull(service);
     }
+
+    @Test
+    void shouldCreateTieredComplianceBeansWithEnvConfiguredExecutor() {
+        var ruleService = configuration.complianceRuleService();
+        var strategy = configuration.tieredComplianceStrategy(ruleService);
+        var repository = mock(ComplianceResultRepository.class);
+        var publisher = mock(org.springframework.context.ApplicationEventPublisher.class);
+        var executor = configuration.complianceAsyncExecutor(2, 4, 32);
+        var offloadPort = configuration.nonCriticalComplianceOffloadPort(publisher, executor);
+
+        ComplianceScreeningService tieredService = configuration.tieredComplianceScreeningService(
+                ruleService, repository, strategy, offloadPort);
+
+        assertNotNull(tieredService);
+        if (executor instanceof org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor pool) {
+            pool.shutdown();
+        }
+    }
 }
