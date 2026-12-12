@@ -651,6 +651,10 @@ public class CbdcJourneyService {
                 throw new CbdcJourneyException(409, "wallet_already_exists",
                         "Digital Dirham wallet already exists: " + walletId);
             }
+            if (normDeposit != null) {
+                depositAccountRepository.findById(normDeposit)
+                        .ifPresent(dep -> dep.assertCurrency(normCurr));
+            }
             var tierLimit = tierLimitsProperties.limitFor(tier);
             CbdcLedgerWallet saved = walletRepository.save(CbdcLedgerWallet.openOwnedAtLfi(
                     CbdcWalletOwner.of(callerSubject), walletId, lfiCode, normDeposit, tier, normCurr,
@@ -1372,13 +1376,14 @@ public class CbdcJourneyService {
                 }
                 consumeHitl(hitlChallengeId, mandateId, fp, now);
             }
+            var walletLimits = tierLimitsProperties.limitFor(wallet.getTier());
+            LocalDate windowDate = LocalDate.ofInstant(now, ZoneOffset.UTC);
             if (rail == CbdcPaymentRail.OFFLINE_SYNC) {
-                wallet.syncOfflineSpend(amountMinor);
+                wallet.syncOfflineSpend(amountMinor, walletLimits.getDailyCapMinor(), windowDate);
             } else {
-                var walletLimits = tierLimitsProperties.limitFor(wallet.getTier());
                 wallet.debitForTransfer(
                         amountMinor, true, walletLimits.getPerTxCapMinor(), walletLimits.getDailyCapMinor(),
-                        LocalDate.ofInstant(now, ZoneOffset.UTC));
+                        windowDate);
             }
             mandate.consumeDailySpend(amountMinor, now);
             walletRepository.save(wallet);
@@ -1998,6 +2003,9 @@ public class CbdcJourneyService {
                 : tierLimitsProperties.limitFor(wallet.getTier()).getMaxHoldingMinor();
         try {
             wallet.assertOwnedBy(callerSubject);
+            if (linkedDeposit != null) {
+                linkedDeposit.assertCurrency(wallet.getCurrency());
+            }
             BigInteger sweptMinor = wallet.sweepExcessToLinkedDeposit(effectiveRetain);
             String execId = "exec-swp-" + UUID.randomUUID().toString().substring(0, 10);
             BigInteger depositBalanceAfter = linkedDeposit != null ? linkedDeposit.getBalanceMinor() : BigInteger.ZERO;

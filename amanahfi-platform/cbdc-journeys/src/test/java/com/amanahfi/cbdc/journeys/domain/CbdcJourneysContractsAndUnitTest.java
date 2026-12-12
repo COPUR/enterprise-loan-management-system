@@ -383,5 +383,19 @@ class CbdcJourneysContractsAndUnitTest {
         unlinkedWallet.unfreeze("CLEARED");
         assertThat(unlinkedWallet.isFrozen()).isFalse();
         unlinkedWallet.assertActiveForP2p("source");
+
+        CbdcLedgerWallet dailyOfflineWallet = CbdcLedgerWallet.openAtLfi(
+                "WAL-OFF-DAY", "LFI-FAB", null, CbdcWalletTier.TIER_1, "AED");
+        dailyOfflineWallet.receiveIncomingWithSweep(BigInteger.valueOf(30_000L), BigInteger.valueOf(50_000L));
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 12);
+        dailyOfflineWallet.debitForTransfer(BigInteger.valueOf(22_000L), true,
+                BigInteger.valueOf(25_000L), BigInteger.valueOf(25_000L), day);
+        assertThatThrownBy(() -> dailyOfflineWallet.syncOfflineSpend(
+                BigInteger.valueOf(4_000L), BigInteger.valueOf(25_000L), day))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .extracting(ex -> ((CbdcJourneyDeniedException) ex).code())
+                .isEqualTo("daily_limit_exceeded");
+        dailyOfflineWallet.syncOfflineSpend(BigInteger.valueOf(3_000L), BigInteger.valueOf(25_000L), day);
+        assertThat(dailyOfflineWallet.getDailySpentMinor()).isEqualByComparingTo(BigInteger.valueOf(25_000L));
     }
 }

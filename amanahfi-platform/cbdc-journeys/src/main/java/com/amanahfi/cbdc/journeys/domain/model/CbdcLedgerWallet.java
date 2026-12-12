@@ -309,11 +309,27 @@ public class CbdcLedgerWallet {
     }
 
     public void syncOfflineSpend(BigInteger amountMinor) {
+        syncOfflineSpend(amountMinor, null, null);
+    }
+
+    public void syncOfflineSpend(
+            BigInteger amountMinor,
+            BigInteger configuredDailyCapMinor,
+            LocalDate windowDate
+    ) {
         assertActive();
         BigInteger nextOffline = offlineBalanceMinor.add(amountMinor);
         if (nextOffline.compareTo(offlineCapMinor) > 0) {
             throw new CbdcJourneyDeniedException(422, "offline_cap_exceeded",
                     "Offline fallback spend exceeds wallet offline cap");
+        }
+        BigInteger effectiveDailySpent = (windowDate != null && windowDate.equals(dailySpentDate))
+                ? dailySpentMinor
+                : BigInteger.ZERO;
+        if (configuredDailyCapMinor != null
+                && effectiveDailySpent.add(amountMinor).compareTo(configuredDailyCapMinor) > 0) {
+            throw new CbdcJourneyDeniedException(422, "daily_limit_exceeded",
+                    "Offline settlement exceeds LFI wallet tier dailyCapMinor " + configuredDailyCapMinor);
         }
         if (balanceMinor.compareTo(amountMinor) < 0) {
             throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
@@ -321,6 +337,10 @@ public class CbdcLedgerWallet {
         }
         this.offlineBalanceMinor = nextOffline;
         this.balanceMinor = this.balanceMinor.subtract(amountMinor);
+        if (windowDate != null) {
+            this.dailySpentDate = windowDate;
+            this.dailySpentMinor = effectiveDailySpent.add(amountMinor);
+        }
     }
 
     public void assertCurrency(String requestCurrency) {
