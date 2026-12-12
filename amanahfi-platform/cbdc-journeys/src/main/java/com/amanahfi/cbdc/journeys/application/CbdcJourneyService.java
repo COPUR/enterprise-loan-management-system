@@ -26,6 +26,9 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineProvisionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineReconciliationRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineReconciliationResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrow;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrowResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcG2pDisbursement;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
@@ -50,6 +53,8 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcMerchantQrCodeRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcMerchantQrPaymentRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOfflineDeviceRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOfflineVoucherRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcProgrammableEscrowRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcG2pDisbursementRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
@@ -69,12 +74,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -100,6 +107,8 @@ public class CbdcJourneyService {
     private final CbdcMerchantQrPaymentRepository merchantQrPaymentRepository;
     private final CbdcOfflineDeviceRepository offlineDeviceRepository;
     private final CbdcOfflineVoucherRepository offlineVoucherRepository;
+    private final CbdcProgrammableEscrowRepository programmableEscrowRepository;
+    private final CbdcG2pDisbursementRepository g2pDisbursementRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
@@ -128,6 +137,8 @@ public class CbdcJourneyService {
             CbdcMerchantQrPaymentRepository merchantQrPaymentRepository,
             CbdcOfflineDeviceRepository offlineDeviceRepository,
             CbdcOfflineVoucherRepository offlineVoucherRepository,
+            CbdcProgrammableEscrowRepository programmableEscrowRepository,
+            CbdcG2pDisbursementRepository g2pDisbursementRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
             CbdcFundRateLimiter fundRateLimiter,
@@ -148,6 +159,8 @@ public class CbdcJourneyService {
         this.merchantQrPaymentRepository = merchantQrPaymentRepository;
         this.offlineDeviceRepository = offlineDeviceRepository;
         this.offlineVoucherRepository = offlineVoucherRepository;
+        this.programmableEscrowRepository = programmableEscrowRepository;
+        this.g2pDisbursementRepository = g2pDisbursementRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
         this.fundRateLimiter = fundRateLimiter;
@@ -2932,6 +2945,681 @@ public class CbdcJourneyService {
                         "Idempotency-Key already processed with different offline voucher payload");
             }
             return Optional.of(fromJson(rec.responseJson(), CbdcOfflineReconciliationResult.class).asReplay());
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcProgrammableEscrowResult lockProgrammableEscrow(
+            String callerSubject,
+            String sourceWalletId,
+            String beneficiaryWalletId,
+            CbdcProgrammableEscrow.ProgramKind programKind,
+            String conditionType,
+            String allowedMerchantCategory,
+            BigInteger amountMinor,
+            String currency,
+            Long ttlSeconds,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        long effectiveTtl = ttlSeconds == null ? 3600L : ttlSeconds;
+        if (effectiveTtl < 30L || effectiveTtl > 86_400L) {
+            throw new CbdcJourneyException(400, "invalid_request", "ttlSeconds must be between 30 and 86400");
+        }
+        String normSource = sourceWalletId == null ? "" : sourceWalletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normSource);
+        String normBen = beneficiaryWalletId == null ? "" : beneficiaryWalletId.trim();
+        String normCurr = currency == null ? "" : currency.trim().toUpperCase();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_07_ESC_LOCK:" + normSource + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "sourceWalletId", normSource,
+                "beneficiaryWalletId", normBen,
+                "programKind", programKind == null ? "" : programKind.name(),
+                "conditionType", conditionType == null ? "" : conditionType.trim(),
+                "allowedMerchantCategory", allowedMerchantCategory == null ? "" : allowedMerchantCategory.trim().toUpperCase(),
+                "amountMinor", amountMinor == null ? "" : amountMinor.toString(),
+                "currency", normCurr,
+                "ttlSeconds", String.valueOf(effectiveTtl)
+        ));
+        Optional<CbdcProgrammableEscrowResult> replay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcProgrammableEscrowResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        if (normSource.equals(normBen)) {
+            CbdcJourneyDeniedException denied = new CbdcJourneyDeniedException(422, "self_transfer_not_allowed",
+                    "Source wallet and beneficiary wallet cannot be the same: " + normSource);
+            recordAudit(CbdcJourneyCode.CB_07, "DENIED", denied.getMessage(),
+                    callerSubject, null, normSource, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+        LockedWallets locked = lockDistinctWallets(normSource, normBen);
+        CbdcLedgerWallet sourceWallet = locked.source();
+        CbdcLedgerWallet benWallet = locked.target();
+        Optional<CbdcProgrammableEscrowResult> postLock = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcProgrammableEscrowResult.class);
+        if (postLock.isPresent()) {
+            return postLock.get().asReplay();
+        }
+        try {
+            sourceWallet.assertOwnedBy(callerSubject);
+            sourceWallet.assertActiveForP2p("source");
+            benWallet.assertActiveForP2p("target");
+            sourceWallet.assertCurrency(normCurr);
+            benWallet.assertCurrency(normCurr);
+
+            var limits = tierLimitsProperties.limitFor(sourceWallet.getTier());
+            sourceWallet.debitForTransfer(
+                    amountMinor, true, limits.getPerTxCapMinor(), limits.getDailyCapMinor(),
+                    LocalDate.ofInstant(now, ZoneOffset.UTC));
+            String escrowId = "ESC-" + UUID.randomUUID().toString().substring(0, 12);
+            CbdcProgrammableEscrow escrow = CbdcProgrammableEscrow.createLocked(
+                    escrowId, normSource, normBen, programKind, conditionType, allowedMerchantCategory,
+                    amountMinor, normCurr, now, now.plusSeconds(effectiveTtl));
+            walletRepository.save(sourceWallet);
+            programmableEscrowRepository.save(escrow);
+
+            String execId = "exec-esl-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-esl-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.ESCROW_LOCK_DEBIT,
+                    normSource,
+                    null,
+                    amountMinor,
+                    normCurr,
+                    sourceWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    escrowId
+            ));
+            String auditId = recordAudit(CbdcJourneyCode.CB_07, "APPROVED",
+                    "Locked " + amountMinor + " " + normCurr + " in " + programKind + " escrow " + escrowId,
+                    callerSubject, null, normSource, normTrace, now);
+            CbdcProgrammableEscrowResult result = new CbdcProgrammableEscrowResult(
+                    escrow.getEscrowId(),
+                    execId,
+                    escrow.getSourceWalletId(),
+                    escrow.getBeneficiaryWalletId(),
+                    escrow.getProgramKind(),
+                    escrow.getConditionType(),
+                    escrow.getAllowedMerchantCategory(),
+                    escrow.getAmountMinor(),
+                    BigInteger.ZERO,
+                    escrow.getCurrency(),
+                    escrow.getStatus(),
+                    sourceWallet.getBalanceMinor(),
+                    benWallet.getBalanceMinor(),
+                    auditId,
+                    null,
+                    normTrace,
+                    false,
+                    now
+            );
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_07, "DENIED", denied.getMessage(),
+                    callerSubject, null, normSource, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcProgrammableEscrowResult releaseProgrammableEscrow(
+            String callerSubject,
+            String escrowId,
+            boolean conditionMet,
+            String merchantCategory,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        String normEscrowId = escrowId == null ? "" : escrowId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normEscrowId);
+        String normCat = merchantCategory == null ? null : merchantCategory.trim().toUpperCase();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_07_ESC_REL:" + normEscrowId + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "escrowId", normEscrowId,
+                "conditionMet", String.valueOf(conditionMet),
+                "merchantCategory", normCat == null ? "" : normCat
+        ));
+        Optional<CbdcProgrammableEscrowResult> replay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcProgrammableEscrowResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcProgrammableEscrow escrow = programmableEscrowRepository.findByIdForUpdate(normEscrowId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "escrow_not_found",
+                        "Programmable escrow not found: " + normEscrowId));
+        LockedWallets locked = lockDistinctWallets(escrow.getSourceWalletId(), escrow.getBeneficiaryWalletId());
+        CbdcLedgerWallet sourceWallet = locked.source();
+        CbdcLedgerWallet benWallet = locked.target();
+        CbdcDepositAccount linkedDeposit = locked.targetDeposit();
+        Optional<CbdcProgrammableEscrowResult> postLock = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcProgrammableEscrowResult.class);
+        if (postLock.isPresent()) {
+            return postLock.get().asReplay();
+        }
+        try {
+            sourceWallet.assertOwnedBy(callerSubject);
+            benWallet.assertActiveForP2p("target");
+            escrow.release(conditionMet, normCat, now);
+
+            BigInteger benMaxHolding = tierLimitsProperties.limitFor(benWallet.getTier()).getMaxHoldingMinor();
+            BigInteger sweptMinor = benWallet.receiveIncomingWithSweep(escrow.getAmountMinor(), benMaxHolding);
+            BigInteger creditedBenMinor = escrow.getAmountMinor().subtract(sweptMinor);
+
+            walletRepository.save(benWallet);
+            programmableEscrowRepository.save(escrow);
+
+            String execId = "exec-esr-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-esr-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.ESCROW_RELEASE_CREDIT,
+                    benWallet.getWalletId(),
+                    null,
+                    creditedBenMinor,
+                    escrow.getCurrency(),
+                    benWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    escrow.getEscrowId()
+            ));
+            if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                linkedDeposit.credit(sweptMinor);
+                depositAccountRepository.save(linkedDeposit);
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                        benWallet.getWalletId(),
+                        linkedDeposit.getDepositAccountId(),
+                        sweptMinor,
+                        escrow.getCurrency(),
+                        linkedDeposit.getBalanceMinor(),
+                        normTrace,
+                        now,
+                        escrow.getEscrowId()
+                ));
+            }
+            String auditId = recordAudit(CbdcJourneyCode.CB_07, "APPROVED",
+                    "Released programmable escrow " + escrow.getEscrowId() + " to " + benWallet.getWalletId(),
+                    callerSubject, null, escrow.getSourceWalletId(), normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("eventName", "ConditionalPaymentReleased");
+            payload.put("journeyCode", "CB-07");
+            payload.put("executionId", execId);
+            payload.put("escrowId", escrow.getEscrowId());
+            payload.put("sourceWalletId", escrow.getSourceWalletId());
+            payload.put("beneficiaryWalletId", escrow.getBeneficiaryWalletId());
+            payload.put("programKind", escrow.getProgramKind().name());
+            payload.put("amountMinor", escrow.getAmountMinor().toString());
+            payload.put("creditedBeneficiaryMinor", creditedBenMinor.toString());
+            payload.put("sweptToDepositMinor", sweptMinor.toString());
+            payload.put("currency", escrow.getCurrency());
+            payload.put("status", escrow.getStatus().name());
+            payload.put("occurredAt", now.toString());
+            String eventId = appendOutbox("cbdc.conditional.payment.released.v1",
+                    "com.amanahfi.cbdc.conditional.payment.released.v1", escrow.getSourceWalletId(), normTrace, now, payload);
+
+            CbdcProgrammableEscrowResult result = new CbdcProgrammableEscrowResult(
+                    escrow.getEscrowId(),
+                    execId,
+                    escrow.getSourceWalletId(),
+                    escrow.getBeneficiaryWalletId(),
+                    escrow.getProgramKind(),
+                    escrow.getConditionType(),
+                    escrow.getAllowedMerchantCategory(),
+                    escrow.getAmountMinor(),
+                    sweptMinor,
+                    escrow.getCurrency(),
+                    escrow.getStatus(),
+                    sourceWallet.getBalanceMinor(),
+                    benWallet.getBalanceMinor(),
+                    auditId,
+                    eventId,
+                    normTrace,
+                    false,
+                    now
+            );
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_07, "DENIED", denied.getMessage(),
+                    callerSubject, null, escrow.getSourceWalletId(), normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcProgrammableEscrowResult refundProgrammableEscrow(
+            String callerSubject,
+            String escrowId,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        String normEscrowId = escrowId == null ? "" : escrowId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normEscrowId);
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_07_ESC_REF:" + normEscrowId + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of("escrowId", normEscrowId, "action", "REFUND"));
+        Optional<CbdcProgrammableEscrowResult> replay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcProgrammableEscrowResult.class);
+        if (replay.isPresent()) {
+            return replay.get().asReplay();
+        }
+        CbdcProgrammableEscrow escrow = programmableEscrowRepository.findByIdForUpdate(normEscrowId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "escrow_not_found",
+                        "Programmable escrow not found: " + normEscrowId));
+        CbdcLedgerWallet sourceWallet = requireWalletForUpdate(escrow.getSourceWalletId());
+        CbdcDepositAccount linkedDeposit = sourceWallet.hasLinkedDepositAccount()
+                ? depositAccountRepository.findByIdForUpdate(sourceWallet.getLinkedDepositAccountId())
+                .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
+                        "Linked deposit account not found: " + sourceWallet.getLinkedDepositAccountId()))
+                : null;
+        Optional<CbdcProgrammableEscrowResult> postLock = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcProgrammableEscrowResult.class);
+        if (postLock.isPresent()) {
+            return postLock.get().asReplay();
+        }
+        try {
+            sourceWallet.assertOwnedBy(callerSubject);
+            sourceWallet.assertActive();
+            escrow.refund(now);
+            BigInteger srcMaxHolding = tierLimitsProperties.limitFor(sourceWallet.getTier()).getMaxHoldingMinor();
+            BigInteger sweptMinor = sourceWallet.receiveIncomingWithSweep(escrow.getAmountMinor(), srcMaxHolding);
+            BigInteger creditedMinor = escrow.getAmountMinor().subtract(sweptMinor);
+
+            walletRepository.save(sourceWallet);
+            programmableEscrowRepository.save(escrow);
+            String execId = "exec-esf-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-esf-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.ESCROW_REFUND_CREDIT,
+                    sourceWallet.getWalletId(),
+                    null,
+                    creditedMinor,
+                    escrow.getCurrency(),
+                    sourceWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    escrow.getEscrowId()
+            ));
+            if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                linkedDeposit.credit(sweptMinor);
+                depositAccountRepository.save(linkedDeposit);
+            }
+            String auditId = recordAudit(CbdcJourneyCode.CB_07, "APPROVED",
+                    "Refunded programmable escrow " + escrow.getEscrowId() + " to " + sourceWallet.getWalletId(),
+                    callerSubject, null, sourceWallet.getWalletId(), normTrace, now);
+            CbdcProgrammableEscrowResult result = new CbdcProgrammableEscrowResult(
+                    escrow.getEscrowId(),
+                    execId,
+                    escrow.getSourceWalletId(),
+                    escrow.getBeneficiaryWalletId(),
+                    escrow.getProgramKind(),
+                    escrow.getConditionType(),
+                    escrow.getAllowedMerchantCategory(),
+                    escrow.getAmountMinor(),
+                    sweptMinor,
+                    escrow.getCurrency(),
+                    escrow.getStatus(),
+                    sourceWallet.getBalanceMinor(),
+                    null,
+                    auditId,
+                    null,
+                    normTrace,
+                    false,
+                    now
+            );
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_07, "DENIED", denied.getMessage(),
+                    callerSubject, null, sourceWallet.getWalletId(), normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    public CbdcG2pDisbursement.Result disburseG2pBatch(
+            String callerSubject,
+            String sourceWalletId,
+            String batchId,
+            CbdcG2pDisbursement.ProgramType programType,
+            String currency,
+            List<CbdcG2pDisbursement.Allocation> allocations,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (sourceWalletId == null || sourceWalletId.isBlank() || programType == null
+                || currency == null || currency.isBlank() || allocations == null || allocations.isEmpty() || allocations.size() > 100) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "sourceWalletId, programType, currency, and 1..100 allocations are required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key", "Idempotency-Key header (>= 8 chars) is required");
+        }
+        String normSource = sourceWalletId.trim();
+        fundRateLimiter.checkAndConsume(callerSubject, normSource);
+        String normIdem = idempotencyKey.trim();
+        String normBatchId = CbdcTransferIdPolicy.normalize(
+                (batchId == null || batchId.isBlank()) ? normIdem : batchId);
+        String normCurr = currency.trim().toUpperCase();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        List<CbdcG2pDisbursement.Allocation> normAllocations = new ArrayList<>(allocations.size());
+        Set<String> seenRecipients = new TreeSet<>();
+        BigInteger totalDisbursed = BigInteger.ZERO;
+        for (var a : allocations) {
+            if (a == null || a.recipientWalletId() == null || a.recipientWalletId().isBlank()
+                    || a.amountMinor() == null || a.amountMinor().compareTo(BigInteger.ZERO) <= 0) {
+                throw new CbdcJourneyException(400, "invalid_amount", "Each G2P allocation needs recipientWalletId and positive amountMinor");
+            }
+            String rId = a.recipientWalletId().trim();
+            if (!seenRecipients.add(rId)) {
+                throw new CbdcJourneyException(400, "duplicate_recipient", "Duplicate recipientWalletId in batch: " + rId);
+            }
+            normAllocations.add(new CbdcG2pDisbursement.Allocation(rId, a.amountMinor()));
+            totalDisbursed = totalDisbursed.add(a.amountMinor());
+        }
+        String scope = "CB_08_G2P:" + normSource + ":" + callerSubject;
+        String reqHash = canonicalHash(Map.of(
+                "sourceWalletId", normSource,
+                "batchId", normBatchId,
+                "programType", programType.name(),
+                "currency", normCurr,
+                "allocations", toJson(normAllocations)
+        ));
+        BigInteger finalTotal = totalDisbursed;
+        try {
+            return executeInTx(() -> executeG2pBatchTx(
+                    callerSubject, normSource, normBatchId, programType, normCurr,
+                    normAllocations, finalTotal, normIdem, scope, reqHash, normTrace, now));
+        } catch (DataIntegrityViolationException ex) {
+            return recoverG2pConflict(scope, normIdem, normSource, normBatchId, reqHash, now);
+        }
+    }
+
+    private CbdcG2pDisbursement.Result executeG2pBatchTx(
+            String callerSubject,
+            String normSource,
+            String normBatchId,
+            CbdcG2pDisbursement.ProgramType programType,
+            String normCurr,
+            List<CbdcG2pDisbursement.Allocation> allocations,
+            BigInteger totalDisbursed,
+            String normIdem,
+            String scope,
+            String reqHash,
+            String normTrace,
+            Instant now
+    ) {
+        Optional<CbdcG2pDisbursement.Result> idemReplay = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcG2pDisbursement.Result.class);
+        if (idemReplay.isPresent()) {
+            return idemReplay.get().asReplay();
+        }
+        Optional<CbdcG2pDisbursement.Result> batchReplay = checkG2pReplay(
+                normSource, normIdem, normBatchId, reqHash);
+        if (batchReplay.isPresent()) {
+            return batchReplay.get();
+        }
+        for (var a : allocations) {
+            if (normSource.equals(a.recipientWalletId())) {
+                CbdcJourneyDeniedException denied = new CbdcJourneyDeniedException(422, "self_disbursement_not_allowed",
+                        "Disbursement recipient cannot equal sourceWalletId: " + normSource);
+                recordAudit(CbdcJourneyCode.CB_08, "DENIED", denied.getMessage(),
+                        callerSubject, null, normSource, normTrace, now);
+                saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                throw denied;
+            }
+        }
+        TreeSet<String> sortedWalletIds = new TreeSet<>();
+        sortedWalletIds.add(normSource);
+        for (var a : allocations) {
+            sortedWalletIds.add(a.recipientWalletId());
+        }
+        Map<String, CbdcLedgerWallet> lockedWallets = new LinkedHashMap<>();
+        for (String wId : sortedWalletIds) {
+            lockedWallets.put(wId, requireWalletForUpdate(wId));
+        }
+        TreeSet<String> sortedDepositIds = new TreeSet<>();
+        for (var a : allocations) {
+            CbdcLedgerWallet w = lockedWallets.get(a.recipientWalletId());
+            if (w.hasLinkedDepositAccount()) {
+                sortedDepositIds.add(w.getLinkedDepositAccountId());
+            }
+        }
+        Map<String, CbdcDepositAccount> lockedDeposits = new LinkedHashMap<>();
+        for (String dId : sortedDepositIds) {
+            lockedDeposits.put(dId, depositAccountRepository.findByIdForUpdate(dId)
+                    .orElseThrow(() -> new CbdcJourneyException(404, "deposit_not_found",
+                            "Linked deposit account not found: " + dId)));
+        }
+
+        Optional<CbdcG2pDisbursement.Result> postLockIdem = checkIdempotency(
+                scope, normIdem, reqHash, now, CbdcG2pDisbursement.Result.class);
+        if (postLockIdem.isPresent()) {
+            return postLockIdem.get().asReplay();
+        }
+        Optional<CbdcG2pDisbursement.Result> postLockBatch = checkG2pReplay(
+                normSource, normIdem, normBatchId, reqHash);
+        if (postLockBatch.isPresent()) {
+            return postLockBatch.get();
+        }
+
+        CbdcLedgerWallet sourceWallet = lockedWallets.get(normSource);
+        try {
+            sourceWallet.assertOwnedBy(callerSubject);
+            sourceWallet.assertActiveForP2p("source");
+            sourceWallet.assertCurrency(normCurr);
+            for (var a : allocations) {
+                CbdcLedgerWallet target = lockedWallets.get(a.recipientWalletId());
+                target.assertActiveForP2p("target");
+                target.assertCurrency(normCurr);
+            }
+            sourceWallet.debitForTransfer(totalDisbursed, false);
+            walletRepository.save(sourceWallet);
+
+            String execId = "exec-g2p-" + UUID.randomUUID().toString().substring(0, 10);
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    "ent-gpd-" + UUID.randomUUID().toString().substring(0, 12),
+                    execId,
+                    CbdcLedgerEntry.EntryType.G2P_PAYROLL_DEBIT,
+                    normSource,
+                    null,
+                    totalDisbursed,
+                    normCurr,
+                    sourceWallet.getBalanceMinor(),
+                    normTrace,
+                    now,
+                    normBatchId
+            ));
+
+            BigInteger totalSwept = BigInteger.ZERO;
+            List<CbdcG2pDisbursement.ItemOutcome> outcomes = new ArrayList<>(allocations.size());
+            for (var a : allocations) {
+                CbdcLedgerWallet target = lockedWallets.get(a.recipientWalletId());
+                BigInteger targetMax = tierLimitsProperties.limitFor(target.getTier()).getMaxHoldingMinor();
+                BigInteger swept = target.receiveIncomingWithSweep(a.amountMinor(), targetMax);
+                BigInteger credited = a.amountMinor().subtract(swept);
+                totalSwept = totalSwept.add(swept);
+                walletRepository.save(target);
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-gpc-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.G2P_PAYROLL_CREDIT,
+                        target.getWalletId(),
+                        null,
+                        credited,
+                        normCurr,
+                        target.getBalanceMinor(),
+                        normTrace,
+                        now,
+                        normBatchId
+                ));
+                if (swept.compareTo(BigInteger.ZERO) > 0 && target.hasLinkedDepositAccount()) {
+                    CbdcDepositAccount dep = lockedDeposits.get(target.getLinkedDepositAccountId());
+                    dep.credit(swept);
+                    depositAccountRepository.save(dep);
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId,
+                            CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                            target.getWalletId(),
+                            dep.getDepositAccountId(),
+                            swept,
+                            normCurr,
+                            dep.getBalanceMinor(),
+                            normTrace,
+                            now,
+                            normBatchId
+                    ));
+                }
+                outcomes.add(new CbdcG2pDisbursement.ItemOutcome(
+                        target.getWalletId(), credited, swept, target.getBalanceMinor()));
+            }
+
+            String auditId = recordAudit(CbdcJourneyCode.CB_08, "APPROVED",
+                    "Disbursed " + programType + " G2P batch " + normBatchId + " to "
+                            + allocations.size() + " recipients totaling " + totalDisbursed + " " + normCurr,
+                    callerSubject, null, normSource, normTrace, now);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("eventName", "G2PDisbursed");
+            payload.put("journeyCode", "CB-08");
+            payload.put("executionId", execId);
+            payload.put("batchId", normBatchId);
+            payload.put("sourceWalletId", normSource);
+            payload.put("programType", programType.name());
+            payload.put("recipientCount", allocations.size());
+            payload.put("totalDisbursedMinor", totalDisbursed.toString());
+            payload.put("totalSweptMinor", totalSwept.toString());
+            payload.put("currency", normCurr);
+            payload.put("status", "DISBURSED");
+            payload.put("occurredAt", now.toString());
+            String eventId = appendOutbox("cbdc.g2p.disbursed.v1",
+                    "com.amanahfi.cbdc.g2p.disbursed.v1", normSource, normTrace, now, payload);
+
+            CbdcG2pDisbursement.Result result = new CbdcG2pDisbursement.Result(
+                    normBatchId,
+                    execId,
+                    normSource,
+                    programType,
+                    allocations.size(),
+                    totalDisbursed,
+                    totalSwept,
+                    sourceWallet.getBalanceMinor(),
+                    normCurr,
+                    "DISBURSED",
+                    outcomes,
+                    auditId,
+                    eventId,
+                    normTrace,
+                    false,
+                    now
+            );
+            g2pDisbursementRepository.save(new CbdcG2pDisbursement(
+                    normBatchId,
+                    execId,
+                    normSource,
+                    programType,
+                    normIdem,
+                    allocations.size(),
+                    totalDisbursed,
+                    totalSwept,
+                    normCurr,
+                    "DISBURSED",
+                    auditId,
+                    eventId,
+                    normTrace,
+                    reqHash,
+                    toJson(result),
+                    now
+            ));
+            saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+            return result;
+        } catch (CbdcJourneyDeniedException denied) {
+            recordAudit(CbdcJourneyCode.CB_08, "DENIED", denied.getMessage(),
+                    callerSubject, null, normSource, normTrace, now);
+            saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+            throw denied;
+        }
+    }
+
+    private CbdcG2pDisbursement.Result recoverG2pConflict(
+            String scope,
+            String normIdem,
+            String normSource,
+            String normBatchId,
+            String reqHash,
+            Instant now
+    ) {
+        return executeInTx(() -> {
+            Optional<CbdcG2pDisbursement.Result> batchReplay = checkG2pReplay(
+                    normSource, normIdem, normBatchId, reqHash);
+            if (batchReplay.isPresent()) {
+                return batchReplay.get();
+            }
+            Optional<CbdcG2pDisbursement.Result> idemReplay = checkIdempotency(
+                    scope, normIdem, reqHash, now, CbdcG2pDisbursement.Result.class);
+            if (idemReplay.isPresent()) {
+                return idemReplay.get().asReplay();
+            }
+            throw new CbdcJourneyException(409, "idempotency_conflict",
+                    "Concurrent G2P disbursement or idempotency conflict for batchId: " + normBatchId);
+        });
+    }
+
+    private Optional<CbdcG2pDisbursement.Result> checkG2pReplay(
+            String sourceWalletId,
+            String idempotencyKey,
+            String batchId,
+            String reqHash
+    ) {
+        Optional<CbdcG2pDisbursement> byId = g2pDisbursementRepository.findByBatchId(batchId);
+        if (byId.isPresent()) {
+            CbdcG2pDisbursement rec = byId.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "batchId already processed with different payload: " + batchId);
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcG2pDisbursement.Result.class).asReplay());
+        }
+        Optional<CbdcG2pDisbursement> bySourceIdem =
+                g2pDisbursementRepository.findBySourceWalletIdAndIdempotencyKey(sourceWalletId, idempotencyKey);
+        if (bySourceIdem.isPresent()) {
+            CbdcG2pDisbursement rec = bySourceIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different G2P payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcG2pDisbursement.Result.class).asReplay());
         }
         return Optional.empty();
     }
