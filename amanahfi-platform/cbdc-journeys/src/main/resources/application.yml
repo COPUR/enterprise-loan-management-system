@@ -54,6 +54,7 @@ amanahfi:
         ack-timeout-ms: ${CBDC_JOURNEYS_OUTBOX_ACK_TIMEOUT_MS:5000}
       mbridge:
         dry-run: ${CBDC_JOURNEYS_MBRIDGE_DRY_RUN:true}
+        sanctioned-participants: ${CBDC_JOURNEYS_MBRIDGE_SANCTIONED_PARTICIPANTS:PART-SA-WATCH,SANCTIONED-TEST-01,BLOCKED-TEST-01}
       ensemble:
         dry-run: ${CBDC_JOURNEYS_ENSEMBLE_DRY_RUN:true}
       rate-limit:

@@ -3005,10 +3005,19 @@ class CbdcJourneysIntegrationTest {
                         .header(IDEMPOTENCY_HEADER, "idem-sanc-" + suffix)
                         .contentType("application/json")
                         .content("""
-                                {"quoteId":"%s","sourceWalletId":"%s","targetParticipantId":"PART-SA-WATCH","sanctionsHit":true}
+                                {"quoteId":"%s","sourceWalletId":"%s","targetParticipantId":"PART-SA-WATCH","sanctionsHit":false}
                                 """.formatted(sancQuoteId, wCorp)))
                 .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("sanctions_hit_wallet_frozen"));
+
+        String rogueCorpToken = issueJwtWithRoles("rogue-mb27-" + suffix, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle", rogueCorpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-pvp1-" + suffix)
+                        .contentType("application/json")
+                        .content(pvpBody))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
 
         mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wCorp + "/ledger"), "GET",
                         "/api/v1/cbdc/journeys/wallets/" + wCorp + "/ledger", corpToken, CLIENT_EC_KEYPAIR))

@@ -3700,7 +3700,7 @@ public class CbdcJourneyService {
         String normIdem = idempotencyKey.trim();
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
-        String scope = "CB_09_FXQ:" + normWallet + ":" + callerSubject;
+        String scope = "CB_09_FXQ:" + CbdcTraceparentSupport.sha256Hex(normWallet + ":" + callerSubject).substring(0, 32);
         String reqHash = canonicalHash(Map.of(
                 "walletId", normWallet,
                 "corridor", normCorridor,
@@ -3709,21 +3709,23 @@ public class CbdcJourneyService {
                 "sourceAmountMinor", sourceAmountMinor.toString(),
                 "ttlSeconds", effectiveTtl
         ));
-        Optional<CbdcMbridgeFxQuoteResult> replay = checkIdempotency(
-                scope, normIdem, reqHash, now, CbdcMbridgeFxQuoteResult.class);
-        if (replay.isPresent()) {
-            return replay.get().asReplay();
-        }
         try {
             return executeInTx(() -> {
+                CbdcLedgerWallet wallet = requireWalletForUpdate(normWallet);
+                try {
+                    wallet.assertOwnedBy(callerSubject);
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_09, "DENIED", denied.getMessage(),
+                            callerSubject, null, normWallet, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
                 Optional<CbdcMbridgeFxQuoteResult> postLock = checkIdempotency(
                         scope, normIdem, reqHash, now, CbdcMbridgeFxQuoteResult.class);
                 if (postLock.isPresent()) {
                     return postLock.get().asReplay();
                 }
-                CbdcLedgerWallet wallet = requireWalletForUpdate(normWallet);
                 try {
-                    wallet.assertOwnedBy(callerSubject);
                     wallet.assertActive();
                     wallet.assertCurrency(normSrc);
                     long fxRateBps = mbridgeCorridorGateway.quoteFxRateBps(normCorridor, normSrc, normTgt);
@@ -3751,10 +3753,14 @@ public class CbdcJourneyService {
                 }
             });
         } catch (DataIntegrityViolationException conflict) {
-            return executeInTx(() -> checkIdempotency(scope, normIdem, reqHash, now, CbdcMbridgeFxQuoteResult.class)
-                    .map(CbdcMbridgeFxQuoteResult::asReplay)
-                    .orElseThrow(() -> new CbdcJourneyException(409, "idempotency_conflict",
-                            "Concurrent FX quote idempotency conflict")));
+            return executeInTx(() -> {
+                CbdcLedgerWallet wallet = requireWalletForUpdate(normWallet);
+                wallet.assertOwnedBy(callerSubject);
+                return checkIdempotency(scope, normIdem, reqHash, now, CbdcMbridgeFxQuoteResult.class)
+                        .map(CbdcMbridgeFxQuoteResult::asReplay)
+                        .orElseThrow(() -> new CbdcJourneyException(409, "idempotency_conflict",
+                                "Concurrent FX quote idempotency conflict"));
+            });
         }
     }
 
@@ -3784,7 +3790,7 @@ public class CbdcJourneyService {
         String normIdem = idempotencyKey.trim();
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
-        String scope = "CB_09_PVP:" + normSource + ":" + callerSubject;
+        String scope = "CB_09_PVP:" + CbdcTraceparentSupport.sha256Hex(normSource + ":" + callerSubject).substring(0, 32);
         String reqHash = canonicalHash(Map.of(
                 "quoteId", normQuoteId,
                 "sourceWalletId", normSource,
@@ -3792,23 +3798,25 @@ public class CbdcJourneyService {
                 "sanctionsHit", sanctionsHit
         ));
 
-        Optional<CbdcMbridgePvpSettlementResult> existingSettlement = checkMbridgePvpReplay(
-                normSource, normIdem, normQuoteId, reqHash);
-        if (existingSettlement.isPresent()) {
-            return existingSettlement.get();
-        }
-        Optional<CbdcMbridgePvpSettlementResult> idemReplay = checkIdempotency(
-                scope, normIdem, reqHash, now, CbdcMbridgePvpSettlementResult.class);
-        if (idemReplay.isPresent()) {
-            return idemReplay.get().asReplay();
-        }
-
         try {
             return executeInTx(() -> {
                 CbdcMbridgeFxQuote quote = mbridgeFxQuoteRepository.findByIdForUpdate(normQuoteId)
                         .orElseThrow(() -> new CbdcJourneyException(404, "fx_quote_not_found",
                                 "mBridge FX quote not found: " + normQuoteId));
                 CbdcLedgerWallet sourceWallet = requireWalletForUpdate(normSource);
+
+                try {
+                    if (!quote.getWalletId().equals(normSource)) {
+                        throw new CbdcJourneyDeniedException(403, "wallet_ownership_violation",
+                                "mBridge FX quote belongs to another wallet: " + quote.getWalletId());
+                    }
+                    sourceWallet.assertOwnedBy(callerSubject);
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_09, "DENIED", denied.getMessage(),
+                            callerSubject, null, normSource, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
 
                 Optional<CbdcMbridgePvpSettlementResult> postLockSettlement = checkMbridgePvpReplay(
                         normSource, normIdem, normQuoteId, reqHash);
@@ -3822,18 +3830,12 @@ public class CbdcJourneyService {
                 }
 
                 try {
-                    if (!quote.getWalletId().equals(normSource)) {
-                        throw new CbdcJourneyDeniedException(403, "wallet_ownership_violation",
-                                "mBridge FX quote belongs to another wallet: " + quote.getWalletId());
-                    }
-                    sourceWallet.assertOwnedBy(callerSubject);
                     sourceWallet.assertActive();
                     sourceWallet.assertCurrency(quote.getSourceCurrency());
                     quote.assertSettleable(now);
 
-                    boolean screenHit = sanctionsHit
-                            || normTargetParticipant.toUpperCase().startsWith("SANCTIONED")
-                            || normTargetParticipant.toUpperCase().startsWith("BLOCKED");
+                    boolean screenHit = mbridgeCorridorGateway.screenParticipantSanctioned(normTargetParticipant, normTrace)
+                            || sanctionsHit;
                     if (screenHit) {
                         sourceWallet.freeze("SANCTIONS_HIT_MBRIDGE:" + normTargetParticipant);
                         walletRepository.save(sourceWallet);
@@ -3996,11 +3998,12 @@ public class CbdcJourneyService {
                 }
             });
         } catch (DataIntegrityViolationException conflict) {
-            return recoverMbridgePvpConflict(scope, normIdem, normSource, normQuoteId, reqHash, now);
+            return recoverMbridgePvpConflict(callerSubject, scope, normIdem, normSource, normQuoteId, reqHash, now);
         }
     }
 
     private CbdcMbridgePvpSettlementResult recoverMbridgePvpConflict(
+            String callerSubject,
             String scope,
             String normIdem,
             String normSource,
@@ -4009,6 +4012,8 @@ public class CbdcJourneyService {
             Instant now
     ) {
         return executeInTx(() -> {
+            CbdcLedgerWallet sourceWallet = requireWalletForUpdate(normSource);
+            sourceWallet.assertOwnedBy(callerSubject);
             Optional<CbdcMbridgePvpSettlementResult> replay = checkMbridgePvpReplay(
                     normSource, normIdem, normQuoteId, reqHash);
             if (replay.isPresent()) {
