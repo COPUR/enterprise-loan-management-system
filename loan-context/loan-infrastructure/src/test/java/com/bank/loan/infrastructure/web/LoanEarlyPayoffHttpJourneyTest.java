@@ -2,7 +2,6 @@ package com.bank.loan.infrastructure.web;
 
 import com.bank.loan.application.CustomerCreditService;
 import com.bank.loan.application.LoanManagementService;
-import com.bank.loan.application.LoanNotFoundException;
 import com.bank.loan.domain.Loan;
 import com.bank.loan.domain.LoanEarlyPayoffExecutedEvent;
 import com.bank.loan.domain.LoanFullyPaidEvent;
@@ -16,14 +15,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -53,12 +48,12 @@ class LoanEarlyPayoffHttpJourneyTest {
         LoanManagementService service = new LoanManagementService(repository, creditService);
         LoanController controller = new LoanController(service);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
-            .setControllerAdvice(new TestAdvice())
+            .setControllerAdvice(new LoanControllerExceptionHandler())
             .build();
     }
 
     @Test
-    void earlyPayoffHttpJourneyQuotesSettlesLoanReleasesCreditAndRejectsRepeatSettlement() throws Exception {
+    void earlyPayoffHttpJourneyQuotesSettlesReleasesCreditAndUsesProductionExceptionHandler() throws Exception {
         MvcResult createResult = mockMvc.perform(post("/api/v1/loans")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -76,8 +71,12 @@ class LoanEarlyPayoffHttpJourneyTest {
         JsonNode createdJson = objectMapper.readTree(createResult.getResponse().getContentAsString());
         String loanId = createdJson.get("loanId").asText();
 
-        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId))
-            .andExpect(status().is(422));
+        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
+                .header("X-FAPI-Interaction-ID", "int-ln12-422-pre"))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"))
+            .andExpect(jsonPath("$.interactionId").value("int-ln12-422-pre"))
+            .andExpect(jsonPath("$.timestamp").isNotEmpty());
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/approve", loanId))
             .andExpect(status().isOk())
@@ -89,6 +88,17 @@ class LoanEarlyPayoffHttpJourneyTest {
 
         assertThat(creditService.reservedAmount).isEqualTo(Money.aed(new BigDecimal("12000.00")));
 
+        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
+                .param("quoteDate", "not-a-valid-date"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+            .andExpect(jsonPath("$.interactionId").isNotEmpty());
+
+        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
+                .param("quoteDate", LocalDate.now().minusDays(10).toString()))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+
         LocalDate quoteDate = LocalDate.now().plusDays(14);
         mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
                 .param("quoteDate", quoteDate.toString()))
@@ -97,7 +107,14 @@ class LoanEarlyPayoffHttpJourneyTest {
             .andExpect(jsonPath("$.currency").value("AED"))
             .andExpect(jsonPath("$.outstandingPrincipal").value(12000.00))
             .andExpect(jsonPath("$.accruedInterest").value(org.hamcrest.Matchers.greaterThan(0.0)))
+            .andExpect(jsonPath("$.projectedInterestSavings").value(org.hamcrest.Matchers.greaterThan(0.0)))
             .andExpect(jsonPath("$.totalPayoffAmount").value(org.hamcrest.Matchers.greaterThan(12000.0)));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{bad-json"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -114,23 +131,13 @@ class LoanEarlyPayoffHttpJourneyTest {
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"))
-            .andExpect(status().is(422));
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
         mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", "LOAN-UNKNOWN"))
-            .andExpect(status().isNotFound());
-    }
-
-    @RestControllerAdvice
-    static class TestAdvice {
-        @ExceptionHandler(LoanNotFoundException.class)
-        ResponseEntity<Map<String, String>> notFound(LoanNotFoundException ex) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", ex.getMessage()));
-        }
-
-        @ExceptionHandler({IllegalStateException.class, IllegalArgumentException.class})
-        ResponseEntity<Map<String, String>> businessError(RuntimeException ex) {
-            return ResponseEntity.status(422).body(Map.of("message", ex.getMessage()));
-        }
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+            .andExpect(jsonPath("$.interactionId").isNotEmpty());
     }
 
     static class TrackingCreditService implements CustomerCreditService {

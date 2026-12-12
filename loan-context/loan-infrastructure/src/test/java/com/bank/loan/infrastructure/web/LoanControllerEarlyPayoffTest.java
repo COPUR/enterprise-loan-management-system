@@ -3,17 +3,31 @@ package com.bank.loan.infrastructure.web;
 import com.bank.loan.application.LoanManagementService;
 import com.bank.loan.application.dto.EarlyPayoffQuoteResponse;
 import com.bank.loan.application.dto.LoanResponse;
+import org.aopalliance.intercept.MethodInvocation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.expression.BeanFactoryResolver;
+import org.springframework.context.support.StaticApplicationContext;
+import org.springframework.expression.EvaluationContext;
+import org.springframework.expression.ExpressionParser;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.util.MethodInvocationUtils;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -28,12 +42,12 @@ class LoanControllerEarlyPayoffTest {
     private LoanController controller;
 
     @Test
-    void quoteEarlyPayoffShouldDelegateAndReturnOk() {
-        LocalDate quoteDate = LocalDate.now();
+    void quoteAndExecuteShouldDelegateAndReturnOk() {
+        LocalDate settleDate = LocalDate.now();
         EarlyPayoffQuoteResponse quote = new EarlyPayoffQuoteResponse(
             "LOAN-CTRL-EP-1",
-            quoteDate,
-            quoteDate.plusDays(15),
+            settleDate,
+            settleDate.plusDays(15),
             new BigDecimal("12000.00"),
             new BigDecimal("25.00"),
             BigDecimal.ZERO,
@@ -41,21 +55,83 @@ class LoanControllerEarlyPayoffTest {
             new BigDecimal("450.00"),
             "AED"
         );
-        when(loanService.quoteEarlyPayoff("LOAN-CTRL-EP-1", quoteDate)).thenReturn(quote);
+        LoanResponse settled = sampleSettled("LOAN-CTRL-EP-1", "CUST-OWNER", settleDate);
+        when(loanService.quoteEarlyPayoff("LOAN-CTRL-EP-1", settleDate)).thenReturn(quote);
+        when(loanService.executeEarlyPayoff("LOAN-CTRL-EP-1", settleDate)).thenReturn(settled);
+        when(loanService.executeEarlyPayoff("LOAN-CTRL-EP-1", null)).thenReturn(settled);
 
-        ResponseEntity<EarlyPayoffQuoteResponse> response = controller.quoteEarlyPayoff("LOAN-CTRL-EP-1", quoteDate);
+        ResponseEntity<EarlyPayoffQuoteResponse> quoteRes = controller.quoteEarlyPayoff("LOAN-CTRL-EP-1", settleDate);
+        ResponseEntity<LoanResponse> withBody = controller.executeEarlyPayoff(
+            "LOAN-CTRL-EP-1",
+            new LoanController.EarlyPayoffRequest(settleDate)
+        );
+        ResponseEntity<LoanResponse> withoutBody = controller.executeEarlyPayoff("LOAN-CTRL-EP-1", null);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().totalPayoffAmount()).isEqualByComparingTo("12025.00");
+        assertThat(quoteRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(quoteRes.getBody().totalPayoffAmount()).isEqualByComparingTo("12025.00");
+        assertThat(withBody.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(withBody.getBody().status()).isEqualTo("FULLY_PAID");
+        assertThat(withoutBody.getBody().outstandingBalance()).isEqualByComparingTo("0.00");
     }
 
     @Test
-    void executeEarlyPayoffShouldDelegateWithAndWithoutRequestBody() {
-        LocalDate settleDate = LocalDate.now();
-        LoanResponse settled = new LoanResponse(
-            "LOAN-CTRL-EP-2",
-            "CUST-CTRL-2",
+    void preAuthorizeExpressionsShouldEnforceCustomerOwnershipAndRoleBoundaries() throws Exception {
+        when(loanService.getCustomerIdForLoan("LOAN-CTRL-EP-1")).thenReturn("CUST-OWNER");
+
+        StaticApplicationContext appCtx = new StaticApplicationContext();
+        appCtx.getBeanFactory().registerSingleton("loanService", loanService);
+        appCtx.refresh();
+        DefaultMethodSecurityExpressionHandler handler = new DefaultMethodSecurityExpressionHandler();
+        handler.setApplicationContext(appCtx);
+
+        Method quoteMethod = LoanController.class.getMethod("quoteEarlyPayoff", String.class, LocalDate.class);
+        Method executeMethod = LoanController.class.getMethod(
+            "executeEarlyPayoff", String.class, LoanController.EarlyPayoffRequest.class);
+
+        MethodInvocation quoteCall = MethodInvocationUtils.createFromClass(
+            controller, LoanController.class, "quoteEarlyPayoff",
+            new Class<?>[]{String.class, LocalDate.class},
+            new Object[]{"LOAN-CTRL-EP-1", LocalDate.now()});
+        MethodInvocation executeCall = MethodInvocationUtils.createFromClass(
+            controller, LoanController.class, "executeEarlyPayoff",
+            new Class<?>[]{String.class, LoanController.EarlyPayoffRequest.class},
+            new Object[]{"LOAN-CTRL-EP-1", null});
+
+        String quoteSpel = quoteMethod.getAnnotation(PreAuthorize.class).value();
+        String executeSpel = executeMethod.getAnnotation(PreAuthorize.class).value();
+        ExpressionParser parser = new SpelExpressionParser();
+
+        assertThat(evaluate(parser, handler, "CUST-ATTACKER", "ROLE_CUSTOMER", quoteCall, quoteSpel)).isFalse();
+        assertThat(evaluate(parser, handler, "CUST-ATTACKER", "ROLE_CUSTOMER", executeCall, executeSpel)).isFalse();
+
+        assertThat(evaluate(parser, handler, "CUST-OWNER", "ROLE_CUSTOMER", quoteCall, quoteSpel)).isTrue();
+        assertThat(evaluate(parser, handler, "CUST-OWNER", "ROLE_CUSTOMER", executeCall, executeSpel)).isTrue();
+
+        assertThat(evaluate(parser, handler, "officer-01", "ROLE_LOAN_OFFICER", quoteCall, quoteSpel)).isTrue();
+        assertThat(evaluate(parser, handler, "officer-01", "ROLE_LOAN_OFFICER", executeCall, executeSpel)).isFalse();
+
+        assertThat(evaluate(parser, handler, "banker-01", "ROLE_BANKER", quoteCall, quoteSpel)).isTrue();
+        assertThat(evaluate(parser, handler, "banker-01", "ROLE_BANKER", executeCall, executeSpel)).isTrue();
+    }
+
+    private static boolean evaluate(
+            ExpressionParser parser,
+            DefaultMethodSecurityExpressionHandler handler,
+            String principal,
+            String role,
+            MethodInvocation invocation,
+            String spel) {
+        Authentication auth = new TestingAuthenticationToken(
+            principal, "n/a", List.of(new SimpleGrantedAuthority(role)));
+        auth.setAuthenticated(true);
+        EvaluationContext ctx = handler.createEvaluationContext(auth, invocation);
+        return Boolean.TRUE.equals(parser.parseExpression(spel).getValue(ctx, Boolean.class));
+    }
+
+    private static LoanResponse sampleSettled(String loanId, String customerId, LocalDate settleDate) {
+        return new LoanResponse(
+            loanId,
+            customerId,
             new BigDecimal("12000.00"),
             new BigDecimal("7.50"),
             12,
@@ -69,18 +145,5 @@ class LoanControllerEarlyPayoffTest {
             Instant.now(),
             Instant.now()
         );
-        when(loanService.executeEarlyPayoff("LOAN-CTRL-EP-2", settleDate)).thenReturn(settled);
-        when(loanService.executeEarlyPayoff("LOAN-CTRL-EP-2", null)).thenReturn(settled);
-
-        ResponseEntity<LoanResponse> withBody = controller.executeEarlyPayoff(
-            "LOAN-CTRL-EP-2",
-            new LoanController.EarlyPayoffRequest(settleDate)
-        );
-        ResponseEntity<LoanResponse> withoutBody = controller.executeEarlyPayoff("LOAN-CTRL-EP-2", null);
-
-        assertThat(withBody.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(withBody.getBody().status()).isEqualTo("FULLY_PAID");
-        assertThat(withoutBody.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(withoutBody.getBody().outstandingBalance()).isEqualByComparingTo("0.00");
     }
 }

@@ -476,15 +476,24 @@ public class Loan extends AggregateRoot<LoanId> {
         }
 
         long daysElapsed = Math.max(1L, Math.min(30L, ChronoUnit.DAYS.between(anchorDate, quoteDate)));
-        BigDecimal dailyRate = interestRate.getAnnualRate()
-            .divide(BigDecimal.valueOf(36500L), 10, RoundingMode.HALF_UP);
+        BigDecimal dailyRate = interestRate.getDailyRate();
         Money accruedInterest = outstandingBalance.multiply(dailyRate.multiply(BigDecimal.valueOf(daysElapsed)));
         Money earlySettlementFee = Money.zero(outstandingBalance.getCurrency());
         Money totalPayoff = outstandingBalance.add(accruedInterest).add(earlySettlementFee);
 
-        Money remainingScheduled = installments.isEmpty()
-            ? outstandingBalance
-            : getRemainingInstallmentAmount();
+        Money totalScheduled = installments.isEmpty()
+            ? calculateMonthlyPayment().multiply(BigDecimal.valueOf(loanTerm.getMonths()))
+            : getTotalInstallmentAmount();
+        Money remainingScheduled;
+        if (!installments.isEmpty() && outstandingBalance.equals(principalAmount)) {
+            remainingScheduled = getRemainingInstallmentAmount();
+        } else if (principalAmount.isPositive() && outstandingBalance.compareTo(principalAmount) < 0) {
+            BigDecimal remainingRatio = outstandingBalance.getAmount()
+                .divide(principalAmount.getAmount(), 10, RoundingMode.HALF_UP);
+            remainingScheduled = totalScheduled.multiply(remainingRatio);
+        } else {
+            remainingScheduled = totalScheduled;
+        }
         Money projectedSavings = remainingScheduled.compareTo(totalPayoff) > 0
             ? remainingScheduled.subtract(totalPayoff)
             : Money.zero(outstandingBalance.getCurrency());
@@ -518,6 +527,14 @@ public class Loan extends AggregateRoot<LoanId> {
             .build();
         distribution.validate();
 
+        for (LoanInstallment installment : this.installments) {
+            if (!installment.isPaid()) {
+                Money remaining = installment.getRemainingAmount();
+                if (remaining.isPositive()) {
+                    installment.makePayment(remaining);
+                }
+            }
+        }
         updateLoanBalance(distribution);
         updateLoanStatus();
         publishPaymentEvents(distribution);

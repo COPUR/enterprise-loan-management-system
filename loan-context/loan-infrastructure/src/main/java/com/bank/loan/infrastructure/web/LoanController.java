@@ -20,6 +20,7 @@ import java.util.Currency;
  */
 @RestController
 @RequestMapping("/api/v1/loans")
+@org.springframework.validation.annotation.Validated
 public class LoanController {
     
     private final LoanManagementService loanService;
@@ -110,9 +111,9 @@ public class LoanController {
      * LN-12: Quote early payoff amount
      */
     @GetMapping("/{loanId}/early-payoff-quote")
-    @PreAuthorize("hasAnyRole('CUSTOMER', 'LOAN_OFFICER', 'BANKER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
     public ResponseEntity<com.bank.loan.application.dto.EarlyPayoffQuoteResponse> quoteEarlyPayoff(
-            @PathVariable String loanId,
+            @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
             @RequestParam(required = false)
             @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
             java.time.LocalDate quoteDate) {
@@ -123,9 +124,9 @@ public class LoanController {
      * LN-12: Execute early payoff settlement
      */
     @PostMapping("/{loanId}/early-payoff")
-    @PreAuthorize("hasAnyRole('CUSTOMER', 'BANKER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
     public ResponseEntity<LoanResponse> executeEarlyPayoff(
-            @PathVariable String loanId,
+            @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
             @Valid @RequestBody(required = false) EarlyPayoffRequest request) {
         java.time.LocalDate settlementDate = request != null ? request.settlementDate() : null;
         return ResponseEntity.ok(loanService.executeEarlyPayoff(loanId, settlementDate));

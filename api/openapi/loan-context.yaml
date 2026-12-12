@@ -342,6 +342,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EarlyPayoffQuoteResponse'
+        '400':
+          description: Invalid quote query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Unauthorized
           content:
@@ -393,6 +399,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LoanResponse'
+        '400':
+          description: Invalid settlement request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Unauthorized
           content:
