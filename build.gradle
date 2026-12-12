@@ -173,6 +173,14 @@ allprojects {
                 details.useVersion('4.2.22.Final')
                 details.because('Pin latest stable Netty 4.2.22.Final to remediate GHSA-c4c3-7fpv-j4q5 and GHSA-fccg-mwvh-qqg4')
             }
+            if (details.requested.group == 'org.bouncycastle'
+                    && details.requested.name in [
+                            'bcprov-jdk18on', 'bcpkix-jdk18on', 'bcutil-jdk18on',
+                            'bcprov-jdk15to18', 'bcpkix-jdk15to18', 'bcutil-jdk15to18'
+                    ]) {
+                details.useVersion('1.87')
+                details.because('Pin latest stable Bouncy Castle 1.87 to remediate bcprov-jdk18on@1.73 advisories (GHSA-574f-3g2m-x479, GHSA-9pwp-9qqc-pr26)')
+            }
         }
     }
 }
@@ -227,6 +235,11 @@ subprojects { subproject ->
                 // Override older BOM-managed Byte Buddy versions for JDK 26.
                 dependency 'net.bytebuddy:byte-buddy:1.18.17'
                 dependency 'net.bytebuddy:byte-buddy-agent:1.18.17'
+                // Override transitive Bouncy Castle 1.73/1.83 versions to latest stable 1.87.
+                dependency 'org.bouncycastle:bcprov-jdk18on:1.87'
+                dependency 'org.bouncycastle:bcpkix-jdk18on:1.87'
+                dependency 'org.bouncycastle:bcutil-jdk18on:1.87'
+                dependency 'org.bouncycastle:bcprov-jdk15to18:1.87'
             }
         }
     }
