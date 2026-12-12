@@ -75,8 +75,8 @@ public record CbdcPrivacyPaymentRecord(
         Objects.requireNonNull(smallValueThresholdMinor, "smallValueThresholdMinor is required");
         boolean disclose = amountMinor.compareTo(smallValueThresholdMinor) > 0;
         DisclosureLevel level = disclose ? DisclosureLevel.FULL_IDENTITY : DisclosureLevel.CONTROLLED_ANONYMOUS;
-        String payerAlias = "pseudo-" + CbdcTraceparentSupport.sha256Hex("PAYER:" + transferId + ":" + payerWalletId).substring(0, 16);
-        String payeeAlias = "pseudo-" + CbdcTraceparentSupport.sha256Hex("PAYEE:" + transferId + ":" + payeeWalletId).substring(0, 16);
+        String payerAlias = aliasFor("PAYER", transferId, payerWalletId);
+        String payeeAlias = aliasFor("PAYEE", transferId, payeeWalletId);
         return new CbdcPrivacyPaymentRecord(
                 transferId,
                 executionId,
@@ -98,6 +98,10 @@ public record CbdcPrivacyPaymentRecord(
                 responseJson,
                 occurredAt
         );
+    }
+
+    public static String aliasFor(String role, String transferId, String walletId) {
+        return "pseudo-" + CbdcTraceparentSupport.sha256Hex(role + ":" + transferId + ":" + walletId).substring(0, 16);
     }
 
     public String regulatorPayerWalletId() {

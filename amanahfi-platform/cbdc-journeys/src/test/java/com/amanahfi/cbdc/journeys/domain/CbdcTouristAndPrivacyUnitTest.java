@@ -4,6 +4,7 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristWallet;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcPrivacyProperties;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
@@ -69,5 +70,11 @@ class CbdcTouristAndPrivacyUnitTest {
         assertThat(large.identityDisclosed()).isTrue();
         assertThat(large.regulatorPayerWalletId()).isEqualTo("w-payer-1");
         assertThat(large.regulatorPayeeWalletId()).isEqualTo("w-payee-1");
+
+        CbdcPrivacyProperties props = new CbdcPrivacyProperties();
+        props.setSmallValueThresholdMinor(BigInteger.ZERO);
+        assertThat(props.getSmallValueThresholdMinor()).isEqualByComparingTo(BigInteger.ZERO);
+        assertThatThrownBy(() -> props.setSmallValueThresholdMinor(BigInteger.valueOf(-1L)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

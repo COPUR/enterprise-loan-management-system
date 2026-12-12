@@ -485,6 +485,7 @@ public class CbdcJourneyService {
                             CbdcWalletOwner.of(mandate.getAgentId()), walletId, lfiCode, linkedDepositAccountId, tier,
                             normCurr, tierLimit.getOfflineCapMinor()));
             wallet.assertCurrency(normCurr);
+            assertTouristActiveIfPresent(walletId, now);
             BigInteger sweptMinor = wallet.fundWithReverseWaterfall(initialFundMinor, tierLimit.getMaxHoldingMinor());
             walletRepository.save(wallet);
 
@@ -595,6 +596,7 @@ public class CbdcJourneyService {
             mandate.assertCurrencyMatches(normCurr);
             mandate.assertUsable(CbdcJourneyCode.CB_J2_FUND, wallet.getLfiCode(), "DOMESTIC", null, now);
             wallet.assertActive();
+            assertTouristActiveIfPresent(walletId, now);
             wallet.assertCurrency(normCurr);
             if (!wallet.hasLinkedDepositAccount()) {
                 throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
@@ -832,6 +834,7 @@ public class CbdcJourneyService {
         }
 
         try {
+            assertTouristActiveIfPresent(walletId, now);
             wallet.assertCurrency(normCurr);
             if (linkedDeposit != null) {
                 linkedDeposit.assertCurrency(normCurr);
@@ -1073,6 +1076,7 @@ public class CbdcJourneyService {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
             targetWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normSource, normTarget, now);
             sourceWallet.assertCurrency(normCurr);
             targetWallet.assertCurrency(normCurr);
 
@@ -1444,6 +1448,7 @@ public class CbdcJourneyService {
             mandate.assertCurrencyMatches(normCurr);
             mandate.assertUsable(CbdcJourneyCode.CB_J2, targetId, "DOMESTIC", amountMinor, now);
             CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
+            assertTouristActiveIfPresent(sourceWalletId, now);
             wallet.assertCurrency(normCurr);
             if (mandate.requiresHitl(amountMinor)) {
                 String fp = CbdcHitlApproval.fingerprint(
@@ -1551,6 +1556,10 @@ public class CbdcJourneyService {
             }
             CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
             wallet.assertActive();
+            assertTouristActiveIfPresent(sourceWalletId, now);
+            for (String recipientId : recipientWalletIds) {
+                assertTouristActiveIfPresent(recipientId, now);
+            }
             wallet.assertCurrency(normCurr);
             if (mode == CbdcDisbursementMode.ESCROW_RELEASE && !conditionMet) {
                 throw new CbdcJourneyDeniedException(422, "escrow_condition_not_met",
@@ -1648,6 +1657,7 @@ public class CbdcJourneyService {
             mandate.assertActiveStatus(now);
             CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
             wallet.assertActive();
+            assertTouristActiveIfPresent(sourceWalletId, now);
 
             // Sanctions check -> freeze wallet immediately and commit outbox fact before throwing 422
             if (counterpartyId.toUpperCase().startsWith("SANCTIONED")
@@ -1996,6 +2006,10 @@ public class CbdcJourneyService {
         String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
         try {
             wallet.assertOwnedBy(callerSubject);
+            if (touristWalletRepository.findByWalletId(walletId).isPresent()) {
+                throw new CbdcJourneyDeniedException(422, "tourist_wallet_tier_locked",
+                        "Non-resident tourist wallets are pinned to TIER_1 and cannot be upgraded: " + walletId);
+            }
             if (!"PASSED".equals(effectiveKyc)) {
                 throw new CbdcJourneyDeniedException(403, "kyc_verification_failed",
                         "KYC verification failed or missing trusted KYC record (status=" + effectiveKyc
@@ -2080,6 +2094,7 @@ public class CbdcJourneyService {
                 : tierLimitsProperties.limitFor(wallet.getTier()).getMaxHoldingMinor();
         try {
             wallet.assertOwnedBy(callerSubject);
+            assertTouristActiveIfPresent(walletId, now);
             BigInteger sweptMinor = wallet.sweepExcessToLinkedDeposit(effectiveRetain);
             String execId = "exec-swp-" + UUID.randomUUID().toString().substring(0, 10);
             BigInteger depositBalanceAfter = linkedDeposit != null ? linkedDeposit.getBalanceMinor() : BigInteger.ZERO;
@@ -2207,6 +2222,7 @@ public class CbdcJourneyService {
         try {
             merchantWallet.assertOwnedBy(callerSubject);
             merchantWallet.assertActive();
+            assertTouristActiveIfPresent(normWalletId, now);
             merchantWallet.assertCurrency(normCurr);
             String qrId = "MQR-" + UUID.randomUUID().toString().substring(0, 12);
             CbdcMerchantQrCode qr = CbdcMerchantQrCode.issue(
@@ -2358,6 +2374,7 @@ public class CbdcJourneyService {
             consumerWallet.assertOwnedBy(callerSubject);
             consumerWallet.assertActiveForP2p("source");
             merchantWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normSource, qr.getMerchantWalletId(), now);
             consumerWallet.assertCurrency(normCurr);
             merchantWallet.assertCurrency(normCurr);
 
@@ -2596,6 +2613,7 @@ public class CbdcJourneyService {
         try {
             wallet.assertOwnedBy(callerSubject);
             wallet.assertActive();
+            assertTouristActiveIfPresent(normWalletId, now);
             if (offlineDeviceRepository.findByDeviceId(normDeviceId).isPresent()
                     || offlineDeviceRepository.findByWalletId(normWalletId).isPresent()) {
                 throw new CbdcJourneyException(409, "offline_device_already_registered",
@@ -2657,6 +2675,8 @@ public class CbdcJourneyService {
         }
         try {
             wallet.assertOwnedBy(callerSubject);
+            wallet.assertActive();
+            assertTouristActiveIfPresent(normWalletId, now);
             wallet.assertCurrency(normCurr);
             BigInteger offlineCap = tierLimitsProperties.limitFor(wallet.getTier()).getOfflineCapMinor();
             wallet.provisionOfflineBalance(amountMinor, offlineCap);
@@ -2833,6 +2853,7 @@ public class CbdcJourneyService {
 
             payerWallet.assertActiveForP2p("source");
             payeeWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normPayer, normPayee, now);
 
             BigInteger payerDailyCap = tierLimitsProperties.limitFor(payerWallet.getTier()).getDailyCapMinor();
             payerWallet.consumeOfflineBalance(voucher.amountMinor(), payerDailyCap, LocalDate.ofInstant(now, ZoneOffset.UTC));
@@ -3082,6 +3103,7 @@ public class CbdcJourneyService {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
             benWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normSource, normBen, now);
             sourceWallet.assertCurrency(normCurr);
             benWallet.assertCurrency(normCurr);
 
@@ -3187,6 +3209,7 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             benWallet.assertActiveForP2p("target");
+            assertTouristActiveIfPresent(escrow.getBeneficiaryWalletId(), now);
             if (linkedDeposit != null) {
                 linkedDeposit.assertCurrency(escrow.getCurrency());
             }
@@ -3320,6 +3343,7 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActive();
+            assertTouristActiveIfPresent(sourceWallet.getWalletId(), now);
             if (linkedDeposit != null) {
                 linkedDeposit.assertCurrency(escrow.getCurrency());
             }
@@ -3525,6 +3549,7 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
+            assertTouristActiveIfPresent(normSource, now);
             sourceWallet.assertCurrency(normCurr);
             if (sourceWallet.getBalanceMinor().compareTo(totalDisbursed) < 0) {
                 throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
@@ -3533,6 +3558,7 @@ public class CbdcJourneyService {
             for (var a : allocations) {
                 CbdcLedgerWallet target = lockedWallets.get(a.recipientWalletId());
                 target.assertActiveForP2p("target");
+                assertTouristActiveIfPresent(a.recipientWalletId(), now);
                 target.assertCurrency(normCurr);
                 BigInteger targetMax = tierLimitsProperties.limitFor(target.getTier()).getMaxHoldingMinor();
                 if (target.getBalanceMinor().add(a.amountMinor()).compareTo(targetMax) > 0) {
@@ -3758,6 +3784,7 @@ public class CbdcJourneyService {
                 }
                 try {
                     wallet.assertActive();
+                    assertTouristActiveIfPresent(normWallet, now);
                     wallet.assertCurrency(normSrc);
                     long fxRateBps = mbridgeCorridorGateway.quoteFxRateBps(normCorridor, normSrc, normTgt);
                     String quoteId = "fxq-" + UUID.randomUUID().toString().substring(0, 12);
@@ -3862,6 +3889,7 @@ public class CbdcJourneyService {
 
                 try {
                     sourceWallet.assertActive();
+                    assertTouristActiveIfPresent(normSource, now);
                     sourceWallet.assertCurrency(quote.getSourceCurrency());
                     quote.assertSettleable(now);
 
@@ -4155,6 +4183,7 @@ public class CbdcJourneyService {
 
                 try {
                     wallet.assertActive();
+                    assertTouristActiveIfPresent(normWallet, now);
                     wallet.assertCurrency(normCurr);
                     if (linkedDeposit != null) {
                         linkedDeposit.assertCurrency(normCurr);
@@ -4442,6 +4471,7 @@ public class CbdcJourneyService {
                 try {
                     buyerWallet.assertActive();
                     sellerWallet.assertActive();
+                    assertTouristActiveForPairIfPresent(normBuyer, normSeller, now);
                     buyerWallet.assertCurrency(normCurr);
                     sellerWallet.assertCurrency(normCurr);
                     if (sellerDeposit != null) {
@@ -4930,6 +4960,10 @@ public class CbdcJourneyService {
                     throw new CbdcJourneyDeniedException(422, "tourist_wallet_exited",
                             "Tourist wallet has already exited and been defunded: " + normWallet);
                 }
+                if (wallet.getOfflineBalanceMinor().compareTo(BigInteger.ZERO) > 0) {
+                    throw new CbdcJourneyDeniedException(422, "tourist_offline_balance_outstanding",
+                            "Reconcile or clear offline balance before exit defunding: " + normWallet);
+                }
                 String targetDepositId = !normRedemption.isEmpty()
                         ? normRedemption
                         : (wallet.hasLinkedDepositAccount() ? wallet.getLinkedDepositAccountId() : null);
@@ -5086,8 +5120,13 @@ public class CbdcJourneyService {
                 try {
                     sourceWallet.assertOwnedBy(callerSubject);
                 } catch (CbdcJourneyDeniedException denied) {
+                    boolean discloseDenied = amountMinor.compareTo(privacyProperties.getSmallValueThresholdMinor()) > 0;
+                    String maskedPayer = CbdcPrivacyPaymentRecord.aliasFor("PAYER", normTxId, normSource);
                     recordAudit(CbdcJourneyCode.CB_14, "DENIED", denied.getMessage(),
-                            callerSubject, null, normSource, normTrace, now);
+                            discloseDenied ? callerSubject : maskedPayer,
+                            null,
+                            discloseDenied ? normSource : maskedPayer,
+                            normTrace, now);
                     saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
                     throw denied;
                 }
@@ -5180,7 +5219,7 @@ public class CbdcJourneyService {
                             "APPROVED",
                             "Settled privacy transfer " + normTxId + " level=" + preview.disclosureLevel()
                                     + " amount=" + amountMinor,
-                            callerSubject,
+                            preview.identityDisclosed() ? callerSubject : preview.payerAlias(),
                             null,
                             preview.identityDisclosed() ? normSource : preview.payerAlias(),
                             normTrace,
@@ -5249,8 +5288,13 @@ public class CbdcJourneyService {
                     saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
                     return result;
                 } catch (CbdcJourneyDeniedException denied) {
+                    boolean discloseDenied = amountMinor.compareTo(privacyProperties.getSmallValueThresholdMinor()) > 0;
+                    String maskedPayer = CbdcPrivacyPaymentRecord.aliasFor("PAYER", normTxId, normSource);
                     recordAudit(CbdcJourneyCode.CB_14, "DENIED", denied.getMessage(),
-                            callerSubject, null, normSource, normTrace, now);
+                            discloseDenied ? callerSubject : maskedPayer,
+                            null,
+                            discloseDenied ? normSource : maskedPayer,
+                            normTrace, now);
                     saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
                     throw denied;
                 }
@@ -5280,6 +5324,11 @@ public class CbdcJourneyService {
 
     private void assertTouristActiveIfPresent(String walletId, Instant now) {
         touristWalletRepository.findByWalletId(walletId).ifPresent(tw -> tw.assertUsable(now));
+    }
+
+    private void assertTouristActiveForPairIfPresent(String firstWalletId, String secondWalletId, Instant now) {
+        assertTouristActiveIfPresent(firstWalletId, now);
+        assertTouristActiveIfPresent(secondWalletId, now);
     }
 
     private Optional<CbdcPrivacyPaymentResult> checkPrivacyPaymentReplay(

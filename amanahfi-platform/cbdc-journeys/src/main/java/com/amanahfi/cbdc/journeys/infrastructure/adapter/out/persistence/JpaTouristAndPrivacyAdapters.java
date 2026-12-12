@@ -17,9 +17,6 @@ public class JpaTouristAndPrivacyAdapters {
     public static class TouristWalletRepo implements CbdcTouristWalletRepository {
         private final SpringDataCbdcTouristWalletRepository jpa;
 
-        @PersistenceContext
-        private EntityManager entityManager;
-
         public TouristWalletRepo(SpringDataCbdcTouristWalletRepository jpa) {
             this.jpa = jpa;
         }

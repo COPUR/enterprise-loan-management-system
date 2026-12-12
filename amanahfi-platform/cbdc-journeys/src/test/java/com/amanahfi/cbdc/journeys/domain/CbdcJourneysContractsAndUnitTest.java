@@ -154,6 +154,21 @@ class CbdcJourneysContractsAndUnitTest {
         assertThat((List<String>) ((Map<String, Object>) auditPayloadProps.get("decision")).get("enum"))
                 .contains("FREEZE", "UNFREEZE", "KYC_PASSED", "KYC_FAILED");
         assertThat(asyncSchemas).containsKeys("DigitalDirhamTransactionConfirmedPayload", "MerchantPaymentSettledPayload", "OfflineTxSyncedPayload", "ConditionalPaymentReleasedPayload", "G2PDisbursedPayload", "CrossBorderSettledPayload", "TokenisedDepositMintedPayload", "TokenisedDepositRedeemedPayload", "DvPSettledPayload", "TouristWalletCreatedPayload", "TouristWalletDefundedPayload", "PrivacyPaymentSettledPayload");
+        Map<String, Object> asyncMessages = (Map<String, Object>) ((Map<String, Object>) asyncapi.get("components")).get("messages");
+        Map<String, Object> asyncChannels = (Map<String, Object>) asyncapi.get("channels");
+        for (Map.Entry<String, Object> chEntry : asyncChannels.entrySet()) {
+            Map<String, Object> chMsgs = (Map<String, Object>) ((Map<String, Object>) chEntry.getValue()).get("messages");
+            for (Map.Entry<String, Object> mEntry : chMsgs.entrySet()) {
+                String ref = (String) ((Map<String, Object>) mEntry.getValue()).get("$ref");
+                assertThat(ref).startsWith("#/components/messages/");
+                String msgName = ref.substring("#/components/messages/".length());
+                assertThat(asyncMessages).as("AsyncAPI channel %s message ref %s", chEntry.getKey(), msgName).containsKey(msgName);
+                Map<String, Object> msgDef = (Map<String, Object>) asyncMessages.get(msgName);
+                String payloadRef = (String) ((Map<String, Object>) msgDef.get("payload")).get("$ref");
+                assertThat(payloadRef).startsWith("#/components/schemas/");
+                assertThat(asyncSchemas).containsKey(payloadRef.substring("#/components/schemas/".length()));
+            }
+        }
 
         Path manifestPath = base.getParent().resolve("api-manifest.yaml");
         Map<String, Object> manifest = new Yaml().load(Files.readString(manifestPath));

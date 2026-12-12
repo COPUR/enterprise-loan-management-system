@@ -3322,6 +3322,7 @@ class CbdcJourneysIntegrationTest {
         String touristToken = issueJwtWithRoles(touristSub, CLIENT_EC_KEYPAIR, userScopes, List.of("wallet-owner"), null);
         String residentToken = issueJwtWithRoles(payerSub, CLIENT_EC_KEYPAIR, userScopes, List.of("wallet-owner"), null);
         String regulatorToken = issueJwtWithRoles("reg-cb14-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read cbdc:compliance.freeze", List.of("cbdc-operator"), null);
+        String complianceOfficerToken = issueJwtWithRoles("comp-cb14-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read cbdc:compliance.freeze", List.of("cbdc-compliance-officer"), null);
 
         // 1. Require trusted KYC PASSED before tourist onboarding
         String exitExpiresAt = Instant.now().plusSeconds(86400L * 14).toString();
@@ -3399,6 +3400,25 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$.identityDisclosed").value(false))
                 .andExpect(jsonPath("$.payerWalletId").isEmpty());
 
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET",
+                        "/api/v1/cbdc/journeys/audit", regulatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].agentId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))))
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].walletId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))));
+
+        // Tourist TIER_1 is locked (cannot upgrade tier)
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wTourist + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wTourist + "/tier", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-tier-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"targetTier":"TIER_2"}
+                                """))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_tier_locked"));
+
         // 4. CB-14 above-threshold payment (15,000 > 10,000 threshold): regulator audit exposes real identities
         String txLarge = "priv-lg-" + suffix;
         mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay"), "POST",
@@ -3413,7 +3433,7 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$.identityDisclosed").value(true));
 
         mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/privacy/audit/" + txLarge), "GET",
-                        "/api/v1/cbdc/digital-dirham/privacy/audit/" + txLarge, regulatorToken, SUPERVISOR_EC_KEYPAIR))
+                        "/api/v1/cbdc/digital-dirham/privacy/audit/" + txLarge, complianceOfficerToken, SUPERVISOR_EC_KEYPAIR))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.disclosureLevel").value("FULL_IDENTITY"))
                 .andExpect(jsonPath("$.identityDisclosed").value(true))
@@ -3451,6 +3471,27 @@ class CbdcJourneysIntegrationTest {
                         .content("""
                                 {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":500,"currency":"AED"}
                                 """.formatted("priv-after-" + suffix, wTourist, wResident)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
+
+        // Standard P2P and incoming transfer also refuse an exited tourist wallet
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/transfer", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-p2p-after-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":500,"currency":"AED"}
+                                """.formatted("p2p-after-" + suffix, wTourist, wResident)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wTourist + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wTourist + "/incoming-transfers", residentToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-inc-after-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","amountMinor":500,"currency":"AED"}
+                                """.formatted("inc-after-" + suffix)))
                 .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
     }

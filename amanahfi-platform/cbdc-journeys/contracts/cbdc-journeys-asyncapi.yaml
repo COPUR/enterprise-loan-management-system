@@ -816,6 +816,21 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/DvPSettledPayload'
+    TouristWalletCreated:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TouristWalletCreatedPayload'
+    TouristWalletDefunded:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TouristWalletDefundedPayload'
+    PrivacyPaymentSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/PrivacyPaymentSettledPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1

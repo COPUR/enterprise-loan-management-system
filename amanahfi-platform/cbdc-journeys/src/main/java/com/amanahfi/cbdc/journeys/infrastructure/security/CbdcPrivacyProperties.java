@@ -17,8 +17,9 @@ public class CbdcPrivacyProperties {
     }
 
     public void setSmallValueThresholdMinor(BigInteger smallValueThresholdMinor) {
-        if (smallValueThresholdMinor != null && smallValueThresholdMinor.compareTo(BigInteger.ZERO) > 0) {
-            this.smallValueThresholdMinor = smallValueThresholdMinor;
+        if (smallValueThresholdMinor == null || smallValueThresholdMinor.compareTo(BigInteger.ZERO) < 0) {
+            throw new IllegalArgumentException("amanahfi.cbdc.journeys.privacy.small-value-threshold-minor must be >= 0");
         }
+        this.smallValueThresholdMinor = smallValueThresholdMinor;
     }
 }
