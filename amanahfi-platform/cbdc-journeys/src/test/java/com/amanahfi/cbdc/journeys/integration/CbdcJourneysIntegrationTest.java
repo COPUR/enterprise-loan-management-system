@@ -3310,6 +3310,193 @@ class CbdcJourneysIntegrationTest {
     }
 
     @Test
+    void shouldOnboardDefundTouristWalletAndEnforcePseudonymityWithThresholdTraceability() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String touristSub = "agent-tour-" + suffix;
+        String payerSub = "agent-res-" + suffix;
+        String wTourist = "w-tour-" + suffix;
+        String wResident = "w-res-" + suffix;
+        String depResident = "dep-tour-exit-" + suffix;
+
+        String userScopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.fund cbdc:wallet.transfer cbdc:wallet.read";
+        String touristToken = issueJwtWithRoles(touristSub, CLIENT_EC_KEYPAIR, userScopes, List.of("wallet-owner"), null);
+        String residentToken = issueJwtWithRoles(payerSub, CLIENT_EC_KEYPAIR, userScopes, List.of("wallet-owner"), null);
+        String regulatorToken = issueJwtWithRoles("reg-cb14-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read cbdc:compliance.freeze", List.of("cbdc-operator"), null);
+        String complianceOfficerToken = issueJwtWithRoles("comp-cb14-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read cbdc:compliance.freeze", List.of("cbdc-compliance-officer"), null);
+
+        // 1. Require trusted KYC PASSED before tourist onboarding
+        String exitExpiresAt = Instant.now().plusSeconds(86400L * 14).toString();
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-nokyc-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","lfiCode":"LFI-FAB","passportCountry":"GBR","passportNumber":"PP1234567","currency":"AED","exitExpiresAt":"%s"}
+                                """.formatted(wTourist, exitExpiresAt)))
+                .andExpect(status().is(422));
+
+        provisionKycPassed(touristSub, suffix);
+        provisionKycPassed(payerSub, suffix);
+        openOwnedWallet(residentToken, payerSub, wResident, "TIER_2", null);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-dep-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"AED","initialBalanceMinor":0}
+                                """.formatted(depResident)))
+                .andExpect(status().isCreated());
+
+        // 2. Open lower-tier non-resident tourist wallet via Passport KYC + idempotent replay
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-open-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","lfiCode":"LFI-FAB","passportCountry":"GBR","passportNumber":"PP1234567","linkedDepositAccountId":"%s","currency":"AED","exitExpiresAt":"%s"}
+                                """.formatted(wTourist, depResident, exitExpiresAt)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tier").value("TIER_1"))
+                .andExpect(jsonPath("$.residencyStatus").value("NON_RESIDENT_TOURIST"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.passportCountry").value("GBR"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-open-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","lfiCode":"LFI-FAB","passportCountry":"GBR","passportNumber":"PP1234567","linkedDepositAccountId":"%s","currency":"AED","exitExpiresAt":"%s"}
+                                """.formatted(wTourist, depResident, exitExpiresAt)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        seedIncoming(touristToken, wTourist, 8_000L);
+        seedIncoming(residentToken, wResident, 40_000L);
+
+        // 3. CB-14 small-value payment (2,500 <= 10,000 threshold): controlled anonymous even for regulator
+        String txSmall = "priv-sm-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-priv-sm-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":2500,"currency":"AED"}
+                                """.formatted(txSmall, wTourist, wResident)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.disclosureLevel").value("CONTROLLED_ANONYMOUS"))
+                .andExpect(jsonPath("$.identityDisclosed").value(false))
+                .andExpect(jsonPath("$.payerAlias").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/privacy/audit/" + txSmall), "GET",
+                        "/api/v1/cbdc/digital-dirham/privacy/audit/" + txSmall, touristToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/privacy/audit/" + txSmall), "GET",
+                        "/api/v1/cbdc/digital-dirham/privacy/audit/" + txSmall, regulatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.disclosureLevel").value("CONTROLLED_ANONYMOUS"))
+                .andExpect(jsonPath("$.identityDisclosed").value(false))
+                .andExpect(jsonPath("$.payerWalletId").isEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET",
+                        "/api/v1/cbdc/journeys/audit", regulatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].agentId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))))
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].walletId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))));
+
+        // Tourist TIER_1 is locked (cannot upgrade tier)
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/wallets/" + wTourist + "/tier"), "PUT",
+                        "/api/v1/cbdc/journeys/wallets/" + wTourist + "/tier", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-tier-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"targetTier":"TIER_2"}
+                                """))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_tier_locked"));
+
+        // 4. CB-14 above-threshold payment (15,000 > 10,000 threshold): regulator audit exposes real identities
+        String txLarge = "priv-lg-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay", residentToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-priv-lg-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":15000,"currency":"AED"}
+                                """.formatted(txLarge, wResident, wTourist)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.disclosureLevel").value("FULL_IDENTITY"))
+                .andExpect(jsonPath("$.identityDisclosed").value(true));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/privacy/audit/" + txLarge), "GET",
+                        "/api/v1/cbdc/digital-dirham/privacy/audit/" + txLarge, complianceOfficerToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.disclosureLevel").value("FULL_IDENTITY"))
+                .andExpect(jsonPath("$.identityDisclosed").value(true))
+                .andExpect(jsonPath("$.payerWalletId").value(wResident))
+                .andExpect(jsonPath("$.payeeWalletId").value(wTourist));
+
+        // 5. CB-13 Defund full balance on exit + idempotent replay + refuse spend after exit
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets/" + wTourist + "/defund-exit"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets/" + wTourist + "/defund-exit", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-exit-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"exitBorderPort":"DXB-T3","redemptionAccountRef":"%s"}
+                                """.formatted(depResident)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EXITED"))
+                .andExpect(jsonPath("$.defundedMinor").value(20500))
+                .andExpect(jsonPath("$.balanceAfterMinor").value(0));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets/" + wTourist + "/defund-exit"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets/" + wTourist + "/defund-exit", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-exit-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"exitBorderPort":"DXB-T3","redemptionAccountRef":"%s"}
+                                """.formatted(depResident)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true))
+                .andExpect(jsonPath("$.defundedMinor").value(20500));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-priv-after-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":500,"currency":"AED"}
+                                """.formatted("priv-after-" + suffix, wTourist, wResident)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
+
+        // Standard P2P and incoming transfer also refuse an exited tourist wallet
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/transfer", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-p2p-after-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":500,"currency":"AED"}
+                                """.formatted("p2p-after-" + suffix, wTourist, wResident)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wTourist + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wTourist + "/incoming-transfers", residentToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-inc-after-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","amountMinor":500,"currency":"AED"}
+                                """.formatted("inc-after-" + suffix)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
+    }
+
+    @Test
     void offlineReconciliationEnforcesTierDailyCapAcrossRepeatedBatches() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String payer = "cb06cap-payer-" + suffix;

@@ -53,6 +53,7 @@ public record CbdcLedgerEntry(
         TOK_DEP_MINT_DEBIT,
         TOK_DEP_REDEEM_CREDIT,
         DVP_CASH_DEBIT,
-        DVP_CASH_CREDIT
+        DVP_CASH_CREDIT,
+        TOURIST_EXIT_DEFUND_DEBIT
     }
 }

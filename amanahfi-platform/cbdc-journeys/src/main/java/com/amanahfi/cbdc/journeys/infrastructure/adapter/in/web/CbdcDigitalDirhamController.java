@@ -11,10 +11,17 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.OpenTouristWalletRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.PrivacyPaymentAuditResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.PseudonymousPaymentRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.PseudonymousPaymentResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedAssetDvpSettleRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedAssetDvpSettleResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedDepositConvertRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TokenisedDepositConvertResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TouristExitDefundRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TouristExitDefundResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.TouristWalletResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LockProgrammableEscrowRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProgrammableEscrowResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ReleaseProgrammableEscrowRequest;
@@ -543,6 +550,104 @@ public class CbdcDigitalDirhamController {
         return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/dvp/settle/" + result.dvpOrderId()))
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(body);
+    }
+
+    @PostMapping("/tourist-wallets")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.credit')")
+    public ResponseEntity<TouristWalletResponse> openTouristWallet(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody OpenTouristWalletRequest req
+    ) {
+        var result = journeyService.openTouristWallet(
+                requireSubject(principal),
+                req.walletId(),
+                req.lfiCode(),
+                req.passportCountry(),
+                req.passportNumber(),
+                req.linkedDepositAccountId(),
+                req.currency(),
+                req.exitExpiresAt(),
+                principal == null ? null : principal.kycStatus(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = TouristWalletResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/tourist-wallets/" + result.walletId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/tourist-wallets/{walletId}/defund-exit")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.fund')")
+    public ResponseEntity<TouristExitDefundResponse> defundTouristWalletOnExit(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String walletId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody(required = false) TouristExitDefundRequest req
+    ) {
+        var result = journeyService.defundTouristWalletOnExit(
+                requireSubject(principal),
+                walletId,
+                req == null ? null : req.exitBorderPort(),
+                req == null ? null : req.redemptionAccountRef(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(TouristExitDefundResponse.from(result));
+    }
+
+    @PostMapping("/privacy/pseudonymous-pay")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.transfer')")
+    public ResponseEntity<PseudonymousPaymentResponse> settlePseudonymousPayment(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody PseudonymousPaymentRequest req
+    ) {
+        var result = journeyService.settlePseudonymousPayment(
+                requireSubject(principal),
+                req.transferId(),
+                req.sourceWalletId(),
+                req.targetWalletId(),
+                req.amountMinor(),
+                req.currency(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = PseudonymousPaymentResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/privacy/audit/" + result.transferId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @GetMapping("/privacy/audit/{transferId}")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'ROLE_cbdc-compliance-officer')")
+    public ResponseEntity<PrivacyPaymentAuditResponse> inspectPrivacyPaymentAudit(
+            @PathVariable String transferId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        var record = journeyService.inspectPrivacyPaymentAudit(transferId);
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(PrivacyPaymentAuditResponse.from(record));
     }
 
     private static VerifiedPrincipal requirePrincipal(VerifiedPrincipal principal) {

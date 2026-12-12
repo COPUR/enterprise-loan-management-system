@@ -37,6 +37,11 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentRecord;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristExitDefundResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristWalletResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedAssetDvp;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedAssetDvpResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTokenisedDepositAccount;
@@ -71,10 +76,13 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcProgrammableEscrowReposito
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcG2pDisbursementRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcPrivacyPaymentRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedAssetDvpRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositAccountRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositTransferRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTouristWalletRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcPrivacyProperties;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -133,8 +141,11 @@ public class CbdcJourneyService {
     private final CbdcTokenisedDepositTransferRepository tokenisedDepositTransferRepository;
     private final CbdcTokenisedAssetDvpRepository tokenisedAssetDvpRepository;
     private final CbdcEnsembleCustodyGateway ensembleCustodyGateway;
+    private final CbdcTouristWalletRepository touristWalletRepository;
+    private final CbdcPrivacyPaymentRepository privacyPaymentRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
+    private final CbdcPrivacyProperties privacyProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -170,8 +181,11 @@ public class CbdcJourneyService {
             CbdcTokenisedDepositTransferRepository tokenisedDepositTransferRepository,
             CbdcTokenisedAssetDvpRepository tokenisedAssetDvpRepository,
             CbdcEnsembleCustodyGateway ensembleCustodyGateway,
+            CbdcTouristWalletRepository touristWalletRepository,
+            CbdcPrivacyPaymentRepository privacyPaymentRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
+            CbdcPrivacyProperties privacyProperties,
             CbdcFundRateLimiter fundRateLimiter,
             ObjectMapper objectMapper,
             Clock clock
@@ -199,8 +213,11 @@ public class CbdcJourneyService {
         this.tokenisedDepositTransferRepository = tokenisedDepositTransferRepository;
         this.tokenisedAssetDvpRepository = tokenisedAssetDvpRepository;
         this.ensembleCustodyGateway = ensembleCustodyGateway;
+        this.touristWalletRepository = touristWalletRepository;
+        this.privacyPaymentRepository = privacyPaymentRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
+        this.privacyProperties = privacyProperties;
         this.fundRateLimiter = fundRateLimiter;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -468,6 +485,7 @@ public class CbdcJourneyService {
                             CbdcWalletOwner.of(mandate.getAgentId()), walletId, lfiCode, linkedDepositAccountId, tier,
                             normCurr, tierLimit.getOfflineCapMinor()));
             wallet.assertCurrency(normCurr);
+            assertTouristActiveIfPresent(walletId, now);
             BigInteger sweptMinor = wallet.fundWithReverseWaterfall(initialFundMinor, tierLimit.getMaxHoldingMinor());
             walletRepository.save(wallet);
 
@@ -578,6 +596,7 @@ public class CbdcJourneyService {
             mandate.assertCurrencyMatches(normCurr);
             mandate.assertUsable(CbdcJourneyCode.CB_J2_FUND, wallet.getLfiCode(), "DOMESTIC", null, now);
             wallet.assertActive();
+            assertTouristActiveIfPresent(walletId, now);
             wallet.assertCurrency(normCurr);
             if (!wallet.hasLinkedDepositAccount()) {
                 throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
@@ -815,6 +834,7 @@ public class CbdcJourneyService {
         }
 
         try {
+            assertTouristActiveIfPresent(walletId, now);
             wallet.assertCurrency(normCurr);
             if (linkedDeposit != null) {
                 linkedDeposit.assertCurrency(normCurr);
@@ -1056,6 +1076,7 @@ public class CbdcJourneyService {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
             targetWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normSource, normTarget, now);
             sourceWallet.assertCurrency(normCurr);
             targetWallet.assertCurrency(normCurr);
 
@@ -1427,6 +1448,7 @@ public class CbdcJourneyService {
             mandate.assertCurrencyMatches(normCurr);
             mandate.assertUsable(CbdcJourneyCode.CB_J2, targetId, "DOMESTIC", amountMinor, now);
             CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
+            assertTouristActiveIfPresent(sourceWalletId, now);
             wallet.assertCurrency(normCurr);
             if (mandate.requiresHitl(amountMinor)) {
                 String fp = CbdcHitlApproval.fingerprint(
@@ -1534,6 +1556,10 @@ public class CbdcJourneyService {
             }
             CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
             wallet.assertActive();
+            assertTouristActiveIfPresent(sourceWalletId, now);
+            for (String recipientId : recipientWalletIds) {
+                assertTouristActiveIfPresent(recipientId, now);
+            }
             wallet.assertCurrency(normCurr);
             if (mode == CbdcDisbursementMode.ESCROW_RELEASE && !conditionMet) {
                 throw new CbdcJourneyDeniedException(422, "escrow_condition_not_met",
@@ -1631,6 +1657,7 @@ public class CbdcJourneyService {
             mandate.assertActiveStatus(now);
             CbdcLedgerWallet wallet = requireWalletForUpdate(sourceWalletId);
             wallet.assertActive();
+            assertTouristActiveIfPresent(sourceWalletId, now);
 
             // Sanctions check -> freeze wallet immediately and commit outbox fact before throwing 422
             if (counterpartyId.toUpperCase().startsWith("SANCTIONED")
@@ -1979,6 +2006,10 @@ public class CbdcJourneyService {
         String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
         try {
             wallet.assertOwnedBy(callerSubject);
+            if (touristWalletRepository.findByWalletId(walletId).isPresent()) {
+                throw new CbdcJourneyDeniedException(422, "tourist_wallet_tier_locked",
+                        "Non-resident tourist wallets are pinned to TIER_1 and cannot be upgraded: " + walletId);
+            }
             if (!"PASSED".equals(effectiveKyc)) {
                 throw new CbdcJourneyDeniedException(403, "kyc_verification_failed",
                         "KYC verification failed or missing trusted KYC record (status=" + effectiveKyc
@@ -2063,6 +2094,7 @@ public class CbdcJourneyService {
                 : tierLimitsProperties.limitFor(wallet.getTier()).getMaxHoldingMinor();
         try {
             wallet.assertOwnedBy(callerSubject);
+            assertTouristActiveIfPresent(walletId, now);
             BigInteger sweptMinor = wallet.sweepExcessToLinkedDeposit(effectiveRetain);
             String execId = "exec-swp-" + UUID.randomUUID().toString().substring(0, 10);
             BigInteger depositBalanceAfter = linkedDeposit != null ? linkedDeposit.getBalanceMinor() : BigInteger.ZERO;
@@ -2190,6 +2222,7 @@ public class CbdcJourneyService {
         try {
             merchantWallet.assertOwnedBy(callerSubject);
             merchantWallet.assertActive();
+            assertTouristActiveIfPresent(normWalletId, now);
             merchantWallet.assertCurrency(normCurr);
             String qrId = "MQR-" + UUID.randomUUID().toString().substring(0, 12);
             CbdcMerchantQrCode qr = CbdcMerchantQrCode.issue(
@@ -2341,6 +2374,7 @@ public class CbdcJourneyService {
             consumerWallet.assertOwnedBy(callerSubject);
             consumerWallet.assertActiveForP2p("source");
             merchantWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normSource, qr.getMerchantWalletId(), now);
             consumerWallet.assertCurrency(normCurr);
             merchantWallet.assertCurrency(normCurr);
 
@@ -2579,6 +2613,7 @@ public class CbdcJourneyService {
         try {
             wallet.assertOwnedBy(callerSubject);
             wallet.assertActive();
+            assertTouristActiveIfPresent(normWalletId, now);
             if (offlineDeviceRepository.findByDeviceId(normDeviceId).isPresent()
                     || offlineDeviceRepository.findByWalletId(normWalletId).isPresent()) {
                 throw new CbdcJourneyException(409, "offline_device_already_registered",
@@ -2640,6 +2675,8 @@ public class CbdcJourneyService {
         }
         try {
             wallet.assertOwnedBy(callerSubject);
+            wallet.assertActive();
+            assertTouristActiveIfPresent(normWalletId, now);
             wallet.assertCurrency(normCurr);
             BigInteger offlineCap = tierLimitsProperties.limitFor(wallet.getTier()).getOfflineCapMinor();
             wallet.provisionOfflineBalance(amountMinor, offlineCap);
@@ -2816,6 +2853,7 @@ public class CbdcJourneyService {
 
             payerWallet.assertActiveForP2p("source");
             payeeWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normPayer, normPayee, now);
 
             BigInteger payerDailyCap = tierLimitsProperties.limitFor(payerWallet.getTier()).getDailyCapMinor();
             payerWallet.consumeOfflineBalance(voucher.amountMinor(), payerDailyCap, LocalDate.ofInstant(now, ZoneOffset.UTC));
@@ -3065,6 +3103,7 @@ public class CbdcJourneyService {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
             benWallet.assertActiveForP2p("target");
+            assertTouristActiveForPairIfPresent(normSource, normBen, now);
             sourceWallet.assertCurrency(normCurr);
             benWallet.assertCurrency(normCurr);
 
@@ -3170,6 +3209,7 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             benWallet.assertActiveForP2p("target");
+            assertTouristActiveIfPresent(escrow.getBeneficiaryWalletId(), now);
             if (linkedDeposit != null) {
                 linkedDeposit.assertCurrency(escrow.getCurrency());
             }
@@ -3303,6 +3343,7 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActive();
+            assertTouristActiveIfPresent(sourceWallet.getWalletId(), now);
             if (linkedDeposit != null) {
                 linkedDeposit.assertCurrency(escrow.getCurrency());
             }
@@ -3508,6 +3549,7 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
+            assertTouristActiveIfPresent(normSource, now);
             sourceWallet.assertCurrency(normCurr);
             if (sourceWallet.getBalanceMinor().compareTo(totalDisbursed) < 0) {
                 throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
@@ -3516,6 +3558,7 @@ public class CbdcJourneyService {
             for (var a : allocations) {
                 CbdcLedgerWallet target = lockedWallets.get(a.recipientWalletId());
                 target.assertActiveForP2p("target");
+                assertTouristActiveIfPresent(a.recipientWalletId(), now);
                 target.assertCurrency(normCurr);
                 BigInteger targetMax = tierLimitsProperties.limitFor(target.getTier()).getMaxHoldingMinor();
                 if (target.getBalanceMinor().add(a.amountMinor()).compareTo(targetMax) > 0) {
@@ -3741,6 +3784,7 @@ public class CbdcJourneyService {
                 }
                 try {
                     wallet.assertActive();
+                    assertTouristActiveIfPresent(normWallet, now);
                     wallet.assertCurrency(normSrc);
                     long fxRateBps = mbridgeCorridorGateway.quoteFxRateBps(normCorridor, normSrc, normTgt);
                     String quoteId = "fxq-" + UUID.randomUUID().toString().substring(0, 12);
@@ -3845,6 +3889,7 @@ public class CbdcJourneyService {
 
                 try {
                     sourceWallet.assertActive();
+                    assertTouristActiveIfPresent(normSource, now);
                     sourceWallet.assertCurrency(quote.getSourceCurrency());
                     quote.assertSettleable(now);
 
@@ -4138,6 +4183,7 @@ public class CbdcJourneyService {
 
                 try {
                     wallet.assertActive();
+                    assertTouristActiveIfPresent(normWallet, now);
                     wallet.assertCurrency(normCurr);
                     if (linkedDeposit != null) {
                         linkedDeposit.assertCurrency(normCurr);
@@ -4425,6 +4471,7 @@ public class CbdcJourneyService {
                 try {
                     buyerWallet.assertActive();
                     sellerWallet.assertActive();
+                    assertTouristActiveForPairIfPresent(normBuyer, normSeller, now);
                     buyerWallet.assertCurrency(normCurr);
                     sellerWallet.assertCurrency(normCurr);
                     if (sellerDeposit != null) {
@@ -4698,6 +4745,618 @@ public class CbdcJourneyService {
 
     private String canonicalHash(Map<String, Object> canonical) {
         return CbdcTraceparentSupport.sha256Hex(toJson(new TreeMap<>(canonical)));
+    }
+
+    public CbdcTouristWalletResult openTouristWallet(
+            String callerSubject,
+            String walletId,
+            String lfiCode,
+            String passportCountry,
+            String passportNumber,
+            String linkedDepositAccountId,
+            String currency,
+            Instant exitExpiresAt,
+            String verifiedJwtKycStatus,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String normIdem = idempotencyKey.trim();
+        CbdcTouristWallet validated = CbdcTouristWallet.onboard(
+                walletId, callerSubject, lfiCode, passportCountry, passportNumber, currency,
+                linkedDepositAccountId, exitExpiresAt, "aud-pending", "evt-pending", normTrace, now
+        );
+        String normWallet = validated.getWalletId();
+        String normCurr = validated.getCurrency();
+        String normDeposit = validated.getLinkedDepositId();
+        String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
+        String scope = "CB_13_TOURIST_OPEN:" + CbdcTraceparentSupport.sha256Hex(normWallet + ":" + callerSubject).substring(0, 32);
+        String reqHash = canonicalHash(Map.of(
+                "walletId", normWallet,
+                "lfiCode", validated.getLfiCode(),
+                "passportCountry", validated.getPassportCountry(),
+                "passportHash", validated.getPassportHash(),
+                "linkedDepositAccountId", normDeposit == null ? "" : normDeposit,
+                "currency", normCurr,
+                "exitExpiresAt", validated.getExitExpiresAt().toString(),
+                "kycStatus", effectiveKyc
+        ));
+        try {
+            return executeInTx(() -> {
+                Optional<CbdcLedgerWallet> existing = walletRepository.findByIdForUpdate(normWallet);
+                if (existing.isPresent()) {
+                    existing.get().assertOwnedBy(callerSubject);
+                    Optional<CbdcTouristWalletResult> replay = checkIdempotency(
+                            scope, normIdem, reqHash, now, CbdcTouristWalletResult.class);
+                    if (replay.isPresent()) {
+                        return replay.get().asReplay();
+                    }
+                    throw new CbdcJourneyException(409, "wallet_already_exists",
+                            "Digital Dirham wallet already exists: " + normWallet);
+                }
+                Optional<CbdcTouristWalletResult> replay = checkIdempotency(
+                        scope, normIdem, reqHash, now, CbdcTouristWalletResult.class);
+                if (replay.isPresent()) {
+                    return replay.get().asReplay();
+                }
+                try {
+                    if (!"PASSED".equals(effectiveKyc)) {
+                        throw new CbdcJourneyDeniedException(422, "kyc_verification_failed",
+                                "Passport KYC verification failed or missing trusted KYC record (status="
+                                        + effectiveKyc + ") for tourist wallet " + normWallet);
+                    }
+                    if (normDeposit != null) {
+                        depositAccountRepository.findById(normDeposit)
+                                .ifPresent(dep -> dep.assertCurrency(normCurr));
+                    }
+                    var tierLimit = tierLimitsProperties.limitFor(CbdcWalletTier.TIER_1);
+                    CbdcLedgerWallet savedWallet = walletRepository.save(CbdcLedgerWallet.openOwnedAtLfi(
+                            CbdcWalletOwner.of(callerSubject),
+                            normWallet,
+                            validated.getLfiCode(),
+                            normDeposit,
+                            CbdcWalletTier.TIER_1,
+                            normCurr,
+                            tierLimit.getOfflineCapMinor()
+                    ));
+                    String auditId = recordAudit(
+                            CbdcJourneyCode.CB_13,
+                            "APPROVED",
+                            "Opened non-resident tourist wallet " + normWallet + " (country="
+                                    + validated.getPassportCountry() + ")",
+                            callerSubject,
+                            null,
+                            normWallet,
+                            normTrace,
+                            now
+                    );
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("eventName", "TouristWalletCreated");
+                    payload.put("journeyCode", "CB-13");
+                    payload.put("walletId", normWallet);
+                    payload.put("lfiCode", validated.getLfiCode());
+                    payload.put("passportCountry", validated.getPassportCountry());
+                    payload.put("passportHash", validated.getPassportHash());
+                    payload.put("tier", CbdcWalletTier.TIER_1.name());
+                    payload.put("exitExpiresAt", validated.getExitExpiresAt().toString());
+                    payload.put("currency", normCurr);
+                    payload.put("occurredAt", now.toString());
+                    String eventId = appendOutbox(
+                            "cbdc.wallet.tourist.created.v1",
+                            "com.amanahfi.cbdc.wallet.tourist.created.v1",
+                            normWallet,
+                            normTrace,
+                            now,
+                            payload
+                    );
+                    CbdcTouristWallet persisted = touristWalletRepository.save(new CbdcTouristWallet(
+                            normWallet,
+                            callerSubject,
+                            validated.getLfiCode(),
+                            validated.getPassportCountry(),
+                            validated.getPassportHash(),
+                            CbdcWalletTier.TIER_1,
+                            normCurr,
+                            normDeposit,
+                            validated.getExitExpiresAt(),
+                            CbdcTouristWallet.Status.ACTIVE,
+                            BigInteger.ZERO,
+                            null,
+                            null,
+                            auditId,
+                            eventId,
+                            normTrace,
+                            now,
+                            now,
+                            null
+                    ));
+                    CbdcTouristWalletResult result = new CbdcTouristWalletResult(
+                            normWallet,
+                            callerSubject,
+                            persisted.getLfiCode(),
+                            persisted.getPassportCountry(),
+                            persisted.getPassportHash(),
+                            persisted.getTier(),
+                            "NON_RESIDENT_TOURIST",
+                            persisted.getStatus(),
+                            savedWallet.getBalanceMinor(),
+                            normCurr,
+                            tierLimit.getMaxHoldingMinor(),
+                            tierLimit.getDailyCapMinor(),
+                            persisted.getExitExpiresAt(),
+                            persisted.getDefundedMinor(),
+                            auditId,
+                            eventId,
+                            normTrace,
+                            false,
+                            now
+                    );
+                    saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+                    return result;
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_13, "DENIED", denied.getMessage(),
+                            callerSubject, null, normWallet, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            return executeInTx(() -> {
+                walletRepository.findByIdForUpdate(normWallet)
+                        .ifPresent(w -> w.assertOwnedBy(callerSubject));
+                return checkIdempotency(scope, normIdem, reqHash, now, CbdcTouristWalletResult.class)
+                        .map(CbdcTouristWalletResult::asReplay)
+                        .orElseThrow(() -> new CbdcJourneyException(409, "wallet_already_exists",
+                                "Digital Dirham tourist wallet already exists: " + normWallet));
+            });
+        }
+    }
+
+    public CbdcTouristExitDefundResult defundTouristWalletOnExit(
+            String callerSubject,
+            String walletId,
+            String exitBorderPort,
+            String redemptionAccountRef,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (walletId == null || walletId.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "walletId is required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        String normWallet = walletId.trim();
+        String normPort = exitBorderPort == null || exitBorderPort.isBlank() ? "UAE-BORDER-EXIT" : exitBorderPort.trim();
+        String normRedemption = redemptionAccountRef == null || redemptionAccountRef.isBlank() ? "" : redemptionAccountRef.trim();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_13_TOURIST_EXIT:" + CbdcTraceparentSupport.sha256Hex(normWallet + ":" + callerSubject).substring(0, 32);
+        String reqHash = canonicalHash(Map.of(
+                "walletId", normWallet,
+                "exitBorderPort", normPort,
+                "redemptionAccountRef", normRedemption
+        ));
+        return executeInTx(() -> {
+            CbdcLedgerWallet wallet = requireWalletForUpdate(normWallet);
+            wallet.assertOwnedBy(callerSubject);
+            CbdcTouristWallet tourist = touristWalletRepository.findByWalletIdForUpdate(normWallet)
+                    .orElseThrow(() -> new CbdcJourneyException(404, "tourist_wallet_not_found",
+                            "Tourist wallet not found: " + normWallet));
+            Optional<CbdcTouristExitDefundResult> replay = checkIdempotency(
+                    scope, normIdem, reqHash, now, CbdcTouristExitDefundResult.class);
+            if (replay.isPresent()) {
+                return replay.get().asReplay();
+            }
+            try {
+                if (tourist.getStatus() == CbdcTouristWallet.Status.EXITED) {
+                    throw new CbdcJourneyDeniedException(422, "tourist_wallet_exited",
+                            "Tourist wallet has already exited and been defunded: " + normWallet);
+                }
+                if (wallet.getOfflineBalanceMinor().compareTo(BigInteger.ZERO) > 0) {
+                    throw new CbdcJourneyDeniedException(422, "tourist_offline_balance_outstanding",
+                            "Reconcile or clear offline balance before exit defunding: " + normWallet);
+                }
+                String targetDepositId = !normRedemption.isEmpty()
+                        ? normRedemption
+                        : (wallet.hasLinkedDepositAccount() ? wallet.getLinkedDepositAccountId() : null);
+                CbdcDepositAccount deposit = targetDepositId == null
+                        ? null
+                        : depositAccountRepository.findByIdForUpdate(targetDepositId).orElse(null);
+                if (deposit != null) {
+                    deposit.assertCurrency(wallet.getCurrency());
+                }
+                BigInteger defundedMinor = wallet.defundAllOnExit();
+                BigInteger finalDefunded = tourist.markExited(
+                        defundedMinor,
+                        normPort,
+                        deposit != null ? deposit.getDepositAccountId() : normRedemption,
+                        now
+                );
+                walletRepository.save(wallet);
+                touristWalletRepository.save(tourist);
+
+                String execId = "exec-tex-" + UUID.randomUUID().toString().substring(0, 10);
+                if (finalDefunded.compareTo(BigInteger.ZERO) > 0) {
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-tex-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId,
+                            CbdcLedgerEntry.EntryType.TOURIST_EXIT_DEFUND_DEBIT,
+                            normWallet,
+                            deposit != null ? deposit.getDepositAccountId() : null,
+                            finalDefunded,
+                            wallet.getCurrency(),
+                            wallet.getBalanceMinor(),
+                            normTrace,
+                            now,
+                            execId
+                    ));
+                    if (deposit != null) {
+                        deposit.credit(finalDefunded);
+                        depositAccountRepository.save(deposit);
+                        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                                execId,
+                                CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                                normWallet,
+                                deposit.getDepositAccountId(),
+                                finalDefunded,
+                                wallet.getCurrency(),
+                                deposit.getBalanceMinor(),
+                                normTrace,
+                                now,
+                                execId
+                        ));
+                    }
+                }
+                String auditId = recordAudit(
+                        CbdcJourneyCode.CB_13,
+                        "APPROVED",
+                        "Defunded tourist wallet " + normWallet + " on exit amount=" + finalDefunded
+                                + " port=" + tourist.getExitBorderPort(),
+                        callerSubject,
+                        null,
+                        normWallet,
+                        normTrace,
+                        now
+                );
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("eventName", "TouristWalletDefunded");
+                payload.put("journeyCode", "CB-13");
+                payload.put("walletId", normWallet);
+                payload.put("defundedMinor", finalDefunded.toString());
+                payload.put("currency", wallet.getCurrency());
+                payload.put("redemptionAccountRef", tourist.getRedemptionAccountRef());
+                payload.put("status", "EXITED");
+                payload.put("occurredAt", now.toString());
+                String eventId = appendOutbox(
+                        "cbdc.wallet.tourist.defunded.v1",
+                        "com.amanahfi.cbdc.wallet.tourist.defunded.v1",
+                        normWallet,
+                        normTrace,
+                        now,
+                        payload
+                );
+                CbdcTouristExitDefundResult result = new CbdcTouristExitDefundResult(
+                        normWallet,
+                        "EXITED",
+                        finalDefunded,
+                        wallet.getBalanceMinor(),
+                        wallet.getCurrency(),
+                        tourist.getRedemptionAccountRef(),
+                        auditId,
+                        eventId,
+                        normTrace,
+                        false,
+                        now
+                );
+                saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+                return result;
+            } catch (CbdcJourneyDeniedException denied) {
+                recordAudit(CbdcJourneyCode.CB_13, "DENIED", denied.getMessage(),
+                        callerSubject, null, normWallet, normTrace, now);
+                saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                throw denied;
+            }
+        });
+    }
+
+    public CbdcPrivacyPaymentResult settlePseudonymousPayment(
+            String callerSubject,
+            String transferId,
+            String sourceWalletId,
+            String targetWalletId,
+            BigInteger amountMinor,
+            String currency,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (transferId == null || transferId.isBlank()
+                || sourceWalletId == null || sourceWalletId.isBlank()
+                || targetWalletId == null || targetWalletId.isBlank()
+                || currency == null || currency.isBlank()
+                || amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "transferId, sourceWalletId, targetWalletId, positive amountMinor, and currency are required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        String normTxId = CbdcTransferIdPolicy.normalize(transferId);
+        String normSource = sourceWalletId.trim();
+        String normTarget = targetWalletId.trim();
+        String normCurr = currency.trim().toUpperCase();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        if (normSource.equals(normTarget)) {
+            throw new CbdcJourneyDeniedException(422, "self_transfer_not_allowed",
+                    "Source and target wallets must differ: " + normSource);
+        }
+        fundRateLimiter.checkAndConsume(callerSubject, normSource);
+
+        String scope = "CB_14_PRIV:" + CbdcTraceparentSupport.sha256Hex(normSource + ":" + callerSubject).substring(0, 32);
+        String reqHash = canonicalHash(Map.of(
+                "transferId", normTxId,
+                "sourceWalletId", normSource,
+                "targetWalletId", normTarget,
+                "amountMinor", amountMinor.toString(),
+                "currency", normCurr
+        ));
+        try {
+            return executeInTx(() -> {
+                LockedWallets locked = lockDistinctWallets(normSource, normTarget);
+                CbdcLedgerWallet sourceWallet = locked.source();
+                CbdcLedgerWallet targetWallet = locked.target();
+                CbdcDepositAccount linkedDeposit = locked.targetDeposit();
+                try {
+                    sourceWallet.assertOwnedBy(callerSubject);
+                } catch (CbdcJourneyDeniedException denied) {
+                    boolean discloseDenied = amountMinor.compareTo(privacyProperties.getSmallValueThresholdMinor()) > 0;
+                    String maskedPayer = CbdcPrivacyPaymentRecord.aliasFor("PAYER", normTxId, normSource);
+                    recordAudit(CbdcJourneyCode.CB_14, "DENIED", denied.getMessage(),
+                            discloseDenied ? callerSubject : maskedPayer,
+                            null,
+                            discloseDenied ? normSource : maskedPayer,
+                            normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+                Optional<CbdcPrivacyPaymentResult> replay = checkPrivacyPaymentReplay(
+                        normSource, normIdem, normTxId, reqHash);
+                if (replay.isPresent()) {
+                    return replay.get();
+                }
+                Optional<CbdcPrivacyPaymentResult> idemReplay = checkIdempotency(
+                        scope, normIdem, reqHash, now, CbdcPrivacyPaymentResult.class);
+                if (idemReplay.isPresent()) {
+                    return idemReplay.get().asReplay();
+                }
+                try {
+                    assertTouristActiveIfPresent(normSource, now);
+                    assertTouristActiveIfPresent(normTarget, now);
+                    sourceWallet.assertActiveForP2p("source");
+                    targetWallet.assertActiveForP2p("target");
+                    sourceWallet.assertCurrency(normCurr);
+                    targetWallet.assertCurrency(normCurr);
+
+                    var srcLimit = tierLimitsProperties.limitFor(sourceWallet.getTier());
+                    var tgtLimit = tierLimitsProperties.limitFor(targetWallet.getTier());
+                    sourceWallet.debitForTransfer(
+                            amountMinor,
+                            true,
+                            srcLimit.getPerTxCapMinor(),
+                            srcLimit.getDailyCapMinor(),
+                            LocalDate.ofInstant(now, ZoneOffset.UTC)
+                    );
+                    BigInteger sweptMinor = targetWallet.receiveIncomingWithSweep(amountMinor, tgtLimit.getMaxHoldingMinor());
+                    BigInteger creditedTarget = amountMinor.subtract(sweptMinor);
+                    walletRepository.save(sourceWallet);
+                    walletRepository.save(targetWallet);
+
+                    String execId = "exec-prv-" + UUID.randomUUID().toString().substring(0, 10);
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-prd-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId,
+                            CbdcLedgerEntry.EntryType.P2P_DEBIT,
+                            normSource,
+                            null,
+                            amountMinor,
+                            normCurr,
+                            sourceWallet.getBalanceMinor(),
+                            normTrace,
+                            now,
+                            normTxId
+                    ));
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-prc-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId,
+                            CbdcLedgerEntry.EntryType.P2P_CREDIT,
+                            normTarget,
+                            null,
+                            creditedTarget,
+                            normCurr,
+                            targetWallet.getBalanceMinor(),
+                            normTrace,
+                            now,
+                            normTxId
+                    ));
+                    if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                        linkedDeposit.assertCurrency(normCurr);
+                        linkedDeposit.credit(sweptMinor);
+                        depositAccountRepository.save(linkedDeposit);
+                        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                                execId,
+                                CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                                normTarget,
+                                linkedDeposit.getDepositAccountId(),
+                                sweptMinor,
+                                normCurr,
+                                linkedDeposit.getBalanceMinor(),
+                                normTrace,
+                                now,
+                                normTxId
+                        ));
+                    }
+
+                    BigInteger threshold = privacyProperties.getSmallValueThresholdMinor();
+                    CbdcPrivacyPaymentRecord preview = CbdcPrivacyPaymentRecord.create(
+                            normTxId, execId, normSource, normTarget, normIdem,
+                            amountMinor, sweptMinor, normCurr, threshold,
+                            "aud-pending", "evt-pending", normTrace, reqHash, "{}", now
+                    );
+                    String auditId = recordAudit(
+                            CbdcJourneyCode.CB_14,
+                            "APPROVED",
+                            "Settled privacy transfer " + normTxId + " level=" + preview.disclosureLevel()
+                                    + " amount=" + amountMinor,
+                            preview.identityDisclosed() ? callerSubject : preview.payerAlias(),
+                            null,
+                            preview.identityDisclosed() ? normSource : preview.payerAlias(),
+                            normTrace,
+                            now
+                    );
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("eventName", "PrivacyPaymentSettled");
+                    payload.put("journeyCode", "CB-14");
+                    payload.put("executionId", execId);
+                    payload.put("transferId", normTxId);
+                    payload.put("payerAlias", preview.payerAlias());
+                    payload.put("payeeAlias", preview.payeeAlias());
+                    payload.put("disclosureLevel", preview.disclosureLevel().name());
+                    payload.put("identityDisclosed", preview.identityDisclosed());
+                    payload.put("amountMinor", amountMinor.toString());
+                    payload.put("currency", normCurr);
+                    payload.put("occurredAt", now.toString());
+                    String eventId = appendOutbox(
+                            "cbdc.privacy.payment.settled.v1",
+                            "com.amanahfi.cbdc.privacy.payment.settled.v1",
+                            preview.payerAlias(),
+                            normTrace,
+                            now,
+                            payload
+                    );
+                    CbdcPrivacyPaymentResult result = new CbdcPrivacyPaymentResult(
+                            normTxId,
+                            execId,
+                            preview.payerAlias(),
+                            preview.payeeAlias(),
+                            preview.disclosureLevel(),
+                            preview.identityDisclosed(),
+                            threshold,
+                            amountMinor,
+                            sweptMinor,
+                            sourceWallet.getBalanceMinor(),
+                            targetWallet.getBalanceMinor(),
+                            normCurr,
+                            auditId,
+                            eventId,
+                            normTrace,
+                            false,
+                            now
+                    );
+                    privacyPaymentRepository.save(new CbdcPrivacyPaymentRecord(
+                            normTxId,
+                            execId,
+                            normSource,
+                            normTarget,
+                            preview.payerAlias(),
+                            preview.payeeAlias(),
+                            normIdem,
+                            preview.disclosureLevel(),
+                            preview.identityDisclosed(),
+                            amountMinor,
+                            sweptMinor,
+                            threshold,
+                            normCurr,
+                            auditId,
+                            eventId,
+                            normTrace,
+                            reqHash,
+                            toJson(result),
+                            now
+                    ));
+                    saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+                    return result;
+                } catch (CbdcJourneyDeniedException denied) {
+                    boolean discloseDenied = amountMinor.compareTo(privacyProperties.getSmallValueThresholdMinor()) > 0;
+                    String maskedPayer = CbdcPrivacyPaymentRecord.aliasFor("PAYER", normTxId, normSource);
+                    recordAudit(CbdcJourneyCode.CB_14, "DENIED", denied.getMessage(),
+                            discloseDenied ? callerSubject : maskedPayer,
+                            null,
+                            discloseDenied ? normSource : maskedPayer,
+                            normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            return executeInTx(() -> {
+                CbdcLedgerWallet src = requireWalletForUpdate(normSource);
+                src.assertOwnedBy(callerSubject);
+                return checkPrivacyPaymentReplay(normSource, normIdem, normTxId, reqHash)
+                        .or(() -> checkIdempotency(scope, normIdem, reqHash, now, CbdcPrivacyPaymentResult.class)
+                                .map(CbdcPrivacyPaymentResult::asReplay))
+                        .orElseThrow(() -> new CbdcJourneyException(409, "idempotency_conflict",
+                                "Concurrent privacy payment conflict for transferId=" + normTxId));
+            });
+        }
+    }
+
+    public CbdcPrivacyPaymentRecord inspectPrivacyPaymentAudit(String transferId) {
+        if (transferId == null || transferId.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "transferId is required");
+        }
+        String normTxId = CbdcTransferIdPolicy.normalize(transferId);
+        return privacyPaymentRepository.findByTransferId(normTxId)
+                .orElseThrow(() -> new CbdcJourneyException(404, "transfer_not_found",
+                        "Privacy payment not found: " + normTxId));
+    }
+
+    private void assertTouristActiveIfPresent(String walletId, Instant now) {
+        touristWalletRepository.findByWalletId(walletId).ifPresent(tw -> tw.assertUsable(now));
+    }
+
+    private void assertTouristActiveForPairIfPresent(String firstWalletId, String secondWalletId, Instant now) {
+        assertTouristActiveIfPresent(firstWalletId, now);
+        assertTouristActiveIfPresent(secondWalletId, now);
+    }
+
+    private Optional<CbdcPrivacyPaymentResult> checkPrivacyPaymentReplay(
+            String payerWalletId,
+            String idempotencyKey,
+            String transferId,
+            String reqHash
+    ) {
+        Optional<CbdcPrivacyPaymentRecord> byId = privacyPaymentRepository.findByTransferId(transferId);
+        if (byId.isPresent()) {
+            CbdcPrivacyPaymentRecord rec = byId.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "transferId already processed with different payload: " + transferId);
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcPrivacyPaymentResult.class).asReplay());
+        }
+        Optional<CbdcPrivacyPaymentRecord> byPayerIdem =
+                privacyPaymentRepository.findByPayerWalletIdAndIdempotencyKey(payerWalletId, idempotencyKey);
+        if (byPayerIdem.isPresent()) {
+            CbdcPrivacyPaymentRecord rec = byPayerIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different privacy payment payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcPrivacyPaymentResult.class).asReplay());
+        }
+        return Optional.empty();
     }
 
     private String toJson(Object value) {
