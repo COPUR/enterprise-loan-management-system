@@ -273,8 +273,10 @@ public class MtlsCertificateRevocationValidator {
                         continue;
                     }
 
+                    boolean matchedCert = false;
                     for (SingleResp singleResp : basicResp.getResponses()) {
                         if (singleResp.getCertID().equals(certId)) {
+                            matchedCert = true;
                             if (singleResp.getNextUpdate() != null
                                     && singleResp.getNextUpdate().toInstant().isBefore(Instant.now())) {
                                 failures.add(uri + ": stale OCSP nextUpdate=" + singleResp.getNextUpdate());
@@ -291,6 +293,9 @@ public class MtlsCertificateRevocationValidator {
                             }
                             failures.add(uri + ": OCSP status UNKNOWN");
                         }
+                    }
+                    if (!matchedCert) {
+                        failures.add(uri + ": OCSP response did not contain requested CertID");
                     }
                 } catch (Exception ex) {
                     failures.add(uri + ": " + ex.getMessage());
@@ -310,6 +315,11 @@ public class MtlsCertificateRevocationValidator {
         X509Certificate last = chain.get(chain.size() - 1);
         for (X509Certificate ca : trustedRoots) {
             if (!isCaCertificate(ca)) {
+                continue;
+            }
+            try {
+                ca.checkValidity();
+            } catch (Exception ignored) {
                 continue;
             }
             if (last.equals(ca)) {
@@ -522,7 +532,11 @@ public class MtlsCertificateRevocationValidator {
     }
 
     private static boolean isCaCertificate(X509Certificate cert) {
-        return cert.getBasicConstraints() >= 0 || (cert.getKeyUsage() != null && cert.getKeyUsage().length > 5 && cert.getKeyUsage()[5]);
+        if (cert.getBasicConstraints() < 0) {
+            return false;
+        }
+        boolean[] keyUsage = cert.getKeyUsage();
+        return keyUsage == null || (keyUsage.length > 5 && keyUsage[5]);
     }
 
     private static String sha256Fingerprint(X509Certificate cert) {

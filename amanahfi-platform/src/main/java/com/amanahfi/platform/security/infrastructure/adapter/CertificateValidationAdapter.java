@@ -84,15 +84,15 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
             // Validate each certificate in the chain
             for (int i = 0; i < certificateChain.size(); i++) {
                 X509Certificate cert = certificateChain.get(i);
-                
-                // Basic certificate validation
-                CertificateValidationResult result = validateCertificate(cert);
-                if (!result.valid()) {
-                    validationErrors.addAll(result.validationErrors());
-                    continue;
+                if (!isTemporallyValid(cert, Instant.now())) {
+                    validationErrors.add("Certificate " + i + " is expired or not yet valid");
                 }
-                
-                // Chain validation
+                if (i == 0 && requireClientAuth && !hasValidKeyUsage(cert, KeyUsage.DIGITAL_SIGNATURE)) {
+                    validationErrors.add("Leaf certificate does not have required key usage for client authentication");
+                }
+                if (i > 0 && cert.getBasicConstraints() < 0) {
+                    validationErrors.add("Intermediate/root certificate " + i + " is not a CA certificate");
+                }
                 if (i < certificateChain.size() - 1) {
                     X509Certificate issuer = certificateChain.get(i + 1);
                     if (!isValidIssuer(cert, issuer)) {
@@ -100,14 +100,23 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
                     }
                 }
             }
-            
+
             // Validate chain to trusted root
             if (!isChainTrusted(certificateChain)) {
                 validationErrors.add("Certificate chain does not lead to a trusted root CA");
             }
-            
-            // Extract information from leaf certificate
+
+            // Prevent pre-trust SSRF: only run leaf revocation checks once chain trust & validity pass
             X509Certificate leafCert = certificateChain.get(0);
+            if (validationErrors.isEmpty()) {
+                RevocationStatus revocationStatus = checkRevocationStatus(leafCert);
+                if (revocationStatus == RevocationStatus.REVOKED) {
+                    validationErrors.add("Certificate has been revoked");
+                } else if ((revocationStatus == RevocationStatus.UNKNOWN || revocationStatus == RevocationStatus.UNAVAILABLE)
+                        && failClosedOnUnavailable && (crlCheckEnabled || ocspCheckEnabled)) {
+                    validationErrors.add("Certificate revocation status could not be determined");
+                }
+            }
             CertificateInfo certInfo = extractCertificateInfo(leafCert);
             
             boolean isValid = validationErrors.isEmpty();
@@ -212,18 +221,18 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
             certificate.getSubjectX500Principal().getName());
         
         try {
-            // Check CRL first if enabled
+            // Check CRL first if enabled; fall through to OCSP if status is UNKNOWN or UNAVAILABLE
             if (crlCheckEnabled) {
                 RevocationStatus crlStatus = checkCRLStatus(certificate);
-                if (crlStatus != RevocationStatus.UNKNOWN) {
+                if (crlStatus == RevocationStatus.VALID || crlStatus == RevocationStatus.REVOKED) {
                     return crlStatus;
                 }
             }
-            
+
             // Check OCSP if enabled
             if (ocspCheckEnabled) {
                 RevocationStatus ocspStatus = checkOCSPStatus(certificate);
-                if (ocspStatus != RevocationStatus.UNKNOWN) {
+                if (ocspStatus == RevocationStatus.VALID || ocspStatus == RevocationStatus.REVOKED) {
                     return ocspStatus;
                 }
             }

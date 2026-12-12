@@ -9,6 +9,7 @@ import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
@@ -22,6 +23,7 @@ import java.util.Objects;
 @Slf4j
 public class MtlsCertificateRevocationFilter implements WebFilter {
 
+    private static final String CLIENT_CERT_HEADER_PREFIX = "x-client-cert-";
     static final String CLIENT_FINGERPRINT_HEADER = "X-Client-Cert-Fingerprint";
     static final String CLIENT_SUBJECT_HEADER = "X-Client-Cert-Subject";
 
@@ -49,35 +51,42 @@ public class MtlsCertificateRevocationFilter implements WebFilter {
                 return reject(exchange, "CLIENT_CERT_REQUIRED", "mTLS client certificate is required",
                         MtlsCertificateRevocationValidator.RevocationStatus.UNKNOWN);
             }
-            // Strip client identity headers when no verified mTLS client cert is present to prevent spoofing
+            // Strip any incoming client cert identity headers when no verified mTLS client cert is present
             ServerWebExchange sanitized = exchange.mutate()
-                    .request(builder -> builder.headers(headers -> {
-                        headers.remove(CLIENT_FINGERPRINT_HEADER);
-                        headers.remove(CLIENT_SUBJECT_HEADER);
-                    }))
+                    .request(builder -> builder.headers(MtlsCertificateRevocationFilter::stripClientCertHeaders))
                     .build();
             return chain.filter(sanitized);
         }
 
-        MtlsCertificateRevocationValidator.ValidationResult result =
-                validator.validateChain(Arrays.asList(peerCerts));
+        return Mono.fromCallable(() -> validator.validateChain(Arrays.asList(peerCerts)))
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(result -> {
+                    if (!result.valid()) {
+                        log.warn("Rejected mTLS request path={} errorCode={} revocationStatus={} detail={}",
+                                exchange.getRequest().getPath(),
+                                result.errorCode(),
+                                result.revocationStatus(),
+                                result.errorMessage());
+                        return reject(exchange, result.errorCode(), result.errorMessage(), result.revocationStatus());
+                    }
 
-        if (!result.valid()) {
-            log.warn("Rejected mTLS request path={} errorCode={} revocationStatus={} detail={}",
-                    exchange.getRequest().getPath(),
-                    result.errorCode(),
-                    result.revocationStatus(),
-                    result.errorMessage());
-            return reject(exchange, result.errorCode(), result.errorMessage(), result.revocationStatus());
+                    ServerWebExchange mutated = exchange.mutate()
+                            .request(builder -> builder.headers(headers -> {
+                                stripClientCertHeaders(headers);
+                                headers.set(CLIENT_FINGERPRINT_HEADER, result.certificateFingerprintSha256());
+                                headers.set(CLIENT_SUBJECT_HEADER, result.subjectDn());
+                            }))
+                            .build();
+                    return chain.filter(mutated);
+                });
+    }
+
+    private static void stripClientCertHeaders(HttpHeaders headers) {
+        for (String name : java.util.List.copyOf(headers.headerNames())) {
+            if (name != null && name.toLowerCase(java.util.Locale.ROOT).startsWith(CLIENT_CERT_HEADER_PREFIX)) {
+                headers.remove(name);
+            }
         }
-
-        ServerWebExchange mutated = exchange.mutate()
-                .request(builder -> builder.headers(headers -> {
-                    headers.set(CLIENT_FINGERPRINT_HEADER, result.certificateFingerprintSha256());
-                    headers.set(CLIENT_SUBJECT_HEADER, result.subjectDn());
-                }))
-                .build();
-        return chain.filter(mutated);
     }
 
     private Mono<Void> reject(

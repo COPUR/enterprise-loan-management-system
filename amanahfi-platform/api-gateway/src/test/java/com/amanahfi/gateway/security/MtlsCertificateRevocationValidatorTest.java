@@ -46,7 +46,9 @@ import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Mono;
 
 import java.math.BigInteger;
@@ -288,17 +290,19 @@ class MtlsCertificateRevocationValidatorTest {
         MtlsCertificateRevocationFilter optionalFilter = new MtlsCertificateRevocationFilter(validator, false);
         MtlsCertificateRevocationFilter strictFilter = new MtlsCertificateRevocationFilter(validator, true);
 
-        // No peer cert allowed when optional, AND spoofed client identity headers are stripped
+        // No peer cert allowed when optional, AND spoofed X-Client-Cert-* headers are stripped
         MockServerWebExchange noCertOptional = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/v1/payments/transfer")
                         .header(MtlsCertificateRevocationFilter.CLIENT_FINGERPRINT_HEADER, "spoofed-fp")
                         .header(MtlsCertificateRevocationFilter.CLIENT_SUBJECT_HEADER, "CN=Spoofed")
+                        .header("X-Client-Cert-Custom", "spoofed-custom")
                         .build());
         AtomicBoolean reachedChain = new AtomicBoolean(false);
         optionalFilter.filter(noCertOptional, ex -> {
             reachedChain.set(true);
             assertThat(ex.getRequest().getHeaders().containsHeader(MtlsCertificateRevocationFilter.CLIENT_FINGERPRINT_HEADER)).isFalse();
             assertThat(ex.getRequest().getHeaders().containsHeader(MtlsCertificateRevocationFilter.CLIENT_SUBJECT_HEADER)).isFalse();
+            assertThat(ex.getRequest().getHeaders().containsHeader("X-Client-Cert-Custom")).isFalse();
             return Mono.empty();
         }).block();
         assertThat(reachedChain.get()).isTrue();
@@ -309,17 +313,24 @@ class MtlsCertificateRevocationValidatorTest {
         strictFilter.filter(noCertStrict, ex -> Mono.empty()).block();
         assertThat(noCertStrict.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
-        // Valid mTLS client cert passes and enriches fingerprint + subject headers
+        // Valid mTLS client cert overwrites any incoming spoofed X-Client-Cert-* headers
         MockServerWebExchange validEx = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/v1/payments/transfer")
+                        .header(MtlsCertificateRevocationFilter.CLIENT_FINGERPRINT_HEADER, "spoofed-fp")
+                        .header(MtlsCertificateRevocationFilter.CLIENT_SUBJECT_HEADER, "CN=Spoofed")
+                        .header("X-Client-Cert-Custom", "spoofed-custom")
                         .sslInfo(sslInfo(validCert, rootCa))
                         .build());
         AtomicReference<String> seenFingerprint = new AtomicReference<>();
+        AtomicReference<String> seenSubject = new AtomicReference<>();
         strictFilter.filter(validEx, ex -> {
             seenFingerprint.set(ex.getRequest().getHeaders().getFirst(MtlsCertificateRevocationFilter.CLIENT_FINGERPRINT_HEADER));
+            seenSubject.set(ex.getRequest().getHeaders().getFirst(MtlsCertificateRevocationFilter.CLIENT_SUBJECT_HEADER));
+            assertThat(ex.getRequest().getHeaders().containsHeader("X-Client-Cert-Custom")).isFalse();
             return Mono.empty();
         }).block();
-        assertThat(seenFingerprint.get()).isNotBlank().hasSize(64);
+        assertThat(seenFingerprint.get()).isNotBlank().hasSize(64).isNotEqualTo("spoofed-fp");
+        assertThat(seenSubject.get()).isEqualTo("CN=Gateway Client");
 
         // Revoked, expired, and rogue-CA certificates are all rejected 401
         for (X509Certificate badCert : List.of(revokedCert, expiredCert, rogueCert)) {
@@ -348,6 +359,30 @@ class MtlsCertificateRevocationValidatorTest {
         env.setActiveProfiles("test");
         Fapi2SecurityConfig securityConfig = new Fapi2SecurityConfig();
         ReflectionTestUtils.setField(securityConfig, "allowedOriginPatterns", "https://*.example.com");
+        assertThat(securityConfig.mtlsCertificateRevocationValidator(env).getTrustedRoots()).hasSize(1);
+        SecurityWebFilterChain securityChain = securityConfig.securityWebFilterChain(
+                ServerHttpSecurity.http(), new DPoPTokenValidator(), env);
+        assertThat(securityChain.getWebFilters().collectList().block())
+                .anySatisfy(f -> assertThat(f).isInstanceOf(MtlsCertificateRevocationFilter.class));
+
+        // Reactive WebTestClient functional pipeline verification (strict mTLS filter rejects unauthenticated HTTP)
+        WebTestClient strictClient = WebTestClient.bindToWebHandler(ex -> ex.getResponse().setComplete())
+                .webFilter(strictFilter)
+                .build();
+        strictClient.get().uri("/api/v1/payments/transfer")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().valueEquals("WWW-Authenticate", "Mutual-TLS")
+                .expectBody(String.class).value(body -> assertThat(body).contains("CLIENT_CERT_REQUIRED"));
+
+        // Optional mTLS filter forwards request safely through reactive WebTestClient pipeline
+        WebTestClient optionalClient = WebTestClient.bindToWebHandler(ex -> ex.getResponse().setComplete())
+                .webFilter(optionalFilter)
+                .build();
+        optionalClient.get().uri("/actuator/health")
+                .exchange()
+                .expectStatus().isOk();
+
         // Empty / invalid PEM path & single-arg filter constructor
         assertThat(new MtlsCertificateRevocationValidator(
                 MtlsCertificateRevocationValidator.RevocationPolicy.failClosed("")).getTrustedRoots()).isEmpty();
