@@ -13,6 +13,9 @@ public interface CbdcMbridgeCorridorGateway {
 
     long quoteFxRateBps(String corridor, String sourceCurrency, String targetCurrency);
 
+    /** Server-side authoritative sanctions screening; implementations must fail closed if unavailable. */
+    boolean screenParticipantSanctioned(String targetParticipantId, String traceparent);
+
     SettlementReceipt settlePvp(
             String quoteId,
             String corridor,

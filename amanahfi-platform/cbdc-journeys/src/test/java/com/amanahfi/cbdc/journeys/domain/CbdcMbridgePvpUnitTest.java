@@ -65,6 +65,8 @@ class CbdcMbridgePvpUnitTest {
                 BigInteger.valueOf(10_000L), BigInteger.valueOf(21_250L), "PART-HKMA-01", "00-11111111111111111111111111111111-1111111111111111-01");
         assertThat(receipt.dryRun()).isTrue();
         assertThat(receipt.mbridgeTxRef()).startsWith("mbr-dry-");
+        assertThat(dryRunGateway.screenParticipantSanctioned("PART-SA-WATCH", "00-11111111111111111111111111111111-1111111111111111-01")).isTrue();
+        assertThat(dryRunGateway.screenParticipantSanctioned("PART-HKMA-01", "00-11111111111111111111111111111111-1111111111111111-01")).isFalse();
 
         var liveDisabledGateway = new com.amanahfi.cbdc.journeys.infrastructure.adapter.out.corridor.DryRunMbridgeCorridorAdapter(
                 false, java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
@@ -72,6 +74,10 @@ class CbdcMbridgePvpUnitTest {
                 .isInstanceOf(CbdcJourneyException.class)
                 .extracting("code")
                 .isEqualTo("mbridge_node_unavailable");
+        assertThatThrownBy(() -> liveDisabledGateway.screenParticipantSanctioned("PART-HKMA-01", "00-11111111111111111111111111111111-1111111111111111-01"))
+                .isInstanceOf(CbdcJourneyException.class)
+                .extracting("code")
+                .isEqualTo("mbridge_sanctions_screening_unavailable");
         assertThatThrownBy(() -> liveDisabledGateway.settlePvp("FXQ-1", "UAE-HK", "AED", "HKD",
                 BigInteger.valueOf(10_000L), BigInteger.valueOf(21_250L), "PART-HKMA-01", "00-11111111111111111111111111111111-1111111111111111-01"))
                 .isInstanceOf(CbdcJourneyException.class)

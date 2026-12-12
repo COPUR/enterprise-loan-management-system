@@ -3,18 +3,23 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.corridor;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcMbridgeCorridorGateway;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigInteger;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Twelve-Factor mBridge corridor gateway adapter supporting deterministic local/CI dry-run execution
- * controlled strictly via CBDC_JOURNEYS_MBRIDGE_DRY_RUN.
+ * controlled strictly via CBDC_JOURNEYS_MBRIDGE_DRY_RUN and server-side watchlist screening via
+ * CBDC_JOURNEYS_MBRIDGE_SANCTIONED_PARTICIPANTS.
  */
 @Component
 public class DryRunMbridgeCorridorAdapter implements CbdcMbridgeCorridorGateway {
@@ -28,13 +33,26 @@ public class DryRunMbridgeCorridorAdapter implements CbdcMbridgeCorridorGateway 
 
     private final boolean dryRun;
     private final Clock clock;
+    private final Set<String> sanctionedParticipants;
 
+    public DryRunMbridgeCorridorAdapter(boolean dryRun, Clock clock) {
+        this(dryRun, clock, "PART-SA-WATCH,SANCTIONED-TEST-01,BLOCKED-TEST-01");
+    }
+
+    @Autowired
     public DryRunMbridgeCorridorAdapter(
             @Value("${amanahfi.cbdc.journeys.mbridge.dry-run:true}") boolean dryRun,
-            Clock clock
+            Clock clock,
+            @Value("${amanahfi.cbdc.journeys.mbridge.sanctioned-participants:PART-SA-WATCH,SANCTIONED-TEST-01,BLOCKED-TEST-01}")
+            String sanctionedParticipantsCsv
     ) {
         this.dryRun = dryRun;
         this.clock = clock;
+        this.sanctionedParticipants = Arrays.stream((sanctionedParticipantsCsv == null ? "" : sanctionedParticipantsCsv).split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(String::toUpperCase)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     @Override
@@ -52,6 +70,23 @@ public class DryRunMbridgeCorridorAdapter implements CbdcMbridgeCorridorGateway 
                     "Live mBridge participant node connection is not configured");
         }
         return rateBps;
+    }
+
+    @Override
+    public boolean screenParticipantSanctioned(String targetParticipantId, String traceparent) {
+        if (!dryRun) {
+            throw new CbdcJourneyException(503, "mbridge_sanctions_screening_unavailable",
+                    "Authoritative mBridge sanctions screening service is not configured for live mode");
+        }
+        if (targetParticipantId == null || targetParticipantId.isBlank()) {
+            return true;
+        }
+        String norm = targetParticipantId.trim().toUpperCase();
+        return sanctionedParticipants.contains(norm)
+                || norm.startsWith("SANCTIONED")
+                || norm.startsWith("BLOCKED")
+                || norm.startsWith("WATCHLIST")
+                || norm.startsWith("OFAC");
     }
 
     @Override
