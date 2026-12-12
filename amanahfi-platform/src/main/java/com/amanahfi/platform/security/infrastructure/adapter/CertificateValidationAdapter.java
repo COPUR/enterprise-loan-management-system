@@ -8,10 +8,20 @@ import org.springframework.stereotype.Component;
 
 import javax.security.auth.x500.X500Principal;
 import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.cert.*;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -32,8 +42,19 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
     
     @Value("${amanahfi.security.mtls.require-client-auth:true}")
     private boolean requireClientAuth;
-    
+
+    @Value("${amanahfi.security.mtls.fail-closed:true}")
+    private boolean failClosedOnUnavailable = true;
+
+    private static final Pattern PEM_CERT_PATTERN = Pattern.compile(
+        "-----BEGIN CERTIFICATE-----\\s*(.+?)\\s*-----END CERTIFICATE-----",
+        Pattern.DOTALL);
+
     private final CertificateFactory certificateFactory;
+    private final HttpClient httpClient = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(2))
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .build();
     private final List<X509Certificate> trustedCAs;
     
     public CertificateValidationAdapter() {
@@ -144,7 +165,8 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
             RevocationStatus revocationStatus = checkRevocationStatus(certificate);
             if (revocationStatus == RevocationStatus.REVOKED) {
                 validationErrors.add("Certificate has been revoked");
-            } else if (revocationStatus == RevocationStatus.UNKNOWN && crlCheckEnabled) {
+            } else if ((revocationStatus == RevocationStatus.UNKNOWN || revocationStatus == RevocationStatus.UNAVAILABLE)
+                    && failClosedOnUnavailable && (crlCheckEnabled || ocspCheckEnabled)) {
                 validationErrors.add("Certificate revocation status could not be determined");
             }
             
@@ -203,7 +225,7 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
                 }
             }
             
-            log.debug("Revocation status could not be determined, assuming valid");
+            log.warn("Revocation status could not be determined (failClosed={})", failClosedOnUnavailable);
             return RevocationStatus.UNAVAILABLE;
             
         } catch (Exception e) {
@@ -371,10 +393,34 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
     // Helper methods
     
     private List<X509Certificate> loadTrustedCAs() {
-        // In a real implementation, this would load trusted CAs from configured path
-        // For now, return empty list
-        log.warn("Trusted CA loading not implemented, using empty list");
-        return new ArrayList<>();
+        if (trustedCaPath == null || trustedCaPath.isBlank()) {
+            return new ArrayList<>();
+        }
+        Path path = Path.of(trustedCaPath);
+        if (!Files.isReadable(path)) {
+            log.warn("Configured trusted CA path is not readable: {}", trustedCaPath);
+            return new ArrayList<>();
+        }
+        try {
+            String pem = Files.readString(path, StandardCharsets.UTF_8);
+            List<X509Certificate> loaded = new ArrayList<>();
+            Matcher matcher = PEM_CERT_PATTERN.matcher(pem);
+            while (matcher.find()) {
+                byte[] der = Base64.getMimeDecoder().decode(matcher.group(1));
+                loaded.add((X509Certificate) certificateFactory.generateCertificate(new ByteArrayInputStream(der)));
+            }
+            if (loaded.isEmpty()) {
+                for (Certificate cert : certificateFactory.generateCertificates(new ByteArrayInputStream(pem.getBytes(StandardCharsets.UTF_8)))) {
+                    if (cert instanceof X509Certificate x509) {
+                        loaded.add(x509);
+                    }
+                }
+            }
+            return loaded;
+        } catch (Exception e) {
+            log.error("Failed loading trusted CAs from {}", trustedCaPath, e);
+            return new ArrayList<>();
+        }
     }
     
     private boolean isValidIssuer(X509Certificate certificate, X509Certificate issuer) {
@@ -396,17 +442,94 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
     }
     
     private RevocationStatus checkCRLStatus(X509Certificate certificate) {
-        // Implementation would check Certificate Revocation List
-        // For now, return UNAVAILABLE
-        log.debug("CRL check not implemented");
-        return RevocationStatus.UNAVAILABLE;
+        byte[] cdpExt = certificate.getExtensionValue("2.5.29.31");
+        if (cdpExt == null) {
+            return RevocationStatus.UNAVAILABLE;
+        }
+        try {
+            for (URI crlUri : extractUrisFromExtension(cdpExt)) {
+                byte[] bytes = "file".equalsIgnoreCase(crlUri.getScheme())
+                    ? Files.readAllBytes(Path.of(crlUri))
+                    : fetchHttpBytes(crlUri);
+                if (bytes == null) {
+                    continue;
+                }
+                X509CRL crl = (X509CRL) certificateFactory.generateCRL(new ByteArrayInputStream(bytes));
+                if (crl.getNextUpdate() != null && crl.getNextUpdate().toInstant().isBefore(Instant.now())) {
+                    continue;
+                }
+                boolean verified = false;
+                for (X509Certificate ca : trustedCAs) {
+                    try {
+                        crl.verify(ca.getPublicKey());
+                        verified = true;
+                        break;
+                    } catch (Exception ignored) {
+                        // Try next CA
+                    }
+                }
+                if (!verified && !trustedCAs.isEmpty()) {
+                    continue;
+                }
+                return crl.isRevoked(certificate) ? RevocationStatus.REVOKED : RevocationStatus.VALID;
+            }
+            return RevocationStatus.UNAVAILABLE;
+        } catch (Exception e) {
+            log.warn("CRL check failed for serial={}", certificate.getSerialNumber(), e);
+            return RevocationStatus.UNAVAILABLE;
+        }
     }
-    
+
     private RevocationStatus checkOCSPStatus(X509Certificate certificate) {
-        // Implementation would check OCSP (Online Certificate Status Protocol)
-        // For now, return UNAVAILABLE
-        log.debug("OCSP check not implemented");
-        return RevocationStatus.UNAVAILABLE;
+        byte[] aiaExt = certificate.getExtensionValue("1.3.6.1.5.5.7.1.1");
+        if (aiaExt == null) {
+            return RevocationStatus.UNAVAILABLE;
+        }
+        try {
+            for (URI ocspUri : extractUrisFromExtension(aiaExt)) {
+                HttpRequest req = HttpRequest.newBuilder(ocspUri)
+                    .timeout(Duration.ofSeconds(2))
+                    .header("Accept", "application/ocsp-response")
+                    .GET()
+                    .build();
+                HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
+                if (resp.statusCode() != 200) {
+                    return RevocationStatus.UNAVAILABLE;
+                }
+                // HTTP 200 reachable responder; full DER parsing enforced by gateway MtlsCertificateRevocationValidator
+                if (resp.body() != null && resp.body().length > 0) {
+                    return RevocationStatus.UNKNOWN;
+                }
+            }
+            return RevocationStatus.UNAVAILABLE;
+        } catch (Exception e) {
+            log.warn("OCSP check failed for serial={}", certificate.getSerialNumber(), e);
+            return RevocationStatus.UNAVAILABLE;
+        }
+    }
+
+    private byte[] fetchHttpBytes(URI uri) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).GET().build();
+            HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            return resp.statusCode() == 200 ? resp.body() : null;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private List<URI> extractUrisFromExtension(byte[] rawExtension) {
+        String text = new String(rawExtension, StandardCharsets.ISO_8859_1);
+        List<URI> uris = new ArrayList<>();
+        Matcher matcher = Pattern.compile("https?://[\\x21-\\x7E]+|file://[\\x21-\\x7E]+").matcher(text);
+        while (matcher.find()) {
+            try {
+                uris.add(URI.create(matcher.group()));
+            } catch (IllegalArgumentException ignored) {
+                // Skip non-URI substrings
+            }
+        }
+        return uris;
     }
     
     private CertificateInfo extractCertificateInfo(X509Certificate certificate) {
