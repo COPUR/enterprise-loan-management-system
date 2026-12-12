@@ -65,20 +65,23 @@ public class ComplianceScreeningService implements ComplianceScreeningUseCase {
         }
 
         TieredComplianceStrategy.TieredCompliancePlan plan = tieredStrategy.evaluate(command);
-        ComplianceResult saved = repository.save(plan.result());
         if (plan.nonCriticalChecks().isEmpty()) {
+            ComplianceResult saved = repository.save(plan.result());
             return new TieredComplianceOutcome(saved, plan.executionTier(), false, List.of());
         }
 
+        // Validate/build the event before persisting so an invalid traceparent rejects atomically without orphaned state.
         String effectiveTraceparent = resolveNonZeroTraceparent(traceparent);
+        ComplianceResult candidate = plan.result();
         NonCriticalComplianceOffloadEvent event = NonCriticalComplianceOffloadEvent.of(
-                saved.getTransactionId(),
-                saved.getCustomerId(),
+                candidate.getTransactionId(),
+                candidate.getCustomerId(),
                 plan.executionTier(),
-                saved.getDecision(),
+                candidate.getDecision(),
                 plan.nonCriticalChecks(),
                 effectiveTraceparent
         );
+        ComplianceResult saved = repository.save(candidate);
         offloadPort.offload(event);
         return new TieredComplianceOutcome(saved, plan.executionTier(), true, plan.nonCriticalChecks());
     }

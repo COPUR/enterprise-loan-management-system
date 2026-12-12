@@ -5,7 +5,6 @@ import com.bank.compliance.domain.port.out.NonCriticalComplianceOffloadPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.scheduling.annotation.Async;
 
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -31,7 +30,6 @@ public class AsyncNonCriticalComplianceOffloadAdapter implements NonCriticalComp
     }
 
     @Override
-    @Async
     public void offload(NonCriticalComplianceOffloadEvent event) {
         Objects.requireNonNull(event, "event is required");
         CompletableFuture.runAsync(() -> {
@@ -44,6 +42,15 @@ public class AsyncNonCriticalComplianceOffloadAdapter implements NonCriticalComp
                     event.offloadedChecks()
             );
             eventPublisher.publishEvent(event);
-        }, executor);
+        }, executor).exceptionally(ex -> {
+            log.error(
+                    "Failed async offload for compliance checks eventId={} txId={} traceparent={}",
+                    event.eventId(),
+                    event.transactionId(),
+                    event.traceparent(),
+                    ex
+            );
+            return null;
+        });
     }
 }

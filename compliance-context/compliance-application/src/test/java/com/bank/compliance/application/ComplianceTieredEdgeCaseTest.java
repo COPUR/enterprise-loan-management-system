@@ -15,8 +15,10 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -68,5 +70,26 @@ class ComplianceTieredEdgeCaseTest {
 
         assertThat(outcome.result().getDecision()).isEqualTo(ComplianceDecision.PASS);
         assertThat(outcome.asyncOffloaded()).isTrue();
+    }
+
+    @Test
+    void shouldRejectInvalidTraceparentBeforePersistingResult() {
+        ComplianceRuleService ruleService = new ComplianceRuleService();
+        ComplianceResultRepository repository = mock(ComplianceResultRepository.class);
+        NonCriticalComplianceOffloadPort offloadPort = mock(NonCriticalComplianceOffloadPort.class);
+        ComplianceScreeningService service = new ComplianceScreeningService(
+                ruleService, repository, new TieredComplianceStrategy(ruleService), offloadPort);
+
+        ComplianceScreeningCommand command = new ComplianceScreeningCommand(
+                "TX-BADTRACE-1", "C-BAD", new BigDecimal("500"), false, true, false);
+        when(repository.findByTransactionId("TX-BADTRACE-1")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.screenTiered(
+                command, "00-00000000000000000000000000000000-00f067aa0ba902b7-01"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("all-zero");
+
+        verify(repository, never()).save(any());
+        verify(offloadPort, never()).offload(any());
     }
 }
