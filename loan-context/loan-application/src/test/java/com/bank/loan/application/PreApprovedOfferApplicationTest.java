@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -69,6 +70,7 @@ class PreApprovedOfferApplicationTest {
     @DisplayName("should generate 15-day pre-approved offer, emit domain event, and avoid hard credit reserve")
     void shouldGeneratePreApprovedOfferResponseAndPublishEvent() {
         when(loanRepository.findByCustomerId(CustomerId.of("CUST-APP-001"))).thenReturn(List.of());
+        when(customerCreditService.isCustomerActive(CustomerId.of("CUST-APP-001"))).thenReturn(true);
         GeneratePreApprovedOfferRequest request = new GeneratePreApprovedOfferRequest(
             "  CUST-APP-001  ",
             700,
@@ -106,7 +108,8 @@ class PreApprovedOfferApplicationTest {
         assertThat(published.getOfferId()).isEqualTo(response.offerId());
         assertThat(published.isHardBureauImpact()).isFalse();
 
-        verifyNoInteractions(customerCreditService);
+        verify(customerCreditService).isCustomerActive(CustomerId.of("CUST-APP-001"));
+        verifyNoMoreInteractions(customerCreditService);
     }
 
     @Test
@@ -131,6 +134,27 @@ class PreApprovedOfferApplicationTest {
             .hasMessageContaining("maximum active loan");
         verifyNoInteractions(eventPublisher);
         verifyNoInteractions(customerCreditService);
+    }
+
+    @Test
+    @DisplayName("should reject inactive or unknown customer using real customer active status lookup")
+    void shouldRejectInactiveOrUnknownCustomer() {
+        when(loanRepository.findByCustomerId(CustomerId.of("CUST-INACTIVE"))).thenReturn(List.of());
+        when(customerCreditService.isCustomerActive(CustomerId.of("CUST-INACTIVE"))).thenReturn(false);
+
+        GeneratePreApprovedOfferRequest request = new GeneratePreApprovedOfferRequest(
+            "CUST-INACTIVE",
+            780,
+            LocalDate.of(1988, 1, 10),
+            new BigDecimal("25000"),
+            BigDecimal.ZERO
+        );
+
+        assertThatThrownBy(() -> loanService.generatePreApprovedOffer(request))
+            .isInstanceOf(PreQualificationRejectedException.class)
+            .hasMessageContaining("not pre-qualified");
+        verify(customerCreditService).isCustomerActive(CustomerId.of("CUST-INACTIVE"));
+        verifyNoInteractions(eventPublisher);
     }
 
     private static Loan activeDisbursedLoan(String customerId, String loanId) {

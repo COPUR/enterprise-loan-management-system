@@ -214,26 +214,32 @@ public class LoanManagementService {
         Objects.requireNonNull(request, "Pre-approved offer request cannot be null");
         CustomerId customerId = CustomerId.of(request.customerId().trim());
         List<Loan> existingLoans = loanRepository.findByCustomerId(customerId);
-        if (existingLoans != null) {
-            long activeCount = existingLoans.stream()
-                .filter(loan -> loan.getStatus().isActivePaymentStatus())
-                .count();
-            if (activeCount >= MAX_EXISTING_ACTIVE_LOANS) {
-                throw new PreQualificationRejectedException(
-                    "Customer is not pre-qualified due to maximum active loan obligations"
-                );
-            }
+        int activeCount = existingLoans == null ? 0 : (int) existingLoans.stream()
+            .filter(loan -> loan.getStatus().isActivePaymentStatus())
+            .count();
+        if (activeCount >= MAX_EXISTING_ACTIVE_LOANS) {
+            throw new PreQualificationRejectedException(
+                "Customer is not pre-qualified due to maximum active loan obligations"
+            );
+        }
+
+        boolean customerActive = customerCreditService.isCustomerActive(customerId);
+        if (!customerActive) {
+            throw new PreQualificationRejectedException(
+                "Customer is not pre-qualified for a pre-approved loan offer"
+            );
         }
 
         Instant assessedAt = clock.instant();
         LocalDate effectiveDate = LocalDate.now(clock);
         PreQualificationProfile profile = new PreQualificationProfile(
             customerId,
-            true,
+            customerActive,
             request.creditScore(),
             request.dateOfBirth(),
             request.monthlyIncome(),
-            request.existingMonthlyObligations()
+            request.existingMonthlyObligations(),
+            activeCount
         );
         PreApprovedOffer offer = loanEligibilityService.generatePreApprovedOffer(profile, effectiveDate);
         if (eventPublisher != null) {

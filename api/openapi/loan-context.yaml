@@ -526,9 +526,12 @@ components:
         monthlyIncome:
           type: number
           format: double
+          minimum: 0
+          exclusiveMinimum: true
         existingMonthlyObligations:
           type: number
           format: double
+          minimum: 0
 
     PreApprovedOfferResponse:
       type: object

@@ -226,7 +226,7 @@ class PreApprovedOfferTest {
         );
         PreQualificationProfile tooManyLoans = new PreQualificationProfile(
             CustomerId.of("CUST-LOANS"), true, 780, LocalDate.of(1990, 1, 1),
-            new BigDecimal("25000"), new BigDecimal("6000")
+            new BigDecimal("25000"), BigDecimal.ZERO, 3
         );
 
         assertThatThrownBy(() -> eligibilityService.generatePreApprovedOffer(highDti, issuedOn))
@@ -235,6 +235,13 @@ class PreApprovedOfferTest {
         assertThatThrownBy(() -> eligibilityService.generatePreApprovedOffer(tooManyLoans, issuedOn))
             .isInstanceOf(PreQualificationRejectedException.class)
             .hasMessageContaining("maximum active loan");
+
+        PreQualificationProfile highPaymentSingleLoan = new PreQualificationProfile(
+            CustomerId.of("CUST-ONE-LOAN"), true, 780, LocalDate.of(1990, 1, 1),
+            new BigDecimal("25000"), new BigDecimal("6000"), 1
+        );
+        PreApprovedOffer singleLoanOffer = eligibilityService.generatePreApprovedOffer(highPaymentSingleLoan, issuedOn);
+        assertThat(singleLoanOffer.preApprovedLimit().getAmount()).isPositive();
 
         Money zeroRatePayment = PreApprovedOffer.calculateMonthlyPayment(
             Money.aed(new BigDecimal("12000")),

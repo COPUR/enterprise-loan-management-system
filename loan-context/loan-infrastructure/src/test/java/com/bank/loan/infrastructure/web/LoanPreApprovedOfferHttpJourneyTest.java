@@ -133,6 +133,7 @@ class LoanPreApprovedOfferHttpJourneyTest {
     void shouldReturnPreApprovedOfferOverHttpWhenAuthorized() throws Exception {
         authenticateAs("officer-1", "ROLE_LOAN_OFFICER");
         when(loanRepository.findByCustomerId(CustomerId.of("CUST-HTTP-001"))).thenReturn(List.of());
+        when(customerCreditService.isCustomerActive(CustomerId.of("CUST-HTTP-001"))).thenReturn(true);
 
         String payload = """
             {
@@ -218,6 +219,7 @@ class LoanPreApprovedOfferHttpJourneyTest {
     void shouldReturnUnprocessableEntityWhenIneligible() throws Exception {
         authenticateAs("banker-1", "ROLE_BANKER");
         when(loanRepository.findByCustomerId(CustomerId.of("CUST-HTTP-INELIG"))).thenReturn(List.of());
+        when(customerCreditService.isCustomerActive(CustomerId.of("CUST-HTTP-INELIG"))).thenReturn(true);
 
         String payload = """
             {
@@ -236,6 +238,33 @@ class LoanPreApprovedOfferHttpJourneyTest {
             .andExpect(status().isUnprocessableContent())
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"))
             .andExpect(jsonPath("$.interactionId").value("corr-ln11-422"))
+            .andExpect(jsonPath("$.message").value("Customer is not pre-qualified for a pre-approved loan offer"));
+    }
+
+    @Test
+    @DisplayName("returns 422 BUSINESS_RULE_VIOLATION via MockMvc when customer is inactive or unknown")
+    void shouldRejectInactiveCustomerOverHttp() throws Exception {
+        authenticateAs("banker-1", "ROLE_BANKER");
+        when(loanRepository.findByCustomerId(CustomerId.of("CUST-HTTP-INACTIVE"))).thenReturn(List.of());
+        when(customerCreditService.isCustomerActive(CustomerId.of("CUST-HTTP-INACTIVE"))).thenReturn(false);
+
+        String payload = """
+            {
+              "customerId": "CUST-HTTP-INACTIVE",
+              "creditScore": 780,
+              "dateOfBirth": "1991-06-15",
+              "monthlyIncome": 25000,
+              "existingMonthlyObligations": 1000
+            }
+            """;
+
+        mockMvc.perform(post("/api/v1/loans/pre-approved-offers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-FAPI-Interaction-ID", "corr-ln11-inactive")
+                .content(payload))
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"))
+            .andExpect(jsonPath("$.interactionId").value("corr-ln11-inactive"))
             .andExpect(jsonPath("$.message").value("Customer is not pre-qualified for a pre-approved loan offer"));
     }
 

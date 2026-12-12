@@ -152,7 +152,7 @@ public class LoanEligibilityService {
         if (profile == null || !isPreQualified(profile, issuedOn)) {
             throw new PreQualificationRejectedException("Customer is not pre-qualified for a pre-approved loan offer");
         }
-        if (estimateActiveLoansCount(profile.existingMonthlyObligations()) >= MAX_ACTIVE_LOANS) {
+        if (profile.activeLoansCount() >= MAX_ACTIVE_LOANS) {
             throw new PreQualificationRejectedException("Customer is not pre-qualified due to maximum active loan obligations");
         }
 
