@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Loan Context Service API
-  version: 1.0.0
+  version: 1.1.0
   description: Loan origination and servicing APIs.
   license:
     name: Proprietary
@@ -316,6 +316,120 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/loans/{loanId}/early-payoff-quote:
+    get:
+      tags: [LoanManagement]
+      summary: Quote early payoff settlement
+      operationId: quoteEarlyPayoff
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/LoanId'
+        - name: quoteDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Early payoff quote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EarlyPayoffQuoteResponse'
+        '400':
+          description: Invalid quote query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Loan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Loan cannot be quoted for early payoff
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/loans/{loanId}/early-payoff:
+    post:
+      tags: [LoanManagement]
+      summary: Execute early payoff settlement
+      operationId: executeEarlyPayoff
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/LoanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EarlyPayoffRequest'
+      responses:
+        '200':
+          description: Loan settled early and marked FULLY_PAID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanResponse'
+        '400':
+          description: Invalid settlement request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Loan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Loan cannot be settled early
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -388,6 +502,57 @@ components:
       properties:
         reason:
           type: string
+
+    EarlyPayoffRequest:
+      type: object
+      required: [paymentAmount, currency, paymentReference]
+      properties:
+        settlementDate:
+          type: string
+          format: date
+        paymentAmount:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        paymentReference:
+          type: string
+          minLength: 1
+
+    EarlyPayoffQuoteResponse:
+      type: object
+      required: [loanId, quoteDate, validUntil, outstandingPrincipal, accruedInterest, earlySettlementFee, totalPayoffAmount, projectedInterestSavings, currency]
+      properties:
+        loanId:
+          type: string
+        quoteDate:
+          type: string
+          format: date
+        validUntil:
+          type: string
+          format: date
+        outstandingPrincipal:
+          type: number
+          format: double
+        accruedInterest:
+          type: number
+          format: double
+        earlySettlementFee:
+          type: number
+          format: double
+        totalPayoffAmount:
+          type: number
+          format: double
+        projectedInterestSavings:
+          type: number
+          format: double
+        currency:
+          type: string
+          example: AED
 
     LoanResponse:
       type: object

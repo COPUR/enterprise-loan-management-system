@@ -1,12 +1,15 @@
 package com.bank.loan.application;
 
 import com.bank.loan.application.dto.CreateLoanRequest;
+import com.bank.loan.application.dto.EarlyPayoffQuoteResponse;
 import com.bank.loan.application.dto.LoanResponse;
 import com.bank.loan.domain.*;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
 
 /**
  * Application Service for Loan Management
@@ -166,6 +169,42 @@ public class LoanManagementService {
         loan.cancel(reason);
         Loan savedLoan = loanRepository.save(loan);
         
+        return LoanResponse.from(savedLoan);
+    }
+
+    /**
+     * LN-12: Quote early payoff settlement amount and projected interest savings.
+     */
+    @Transactional(readOnly = true)
+    public EarlyPayoffQuoteResponse quoteEarlyPayoff(String loanId, LocalDate quoteDate) {
+        LoanId id = LoanId.of(loanId);
+        Loan loan = loanRepository.findById(id)
+            .orElseThrow(() -> LoanNotFoundException.withId(loanId));
+
+        EarlyPayoffQuote quote = loan.quoteEarlyPayoff(quoteDate != null ? quoteDate : LocalDate.now());
+        return EarlyPayoffQuoteResponse.from(quote);
+    }
+
+    /**
+     * LN-12: Execute full early payoff settlement after verifying confirmed payment and release reserved credit.
+     */
+    public LoanResponse executeEarlyPayoff(
+            String loanId,
+            LocalDate settlementDate,
+            Money confirmedPayment,
+            String paymentReference) {
+        LoanId id = LoanId.of(loanId);
+        Loan loan = loanRepository.findById(id)
+            .orElseThrow(() -> LoanNotFoundException.withId(loanId));
+
+        loan.executeEarlyPayoff(
+            settlementDate != null ? settlementDate : LocalDate.now(),
+            confirmedPayment,
+            paymentReference
+        );
+        customerCreditService.releaseCredit(loan.getCustomerId(), loan.getPrincipalAmount());
+
+        Loan savedLoan = loanRepository.save(loan);
         return LoanResponse.from(savedLoan);
     }
 }

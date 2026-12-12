@@ -20,6 +20,7 @@ import java.util.Currency;
  */
 @RestController
 @RequestMapping("/api/v1/loans")
+@org.springframework.validation.annotation.Validated
 public class LoanController {
     
     private final LoanManagementService loanService;
@@ -105,9 +106,52 @@ public class LoanController {
         LoanResponse response = loanService.cancelLoan(loanId, request.reason());
         return ResponseEntity.ok(response);
     }
+
+    /**
+     * LN-12: Quote early payoff amount
+     */
+    @GetMapping("/{loanId}/early-payoff-quote")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
+    public ResponseEntity<com.bank.loan.application.dto.EarlyPayoffQuoteResponse> quoteEarlyPayoff(
+            @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
+            @RequestParam(required = false)
+            @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate quoteDate) {
+        return ResponseEntity.ok(loanService.quoteEarlyPayoff(loanId, quoteDate));
+    }
+
+    /**
+     * LN-12: Execute early payoff settlement
+     */
+    @PostMapping("/{loanId}/early-payoff")
+    @PreAuthorize("hasAnyRole('BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
+    public ResponseEntity<LoanResponse> executeEarlyPayoff(
+            @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
+            @Valid @RequestBody EarlyPayoffRequest request) {
+        com.bank.shared.kernel.domain.Money confirmedPayment = com.bank.shared.kernel.domain.Money.of(
+            request.paymentAmount(),
+            java.util.Currency.getInstance(request.currency().trim().toUpperCase(java.util.Locale.ROOT))
+        );
+        return ResponseEntity.ok(loanService.executeEarlyPayoff(
+            loanId,
+            request.settlementDate(),
+            confirmedPayment,
+            request.paymentReference()
+        ));
+    }
     
     // Request DTOs
     public record RejectLoanRequest(String reason) {}
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
+    public record EarlyPayoffRequest(
+        java.time.LocalDate settlementDate,
+        @jakarta.validation.constraints.NotNull
+        @jakarta.validation.constraints.Positive
+        java.math.BigDecimal paymentAmount,
+        @jakarta.validation.constraints.NotBlank
+        String currency,
+        @jakarta.validation.constraints.NotBlank
+        String paymentReference
+    ) {}
 }
