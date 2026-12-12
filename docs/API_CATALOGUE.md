@@ -16,7 +16,7 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 | `confirmation-of-payee-service` | `api/openapi/confirmation-of-payee-service.yaml` | Confirmation of Payee Verification Service API | `0.1.0` | 1 | bearerAuth, dpopAuth |
 | `consent-authorization-service` | `api/openapi/consent-authorization-service.yaml` | Consent and Authorization Service API | `0.1.0` | 5 | dpopAuth |
 | `customer-context` | `api/openapi/customer-context.yaml` | Customer Context Service API | `1.0.0` | 5 | bearerAuth, dpopAuth |
-| `loan-context` | `api/openapi/loan-context.yaml` | Loan Context Service API | `1.0.0` | 7 | bearerAuth, dpopAuth |
+| `loan-context` | `api/openapi/loan-context.yaml` | Loan Context Service API | `1.1.0` | 9 | bearerAuth, dpopAuth |
 | `open-finance-context` | `api/openapi/open-finance-context.yaml` | Open Finance Context Service API | `0.1.0` | 0 | bearerAuth, dpopAuth |
 | `open-products-service` | `api/openapi/open-products-service.yaml` | Open Products Catalog Service API | `0.1.0` | 1 | public |
 | `payment-context` | `api/openapi/payment-context.yaml` | Payment Context Service API | `1.0.0` | 6 | bearerAuth, dpopAuth |
@@ -119,7 +119,7 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 ## Loan Context Service API (`loan-context`)
 
 - Contract: `api/openapi/loan-context.yaml`
-- Version: `1.0.0`
+- Version: `1.1.0`
 - Security schemes: bearerAuth, dpopAuth
 - Server base URL: `https://api.sandbox.openfinance.ae`
 
@@ -130,6 +130,8 @@ This catalogue is generated from the OpenAPI contracts under `api/openapi`.
 | `POST` | `/api/v1/loans/{loanId}/approve` | `approveLoan` | Approve loan | bearerAuth, dpopAuth |
 | `POST` | `/api/v1/loans/{loanId}/cancel` | `cancelLoan` | Cancel loan | bearerAuth, dpopAuth |
 | `POST` | `/api/v1/loans/{loanId}/disburse` | `disburseLoan` | Disburse loan | bearerAuth, dpopAuth |
+| `GET` | `/api/v1/loans/{loanId}/dunning-status` | `assessDunning` | Assess loan collections and dunning status | bearerAuth, dpopAuth |
+| `POST` | `/api/v1/loans/{loanId}/dunning` | `recordDunningAction` | Record collections dunning action | bearerAuth, dpopAuth |
 | `POST` | `/api/v1/loans/{loanId}/payments` | `makePayment` | Make loan payment | bearerAuth, dpopAuth |
 | `POST` | `/api/v1/loans/{loanId}/reject` | `rejectLoan` | Reject loan | bearerAuth, dpopAuth |
 
