@@ -105,9 +105,35 @@ public class LoanController {
         LoanResponse response = loanService.cancelLoan(loanId, request.reason());
         return ResponseEntity.ok(response);
     }
+
+    /**
+     * LN-12: Quote early payoff amount
+     */
+    @GetMapping("/{loanId}/early-payoff-quote")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'LOAN_OFFICER', 'BANKER', 'ADMIN')")
+    public ResponseEntity<com.bank.loan.application.dto.EarlyPayoffQuoteResponse> quoteEarlyPayoff(
+            @PathVariable String loanId,
+            @RequestParam(required = false)
+            @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate quoteDate) {
+        return ResponseEntity.ok(loanService.quoteEarlyPayoff(loanId, quoteDate));
+    }
+
+    /**
+     * LN-12: Execute early payoff settlement
+     */
+    @PostMapping("/{loanId}/early-payoff")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'BANKER', 'ADMIN')")
+    public ResponseEntity<LoanResponse> executeEarlyPayoff(
+            @PathVariable String loanId,
+            @Valid @RequestBody(required = false) EarlyPayoffRequest request) {
+        java.time.LocalDate settlementDate = request != null ? request.settlementDate() : null;
+        return ResponseEntity.ok(loanService.executeEarlyPayoff(loanId, settlementDate));
+    }
     
     // Request DTOs
     public record RejectLoanRequest(String reason) {}
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
+    public record EarlyPayoffRequest(java.time.LocalDate settlementDate) {}
 }

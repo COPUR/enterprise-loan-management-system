@@ -5,8 +5,10 @@ import com.bank.shared.kernel.domain.AggregateRoot;
 import com.bank.shared.kernel.domain.Money;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -454,6 +456,79 @@ public class Loan extends AggregateRoot<LoanId> {
         return installments.stream()
             .filter(installment -> !installment.isPaid() && installment.getDueDate().isBefore(today))
             .toList();
+    }
+
+    /**
+     * LN-12: Computes a deterministic early payoff settlement quote as of {@code quoteDate}.
+     */
+    public EarlyPayoffQuote quoteEarlyPayoff(LocalDate quoteDate) {
+        if (quoteDate == null) {
+            throw new IllegalArgumentException("Quote date cannot be null");
+        }
+        if (!status.canAcceptPayments() || outstandingBalance.isZero()) {
+            throw new IllegalStateException(
+                String.format("Loan in status %s cannot generate an early payoff quote", status)
+            );
+        }
+        LocalDate anchorDate = disbursementDate != null ? disbursementDate : applicationDate;
+        if (quoteDate.isBefore(anchorDate)) {
+            throw new IllegalArgumentException("Quote date cannot precede loan disbursement date");
+        }
+
+        long daysElapsed = Math.max(1L, Math.min(30L, ChronoUnit.DAYS.between(anchorDate, quoteDate)));
+        BigDecimal dailyRate = interestRate.getAnnualRate()
+            .divide(BigDecimal.valueOf(36500L), 10, RoundingMode.HALF_UP);
+        Money accruedInterest = outstandingBalance.multiply(dailyRate.multiply(BigDecimal.valueOf(daysElapsed)));
+        Money earlySettlementFee = Money.zero(outstandingBalance.getCurrency());
+        Money totalPayoff = outstandingBalance.add(accruedInterest).add(earlySettlementFee);
+
+        Money remainingScheduled = installments.isEmpty()
+            ? outstandingBalance
+            : getRemainingInstallmentAmount();
+        Money projectedSavings = remainingScheduled.compareTo(totalPayoff) > 0
+            ? remainingScheduled.subtract(totalPayoff)
+            : Money.zero(outstandingBalance.getCurrency());
+
+        return new EarlyPayoffQuote(
+            loanId,
+            quoteDate,
+            quoteDate.plusDays(15),
+            outstandingBalance,
+            accruedInterest,
+            earlySettlementFee,
+            totalPayoff,
+            projectedSavings
+        );
+    }
+
+    /**
+     * LN-12: Executes full early payoff as of {@code settlementDate} and transitions loan to FULLY_PAID.
+     */
+    public PaymentResult executeEarlyPayoff(LocalDate settlementDate) {
+        EarlyPayoffQuote quote = quoteEarlyPayoff(settlementDate);
+        Money previousBalance = this.outstandingBalance;
+
+        PaymentDistribution distribution = PaymentDistribution.builder()
+            .totalPayment(quote.totalPayoffAmount())
+            .principalPayment(quote.outstandingPrincipal())
+            .interestPayment(quote.accruedInterest())
+            .feePayment(quote.earlySettlementFee())
+            .previousBalance(previousBalance)
+            .paymentDate(settlementDate)
+            .build();
+        distribution.validate();
+
+        updateLoanBalance(distribution);
+        updateLoanStatus();
+        publishPaymentEvents(distribution);
+        addDomainEvent(new LoanEarlyPayoffExecutedEvent(
+            loanId,
+            customerId,
+            settlementDate,
+            quote.totalPayoffAmount(),
+            quote.projectedInterestSavings()
+        ));
+        return createPaymentResult(distribution);
     }
     
     private void generateInstallments() {

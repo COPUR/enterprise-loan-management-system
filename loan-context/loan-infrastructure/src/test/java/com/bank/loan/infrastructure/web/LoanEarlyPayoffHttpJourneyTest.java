@@ -1,0 +1,208 @@
+package com.bank.loan.infrastructure.web;
+
+import com.bank.loan.application.CustomerCreditService;
+import com.bank.loan.application.LoanManagementService;
+import com.bank.loan.application.LoanNotFoundException;
+import com.bank.loan.domain.Loan;
+import com.bank.loan.domain.LoanEarlyPayoffExecutedEvent;
+import com.bank.loan.domain.LoanFullyPaidEvent;
+import com.bank.loan.domain.LoanId;
+import com.bank.loan.domain.LoanRepository;
+import com.bank.loan.domain.LoanStatus;
+import com.bank.shared.kernel.domain.CustomerId;
+import com.bank.shared.kernel.domain.DomainEvent;
+import com.bank.shared.kernel.domain.Money;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class LoanEarlyPayoffHttpJourneyTest {
+
+    private MockMvc mockMvc;
+    private InMemoryLoanRepository repository;
+    private TrackingCreditService creditService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @BeforeEach
+    void setUp() {
+        repository = new InMemoryLoanRepository();
+        creditService = new TrackingCreditService();
+        LoanManagementService service = new LoanManagementService(repository, creditService);
+        LoanController controller = new LoanController(service);
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new TestAdvice())
+            .build();
+    }
+
+    @Test
+    void earlyPayoffHttpJourneyQuotesSettlesLoanReleasesCreditAndRejectsRepeatSettlement() throws Exception {
+        MvcResult createResult = mockMvc.perform(post("/api/v1/loans")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "customerId": "CUST-LN12-HTTP-1",
+                      "principalAmount": 12000.00,
+                      "currency": "AED",
+                      "annualInterestRate": 9.0,
+                      "termInMonths": 12
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        JsonNode createdJson = objectMapper.readTree(createResult.getResponse().getContentAsString());
+        String loanId = createdJson.get("loanId").asText();
+
+        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId))
+            .andExpect(status().is(422));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/approve", loanId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("APPROVED"));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/disburse", loanId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("DISBURSED"));
+
+        assertThat(creditService.reservedAmount).isEqualTo(Money.aed(new BigDecimal("12000.00")));
+
+        LocalDate quoteDate = LocalDate.now().plusDays(14);
+        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
+                .param("quoteDate", quoteDate.toString()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.loanId").value(loanId))
+            .andExpect(jsonPath("$.currency").value("AED"))
+            .andExpect(jsonPath("$.outstandingPrincipal").value(12000.00))
+            .andExpect(jsonPath("$.accruedInterest").value(org.hamcrest.Matchers.greaterThan(0.0)))
+            .andExpect(jsonPath("$.totalPayoffAmount").value(org.hamcrest.Matchers.greaterThan(12000.0)));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"settlementDate\":\"" + quoteDate + "\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("FULLY_PAID"))
+            .andExpect(jsonPath("$.outstandingBalance").value(0.00));
+
+        assertThat(creditService.releasedAmount).isEqualTo(Money.aed(new BigDecimal("12000.00")));
+        assertThat(repository.recordedEvents)
+            .anySatisfy(e -> assertThat(e).isInstanceOf(LoanFullyPaidEvent.class))
+            .anySatisfy(e -> assertThat(e).isInstanceOf(LoanEarlyPayoffExecutedEvent.class));
+
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+            .andExpect(status().is(422));
+
+        mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", "LOAN-UNKNOWN"))
+            .andExpect(status().isNotFound());
+    }
+
+    @RestControllerAdvice
+    static class TestAdvice {
+        @ExceptionHandler(LoanNotFoundException.class)
+        ResponseEntity<Map<String, String>> notFound(LoanNotFoundException ex) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", ex.getMessage()));
+        }
+
+        @ExceptionHandler({IllegalStateException.class, IllegalArgumentException.class})
+        ResponseEntity<Map<String, String>> businessError(RuntimeException ex) {
+            return ResponseEntity.status(422).body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    static class TrackingCreditService implements CustomerCreditService {
+        Money reservedAmount;
+        Money releasedAmount;
+
+        @Override
+        public boolean hasAvailableCredit(CustomerId customerId, Money amount) {
+            return true;
+        }
+
+        @Override
+        public boolean reserveCredit(CustomerId customerId, Money amount) {
+            this.reservedAmount = amount;
+            return true;
+        }
+
+        @Override
+        public boolean releaseCredit(CustomerId customerId, Money amount) {
+            this.releasedAmount = amount;
+            return true;
+        }
+
+        @Override
+        public Money getAvailableCredit(CustomerId customerId) {
+            return Money.aed(new BigDecimal("100000.00"));
+        }
+    }
+
+    static class InMemoryLoanRepository implements LoanRepository {
+        private final Map<LoanId, Loan> store = new ConcurrentHashMap<>();
+        final List<DomainEvent> recordedEvents = new ArrayList<>();
+
+        @Override
+        public Loan save(Loan loan) {
+            recordedEvents.addAll(loan.getDomainEvents());
+            store.put(loan.getId(), loan);
+            return loan;
+        }
+
+        @Override
+        public Optional<Loan> findById(LoanId loanId) {
+            return Optional.ofNullable(store.get(loanId));
+        }
+
+        @Override
+        public List<Loan> findByCustomerId(CustomerId customerId) {
+            return store.values().stream()
+                .filter(l -> l.getCustomerId().equals(customerId))
+                .toList();
+        }
+
+        @Override
+        public List<Loan> findByStatus(LoanStatus status) {
+            return store.values().stream()
+                .filter(l -> l.getStatus() == status)
+                .toList();
+        }
+
+        @Override
+        public boolean existsById(LoanId loanId) {
+            return store.containsKey(loanId);
+        }
+
+        @Override
+        public void delete(Loan loan) {
+            store.remove(loan.getId());
+        }
+
+        @Override
+        public List<Loan> findOverdueLoans() {
+            return store.values().stream().filter(Loan::isOverdue).toList();
+        }
+    }
+}
