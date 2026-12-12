@@ -414,6 +414,17 @@ public class CbdcLedgerWallet {
         }
     }
 
+    /** Defunds the full active balance back to a redemption rail on non-resident tourist exit (CB-13). */
+    public BigInteger defundAllOnExit() {
+        assertActive();
+        BigInteger total = this.balanceMinor;
+        this.balanceMinor = BigInteger.ZERO;
+        if (total.compareTo(BigInteger.ZERO) > 0) {
+            this.depositSweptMinor = this.depositSweptMinor.add(total);
+        }
+        return total;
+    }
+
     public void freeze(String reason) {
         assertActive();
         this.frozen = true;

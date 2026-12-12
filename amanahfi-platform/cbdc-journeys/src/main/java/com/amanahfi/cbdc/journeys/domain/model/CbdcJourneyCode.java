@@ -15,6 +15,8 @@ public enum CbdcJourneyCode {
     CB_09("CB-09"),
     CB_10("CB-10"),
     CB_11("CB-11"),
+    CB_13("CB-13"),
+    CB_14("CB-14"),
     MANDATE("MANDATE"),
     HITL("HITL"),
     COMPLIANCE("COMPLIANCE");

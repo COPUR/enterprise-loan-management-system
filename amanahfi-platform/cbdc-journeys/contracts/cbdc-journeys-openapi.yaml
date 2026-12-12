@@ -1599,6 +1599,168 @@ paths:
           $ref: '#/components/responses/ProblemTooManyRequests'
         '503':
           $ref: '#/components/responses/ProblemServiceUnavailable'
+  /api/v1/cbdc/digital-dirham/tourist-wallets:
+    post:
+      tags: [Journeys]
+      operationId: openTouristWallet
+      summary: Onboard non-resident/tourist Digital Dirham wallet via Passport KYC with lower-tier limits (CB-13)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenTouristWalletRequest'
+      responses:
+        '201':
+          description: Tourist wallet created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TouristWalletResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TouristWalletResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/tourist-wallets/{walletId}/defund-exit:
+    post:
+      tags: [Journeys]
+      operationId: defundTouristWalletOnExit
+      summary: Defund full balance on visitor exit and deactivate tourist wallet idempotently (CB-13)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+        - name: walletId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TouristExitDefundRequest'
+      responses:
+        '200':
+          description: Tourist wallet defunded on exit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TouristExitDefundResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay:
+    post:
+      tags: [Journeys]
+      operationId: settlePseudonymousPayment
+      summary: Settle P2P Digital Dirham payment under controlled anonymity below threshold and regulator traceability above threshold (CB-14)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PseudonymousPaymentRequest'
+      responses:
+        '201':
+          description: Payment settled under controlled privacy policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PseudonymousPaymentResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PseudonymousPaymentResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/privacy/audit/{transferId}:
+    get:
+      tags: [Journeys]
+      operationId: inspectPrivacyPaymentAudit
+      summary: Regulator-only controlled traceability view (returns real identities only above anonymity threshold) (CB-14)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - name: transferId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Privacy traceability audit record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyPaymentAuditResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -2133,7 +2295,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT, TOK_DEP_MINT_DEBIT, TOK_DEP_REDEEM_CREDIT, DVP_CASH_DEBIT, DVP_CASH_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT, TOK_DEP_MINT_DEBIT, TOK_DEP_REDEEM_CREDIT, DVP_CASH_DEBIT, DVP_CASH_CREDIT, TOURIST_EXIT_DEFUND_DEBIT]
         walletId:
           type: string
         depositAccountId:
@@ -3308,6 +3470,201 @@ components:
           type: string
         idempotentReplay:
           type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    OpenTouristWalletRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, lfiCode, passportCountry, passportNumber, currency, exitExpiresAt]
+      properties:
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        passportCountry:
+          type: string
+          pattern: '^[A-Z]{2,3}$'
+        passportNumber:
+          type: string
+        linkedDepositAccountId:
+          type: ["string", "null"]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        exitExpiresAt:
+          type: string
+          format: date-time
+    TouristWalletResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, ownerSubject, lfiCode, passportCountry, passportHash, tier, residencyStatus, status, balanceMinor, currency, maxHoldingMinor, dailyCapMinor, exitExpiresAt, defundedMinor, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        walletId:
+          type: string
+        ownerSubject:
+          type: string
+        lfiCode:
+          type: string
+        passportCountry:
+          type: string
+        passportHash:
+          type: string
+        tier:
+          type: string
+        residencyStatus:
+          type: string
+          const: NON_RESIDENT_TOURIST
+        status:
+          type: string
+          enum: [ACTIVE, EXITED]
+        balanceMinor:
+          type: integer
+        currency:
+          type: string
+        maxHoldingMinor:
+          type: integer
+        dailyCapMinor:
+          type: integer
+        exitExpiresAt:
+          type: string
+          format: date-time
+        defundedMinor:
+          type: integer
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    TouristExitDefundRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        exitBorderPort:
+          type: ["string", "null"]
+        redemptionAccountRef:
+          type: ["string", "null"]
+    TouristExitDefundResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, status, defundedMinor, balanceAfterMinor, currency, redemptionAccountRef, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        walletId:
+          type: string
+        status:
+          type: string
+          const: EXITED
+        defundedMinor:
+          type: integer
+        balanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        redemptionAccountRef:
+          type: string
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    PseudonymousPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [transferId, sourceWalletId, targetWalletId, amountMinor, currency]
+      properties:
+        transferId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetWalletId:
+          type: string
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    PseudonymousPaymentResponse:
+      type: object
+      additionalProperties: false
+      required: [transferId, executionId, payerAlias, payeeAlias, disclosureLevel, identityDisclosed, smallValueThresholdMinor, amountMinor, sweptToDepositMinor, sourceBalanceAfterMinor, targetBalanceAfterMinor, currency, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        transferId:
+          type: string
+        executionId:
+          type: string
+        payerAlias:
+          type: string
+        payeeAlias:
+          type: string
+        disclosureLevel:
+          type: string
+          enum: [CONTROLLED_ANONYMOUS, FULL_IDENTITY]
+        identityDisclosed:
+          type: boolean
+        smallValueThresholdMinor:
+          type: integer
+        amountMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        sourceBalanceAfterMinor:
+          type: integer
+        targetBalanceAfterMinor:
+          type: integer
+        currency:
+          type: string
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    PrivacyPaymentAuditResponse:
+      type: object
+      additionalProperties: false
+      required: [transferId, payerAlias, payeeAlias, disclosureLevel, identityDisclosed, payerWalletId, payeeWalletId, amountMinor, currency, smallValueThresholdMinor, traceparent, occurredAt]
+      properties:
+        transferId:
+          type: string
+        payerAlias:
+          type: string
+        payeeAlias:
+          type: string
+        disclosureLevel:
+          type: string
+          enum: [CONTROLLED_ANONYMOUS, FULL_IDENTITY]
+        identityDisclosed:
+          type: boolean
+        payerWalletId:
+          type: ["string", "null"]
+        payeeWalletId:
+          type: ["string", "null"]
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        smallValueThresholdMinor:
+          type: integer
+        traceparent:
+          type: string
         occurredAt:
           type: string
           format: date-time

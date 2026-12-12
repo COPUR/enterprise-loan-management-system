@@ -201,7 +201,7 @@ components:
           type: string
         journeyCode:
           type: string
-          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, CB-10, CB-11, MANDATE, HITL, COMPLIANCE]
+          enum: [CB-J1, CB-J2, CB-J2-FUND, CB-J3, CB-J3-SWEEP, CB-J4, CB-J4-P2P, CB-05, CB-06, CB-07, CB-08, CB-09, CB-10, CB-11, CB-13, CB-14, MANDATE, HITL, COMPLIANCE]
         decision:
           type: string
           enum: [APPROVED, DENIED, HITL_REQUIRED, FROZEN, FREEZE, UNFREEZE, REVOKED, KYC_PASSED, KYC_FAILED]
@@ -635,6 +635,91 @@ components:
         occurredAt:
           type: string
           format: date-time
+    TouristWalletCreatedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, walletId, lfiCode, passportCountry, passportHash, tier, exitExpiresAt, currency, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TouristWalletCreated
+        journeyCode:
+          type: string
+          const: CB-13
+        walletId:
+          type: string
+        lfiCode:
+          type: string
+        passportCountry:
+          type: string
+        passportHash:
+          type: string
+        tier:
+          type: string
+        exitExpiresAt:
+          type: string
+          format: date-time
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    TouristWalletDefundedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, walletId, defundedMinor, currency, redemptionAccountRef, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: TouristWalletDefunded
+        journeyCode:
+          type: string
+          const: CB-13
+        walletId:
+          type: string
+        defundedMinor:
+          type: string
+        currency:
+          type: string
+        redemptionAccountRef:
+          type: string
+        status:
+          type: string
+          const: EXITED
+        occurredAt:
+          type: string
+          format: date-time
+    PrivacyPaymentSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, transferId, payerAlias, payeeAlias, disclosureLevel, identityDisclosed, amountMinor, currency, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: PrivacyPaymentSettled
+        journeyCode:
+          type: string
+          const: CB-14
+        executionId:
+          type: string
+        transferId:
+          type: string
+        payerAlias:
+          type: string
+        payeeAlias:
+          type: string
+        disclosureLevel:
+          type: string
+          enum: [CONTROLLED_ANONYMOUS, FULL_IDENTITY]
+        identityDisclosed:
+          type: boolean
+        amountMinor:
+          type: string
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -827,6 +912,21 @@ channels:
     messages:
       DvPSettled:
         $ref: '#/components/messages/DvPSettled'
+  touristWalletCreated:
+    address: cbdc.wallet.tourist.created.v1
+    messages:
+      TouristWalletCreated:
+        $ref: '#/components/messages/TouristWalletCreated'
+  touristWalletDefunded:
+    address: cbdc.wallet.tourist.defunded.v1
+    messages:
+      TouristWalletDefunded:
+        $ref: '#/components/messages/TouristWalletDefunded'
+  privacyPaymentSettled:
+    address: cbdc.privacy.payment.settled.v1
+    messages:
+      PrivacyPaymentSettled:
+        $ref: '#/components/messages/PrivacyPaymentSettled'
 operations:
   publishWalletFunded:
     action: send
@@ -904,3 +1004,15 @@ operations:
     action: send
     channel:
       $ref: '#/channels/dvpSettled'
+  publishTouristWalletCreated:
+    action: send
+    channel:
+      $ref: '#/channels/touristWalletCreated'
+  publishTouristWalletDefunded:
+    action: send
+    channel:
+      $ref: '#/channels/touristWalletDefunded'
+  publishPrivacyPaymentSettled:
+    action: send
+    channel:
+      $ref: '#/channels/privacyPaymentSettled'

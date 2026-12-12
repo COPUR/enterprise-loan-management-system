@@ -31,6 +31,10 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentRecord;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristExitDefundResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristWalletResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletFundingResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletSweepResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
@@ -1346,6 +1350,185 @@ public final class CbdcJourneysDtos {
                     r.eventId(),
                     r.traceparent(),
                     r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record OpenTouristWalletRequest(
+            @NotBlank @Size(max = 128) String walletId,
+            @NotBlank @Size(max = 32) String lfiCode,
+            @NotBlank @Pattern(regexp = "^[A-Z]{2,3}$") String passportCountry,
+            @NotBlank @Size(min = 4, max = 64) String passportNumber,
+            @Size(max = 128) String linkedDepositAccountId,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @NotNull Instant exitExpiresAt
+    ) {
+    }
+
+    public record TouristWalletResponse(
+            String walletId,
+            String ownerSubject,
+            String lfiCode,
+            String passportCountry,
+            String passportHash,
+            String tier,
+            String residencyStatus,
+            String status,
+            BigInteger balanceMinor,
+            String currency,
+            BigInteger maxHoldingMinor,
+            BigInteger dailyCapMinor,
+            Instant exitExpiresAt,
+            BigInteger defundedMinor,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static TouristWalletResponse from(CbdcTouristWalletResult r) {
+            return new TouristWalletResponse(
+                    r.walletId(),
+                    r.ownerSubject(),
+                    r.lfiCode(),
+                    r.passportCountry(),
+                    r.passportHash(),
+                    r.tier().name(),
+                    r.residencyStatus(),
+                    r.status().name(),
+                    r.balanceMinor(),
+                    r.currency(),
+                    r.maxHoldingMinor(),
+                    r.dailyCapMinor(),
+                    r.exitExpiresAt(),
+                    r.defundedMinor(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record TouristExitDefundRequest(
+            @Size(max = 64) String exitBorderPort,
+            @Size(max = 128) String redemptionAccountRef
+    ) {
+    }
+
+    public record TouristExitDefundResponse(
+            String walletId,
+            String status,
+            BigInteger defundedMinor,
+            BigInteger balanceAfterMinor,
+            String currency,
+            String redemptionAccountRef,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static TouristExitDefundResponse from(CbdcTouristExitDefundResult r) {
+            return new TouristExitDefundResponse(
+                    r.walletId(),
+                    r.status(),
+                    r.defundedMinor(),
+                    r.balanceAfterMinor(),
+                    r.currency(),
+                    r.redemptionAccountRef(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record PseudonymousPaymentRequest(
+            @NotBlank @Size(min = 3, max = 128) String transferId,
+            @NotBlank @Size(max = 128) String sourceWalletId,
+            @NotBlank @Size(max = 128) String targetWalletId,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency
+    ) {
+    }
+
+    public record PseudonymousPaymentResponse(
+            String transferId,
+            String executionId,
+            String payerAlias,
+            String payeeAlias,
+            String disclosureLevel,
+            boolean identityDisclosed,
+            BigInteger smallValueThresholdMinor,
+            BigInteger amountMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger sourceBalanceAfterMinor,
+            BigInteger targetBalanceAfterMinor,
+            String currency,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static PseudonymousPaymentResponse from(CbdcPrivacyPaymentResult r) {
+            return new PseudonymousPaymentResponse(
+                    r.transferId(),
+                    r.executionId(),
+                    r.payerAlias(),
+                    r.payeeAlias(),
+                    r.disclosureLevel().name(),
+                    r.identityDisclosed(),
+                    r.smallValueThresholdMinor(),
+                    r.amountMinor(),
+                    r.sweptToDepositMinor(),
+                    r.sourceBalanceAfterMinor(),
+                    r.targetBalanceAfterMinor(),
+                    r.currency(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    public record PrivacyPaymentAuditResponse(
+            String transferId,
+            String payerAlias,
+            String payeeAlias,
+            String disclosureLevel,
+            boolean identityDisclosed,
+            String payerWalletId,
+            String payeeWalletId,
+            BigInteger amountMinor,
+            String currency,
+            BigInteger smallValueThresholdMinor,
+            String traceparent,
+            Instant occurredAt
+    ) {
+        public static PrivacyPaymentAuditResponse from(CbdcPrivacyPaymentRecord r) {
+            return new PrivacyPaymentAuditResponse(
+                    r.transferId(),
+                    r.payerAlias(),
+                    r.payeeAlias(),
+                    r.disclosureLevel().name(),
+                    r.identityDisclosed(),
+                    r.regulatorPayerWalletId(),
+                    r.regulatorPayeeWalletId(),
+                    r.amountMinor(),
+                    r.currency(),
+                    r.smallValueThresholdMinor(),
+                    r.traceparent(),
                     r.occurredAt()
             );
         }
