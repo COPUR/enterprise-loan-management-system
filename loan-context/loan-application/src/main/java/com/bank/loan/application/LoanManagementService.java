@@ -1,12 +1,23 @@
 package com.bank.loan.application;
 
 import com.bank.loan.application.dto.CreateLoanRequest;
+import com.bank.loan.application.dto.GeneratePreContractDisclosureRequest;
 import com.bank.loan.application.dto.LoanResponse;
+import com.bank.loan.application.dto.PreContractDisclosureResponse;
 import com.bank.loan.domain.*;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
+import com.bank.shared.kernel.event.DomainEventPublisher;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Currency;
+import java.util.Objects;
 
 /**
  * Application Service for Loan Management
@@ -23,11 +34,54 @@ public class LoanManagementService {
     
     private final LoanRepository loanRepository;
     private final CustomerCreditService customerCreditService;
-    
-    public LoanManagementService(LoanRepository loanRepository, 
+    private final ConsumerCreditComplianceCalculator complianceCalculator;
+    private final DomainEventPublisher domainEventPublisher;
+    private final Clock clock;
+
+    public LoanManagementService(LoanRepository loanRepository,
                                 CustomerCreditService customerCreditService) {
-        this.loanRepository = loanRepository;
-        this.customerCreditService = customerCreditService;
+        this(loanRepository, customerCreditService, new ConsumerCreditComplianceCalculator(), (DomainEventPublisher) null, Clock.systemUTC());
+    }
+
+    @Autowired
+    public LoanManagementService(LoanRepository loanRepository,
+                                CustomerCreditService customerCreditService,
+                                ApplicationEventPublisher eventPublisher) {
+        this(
+            loanRepository,
+            customerCreditService,
+            new ConsumerCreditComplianceCalculator(),
+            eventPublisher != null ? new DomainEventPublisher(eventPublisher) : null,
+            Clock.systemUTC()
+        );
+    }
+
+    LoanManagementService(LoanRepository loanRepository,
+                          CustomerCreditService customerCreditService,
+                          ConsumerCreditComplianceCalculator complianceCalculator,
+                          ApplicationEventPublisher eventPublisher,
+                          Clock clock) {
+        this(
+            loanRepository,
+            customerCreditService,
+            complianceCalculator,
+            eventPublisher != null ? new DomainEventPublisher(eventPublisher) : null,
+            clock
+        );
+    }
+
+    LoanManagementService(LoanRepository loanRepository,
+                          CustomerCreditService customerCreditService,
+                          ConsumerCreditComplianceCalculator complianceCalculator,
+                          DomainEventPublisher domainEventPublisher,
+                          Clock clock) {
+        this.loanRepository = Objects.requireNonNull(loanRepository, "LoanRepository cannot be null");
+        this.customerCreditService = Objects.requireNonNull(customerCreditService, "CustomerCreditService cannot be null");
+        this.complianceCalculator = complianceCalculator != null
+            ? complianceCalculator
+            : new ConsumerCreditComplianceCalculator();
+        this.domainEventPublisher = domainEventPublisher;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
     
     /**
@@ -167,5 +221,48 @@ public class LoanManagementService {
         Loan savedLoan = loanRepository.save(loan);
         
         return LoanResponse.from(savedLoan);
+    }
+
+    /**
+     * LN-18: Generate statutory BSMV/KKDF tax, effective APR, and TKHK-6502 pre-contract disclosure.
+     */
+    @Transactional(readOnly = true)
+    public PreContractDisclosureResponse generatePreContractDisclosure(
+            GeneratePreContractDisclosureRequest request) {
+        Objects.requireNonNull(request, "Pre-contract disclosure request cannot be null");
+        Currency currency;
+        try {
+            currency = Currency.getInstance(request.currency());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unsupported ISO-4217 currency code");
+        }
+
+        Instant generatedAt = clock.instant();
+        LocalDate issuedOn = LocalDate.now(clock);
+        PreContractDisclosure disclosure = complianceCalculator.generatePreContractDisclosure(
+            CustomerId.of(request.customerId().trim()),
+            request.purpose(),
+            Money.of(request.principalAmount(), currency),
+            InterestRate.of(request.nominalAnnualInterestRate()),
+            LoanTerm.ofMonths(request.termInMonths()),
+            Money.of(request.allocationFee(), currency),
+            issuedOn
+        );
+
+        if (domainEventPublisher != null) {
+            Money totalTax = disclosure.totalBsmvAmount().add(disclosure.totalKkdfAmount());
+            PreContractDisclosureGeneratedEvent event = new PreContractDisclosureGeneratedEvent(
+                disclosure.disclosureId(),
+                disclosure.customerId(),
+                disclosure.purpose(),
+                disclosure.principalAmount(),
+                disclosure.effectiveAnnualApr(),
+                totalTax,
+                generatedAt
+            );
+            domainEventPublisher.publish(event);
+        }
+
+        return PreContractDisclosureResponse.from(disclosure, generatedAt);
     }
 }
