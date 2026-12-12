@@ -73,10 +73,31 @@ def isNimbusBelowFloor = { String version ->
     return (minor < 37) || (minor == 37 && patch < 4)
 }
 
+def isJacksonAnnotationsBelowFloor = { String version ->
+    if (!version) {
+        return true
+    }
+    def parts = version.split('[-.]').findAll { it.isInteger() }.collect { it.toInteger() }
+    if (parts.isEmpty()) {
+        return true
+    }
+    int major = parts[0]
+    if (major > 2) {
+        return false
+    }
+    if (major < 2) {
+        return true
+    }
+    int minor = parts.size() > 1 ? parts[1] : 0
+    return minor < 22
+}
+
 def applySecurityBomAndExclusions = { Project targetProject ->
     targetProject.configurations.configureEach {
-        // Exclude unused legacy MVEL2 expression parser (CVE/no-patch risk).
-        exclude group: 'org.mvel', module: 'mvel2'
+        // Exclude unused legacy MVEL2 expression parser except masrufi-framework (Drools drools-mvel).
+        if (targetProject.name != 'masrufi-framework') {
+            exclude group: 'org.mvel', module: 'mvel2'
+        }
 
         resolutionStrategy.eachDependency { details ->
             def grp = details.requested.group
@@ -89,7 +110,8 @@ def applySecurityBomAndExclusions = { Project targetProject ->
                 details.useVersion(log4j2Floor)
             } else if (grp == 'org.apache.commons' && name == 'commons-lang3') {
                 details.useVersion(commonsLang3Floor)
-            } else if (grp == 'com.fasterxml.jackson.core' && name == 'jackson-annotations') {
+            } else if (grp == 'com.fasterxml.jackson.core' && name == 'jackson-annotations'
+                    && isJacksonAnnotationsBelowFloor(details.requested.version)) {
                 details.useVersion(jacksonAnnotationsFloor)
             } else if (grp in [
                     'com.fasterxml.jackson.core',

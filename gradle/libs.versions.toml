@@ -89,7 +89,7 @@ envoy = "1.28.0"
 
 # Serialization & Data Processing
 jackson = "2.21.8"
-jackson-annotations = "2.21"
+jackson-annotations = "2.22"
 gson = "2.15.0"
 protobuf = "4.36.2"
 avro = "1.12.2"

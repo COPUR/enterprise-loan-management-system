@@ -66,7 +66,7 @@ test("version catalog and root build enforce ELMS-58 BOM and CVE remediation flo
   assert.match(catalog, /pmd = "7\.22\.0"/);
   assert.match(catalog, /log4j2 = "2\.26\.1"/);
   assert.match(catalog, /jackson = "2\.21\.8"/);
-  assert.match(catalog, /jackson-annotations = "2\.21"/);
+  assert.match(catalog, /jackson-annotations = "2\.22"/);
   assert.match(catalog, /commons-lang3 = "3\.21\.0"/);
   assert.match(catalog, /bouncycastle-provider = "1\.8[5-9]"/);
   assert.match(catalog, /bouncycastle-pkix = "1\.8[5-9]"/);
