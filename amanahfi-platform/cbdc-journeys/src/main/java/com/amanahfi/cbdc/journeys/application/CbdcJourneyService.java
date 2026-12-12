@@ -4343,15 +4343,19 @@ public class CbdcJourneyService {
             throw new CbdcJourneyException(400, "invalid_idempotency_key",
                     "Idempotency-Key header (8..128 chars) is required");
         }
+        if (buyerWalletId == null || buyerWalletId.isBlank() || buyerWalletId.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "dvpOrderId, buyerWalletId, sellerWalletId, assetRegistryId, assetId, and currency are required");
+        }
         String normIdem = idempotencyKey.trim();
+        String normBuyer = buyerWalletId.trim();
         String normOrderId = (dvpOrderId == null || dvpOrderId.isBlank())
-                ? "dvp-" + CbdcTraceparentSupport.sha256Hex(normIdem).substring(0, 16)
+                ? "dvp-" + CbdcTraceparentSupport.sha256Hex(normBuyer + ":" + normIdem).substring(0, 16)
                 : CbdcTransferIdPolicy.normalize(dvpOrderId);
         CbdcTokenisedAssetDvp.validateOrderInputs(
                 normOrderId, buyerWalletId, sellerWalletId, assetRegistryId, assetId,
                 assetQuantityUnits, cashAmountMinor, currency
         );
-        String normBuyer = buyerWalletId.trim();
         String normSeller = sellerWalletId.trim();
         String normRegistry = assetRegistryId.trim().toUpperCase();
         String normAsset = assetId.trim();

@@ -3275,6 +3275,28 @@ class CbdcJourneysIntegrationTest {
                                 """.formatted("dvp-insuff-" + suffix, wBuyer, wSeller)))
                 .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("insufficient_cbdc_balance"));
+
+        seedIncoming(sellerToken, wSeller, 60_000L);
+        String sharedDvpIdem = "idem-dvp-shared-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", buyerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, sharedDvpIdem)
+                        .contentType("application/json")
+                        .content("""
+                                {"buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-002","assetQuantityUnits":10,"cashAmountMinor":5000,"currency":"AED"}
+                                """.formatted(wBuyer, wSeller)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SETTLED"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/dvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/dvp/settle", sellerToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, sharedDvpIdem)
+                        .contentType("application/json")
+                        .content("""
+                                {"buyerWalletId":"%s","sellerWalletId":"%s","assetRegistryId":"ENSEMBLE-MMF-01","assetId":"ISIN-AE-MMF-003","assetQuantityUnits":10,"cashAmountMinor":5000,"currency":"AED"}
+                                """.formatted(wSeller, wBuyer)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SETTLED"));
     }
 
 }
