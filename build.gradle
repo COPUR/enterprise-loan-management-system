@@ -38,9 +38,73 @@ repositories {
 // Versions are governed by gradle/libs.versions.toml and the Spring Boot/Cloud
 // BOMs imported by the convention plugins. These two properties remain for
 // bounded-context build scripts that consume annotation processors directly.
+def rootCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
 ext {
-    mapstructVersion = '1.6.3'
-    lombokVersion = '1.18.46'
+    mapstructVersion = rootCatalog.findVersion('mapstruct').get().requiredVersion
+    lombokVersion = rootCatalog.findVersion('lombok').get().requiredVersion
+}
+
+def bcProvFloor = rootCatalog.findVersion('bouncycastle-provider').get().requiredVersion
+def bcPkixFloor = rootCatalog.findVersion('bouncycastle-pkix').get().requiredVersion
+def log4j2Floor = rootCatalog.findVersion('log4j2').get().requiredVersion
+def jacksonFloor = rootCatalog.findVersion('jackson').get().requiredVersion
+def jacksonAnnotationsFloor = rootCatalog.findVersion('jackson-annotations').get().requiredVersion
+def commonsLang3Floor = rootCatalog.findVersion('commons-lang3').get().requiredVersion
+def nimbusFloor = rootCatalog.findVersion('nimbus-jose-jwt').get().requiredVersion
+def rhinoFloor = rootCatalog.findVersion('rhino').get().requiredVersion
+
+def isNimbusBelowFloor = { String version ->
+    if (!version) {
+        return true
+    }
+    def parts = version.split('[-.]').findAll { it.isInteger() }.collect { it.toInteger() }
+    if (parts.isEmpty()) {
+        return true
+    }
+    int major = parts[0]
+    if (major >= 10) {
+        return false
+    }
+    if (major < 9) {
+        return true
+    }
+    int minor = parts.size() > 1 ? parts[1] : 0
+    int patch = parts.size() > 2 ? parts[2] : 0
+    return (minor < 37) || (minor == 37 && patch < 4)
+}
+
+def applySecurityBomAndExclusions = { Project targetProject ->
+    targetProject.configurations.configureEach {
+        // Exclude unused legacy MVEL2 expression parser (CVE/no-patch risk).
+        exclude group: 'org.mvel', module: 'mvel2'
+
+        resolutionStrategy.eachDependency { details ->
+            def grp = details.requested.group
+            def name = details.requested.name
+            if (grp == 'org.bouncycastle' && name == 'bcprov-jdk18on') {
+                details.useVersion(bcProvFloor)
+            } else if (grp == 'org.bouncycastle' && name == 'bcpkix-jdk18on') {
+                details.useVersion(bcPkixFloor)
+            } else if (grp == 'org.apache.logging.log4j' && name in ['log4j-core', 'log4j-api', 'log4j-to-slf4j']) {
+                details.useVersion(log4j2Floor)
+            } else if (grp == 'org.apache.commons' && name == 'commons-lang3') {
+                details.useVersion(commonsLang3Floor)
+            } else if (grp == 'com.fasterxml.jackson.core' && name == 'jackson-annotations') {
+                details.useVersion(jacksonAnnotationsFloor)
+            } else if (grp in [
+                    'com.fasterxml.jackson.core',
+                    'com.fasterxml.jackson.datatype',
+                    'com.fasterxml.jackson.module',
+                    'com.fasterxml.jackson.dataformat'
+            ]) {
+                details.useVersion(jacksonFloor)
+            } else if (grp == 'com.nimbusds' && name == 'nimbus-jose-jwt' && isNimbusBelowFloor(details.requested.version)) {
+                details.useVersion(nimbusFloor)
+            } else if (grp == 'org.mozilla' && name == 'rhino') {
+                details.useVersion(rhinoFloor)
+            }
+        }
+    }
 }
 
 dependencies {
@@ -161,6 +225,8 @@ allprojects {
     repositories {
         mavenCentral()
     }
+
+    applySecurityBomAndExclusions(delegate)
 }
 
 subprojects { subproject ->

@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
  * Configuration for external fraud detection service integrations
  */
 @Configuration
+@SuppressWarnings("removal")
 public class FraudDetectionConfiguration {
 
     @Value("${fraud.detection.timeout.seconds:10}")
