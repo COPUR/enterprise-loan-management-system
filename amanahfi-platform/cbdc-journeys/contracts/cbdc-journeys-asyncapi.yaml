@@ -471,6 +471,49 @@ components:
         occurredAt:
           type: string
           format: date-time
+    CrossBorderSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [eventName, journeyCode, executionId, settlementId, quoteId, sourceWalletId, targetParticipantId, corridor, sourceCurrency, targetCurrency, aedLegDebitedMinor, fxRateBps, targetAmountMinor, mbridgeTxRef, dryRun, status, occurredAt]
+      properties:
+        eventName:
+          type: string
+          const: CrossBorderSettled
+        journeyCode:
+          type: string
+          const: CB-09
+        executionId:
+          type: string
+        settlementId:
+          type: string
+        quoteId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetParticipantId:
+          type: string
+        corridor:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        aedLegDebitedMinor:
+          type: string
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: string
+        mbridgeTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -547,6 +590,11 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/G2PDisbursedPayload'
+    CrossBorderSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/CrossBorderSettledPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -623,6 +671,11 @@ channels:
     messages:
       G2PDisbursed:
         $ref: '#/components/messages/G2PDisbursed'
+  crossBorderSettled:
+    address: cbdc.crossborder.settled.v1
+    messages:
+      CrossBorderSettled:
+        $ref: '#/components/messages/CrossBorderSettled'
 operations:
   publishWalletFunded:
     action: send
@@ -684,3 +737,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/g2pDisbursed'
+  publishCrossBorderSettled:
+    action: send
+    channel:
+      $ref: '#/channels/crossBorderSettled'
