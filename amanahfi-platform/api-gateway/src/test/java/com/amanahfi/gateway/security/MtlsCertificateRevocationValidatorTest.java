@@ -10,16 +10,18 @@ import org.bouncycastle.asn1.x509.CRLDistPoint;
 import org.bouncycastle.asn1.x509.CRLReason;
 import org.bouncycastle.asn1.x509.DistributionPoint;
 import org.bouncycastle.asn1.x509.DistributionPointName;
+import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
+import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.X509CRLHolder;
 import org.bouncycastle.cert.X509v2CRLBuilder;
 import org.bouncycastle.cert.X509v3CertificateBuilder;
 import org.bouncycastle.cert.jcajce.JcaX509CRLConverter;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.cert.ocsp.BasicOCSPResp;
 import org.bouncycastle.cert.ocsp.BasicOCSPRespBuilder;
@@ -30,10 +32,10 @@ import org.bouncycastle.cert.ocsp.OCSPResp;
 import org.bouncycastle.cert.ocsp.OCSPRespBuilder;
 import org.bouncycastle.cert.ocsp.Req;
 import org.bouncycastle.cert.ocsp.RevokedStatus;
+import org.bouncycastle.cert.ocsp.UnknownStatus;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.ContentSigner;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
-import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -63,6 +65,7 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -148,7 +151,11 @@ class MtlsCertificateRevocationValidatorTest {
         Path caPem = writePem(tempDir.resolve("ocsp-ca.pem"), rootCa);
 
         AtomicBoolean ocspHealthy = new AtomicBoolean(true);
+        AtomicReference<Date> nextUpdateOverride = new AtomicReference<>(null);
+        AtomicReference<X509Certificate> delegatedCertRef = new AtomicReference<>(null);
+        AtomicReference<KeyPair> delegatedKeysRef = new AtomicReference<>(null);
         BigInteger revokedSerial = BigInteger.valueOf(3003);
+        BigInteger unknownSerial = BigInteger.valueOf(3004);
 
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/ocsp", exchange -> {
@@ -159,7 +166,14 @@ class MtlsCertificateRevocationValidatorTest {
                 return;
             }
             try {
-                byte[] respBytes = buildOcspResponse(reqBytes, rootCa, caKeys, revokedSerial);
+                byte[] respBytes = buildOcspResponse(
+                        reqBytes,
+                        delegatedCertRef.get() != null ? delegatedCertRef.get() : rootCa,
+                        delegatedKeysRef.get() != null ? delegatedKeysRef.get() : caKeys,
+                        delegatedCertRef.get(),
+                        revokedSerial,
+                        unknownSerial,
+                        nextUpdateOverride.get());
                 exchange.getResponseHeaders().add("Content-Type", "application/ocsp-response");
                 exchange.sendResponseHeaders(200, respBytes.length);
                 exchange.getResponseBody().write(respBytes);
@@ -177,6 +191,8 @@ class MtlsCertificateRevocationValidatorTest {
                 "CN=CBDC Good", BigInteger.valueOf(3001), clientKeys, rootCa, caKeys, null, ocspUrl, false);
         X509Certificate revokedCert = createClientCert(
                 "CN=CBDC Revoked", revokedSerial, clientKeys, rootCa, caKeys, null, ocspUrl, false);
+        X509Certificate unknownCert = createClientCert(
+                "CN=CBDC Unknown", unknownSerial, clientKeys, rootCa, caKeys, null, ocspUrl, false);
 
         MtlsCertificateRevocationValidator failClosed = new MtlsCertificateRevocationValidator(
                 MtlsCertificateRevocationValidator.RevocationPolicy.failClosed(caPem.toString()));
@@ -191,6 +207,30 @@ class MtlsCertificateRevocationValidatorTest {
         var revokedResult = failClosed.validateChain(List.of(revokedCert));
         assertThat(revokedResult.valid()).isFalse();
         assertThat(revokedResult.revocationStatus()).isEqualTo(MtlsCertificateRevocationValidator.RevocationStatus.REVOKED);
+
+        var unknownResult = failClosed.validateChain(List.of(unknownCert));
+        assertThat(unknownResult.valid()).isFalse();
+        assertThat(unknownResult.revocationStatus()).isEqualTo(MtlsCertificateRevocationValidator.RevocationStatus.UNAVAILABLE);
+
+        // Stale OCSP nextUpdate must be rejected fail-closed
+        nextUpdateOverride.set(Date.from(Instant.now().minusSeconds(60)));
+        var staleOcspResult = failClosed.validateChain(List.of(goodCert));
+        assertThat(staleOcspResult.valid()).isFalse();
+        assertThat(staleOcspResult.errorMessage()).contains("stale OCSP");
+        nextUpdateOverride.set(null);
+
+        // Delegated OCSP responder: accepted only when embedding valid cert with id-kp-OCSPSigning EKU
+        KeyPair responderKeys = generateRsa2048();
+        X509Certificate validResponder = createOcspResponderCert("CN=Delegated OCSP", responderKeys, rootCa, caKeys, true);
+        delegatedCertRef.set(validResponder);
+        delegatedKeysRef.set(responderKeys);
+        assertThat(failClosed.validateChain(List.of(goodCert)).valid()).isTrue();
+
+        X509Certificate responderWithoutEku = createOcspResponderCert("CN=No-EKU OCSP", responderKeys, rootCa, caKeys, false);
+        delegatedCertRef.set(responderWithoutEku);
+        assertThat(failClosed.validateChain(List.of(goodCert)).valid()).isFalse();
+        delegatedCertRef.set(null);
+        delegatedKeysRef.set(null);
 
         // Simulate responder outage
         ocspHealthy.set(false);
@@ -214,19 +254,33 @@ class MtlsCertificateRevocationValidatorTest {
         Path caPem = writePem(tempDir.resolve("filter-ca.pem"), rootCa);
 
         X509CRL crl = buildCrl(rootCa, caKeys, BigInteger.valueOf(4002));
-        Path crlFile = tempDir.resolve("revoked.crl");
-        Files.write(crlFile, crl.getEncoded());
-        String crlFileUri = crlFile.toUri().toString();
+        AtomicReference<byte[]> filterCrlRef = new AtomicReference<>(crl.getEncoded());
+        AtomicInteger ssrfHits = new AtomicInteger(0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/filter.crl", exchange -> {
+            byte[] body = filterCrlRef.get();
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.createContext("/ssrf-trap.crl", exchange -> {
+            ssrfHits.incrementAndGet();
+            exchange.sendResponseHeaders(200, 0);
+            exchange.close();
+        });
+        server.start();
+        String crlHttpUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/filter.crl";
+        String ssrfTrapUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/ssrf-trap.crl";
 
         KeyPair clientKeys = generateRsa2048();
         X509Certificate validCert = createClientCert(
-                "CN=Gateway Client", BigInteger.valueOf(4001), clientKeys, rootCa, caKeys, crlFileUri, null, false);
+                "CN=Gateway Client", BigInteger.valueOf(4001), clientKeys, rootCa, caKeys, crlHttpUrl, null, false);
         X509Certificate revokedCert = createClientCert(
-                "CN=Revoked Client", BigInteger.valueOf(4002), clientKeys, rootCa, caKeys, crlFileUri, null, false);
+                "CN=Revoked Client", BigInteger.valueOf(4002), clientKeys, rootCa, caKeys, crlHttpUrl, null, false);
         X509Certificate expiredCert = createClientCert(
-                "CN=Expired Client", BigInteger.valueOf(4003), clientKeys, rootCa, caKeys, crlFileUri, null, true);
+                "CN=Expired Client", BigInteger.valueOf(4003), clientKeys, rootCa, caKeys, crlHttpUrl, null, true);
         X509Certificate rogueCert = createClientCert(
-                "CN=Rogue Client", BigInteger.valueOf(4004), clientKeys, rogueCa, rogueCaKeys, crlFileUri, null, false);
+                "CN=Rogue Client", BigInteger.valueOf(4004), clientKeys, rogueCa, rogueCaKeys, ssrfTrapUrl, null, false);
 
         MtlsCertificateRevocationValidator validator = new MtlsCertificateRevocationValidator(
                 new MtlsCertificateRevocationValidator.RevocationPolicy(
@@ -234,12 +288,17 @@ class MtlsCertificateRevocationValidatorTest {
         MtlsCertificateRevocationFilter optionalFilter = new MtlsCertificateRevocationFilter(validator, false);
         MtlsCertificateRevocationFilter strictFilter = new MtlsCertificateRevocationFilter(validator, true);
 
-        // No peer cert allowed when optional
+        // No peer cert allowed when optional, AND spoofed client identity headers are stripped
         MockServerWebExchange noCertOptional = MockServerWebExchange.from(
-                MockServerHttpRequest.get("/api/v1/payments/transfer").build());
+                MockServerHttpRequest.get("/api/v1/payments/transfer")
+                        .header(MtlsCertificateRevocationFilter.CLIENT_FINGERPRINT_HEADER, "spoofed-fp")
+                        .header(MtlsCertificateRevocationFilter.CLIENT_SUBJECT_HEADER, "CN=Spoofed")
+                        .build());
         AtomicBoolean reachedChain = new AtomicBoolean(false);
         optionalFilter.filter(noCertOptional, ex -> {
             reachedChain.set(true);
+            assertThat(ex.getRequest().getHeaders().containsHeader(MtlsCertificateRevocationFilter.CLIENT_FINGERPRINT_HEADER)).isFalse();
+            assertThat(ex.getRequest().getHeaders().containsHeader(MtlsCertificateRevocationFilter.CLIENT_SUBJECT_HEADER)).isFalse();
             return Mono.empty();
         }).block();
         assertThat(reachedChain.get()).isTrue();
@@ -308,15 +367,27 @@ class MtlsCertificateRevocationValidatorTest {
         staleCrlBuilder.setNextUpdate(Date.from(past));
         X509CRL staleCrl = new JcaX509CRLConverter().setProvider("BC")
                 .getCRL(staleCrlBuilder.build(new JcaContentSignerBuilder("SHA256withRSA").build(caKeys.getPrivate())));
-        Files.write(crlFile, staleCrl.getEncoded());
+        filterCrlRef.set(staleCrl.getEncoded());
         var staleResult = validator.validateChain(List.of(validCert, rootCa));
         assertThat(staleResult.valid()).isFalse();
         assertThat(staleResult.errorMessage()).contains("stale CRL");
+
+        // Pre-trust SSRF guard: rogueCert's /ssrf-trap.crl endpoint was NEVER contacted
+        assertThat(ssrfHits.get()).isZero();
+
+        // Non-CA intermediate leaf cert is rejected before revocation lookup
+        assertThat(validator.validateChain(List.of(validCert, validCert, rootCa)).valid()).isFalse();
 
         // Certificate without CDP/OCSP fails closed when both checks are enabled
         X509Certificate noRevocationExtCert = createClientCert(
                 "CN=No CDP Client", BigInteger.valueOf(4005), clientKeys, rootCa, caKeys, null, null, false);
         assertThat(validator.validateChain(List.of(noRevocationExtCert, rootCa)).valid()).isFalse();
+
+        // file:// scheme CDP URI is disallowed and rejected fail-closed
+        String disallowedFileUri = tempDir.resolve("ignored.crl").toUri().toString();
+        X509Certificate fileSchemeCert = createClientCert(
+                "CN=File URI Client", BigInteger.valueOf(4006), clientKeys, rootCa, caKeys, disallowedFileUri, null, false);
+        assertThat(validator.validateChain(List.of(fileSchemeCert, rootCa)).valid()).isFalse();
 
         // Mismatched chain issuer rejected
         assertThat(validator.validateChain(List.of(validCert, rogueCa, rootCa)).valid()).isFalse();
@@ -402,23 +473,62 @@ class MtlsCertificateRevocationValidatorTest {
         return new JcaX509CRLConverter().setProvider("BC").getCRL(holder);
     }
 
-    private static byte[] buildOcspResponse(
-            byte[] reqBytes,
+    private static X509Certificate createOcspResponderCert(
+            String dn,
+            KeyPair responderKeys,
             X509Certificate caCert,
             KeyPair caKeys,
-            BigInteger revokedSerial) throws Exception {
-        OCSPReq req = new OCSPReq(reqBytes);
-        BasicOCSPRespBuilder respBuilder = new BasicOCSPRespBuilder(
-                new org.bouncycastle.cert.ocsp.RespID(new X500Name(caCert.getSubjectX500Principal().getName())));
-        for (Req singleReq : req.getRequestList()) {
-            CertificateID cid = singleReq.getCertID();
-            CertificateStatus status = cid.getSerialNumber().equals(revokedSerial)
-                    ? new RevokedStatus(new Date(), CRLReason.keyCompromise)
-                    : CertificateStatus.GOOD;
-            respBuilder.addResponse(cid, status);
+            boolean includeOcspSigningEku) throws Exception {
+        Instant now = Instant.now();
+        X509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
+                caCert,
+                BigInteger.valueOf(9001),
+                Date.from(now.minusSeconds(300)),
+                Date.from(now.plusSeconds(3600)),
+                new X500Name(dn),
+                responderKeys.getPublic());
+        builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
+        builder.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.digitalSignature));
+        if (includeOcspSigningEku) {
+            builder.addExtension(Extension.extendedKeyUsage, false,
+                    new ExtendedKeyUsage(KeyPurposeId.id_kp_OCSPSigning));
         }
         ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(caKeys.getPrivate());
-        BasicOCSPResp basicResp = respBuilder.build(signer, null, new Date());
+        return new JcaX509CertificateConverter().setProvider("BC").getCertificate(builder.build(signer));
+    }
+
+    private static byte[] buildOcspResponse(
+            byte[] reqBytes,
+            X509Certificate signerCert,
+            KeyPair signerKeys,
+            X509Certificate embeddedResponderCert,
+            BigInteger revokedSerial,
+            BigInteger unknownSerial,
+            Date nextUpdate) throws Exception {
+        OCSPReq req = new OCSPReq(reqBytes);
+        BasicOCSPRespBuilder respBuilder = new BasicOCSPRespBuilder(
+                new org.bouncycastle.cert.ocsp.RespID(new X500Name(signerCert.getSubjectX500Principal().getName())));
+        for (Req singleReq : req.getRequestList()) {
+            CertificateID cid = singleReq.getCertID();
+            CertificateStatus status;
+            if (cid.getSerialNumber().equals(revokedSerial)) {
+                status = new RevokedStatus(new Date(), CRLReason.keyCompromise);
+            } else if (cid.getSerialNumber().equals(unknownSerial)) {
+                status = new UnknownStatus();
+            } else {
+                status = CertificateStatus.GOOD;
+            }
+            if (nextUpdate != null) {
+                respBuilder.addResponse(cid, status, new Date(), nextUpdate, null);
+            } else {
+                respBuilder.addResponse(cid, status);
+            }
+        }
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA").build(signerKeys.getPrivate());
+        JcaX509CertificateHolder[] chain = embeddedResponderCert == null
+                ? null
+                : new JcaX509CertificateHolder[]{new JcaX509CertificateHolder(embeddedResponderCert)};
+        BasicOCSPResp basicResp = respBuilder.build(signer, chain, new Date());
         OCSPResp fullResp = new OCSPRespBuilder().build(OCSPRespBuilder.SUCCESSFUL, basicResp);
         return fullResp.getEncoded();
     }

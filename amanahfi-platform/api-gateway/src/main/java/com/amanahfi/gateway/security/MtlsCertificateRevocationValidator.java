@@ -103,6 +103,9 @@ public class MtlsCertificateRevocationValidator {
                 errors.add("Certificate at index " + i + " outside validity window: " + ex.getMessage());
             }
 
+            if (i > 0 && !isCaCertificate(cert)) {
+                errors.add("Intermediate/root certificate at index " + i + " lacks CA basicConstraints/keyUsage");
+            }
             if (i < chain.size() - 1) {
                 X509Certificate issuer = chain.get(i + 1);
                 if (!verifySignature(cert, issuer)) {
@@ -113,6 +116,15 @@ public class MtlsCertificateRevocationValidator {
 
         if (!isAnchoredInTrustedRoots(chain)) {
             errors.add("Certificate chain does not terminate at a configured trusted root CA");
+        }
+
+        // Prevent pre-trust SSRF: do not contact untrusted cert CDP/AIA URIs when chain/trust already failed
+        if (!errors.isEmpty()) {
+            return ValidationResult.rejected(
+                    "CERT_VALIDATION_FAILED",
+                    String.join("; ", errors),
+                    RevocationStatus.UNKNOWN,
+                    List.copyOf(errors));
         }
 
         X509Certificate leaf = chain.get(0);
@@ -263,6 +275,11 @@ public class MtlsCertificateRevocationValidator {
 
                     for (SingleResp singleResp : basicResp.getResponses()) {
                         if (singleResp.getCertID().equals(certId)) {
+                            if (singleResp.getNextUpdate() != null
+                                    && singleResp.getNextUpdate().toInstant().isBefore(Instant.now())) {
+                                failures.add(uri + ": stale OCSP nextUpdate=" + singleResp.getNextUpdate());
+                                continue;
+                            }
                             CertificateStatus status = singleResp.getCertStatus();
                             if (status == CertificateStatus.GOOD) {
                                 return new RevocationCheckOutcome(RevocationStatus.VALID, "Verified GOOD via OCSP " + uri);
@@ -358,8 +375,11 @@ public class MtlsCertificateRevocationValidator {
                 try {
                     CertificateFactory cf = CertificateFactory.getInstance("X.509");
                     X509Certificate embedded = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(holder.getEncoded()));
+                    embedded.checkValidity();
+                    List<String> eku = embedded.getExtendedKeyUsage();
+                    boolean hasOcspSigningEku = eku != null && eku.contains("1.3.6.1.5.5.7.3.9");
                     boolean issuedByKnownCa = candidates.stream().anyMatch(ca -> ca.equals(embedded) || verifySignature(embedded, ca));
-                    if (issuedByKnownCa && verifyWithCertificate(basicResp, embedded)) {
+                    if (hasOcspSigningEku && issuedByKnownCa && verifyWithCertificate(basicResp, embedded)) {
                         return true;
                     }
                 } catch (Exception ignored) {
@@ -380,8 +400,8 @@ public class MtlsCertificateRevocationValidator {
     }
 
     private byte[] fetchBytes(URI uri) throws IOException, InterruptedException {
-        if ("file".equalsIgnoreCase(uri.getScheme())) {
-            return Files.readAllBytes(Path.of(uri));
+        if (!isAllowedHttpUri(uri)) {
+            throw new IOException("Disallowed URI scheme for revocation lookup: " + uri.getScheme());
         }
         HttpRequest req = HttpRequest.newBuilder(uri)
                 .timeout(policy.networkTimeout())
@@ -392,6 +412,14 @@ public class MtlsCertificateRevocationValidator {
             throw new IOException("HTTP " + resp.statusCode() + " fetching " + uri);
         }
         return resp.body();
+    }
+
+    private static boolean isAllowedHttpUri(URI uri) {
+        if (uri == null || uri.getScheme() == null) {
+            return false;
+        }
+        String scheme = uri.getScheme().toLowerCase();
+        return "http".equals(scheme) || "https".equals(scheme);
     }
 
     private static List<X509Certificate> loadTrustedRootsFromConfiguredPath(String trustedCaPemPath) {
@@ -443,7 +471,10 @@ public class MtlsCertificateRevocationValidator {
                         GeneralNames names = GeneralNames.getInstance(dpn.getName());
                         for (GeneralName gn : names.getNames()) {
                             if (gn.getTagNo() == GeneralName.uniformResourceIdentifier) {
-                                uris.add(URI.create(gn.getName().toString()));
+                                URI uri = URI.create(gn.getName().toString());
+                                if (isAllowedHttpUri(uri)) {
+                                    uris.add(uri);
+                                }
                             }
                         }
                     }
@@ -468,7 +499,10 @@ public class MtlsCertificateRevocationValidator {
                 for (AccessDescription ad : aia.getAccessDescriptions()) {
                     if (AccessDescription.id_ad_ocsp.equals(ad.getAccessMethod())
                             && ad.getAccessLocation().getTagNo() == GeneralName.uniformResourceIdentifier) {
-                        uris.add(URI.create(ad.getAccessLocation().getName().toString()));
+                        URI uri = URI.create(ad.getAccessLocation().getName().toString());
+                        if (isAllowedHttpUri(uri)) {
+                            uris.add(uri);
+                        }
                     }
                 }
             }

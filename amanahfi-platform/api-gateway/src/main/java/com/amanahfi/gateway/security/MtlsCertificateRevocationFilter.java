@@ -49,7 +49,14 @@ public class MtlsCertificateRevocationFilter implements WebFilter {
                 return reject(exchange, "CLIENT_CERT_REQUIRED", "mTLS client certificate is required",
                         MtlsCertificateRevocationValidator.RevocationStatus.UNKNOWN);
             }
-            return chain.filter(exchange);
+            // Strip client identity headers when no verified mTLS client cert is present to prevent spoofing
+            ServerWebExchange sanitized = exchange.mutate()
+                    .request(builder -> builder.headers(headers -> {
+                        headers.remove(CLIENT_FINGERPRINT_HEADER);
+                        headers.remove(CLIENT_SUBJECT_HEADER);
+                    }))
+                    .build();
+            return chain.filter(sanitized);
         }
 
         MtlsCertificateRevocationValidator.ValidationResult result =
@@ -65,9 +72,10 @@ public class MtlsCertificateRevocationFilter implements WebFilter {
         }
 
         ServerWebExchange mutated = exchange.mutate()
-                .request(builder -> builder
-                        .header(CLIENT_FINGERPRINT_HEADER, result.certificateFingerprintSha256())
-                        .header(CLIENT_SUBJECT_HEADER, result.subjectDn()))
+                .request(builder -> builder.headers(headers -> {
+                    headers.set(CLIENT_FINGERPRINT_HEADER, result.certificateFingerprintSha256());
+                    headers.set(CLIENT_SUBJECT_HEADER, result.subjectDn());
+                }))
                 .build();
         return chain.filter(mutated);
     }
@@ -81,11 +89,23 @@ public class MtlsCertificateRevocationFilter implements WebFilter {
         exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
         exchange.getResponse().getHeaders().add(HttpHeaders.WWW_AUTHENTICATE, "Mutual-TLS");
 
-        String safeDesc = description == null ? "" : description.replace("\"", "'");
+        String safeDesc = escapeJson(description);
         String body = "{\"error\":\"%s\",\"error_description\":\"%s\",\"revocation_status\":\"%s\"}"
-                .formatted(errorCode, safeDesc, revocationStatus.name());
+                .formatted(escapeJson(errorCode), safeDesc, revocationStatus.name());
 
         var buffer = exchange.getResponse().bufferFactory().wrap(body.getBytes(StandardCharsets.UTF_8));
         return exchange.getResponse().writeWith(Mono.just(buffer));
+    }
+
+    private static String escapeJson(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
     }
 }

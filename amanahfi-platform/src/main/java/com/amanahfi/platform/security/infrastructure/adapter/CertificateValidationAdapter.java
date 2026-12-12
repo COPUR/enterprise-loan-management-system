@@ -3,6 +3,7 @@ package com.amanahfi.platform.security.infrastructure.adapter;
 import com.amanahfi.platform.security.domain.ClientCertificate;
 import com.amanahfi.platform.security.port.out.CertificateValidationPort;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -30,21 +31,12 @@ import java.util.stream.Collectors;
 @Component
 @Slf4j
 public class CertificateValidationAdapter implements CertificateValidationPort {
-    
-    @Value("${amanahfi.security.mtls.trusted-ca-path:/etc/ssl/certs/trusted-ca.pem}")
-    private String trustedCaPath;
-    
-    @Value("${amanahfi.security.mtls.crl-check-enabled:true}")
-    private boolean crlCheckEnabled;
-    
-    @Value("${amanahfi.security.mtls.ocsp-check-enabled:true}")
-    private boolean ocspCheckEnabled;
-    
-    @Value("${amanahfi.security.mtls.require-client-auth:true}")
-    private boolean requireClientAuth;
 
-    @Value("${amanahfi.security.mtls.fail-closed:true}")
-    private boolean failClosedOnUnavailable = true;
+    private final String trustedCaPath;
+    private final boolean crlCheckEnabled;
+    private final boolean ocspCheckEnabled;
+    private final boolean requireClientAuth;
+    private final boolean failClosedOnUnavailable;
 
     private static final Pattern PEM_CERT_PATTERN = Pattern.compile(
         "-----BEGIN CERTIFICATE-----\\s*(.+?)\\s*-----END CERTIFICATE-----",
@@ -56,8 +48,23 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
         .followRedirects(HttpClient.Redirect.NEVER)
         .build();
     private final List<X509Certificate> trustedCAs;
-    
+
     public CertificateValidationAdapter() {
+        this("/etc/ssl/certs/trusted-ca.pem", true, true, true, true);
+    }
+
+    @Autowired
+    public CertificateValidationAdapter(
+            @Value("${amanahfi.security.mtls.trusted-ca-path:/etc/ssl/certs/trusted-ca.pem}") String trustedCaPath,
+            @Value("${amanahfi.security.mtls.crl-check-enabled:true}") boolean crlCheckEnabled,
+            @Value("${amanahfi.security.mtls.ocsp-check-enabled:true}") boolean ocspCheckEnabled,
+            @Value("${amanahfi.security.mtls.require-client-auth:true}") boolean requireClientAuth,
+            @Value("${amanahfi.security.mtls.fail-closed:true}") boolean failClosedOnUnavailable) {
+        this.trustedCaPath = trustedCaPath;
+        this.crlCheckEnabled = crlCheckEnabled;
+        this.ocspCheckEnabled = ocspCheckEnabled;
+        this.requireClientAuth = requireClientAuth;
+        this.failClosedOnUnavailable = failClosedOnUnavailable;
         try {
             this.certificateFactory = CertificateFactory.getInstance("X.509");
             this.trustedCAs = loadTrustedCAs();
@@ -140,34 +147,30 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
                 validationErrors.add("Certificate is expired or not yet valid");
             }
             
-            // Check certificate signature
-            try {
-                certificate.verify(certificate.getPublicKey());
-            } catch (Exception e) {
-                // Try to verify with issuer certificate
-                boolean signatureValid = false;
-                for (X509Certificate trustedCA : trustedCAs) {
-                    try {
-                        certificate.verify(trustedCA.getPublicKey());
-                        signatureValid = true;
-                        break;
-                    } catch (Exception ignored) {
-                        // Continue to next CA
-                    }
-                }
-                
-                if (!signatureValid) {
-                    validationErrors.add("Certificate signature verification failed");
+            // Check certificate trust signature against configured trusted CAs (never accept arbitrary self-signed)
+            boolean signatureValid = false;
+            for (X509Certificate trustedCA : trustedCAs) {
+                try {
+                    certificate.verify(trustedCA.getPublicKey());
+                    signatureValid = true;
+                    break;
+                } catch (Exception ignored) {
+                    // Continue to next CA
                 }
             }
-            
-            // Check revocation status
-            RevocationStatus revocationStatus = checkRevocationStatus(certificate);
-            if (revocationStatus == RevocationStatus.REVOKED) {
-                validationErrors.add("Certificate has been revoked");
-            } else if ((revocationStatus == RevocationStatus.UNKNOWN || revocationStatus == RevocationStatus.UNAVAILABLE)
-                    && failClosedOnUnavailable && (crlCheckEnabled || ocspCheckEnabled)) {
-                validationErrors.add("Certificate revocation status could not be determined");
+            if (!signatureValid) {
+                validationErrors.add("Certificate is not signed by a trusted root CA");
+            }
+
+            // Prevent pre-trust SSRF: only query CRL/OCSP once certificate trust & validity succeed
+            if (validationErrors.isEmpty()) {
+                RevocationStatus revocationStatus = checkRevocationStatus(certificate);
+                if (revocationStatus == RevocationStatus.REVOKED) {
+                    validationErrors.add("Certificate has been revoked");
+                } else if ((revocationStatus == RevocationStatus.UNKNOWN || revocationStatus == RevocationStatus.UNAVAILABLE)
+                        && failClosedOnUnavailable && (crlCheckEnabled || ocspCheckEnabled)) {
+                    validationErrors.add("Certificate revocation status could not be determined");
+                }
             }
             
             // Check key usage for client authentication
@@ -443,14 +446,12 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
     
     private RevocationStatus checkCRLStatus(X509Certificate certificate) {
         byte[] cdpExt = certificate.getExtensionValue("2.5.29.31");
-        if (cdpExt == null) {
+        if (cdpExt == null || trustedCAs.isEmpty()) {
             return RevocationStatus.UNAVAILABLE;
         }
         try {
             for (URI crlUri : extractUrisFromExtension(cdpExt)) {
-                byte[] bytes = "file".equalsIgnoreCase(crlUri.getScheme())
-                    ? Files.readAllBytes(Path.of(crlUri))
-                    : fetchHttpBytes(crlUri);
+                byte[] bytes = fetchHttpBytes(crlUri);
                 if (bytes == null) {
                     continue;
                 }
@@ -468,7 +469,7 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
                         // Try next CA
                     }
                 }
-                if (!verified && !trustedCAs.isEmpty()) {
+                if (!verified) {
                     continue;
                 }
                 return crl.isRevoked(certificate) ? RevocationStatus.REVOKED : RevocationStatus.VALID;
@@ -481,35 +482,44 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
     }
 
     private RevocationStatus checkOCSPStatus(X509Certificate certificate) {
-        byte[] aiaExt = certificate.getExtensionValue("1.3.6.1.5.5.7.1.1");
-        if (aiaExt == null) {
+        if (trustedCAs.isEmpty()) {
             return RevocationStatus.UNAVAILABLE;
         }
         try {
-            for (URI ocspUri : extractUrisFromExtension(aiaExt)) {
-                HttpRequest req = HttpRequest.newBuilder(ocspUri)
-                    .timeout(Duration.ofSeconds(2))
-                    .header("Accept", "application/ocsp-response")
-                    .GET()
-                    .build();
-                HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
-                if (resp.statusCode() != 200) {
-                    return RevocationStatus.UNAVAILABLE;
-                }
-                // HTTP 200 reachable responder; full DER parsing enforced by gateway MtlsCertificateRevocationValidator
-                if (resp.body() != null && resp.body().length > 0) {
-                    return RevocationStatus.UNKNOWN;
-                }
+            Set<TrustAnchor> anchors = trustedCAs.stream()
+                .map(ca -> new TrustAnchor(ca, null))
+                .collect(Collectors.toSet());
+            CertPath certPath = certificateFactory.generateCertPath(List.of(certificate));
+            PKIXParameters params = new PKIXParameters(anchors);
+            CertPathValidator cpv = CertPathValidator.getInstance("PKIX");
+            PKIXRevocationChecker revocationChecker = (PKIXRevocationChecker) cpv.getRevocationChecker();
+            EnumSet<PKIXRevocationChecker.Option> options = EnumSet.of(PKIXRevocationChecker.Option.NO_FALLBACK);
+            if (!failClosedOnUnavailable) {
+                options.add(PKIXRevocationChecker.Option.SOFT_FAIL);
             }
-            return RevocationStatus.UNAVAILABLE;
+            revocationChecker.setOptions(options);
+            params.addCertPathChecker(revocationChecker);
+            cpv.validate(certPath, params);
+            return RevocationStatus.VALID;
+        } catch (CertPathValidatorException ex) {
+            if (ex.getReason() == CertPathValidatorException.BasicReason.REVOKED) {
+                return RevocationStatus.REVOKED;
+            }
+            if (ex.getReason() == CertPathValidatorException.BasicReason.UNDETERMINED_REVOCATION_STATUS) {
+                return RevocationStatus.UNAVAILABLE;
+            }
+            return RevocationStatus.UNKNOWN;
         } catch (Exception e) {
-            log.warn("OCSP check failed for serial={}", certificate.getSerialNumber(), e);
+            log.warn("OCSP PKIX check failed for serial={}", certificate.getSerialNumber(), e);
             return RevocationStatus.UNAVAILABLE;
         }
     }
 
     private byte[] fetchHttpBytes(URI uri) {
         try {
+            if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
+                return null;
+            }
             HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).GET().build();
             HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
             return resp.statusCode() == 200 ? resp.body() : null;
@@ -521,7 +531,7 @@ public class CertificateValidationAdapter implements CertificateValidationPort {
     private List<URI> extractUrisFromExtension(byte[] rawExtension) {
         String text = new String(rawExtension, StandardCharsets.ISO_8859_1);
         List<URI> uris = new ArrayList<>();
-        Matcher matcher = Pattern.compile("https?://[\\x21-\\x7E]+|file://[\\x21-\\x7E]+").matcher(text);
+        Matcher matcher = Pattern.compile("https?://[\\x21-\\x7E]+").matcher(text);
         while (matcher.find()) {
             try {
                 uris.add(URI.create(matcher.group()));
