@@ -2678,7 +2678,7 @@ class CbdcJourneysIntegrationTest {
         String wBen1 = "wal-b126-" + suffix;
         String wBen2 = "wal-b226-" + suffix;
 
-        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read cbdc:programmable.write cbdc:g2p.disburse";
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.fund cbdc:wallet.transfer cbdc:wallet.read cbdc:programmable.write cbdc:g2p.disburse";
         String govToken = issueJwtWithRoles(gov, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
         String ben1Token = issueJwtWithRoles(ben1, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
         String ben2Token = issueJwtWithRoles(ben2, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
@@ -2839,6 +2839,85 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$[?(@.journeyCode=='CB-07' && @.decision=='APPROVED' && @.walletId=='" + wGov + "')]").isNotEmpty())
                 .andExpect(jsonPath("$[?(@.journeyCode=='CB-07' && @.decision=='DENIED' && @.walletId=='" + wGov + "')]").isNotEmpty())
                 .andExpect(jsonPath("$[?(@.journeyCode=='CB-08' && @.decision=='APPROVED' && @.walletId=='" + wGov + "')]").isNotEmpty());
+
+        // Missing conditionMet rejected as 400 Bad Request (OpenAPI required alignment)
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escrowId + "/release", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-missingcond-" + suffix)
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        // G2P atomicity: if recipient #2 exceeds holding limit without linked deposit, entire batch rejects 422 and zero funds move
+        String uTier1 = "agent-t1-" + suffix;
+        String wTier1Unlinked = "wal-t1-" + suffix;
+        String t1Token = issueJwtWithRoles(uTier1, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        provisionKycPassed(uTier1, suffix);
+        openOwnedWallet(t1Token, uTier1, wTier1Unlinked, "TIER_1", null);
+        seedIncoming(t1Token, wTier1Unlinked, 49_500L);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/g2p/disburse"), "POST",
+                        "/api/v1/cbdc/digital-dirham/g2p/disburse", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-g2p-fail-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","batchId":"PAYFAIL-%s","programType":"SUBSIDY","currency":"AED","allocations":[{"recipientWalletId":"%s","amountMinor":1000},{"recipientWalletId":"%s","amountMinor":2000}]}
+                                """.formatted(wGov, suffix, wBen1, wTier1Unlinked)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("no_linked_deposit_account"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wGov), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wGov, govToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balanceMinor").value(85000));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wBen1), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wBen1, ben1Token, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balanceMinor").value(9000));
+
+        // Refund escrow reverse-waterfall sweep writes SWEEP_DEPOSIT_CREDIT to sweep-ledger (TIER_1 maxHolding=50000)
+        String govDep = "dep-gov-" + suffix;
+        String wGovLinked = "wal-govlnk-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-depgov-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"AED","initialBalanceMinor":100000}
+                                """.formatted(govDep)))
+                .andExpect(status().isCreated());
+        openOwnedWallet(govToken, gov, wGovLinked, "TIER_1", govDep);
+        seedIncoming(govToken, wGovLinked, 48_000L);
+        String escSweptJson = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-swp1-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","beneficiaryWalletId":"%s","programKind":"ESCROW","conditionType":"MILESTONE","amountMinor":5000,"currency":"AED","ttlSeconds":600}
+                                """.formatted(wGovLinked, wBen2)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String escSweptId = objectMapper.readTree(escSweptJson).path("escrowId").asText();
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + wGovLinked + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + wGovLinked + "/incoming-transfers", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-own-topup-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"T-TOPUP-%s","amountMinor":7000,"currency":"AED","senderRef":"TOPUP"}
+                                """.formatted(suffix)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/programmable/escrows/" + escSweptId + "/refund"), "POST",
+                        "/api/v1/cbdc/digital-dirham/programmable/escrows/" + escSweptId + "/refund", govToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-esc-swpref-" + suffix))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sweptToDepositMinor").value(5000));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wGovLinked + "/sweep-ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wGovLinked + "/sweep-ledger", govToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='SWEEP_DEPOSIT_CREDIT' && @.transferId=='" + escSweptId + "')]").isNotEmpty());
     }
 
 }

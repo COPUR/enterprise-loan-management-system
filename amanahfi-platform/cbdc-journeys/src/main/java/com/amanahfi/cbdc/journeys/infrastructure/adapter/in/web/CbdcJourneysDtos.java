@@ -1027,7 +1027,7 @@ public final class CbdcJourneysDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record ReleaseProgrammableEscrowRequest(
-            boolean conditionMet,
+            @NotNull Boolean conditionMet,
             @Size(max = 64) String merchantCategory
     ) {
     }

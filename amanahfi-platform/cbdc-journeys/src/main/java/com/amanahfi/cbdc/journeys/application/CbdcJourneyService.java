@@ -3118,6 +3118,9 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             benWallet.assertActiveForP2p("target");
+            if (linkedDeposit != null) {
+                linkedDeposit.assertCurrency(escrow.getCurrency());
+            }
             escrow.release(conditionMet, normCat, now);
 
             BigInteger benMaxHolding = tierLimitsProperties.limitFor(benWallet.getTier()).getMaxHoldingMinor();
@@ -3248,6 +3251,9 @@ public class CbdcJourneyService {
         try {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActive();
+            if (linkedDeposit != null) {
+                linkedDeposit.assertCurrency(escrow.getCurrency());
+            }
             escrow.refund(now);
             BigInteger srcMaxHolding = tierLimitsProperties.limitFor(sourceWallet.getTier()).getMaxHoldingMinor();
             BigInteger sweptMinor = sourceWallet.receiveIncomingWithSweep(escrow.getAmountMinor(), srcMaxHolding);
@@ -3272,6 +3278,19 @@ public class CbdcJourneyService {
             if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
                 linkedDeposit.credit(sweptMinor);
                 depositAccountRepository.save(linkedDeposit);
+                ledgerEntryRepository.save(new CbdcLedgerEntry(
+                        "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                        execId,
+                        CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                        sourceWallet.getWalletId(),
+                        linkedDeposit.getDepositAccountId(),
+                        sweptMinor,
+                        escrow.getCurrency(),
+                        linkedDeposit.getBalanceMinor(),
+                        normTrace,
+                        now,
+                        escrow.getEscrowId()
+                ));
             }
             String auditId = recordAudit(CbdcJourneyCode.CB_07, "APPROVED",
                     "Refunded programmable escrow " + escrow.getEscrowId() + " to " + sourceWallet.getWalletId(),
@@ -3438,10 +3457,22 @@ public class CbdcJourneyService {
             sourceWallet.assertOwnedBy(callerSubject);
             sourceWallet.assertActiveForP2p("source");
             sourceWallet.assertCurrency(normCurr);
+            if (sourceWallet.getBalanceMinor().compareTo(totalDisbursed) < 0) {
+                throw new CbdcJourneyDeniedException(422, "insufficient_cbdc_balance",
+                        "Insufficient Digital Dirham balance for G2P batch disbursement");
+            }
             for (var a : allocations) {
                 CbdcLedgerWallet target = lockedWallets.get(a.recipientWalletId());
                 target.assertActiveForP2p("target");
                 target.assertCurrency(normCurr);
+                BigInteger targetMax = tierLimitsProperties.limitFor(target.getTier()).getMaxHoldingMinor();
+                if (target.getBalanceMinor().add(a.amountMinor()).compareTo(targetMax) > 0) {
+                    if (!target.hasLinkedDepositAccount()) {
+                        throw new CbdcJourneyDeniedException(422, "no_linked_deposit_account",
+                                "Wallet " + target.getWalletId() + " has no linked deposit account to sweep excess");
+                    }
+                    lockedDeposits.get(target.getLinkedDepositAccountId()).assertCurrency(normCurr);
+                }
             }
             sourceWallet.debitForTransfer(totalDisbursed, false);
             walletRepository.save(sourceWallet);

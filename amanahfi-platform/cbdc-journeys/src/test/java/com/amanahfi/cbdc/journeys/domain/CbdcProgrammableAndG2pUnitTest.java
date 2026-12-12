@@ -88,5 +88,17 @@ class CbdcProgrammableAndG2pUnitTest {
                 .isInstanceOf(CbdcJourneyException.class)
                 .extracting("code")
                 .isEqualTo("invalid_request");
+
+        var res = new com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrowResult(
+                "ESC-1", "exec-1", "w-1", "w-2", CbdcProgrammableEscrow.ProgramKind.ESCROW,
+                "ORACLE", null, BigInteger.TEN, BigInteger.ZERO, "AED",
+                CbdcProgrammableEscrow.Status.LOCKED, BigInteger.TEN, BigInteger.ZERO,
+                "aud-1", null, "00-1", false, now);
+        assertThat(res.asReplay().idempotentReplay()).isTrue();
+        var g2p = new com.amanahfi.cbdc.journeys.domain.model.CbdcG2pDisbursement.Result(
+                "B-1", "exec-2", "w-1", com.amanahfi.cbdc.journeys.domain.model.CbdcG2pDisbursement.ProgramType.SALARY,
+                1, BigInteger.TEN, BigInteger.ZERO, BigInteger.ZERO, "AED", "DISBURSED",
+                java.util.List.of(), "aud-2", "evt-2", "00-2", false, now);
+        assertThat(g2p.asReplay().idempotentReplay()).isTrue();
     }
 }
