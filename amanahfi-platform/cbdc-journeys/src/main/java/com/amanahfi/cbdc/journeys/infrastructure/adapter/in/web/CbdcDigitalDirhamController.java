@@ -7,6 +7,10 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineVoucher;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.G2pDisburseRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.G2pDisburseResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.IssueMerchantQrRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.LockProgrammableEscrowRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProgrammableEscrowResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ReleaseProgrammableEscrowRequest;
@@ -408,6 +412,67 @@ public class CbdcDigitalDirhamController {
                     .body(body);
         }
         return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/g2p/disburse/" + result.batchId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/mbridge/fx-quotes")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:crossborder.pvp', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<MbridgeFxQuoteResponse> issueMbridgeFxQuote(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody MbridgeFxQuoteRequest req
+    ) {
+        var result = journeyService.issueMbridgeFxQuote(
+                requireSubject(principal),
+                req.walletId(),
+                req.corridor(),
+                req.sourceCurrency(),
+                req.targetCurrency(),
+                req.sourceAmountMinor(),
+                req.ttlSeconds(),
+                idempotencyKey,
+                traceparent
+        );
+        var body = MbridgeFxQuoteResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/mbridge/fx-quotes/" + result.quoteId()))
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(body);
+    }
+
+    @PostMapping("/mbridge/pvp/settle")
+    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:crossborder.pvp', 'SCOPE_cbdc:journey.execute')")
+    public ResponseEntity<MbridgePvpSettleResponse> settleMbridgePvp(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody MbridgePvpSettleRequest req
+    ) {
+        boolean sanctionsHit = Boolean.TRUE.equals(req.sanctionsHit());
+        var result = journeyService.settleMbridgePvp(
+                requireSubject(principal),
+                req.quoteId(),
+                req.sourceWalletId(),
+                req.targetParticipantId(),
+                sanctionsHit,
+                idempotencyKey,
+                traceparent
+        );
+        var body = MbridgePvpSettleResponse.from(result);
+        if (result.idempotentReplay()) {
+            return ResponseEntity.ok()
+                    .header("X-FAPI-Interaction-ID", interactionId)
+                    .body(body);
+        }
+        return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle/" + result.settlementId()))
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(body);
     }

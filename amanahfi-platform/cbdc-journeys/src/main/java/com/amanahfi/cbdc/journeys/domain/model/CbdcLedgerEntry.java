@@ -48,6 +48,7 @@ public record CbdcLedgerEntry(
         ESCROW_RELEASE_CREDIT,
         ESCROW_REFUND_CREDIT,
         G2P_PAYROLL_DEBIT,
-        G2P_PAYROLL_CREDIT
+        G2P_PAYROLL_CREDIT,
+        MBRIDGE_PVP_DEBIT
     }
 }

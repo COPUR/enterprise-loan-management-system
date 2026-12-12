@@ -1413,6 +1413,98 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '422':
           $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/mbridge/fx-quotes:
+    post:
+      tags: [Journeys]
+      operationId: issueMbridgeFxQuote
+      summary: Issue time-bounded mBridge corridor FX quote (CB-09)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MbridgeFxQuoteRequest'
+      responses:
+        '201':
+          description: mBridge FX quote issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgeFxQuoteResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgeFxQuoteResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/mbridge/pvp/settle:
+    post:
+      tags: [Journeys]
+      operationId: settleMbridgePvp
+      summary: Settle atomic cross-border mBridge PvP transfer using an open FX quote (CB-09)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MbridgePvpSettleRequest'
+      responses:
+        '201':
+          description: Atomic mBridge PvP settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgePvpSettleResponse'
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MbridgePvpSettleResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '429':
+          $ref: '#/components/responses/ProblemTooManyRequests'
 components:
   securitySchemes:
     bearerAuth:
@@ -1947,7 +2039,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, MERCHANT_QR_DEBIT, MERCHANT_QR_CREDIT, OFFLINE_PROVISION_DEBIT, OFFLINE_RECONCILE_DEBIT, OFFLINE_RECONCILE_CREDIT, ESCROW_LOCK_DEBIT, ESCROW_RELEASE_CREDIT, ESCROW_REFUND_CREDIT, G2P_PAYROLL_DEBIT, G2P_PAYROLL_CREDIT, MBRIDGE_PVP_DEBIT]
         walletId:
           type: string
         depositAccountId:
@@ -2834,6 +2926,134 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/G2pItemOutcome'
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+    MbridgeFxQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [walletId, corridor, sourceCurrency, targetCurrency, sourceAmountMinor]
+      properties:
+        walletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        corridor:
+          type: string
+          minLength: 1
+          maxLength: 32
+        sourceCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        targetCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          minLength: 3
+          maxLength: 3
+        sourceAmountMinor:
+          type: integer
+          minimum: 1
+        ttlSeconds:
+          type: ["integer", "null"]
+          minimum: 30
+          maximum: 86400
+    MbridgeFxQuoteResponse:
+      type: object
+      additionalProperties: false
+      required: [quoteId, walletId, corridor, sourceCurrency, targetCurrency, sourceAmountMinor, fxRateBps, targetAmountMinor, status, createdAt, expiresAt, idempotentReplay]
+      properties:
+        quoteId:
+          type: string
+        walletId:
+          type: string
+        corridor:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        sourceAmountMinor:
+          type: integer
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        status:
+          type: string
+          enum: [OPEN, SETTLED]
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        idempotentReplay:
+          type: boolean
+    MbridgePvpSettleRequest:
+      type: object
+      additionalProperties: false
+      required: [quoteId, sourceWalletId, targetParticipantId]
+      properties:
+        quoteId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sourceWalletId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        targetParticipantId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sanctionsHit:
+          type: ["boolean", "null"]
+    MbridgePvpSettleResponse:
+      type: object
+      additionalProperties: false
+      required: [settlementId, executionId, quoteId, sourceWalletId, targetParticipantId, corridor, sourceCurrency, targetCurrency, aedLegDebitedMinor, fxRateBps, targetAmountMinor, sourceBalanceAfterMinor, mbridgeTxRef, dryRun, status, auditId, eventId, traceparent, idempotentReplay, occurredAt]
+      properties:
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        quoteId:
+          type: string
+        sourceWalletId:
+          type: string
+        targetParticipantId:
+          type: string
+        corridor:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        aedLegDebitedMinor:
+          type: integer
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        sourceBalanceAfterMinor:
+          type: integer
+        mbridgeTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          const: SETTLED
         auditId:
           type: string
         eventId:

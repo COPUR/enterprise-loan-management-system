@@ -20,6 +20,8 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcOfflineReconciliationResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrow;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcProgrammableEscrowResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcG2pDisbursement;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMbridgeFxQuoteResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMbridgePvpSettlementResult;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
@@ -1124,6 +1126,106 @@ public final class CbdcJourneysDtos {
                     r.currency(),
                     r.status(),
                     r.outcomes(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record MbridgeFxQuoteRequest(
+            @NotBlank @Size(max = 128) String walletId,
+            @NotBlank @Size(max = 32) String corridor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String sourceCurrency,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String targetCurrency,
+            @NotNull @Positive BigInteger sourceAmountMinor,
+            @Min(30) @Max(86400) Integer ttlSeconds
+    ) {
+    }
+
+    public record MbridgeFxQuoteResponse(
+            String quoteId,
+            String walletId,
+            String corridor,
+            String sourceCurrency,
+            String targetCurrency,
+            BigInteger sourceAmountMinor,
+            long fxRateBps,
+            BigInteger targetAmountMinor,
+            String status,
+            Instant createdAt,
+            Instant expiresAt,
+            boolean idempotentReplay
+    ) {
+        public static MbridgeFxQuoteResponse from(CbdcMbridgeFxQuoteResult r) {
+            return new MbridgeFxQuoteResponse(
+                    r.quoteId(),
+                    r.walletId(),
+                    r.corridor(),
+                    r.sourceCurrency(),
+                    r.targetCurrency(),
+                    r.sourceAmountMinor(),
+                    r.fxRateBps(),
+                    r.targetAmountMinor(),
+                    r.status().name(),
+                    r.createdAt(),
+                    r.expiresAt(),
+                    r.idempotentReplay()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record MbridgePvpSettleRequest(
+            @NotBlank @Size(max = 128) String quoteId,
+            @NotBlank @Size(max = 128) String sourceWalletId,
+            @NotBlank @Size(max = 128) String targetParticipantId,
+            Boolean sanctionsHit
+    ) {
+    }
+
+    public record MbridgePvpSettleResponse(
+            String settlementId,
+            String executionId,
+            String quoteId,
+            String sourceWalletId,
+            String targetParticipantId,
+            String corridor,
+            String sourceCurrency,
+            String targetCurrency,
+            BigInteger aedLegDebitedMinor,
+            long fxRateBps,
+            BigInteger targetAmountMinor,
+            BigInteger sourceBalanceAfterMinor,
+            String mbridgeTxRef,
+            boolean dryRun,
+            String status,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static MbridgePvpSettleResponse from(CbdcMbridgePvpSettlementResult r) {
+            return new MbridgePvpSettleResponse(
+                    r.settlementId(),
+                    r.executionId(),
+                    r.quoteId(),
+                    r.sourceWalletId(),
+                    r.targetParticipantId(),
+                    r.corridor(),
+                    r.sourceCurrency(),
+                    r.targetCurrency(),
+                    r.aedLegDebitedMinor(),
+                    r.fxRateBps(),
+                    r.targetAmountMinor(),
+                    r.sourceBalanceAfterMinor(),
+                    r.mbridgeTxRef(),
+                    r.dryRun(),
+                    r.status(),
                     r.auditId(),
                     r.eventId(),
                     r.traceparent(),

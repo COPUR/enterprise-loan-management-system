@@ -2922,6 +2922,126 @@ class CbdcJourneysIntegrationTest {
     }
 
     @Test
+    void shouldIssueMbridgeFxQuoteAndSettleAtomicCrossBorderPvpIdempotently() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String corp = "agent-mb27-" + suffix;
+        String wCorp = "wal-mb27-" + suffix;
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read cbdc:crossborder.pvp";
+        String corpToken = issueJwtWithRoles(corp, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String operatorToken = issueJwtWithRoles("ops-mb27-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:journey.read", List.of("cbdc-operator"), null);
+
+        provisionKycPassed(corp, suffix);
+        openOwnedWallet(corpToken, corp, wCorp, "TIER_3", null);
+        seedIncoming(corpToken, wCorp, 100_000L);
+
+        String quoteJson = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/fx-quotes"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/fx-quotes", corpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-fxq-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","corridor":"UAE-HK","sourceCurrency":"AED","targetCurrency":"HKD","sourceAmountMinor":10000,"ttlSeconds":120}
+                                """.formatted(wCorp)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.targetCurrency").value("HKD"))
+                .andExpect(jsonPath("$.targetAmountMinor").isNumber())
+                .andReturn().getResponse().getContentAsString();
+        String quoteId = objectMapper.readTree(quoteJson).path("quoteId").asText();
+
+        String pvpBody = """
+                {"quoteId":"%s","sourceWalletId":"%s","targetParticipantId":"PART-HKMA-01","sanctionsHit":false}
+                """.formatted(quoteId, wCorp);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle", corpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-pvp1-" + suffix)
+                        .contentType("application/json")
+                        .content(pvpBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SETTLED"))
+                .andExpect(jsonPath("$.aedLegDebitedMinor").value(10000))
+                .andExpect(jsonPath("$.targetCurrency").value("HKD"))
+                .andExpect(jsonPath("$.mbridgeTxRef").isNotEmpty())
+                .andExpect(jsonPath("$.idempotentReplay").value(false));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle", corpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-pvp1-" + suffix)
+                        .contentType("application/json")
+                        .content(pvpBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle", corpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-pvp2-" + suffix)
+                        .contentType("application/json")
+                        .content(pvpBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("fx_quote_already_settled"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.crossborder.settled.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.crossborder.settled.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.eventName=='CrossBorderSettled' && @.payload.quoteId=='" + quoteId + "')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wCorp + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wCorp + "/ledger", corpToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='MBRIDGE_PVP_DEBIT')]").isNotEmpty());
+
+        String sancQuoteJson = mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/fx-quotes"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/fx-quotes", corpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-fxq2-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","corridor":"UAE-SA","sourceCurrency":"AED","targetCurrency":"SAR","sourceAmountMinor":5000,"ttlSeconds":60}
+                                """.formatted(wCorp)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String sancQuoteId = objectMapper.readTree(sancQuoteJson).path("quoteId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle", corpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-sanc-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"quoteId":"%s","sourceWalletId":"%s","targetParticipantId":"PART-SA-WATCH","sanctionsHit":false}
+                                """.formatted(sancQuoteId, wCorp)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("sanctions_hit_wallet_frozen"));
+
+        String rogueCorpToken = issueJwtWithRoles("rogue-mb27-" + suffix, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle", rogueCorpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-pvp1-" + suffix)
+                        .contentType("application/json")
+                        .content(pvpBody))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("wallet_ownership_violation"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + wCorp + "/ledger"), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + wCorp + "/ledger", corpToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.entryType=='MBRIDGE_PVP_DEBIT')]").value(org.hamcrest.Matchers.hasSize(1)));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/outbox?topic=cbdc.wallet.freeze.audited.v1"), "GET",
+                        "/api/v1/cbdc/journeys/outbox?topic=cbdc.wallet.freeze.audited.v1", operatorToken, SUPERVISOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.payload.walletId=='" + wCorp + "' && @.payload.decision=='FREEZE')]").isNotEmpty());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/mbridge/pvp/settle"), "POST",
+                        "/api/v1/cbdc/digital-dirham/mbridge/pvp/settle", corpToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-after-freeze-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"quoteId":"%s","sourceWalletId":"%s","targetParticipantId":"PART-SA-OK","sanctionsHit":false}
+                                """.formatted(sancQuoteId, wCorp)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("wallet_frozen"));
+    }
+
+    @Test
     void offlineReconciliationEnforcesTierDailyCapAcrossRepeatedBatches() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String payer = "cb06cap-payer-" + suffix;
