@@ -1660,4 +1660,62 @@ public final class CbdcJourneysDtos {
             );
         }
     }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record ShariaTransferRequest(
+            @NotBlank @Size(min = 3, max = 128) String screeningId,
+            @NotBlank @Size(max = 128) String senderWalletId,
+            @NotBlank @Size(max = 128) String receiverWalletId,
+            @NotBlank @Size(min = 2, max = 16) String mcc,
+            @NotBlank @Size(min = 3, max = 64) String purposeCode,
+            @NotNull @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency
+    ) {
+    }
+
+    public record ShariaTransferResponse(
+            String screeningId,
+            String executionId,
+            String senderWalletId,
+            String receiverWalletId,
+            String mcc,
+            String purposeCode,
+            String shariaBoardRuleId,
+            String decision,
+            BigInteger amountMinor,
+            BigInteger sweptToDepositMinor,
+            BigInteger senderBalanceAfterMinor,
+            BigInteger receiverBalanceAfterMinor,
+            String currency,
+            String auditId,
+            String eventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant screenedAt
+    ) {
+        public static ShariaTransferResponse from(
+                com.amanahfi.cbdc.journeys.domain.model.CbdcShariaScreeningResult r
+        ) {
+            return new ShariaTransferResponse(
+                    r.screeningId(),
+                    r.executionId(),
+                    r.senderWalletId(),
+                    r.receiverWalletId(),
+                    r.mcc(),
+                    r.purposeCode(),
+                    r.shariaBoardRuleId(),
+                    r.decision().name(),
+                    r.amountMinor(),
+                    r.sweptToDepositMinor(),
+                    r.senderBalanceAfterMinor(),
+                    r.receiverBalanceAfterMinor(),
+                    r.currency(),
+                    r.auditId(),
+                    r.eventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.screenedAt()
+            );
+        }
+    }
 }

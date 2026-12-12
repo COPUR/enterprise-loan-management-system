@@ -3667,4 +3667,58 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$.settledInterbankCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
     }
 
+    @Test
+    void shouldScreenAndSettleShariaCompliantCbdcTransferAndBlockRibaOrProhibitedMcc() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String senderSub = "shr-sender-" + suffix;
+        String recvSub = "shr-merchant-" + suffix;
+        String wSender = "w-shr-s-" + suffix;
+        String wRecv = "w-shr-r-" + suffix;
+        String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read";
+        String senderToken = issueJwtWithRoles(senderSub, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String recvToken = issueJwtWithRoles(recvSub, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+
+        provisionKycPassed(senderSub, suffix);
+        provisionKycPassed(recvSub, suffix);
+        openOwnedWallet(senderToken, senderSub, wSender, "TIER_3", null);
+        openOwnedWallet(recvToken, recvSub, wRecv, "TIER_3", null);
+        seedIncoming(senderToken, wSender, 100_000L);
+
+        // Riba / prohibited purpose rejected fail-closed with zero balance movement
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-riba-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"screeningId":"%s","senderWalletId":"%s","receiverWalletId":"%s","mcc":"6012","purposeCode":"RIBA_INTEREST","amountMinor":15000,"currency":"AED"}
+                                """.formatted("shr-riba-" + suffix, wSender, wRecv)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("sharia_compliance_violation"));
+
+        // Compliant Murabaha trade purchase settles + idempotent replay works
+        String screenId = "shr-ok-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"screeningId":"%s","senderWalletId":"%s","receiverWalletId":"%s","mcc":"5411","purposeCode":"MURABAHA_GOODS_PURCHASE","amountMinor":25000,"currency":"AED"}
+                                """.formatted(screenId, wSender, wRecv)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.decision").value("COMPLIANT"))
+                .andExpect(jsonPath("$.shariaBoardRuleId").value("SSB-UAE-RES-2026-01"))
+                .andExpect(jsonPath("$.senderBalanceAfterMinor").value(75000))
+                .andExpect(jsonPath("$.receiverBalanceAfterMinor").value(25000));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"screeningId":"%s","senderWalletId":"%s","receiverWalletId":"%s","mcc":"5411","purposeCode":"MURABAHA_GOODS_PURCHASE","amountMinor":25000,"currency":"AED"}
+                                """.formatted(screenId, wSender, wRecv)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idempotentReplay").value(true));
+    }
+
 }

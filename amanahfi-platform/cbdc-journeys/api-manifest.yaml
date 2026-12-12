@@ -43,6 +43,7 @@ spec:
         - cbdc.privacy.payment.settled.v1
         - cbdc.interbank.settled.v1
         - cbdc.supervisory.reported.v1
+        - cbdc.sharia.settled.v1
         - cbdc.journey.audit.v1
   journeys:
     - CB-J1
@@ -61,6 +62,7 @@ spec:
     - CB-11
     - CB-13
     - CB-14
+    - CB-15
     - CB-16
     - CB-17
   isolation:

@@ -41,6 +41,8 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcShariaScreening;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcShariaScreeningResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcSupervisoryReportResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcSupervisorySnapshot;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristExitDefundResult;
@@ -82,6 +84,7 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcG2pDisbursementRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcPrivacyPaymentRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcShariaScreeningRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcSupervisoryReportRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedAssetDvpRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositAccountRepository;
@@ -89,6 +92,7 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedDepositTransferRe
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTouristWalletRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFundRateLimiter;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcPrivacyProperties;
+import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcShariaProperties;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcSupervisoryProperties;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -152,10 +156,12 @@ public class CbdcJourneyService {
     private final CbdcPrivacyPaymentRepository privacyPaymentRepository;
     private final CbdcInterbankSettlementRepository interbankSettlementRepository;
     private final CbdcSupervisoryReportRepository supervisoryReportRepository;
+    private final CbdcShariaScreeningRepository shariaScreeningRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
     private final CbdcPrivacyProperties privacyProperties;
     private final CbdcSupervisoryProperties supervisoryProperties;
+    private final CbdcShariaProperties shariaProperties;
     private final CbdcFundRateLimiter fundRateLimiter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -195,10 +201,12 @@ public class CbdcJourneyService {
             CbdcPrivacyPaymentRepository privacyPaymentRepository,
             CbdcInterbankSettlementRepository interbankSettlementRepository,
             CbdcSupervisoryReportRepository supervisoryReportRepository,
+            CbdcShariaScreeningRepository shariaScreeningRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
             CbdcPrivacyProperties privacyProperties,
             CbdcSupervisoryProperties supervisoryProperties,
+            CbdcShariaProperties shariaProperties,
             CbdcFundRateLimiter fundRateLimiter,
             ObjectMapper objectMapper,
             Clock clock
@@ -230,10 +238,12 @@ public class CbdcJourneyService {
         this.privacyPaymentRepository = privacyPaymentRepository;
         this.interbankSettlementRepository = interbankSettlementRepository;
         this.supervisoryReportRepository = supervisoryReportRepository;
+        this.shariaScreeningRepository = shariaScreeningRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
         this.privacyProperties = privacyProperties;
         this.supervisoryProperties = supervisoryProperties;
+        this.shariaProperties = shariaProperties;
         this.fundRateLimiter = fundRateLimiter;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -5715,6 +5725,241 @@ public class CbdcJourneyService {
                 nearLimitIds,
                 now
         );
+    }
+
+    public CbdcShariaScreeningResult executeShariaCompliantTransfer(
+            String callerSubject,
+            String screeningId,
+            String senderWalletId,
+            String receiverWalletId,
+            String mcc,
+            String purposeCode,
+            BigInteger amountMinor,
+            String currency,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (screeningId == null || screeningId.isBlank()
+                || senderWalletId == null || senderWalletId.isBlank()
+                || receiverWalletId == null || receiverWalletId.isBlank()
+                || mcc == null || mcc.isBlank()
+                || purposeCode == null || purposeCode.isBlank()
+                || currency == null || currency.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "screeningId, senderWalletId, receiverWalletId, mcc, purposeCode, and currency are required");
+        }
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        if (amountMinor == null || amountMinor.compareTo(BigInteger.ZERO) <= 0) {
+            throw new CbdcJourneyException(400, "invalid_amount", "Sharia transfer amountMinor must be positive");
+        }
+        String normScreeningId = CbdcTransferIdPolicy.normalize(screeningId);
+        String normSender = senderWalletId.trim();
+        String normReceiver = receiverWalletId.trim();
+        if (normSender.equals(normReceiver)) {
+            throw new CbdcJourneyDeniedException(422, "same_wallet_not_allowed",
+                    "Sender and receiver wallets must differ");
+        }
+        fundRateLimiter.checkAndConsume(callerSubject, normSender);
+        String normMcc = mcc.trim().toUpperCase();
+        String normPurpose = purposeCode.trim().toUpperCase();
+        String normCurr = currency.trim().toUpperCase();
+        String normIdem = idempotencyKey.trim();
+        Instant now = Instant.now(clock);
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_15_SHARIA:" + CbdcTraceparentSupport.sha256Hex(normSender + ":" + callerSubject).substring(0, 32);
+        String reqHash = canonicalHash(Map.of(
+                "screeningId", normScreeningId,
+                "senderWalletId", normSender,
+                "receiverWalletId", normReceiver,
+                "mcc", normMcc,
+                "purposeCode", normPurpose,
+                "amountMinor", amountMinor.toString(),
+                "currency", normCurr
+        ));
+        try {
+            return executeInTx(() -> {
+                LockedWallets locked = lockDistinctWallets(normSender, normReceiver);
+                CbdcLedgerWallet senderWallet = locked.source();
+                CbdcLedgerWallet receiverWallet = locked.target();
+                CbdcDepositAccount linkedDeposit = locked.targetDeposit();
+                try {
+                    senderWallet.assertOwnedBy(callerSubject);
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_15, "DENIED", denied.getMessage(),
+                            callerSubject, null, normSender, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+                Optional<CbdcShariaScreeningResult> replay = checkShariaReplay(
+                        normSender, normIdem, normScreeningId, reqHash);
+                if (replay.isPresent()) {
+                    return replay.get();
+                }
+                Optional<CbdcShariaScreeningResult> idemReplay = checkIdempotency(
+                        scope, normIdem, reqHash, now, CbdcShariaScreeningResult.class);
+                if (idemReplay.isPresent()) {
+                    return idemReplay.get().asReplay();
+                }
+                try {
+                    senderWallet.assertActive();
+                    receiverWallet.assertActive();
+                    assertTouristActiveForPairIfPresent(normSender, normReceiver, now);
+                    senderWallet.assertCurrency(normCurr);
+                    receiverWallet.assertCurrency(normCurr);
+                    if (linkedDeposit != null) {
+                        linkedDeposit.assertCurrency(normCurr);
+                    }
+                    CbdcShariaScreening preview = CbdcShariaScreening.evaluate(
+                            normScreeningId, normSender, normReceiver, normMcc, normPurpose,
+                            shariaProperties.getBoardRuleId(), amountMinor, normCurr,
+                            shariaProperties.getProhibitedMccs(), shariaProperties.getProhibitedPurposes(), now
+                    );
+                    var srcLimit = tierLimitsProperties.limitFor(senderWallet.getTier());
+                    var tgtLimit = tierLimitsProperties.limitFor(receiverWallet.getTier());
+                    senderWallet.debitForTransfer(
+                            amountMinor, true, srcLimit.getPerTxCapMinor(), srcLimit.getDailyCapMinor(),
+                            LocalDate.ofInstant(now, ZoneOffset.UTC));
+                    BigInteger sweptMinor = receiverWallet.receiveIncomingWithSweep(amountMinor, tgtLimit.getMaxHoldingMinor());
+                    BigInteger creditedMinor = amountMinor.subtract(sweptMinor);
+
+                    walletRepository.save(senderWallet);
+                    walletRepository.save(receiverWallet);
+
+                    String execId = "exec-shr-" + UUID.randomUUID().toString().substring(0, 10);
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-shd-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId, CbdcLedgerEntry.EntryType.SHARIA_COMPLIANT_DEBIT,
+                            normSender, null, amountMinor, normCurr,
+                            senderWallet.getBalanceMinor(), normTrace, now, normScreeningId
+                    ));
+                    ledgerEntryRepository.save(new CbdcLedgerEntry(
+                            "ent-shc-" + UUID.randomUUID().toString().substring(0, 12),
+                            execId, CbdcLedgerEntry.EntryType.SHARIA_COMPLIANT_CREDIT,
+                            normReceiver, null, creditedMinor, normCurr,
+                            receiverWallet.getBalanceMinor(), normTrace, now, normScreeningId
+                    ));
+                    if (sweptMinor.compareTo(BigInteger.ZERO) > 0 && linkedDeposit != null) {
+                        linkedDeposit.credit(sweptMinor);
+                        depositAccountRepository.save(linkedDeposit);
+                        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                                "ent-swc-" + UUID.randomUUID().toString().substring(0, 12),
+                                execId, CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT,
+                                normReceiver, linkedDeposit.getDepositAccountId(), sweptMinor, normCurr,
+                                linkedDeposit.getBalanceMinor(), normTrace, now, normScreeningId
+                        ));
+                    }
+
+                    String auditId = recordAudit(
+                            CbdcJourneyCode.CB_15,
+                            "APPROVED",
+                            "Sharia-compliant settlement " + normScreeningId + " rule=" + preview.shariaBoardRuleId()
+                                    + " mcc=" + normMcc + " purpose=" + normPurpose,
+                            callerSubject,
+                            null,
+                            normSender,
+                            normTrace,
+                            now
+                    );
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("eventName", "ShariaTransferSettled");
+                    payload.put("journeyCode", "CB-15");
+                    payload.put("executionId", execId);
+                    payload.put("screeningId", normScreeningId);
+                    payload.put("senderWalletId", normSender);
+                    payload.put("receiverWalletId", normReceiver);
+                    payload.put("mcc", normMcc);
+                    payload.put("purposeCode", normPurpose);
+                    payload.put("shariaBoardRuleId", preview.shariaBoardRuleId());
+                    payload.put("decision", preview.decision().name());
+                    payload.put("amountMinor", amountMinor.toString());
+                    payload.put("sweptToDepositMinor", sweptMinor.toString());
+                    payload.put("currency", normCurr);
+                    payload.put("occurredAt", now.toString());
+                    String eventId = appendOutbox(
+                            "cbdc.sharia.settled.v1",
+                            "com.amanahfi.cbdc.sharia.settled.v1",
+                            normSender,
+                            normTrace,
+                            now,
+                            payload
+                    );
+                    CbdcShariaScreeningResult result = new CbdcShariaScreeningResult(
+                            normScreeningId,
+                            execId,
+                            normSender,
+                            normReceiver,
+                            normMcc,
+                            normPurpose,
+                            preview.shariaBoardRuleId(),
+                            preview.decision(),
+                            amountMinor,
+                            sweptMinor,
+                            senderWallet.getBalanceMinor(),
+                            receiverWallet.getBalanceMinor(),
+                            normCurr,
+                            auditId,
+                            eventId,
+                            normTrace,
+                            false,
+                            now
+                    );
+                    shariaScreeningRepository.save(CbdcShariaScreening.createSettled(
+                            normScreeningId, execId, normSender, normReceiver, normMcc, normPurpose,
+                            preview.shariaBoardRuleId(), amountMinor, sweptMinor, normCurr,
+                            shariaProperties.getProhibitedMccs(), shariaProperties.getProhibitedPurposes(),
+                            normIdem, auditId, eventId, normTrace, reqHash, toJson(result), now
+                    ));
+                    saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
+                    return result;
+                } catch (CbdcJourneyDeniedException denied) {
+                    recordAudit(CbdcJourneyCode.CB_15, "DENIED", denied.getMessage(),
+                            callerSubject, null, normSender, normTrace, now);
+                    saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
+                    throw denied;
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            return executeInTx(() -> {
+                CbdcLedgerWallet src = requireWalletForUpdate(normSender);
+                src.assertOwnedBy(callerSubject);
+                return checkShariaReplay(normSender, normIdem, normScreeningId, reqHash)
+                        .or(() -> checkIdempotency(scope, normIdem, reqHash, now, CbdcShariaScreeningResult.class)
+                                .map(CbdcShariaScreeningResult::asReplay))
+                        .orElseThrow(() -> new CbdcJourneyException(409, "idempotency_conflict",
+                                "Concurrent Sharia screening conflict for screeningId=" + normScreeningId));
+            });
+        }
+    }
+
+    private Optional<CbdcShariaScreeningResult> checkShariaReplay(
+            String senderWalletId,
+            String idempotencyKey,
+            String screeningId,
+            String reqHash
+    ) {
+        Optional<CbdcShariaScreening> byId = shariaScreeningRepository.findByScreeningId(screeningId);
+        if (byId.isPresent()) {
+            CbdcShariaScreening rec = byId.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "screeningId already processed with different payload: " + screeningId);
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcShariaScreeningResult.class).asReplay());
+        }
+        Optional<CbdcShariaScreening> bySenderIdem =
+                shariaScreeningRepository.findBySenderWalletIdAndIdempotencyKey(senderWalletId, idempotencyKey);
+        if (bySenderIdem.isPresent()) {
+            CbdcShariaScreening rec = bySenderIdem.get();
+            if (!rec.reqHash().equals(reqHash)) {
+                throw new CbdcJourneyException(409, "idempotency_conflict",
+                        "Idempotency-Key already processed with different Sharia screening payload");
+            }
+            return Optional.of(fromJson(rec.responseJson(), CbdcShariaScreeningResult.class).asReplay());
+        }
+        return Optional.empty();
     }
 
     private String toJson(Object value) {

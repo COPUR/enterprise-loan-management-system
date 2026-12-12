@@ -29,7 +29,8 @@ import java.util.Map;
         CbdcFapi2SecurityProperties.class,
         CbdcTierLimitsProperties.class,
         CbdcPrivacyProperties.class,
-        CbdcSupervisoryProperties.class
+        CbdcSupervisoryProperties.class,
+        CbdcShariaProperties.class
 })
 public class CbdcJourneysSecurityConfig {
 
