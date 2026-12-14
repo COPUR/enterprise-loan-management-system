@@ -8,6 +8,8 @@ import com.bank.loan.domain.LoanFullyPaidEvent;
 import com.bank.loan.domain.LoanId;
 import com.bank.loan.domain.LoanRepository;
 import com.bank.loan.domain.LoanStatus;
+import com.bank.loan.domain.VerifiedEarlyPayoffPayment;
+import com.bank.loan.infrastructure.external.EarlyPayoffPaymentVerificationAdapter;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.DomainEvent;
 import com.bank.shared.kernel.domain.Money;
@@ -39,13 +41,19 @@ class LoanEarlyPayoffHttpJourneyTest {
     private MockMvc mockMvc;
     private InMemoryLoanRepository repository;
     private TrackingCreditService creditService;
+    private EarlyPayoffPaymentVerificationAdapter paymentVerificationAdapter;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
         repository = new InMemoryLoanRepository();
         creditService = new TrackingCreditService();
-        LoanManagementService service = new LoanManagementService(repository, creditService);
+        paymentVerificationAdapter = new EarlyPayoffPaymentVerificationAdapter();
+        LoanManagementService service = new LoanManagementService(
+            repository,
+            creditService,
+            paymentVerificationAdapter
+        );
         LoanController controller = new LoanController(service);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new LoanControllerExceptionHandler())
@@ -99,14 +107,21 @@ class LoanEarlyPayoffHttpJourneyTest {
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
-        LocalDate quoteDate = LocalDate.now().plusDays(14);
+        LocalDate quoteDate = LocalDate.now().plusDays(45);
+        MvcResult day30Result = mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
+                .param("quoteDate", LocalDate.now().plusDays(30).toString()))
+            .andExpect(status().isOk())
+            .andReturn();
+        BigDecimal day30Interest = objectMapper.readTree(day30Result.getResponse().getContentAsString())
+            .get("accruedInterest").decimalValue();
+
         MvcResult quoteResult = mockMvc.perform(get("/api/v1/loans/{loanId}/early-payoff-quote", loanId)
                 .param("quoteDate", quoteDate.toString()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.loanId").value(loanId))
             .andExpect(jsonPath("$.currency").value("AED"))
             .andExpect(jsonPath("$.outstandingPrincipal").value(12000.00))
-            .andExpect(jsonPath("$.accruedInterest").value(org.hamcrest.Matchers.greaterThan(0.0)))
+            .andExpect(jsonPath("$.accruedInterest").value(org.hamcrest.Matchers.greaterThan(day30Interest.doubleValue())))
             .andExpect(jsonPath("$.projectedInterestSavings").value(org.hamcrest.Matchers.greaterThan(0.0)))
             .andExpect(jsonPath("$.totalPayoffAmount").value(org.hamcrest.Matchers.greaterThan(12000.0)))
             .andReturn();
@@ -119,7 +134,7 @@ class LoanEarlyPayoffHttpJourneyTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 
-        // Must reject settlement without confirmed payment amount, currency, and payment reference
+        // Must reject settlement without paymentReference
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"settlementDate\":\"" + quoteDate + "\"}"))
@@ -127,21 +142,7 @@ class LoanEarlyPayoffHttpJourneyTest {
             .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         assertThat(creditService.releasedAmount).isNull();
 
-        // Must reject underpayment without settling loan or releasing reserved credit
-        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {
-                      "settlementDate": "%s",
-                      "paymentAmount": 5000.00,
-                      "currency": "AED",
-                      "paymentReference": "PAY-LN12-UNDERPAID"
-                    }
-                    """.formatted(quoteDate)))
-            .andExpect(status().is(422))
-            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
-        assertThat(creditService.releasedAmount).isNull();
-
+        // Must reject fabricated/unverified paymentReference even if caller supplies matching amount and earlier date
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -149,9 +150,71 @@ class LoanEarlyPayoffHttpJourneyTest {
                       "settlementDate": "%s",
                       "paymentAmount": %s,
                       "currency": "AED",
+                      "paymentReference": "PAY-LN12-FABRICATED"
+                    }
+                    """.formatted(LocalDate.now(), totalPayoffAmount)))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+        assertThat(creditService.releasedAmount).isNull();
+
+        // Must reject uncompleted payment record
+        paymentVerificationAdapter.registerPayment(new VerifiedEarlyPayoffPayment(
+            "PAY-LN12-PENDING",
+            LoanId.of(loanId),
+            CustomerId.of("CUST-LN12-HTTP-1"),
+            Money.aed(totalPayoffAmount),
+            quoteDate,
+            false
+        ));
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentReference\":\"PAY-LN12-PENDING\"}"))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+        assertThat(creditService.releasedAmount).isNull();
+
+        // Must reject completed underpayment without settling loan or releasing reserved credit
+        paymentVerificationAdapter.registerPayment(new VerifiedEarlyPayoffPayment(
+            "PAY-LN12-UNDERPAID",
+            LoanId.of(loanId),
+            CustomerId.of("CUST-LN12-HTTP-1"),
+            Money.aed(new BigDecimal("5000.00")),
+            quoteDate,
+            true
+        ));
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "settlementDate": "%s",
+                      "paymentAmount": %s,
+                      "currency": "AED",
+                      "paymentReference": "PAY-LN12-UNDERPAID"
+                    }
+                    """.formatted(LocalDate.now(), totalPayoffAmount)))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+        assertThat(creditService.releasedAmount).isNull();
+
+        // Verified completed payment settles using authoritative payment record's date and amount (even if caller sends cheaper date)
+        paymentVerificationAdapter.registerPayment(new VerifiedEarlyPayoffPayment(
+            "PAY-LN12-CONFIRMED-1",
+            LoanId.of(loanId),
+            CustomerId.of("CUST-LN12-HTTP-1"),
+            Money.aed(totalPayoffAmount),
+            quoteDate,
+            true
+        ));
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "settlementDate": "%s",
+                      "paymentAmount": 1.00,
+                      "currency": "AED",
                       "paymentReference": "PAY-LN12-CONFIRMED-1"
                     }
-                    """.formatted(quoteDate, totalPayoffAmount)))
+                    """.formatted(LocalDate.now())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("FULLY_PAID"))
             .andExpect(jsonPath("$.outstandingBalance").value(0.00));
@@ -159,18 +222,40 @@ class LoanEarlyPayoffHttpJourneyTest {
         assertThat(creditService.releasedAmount).isEqualTo(Money.aed(new BigDecimal("12000.00")));
         assertThat(repository.recordedEvents)
             .anySatisfy(e -> assertThat(e).isInstanceOf(LoanFullyPaidEvent.class))
-            .anySatisfy(e -> assertThat(e).isInstanceOf(LoanEarlyPayoffExecutedEvent.class));
+            .anySatisfy(e -> {
+                assertThat(e).isInstanceOf(LoanEarlyPayoffExecutedEvent.class);
+                LoanEarlyPayoffExecutedEvent payoffEvent = (LoanEarlyPayoffExecutedEvent) e;
+                assertThat(payoffEvent.getSettlementDate()).isEqualTo(quoteDate);
+                assertThat(payoffEvent.getTotalPayoffAmount().getAmount()).isEqualByComparingTo(totalPayoffAmount);
+            });
 
+        // Replay of the same paymentReference must be rejected on this loan or another loan
         mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", loanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentReference\":\"PAY-LN12-CONFIRMED-1\"}"))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+
+        MvcResult secondLoanRes = mockMvc.perform(post("/api/v1/loans")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {
-                      "settlementDate": "%s",
-                      "paymentAmount": %s,
+                      "customerId": "CUST-LN12-HTTP-1",
+                      "principalAmount": 12000.00,
                       "currency": "AED",
-                      "paymentReference": "PAY-LN12-REPEAT"
+                      "annualInterestRate": 9.0,
+                      "termInMonths": 12
                     }
-                    """.formatted(quoteDate, totalPayoffAmount)))
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+        String secondLoanId = objectMapper.readTree(secondLoanRes.getResponse().getContentAsString())
+            .get("loanId").asText();
+        mockMvc.perform(post("/api/v1/loans/{loanId}/approve", secondLoanId)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/loans/{loanId}/disburse", secondLoanId)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/loans/{loanId}/early-payoff", secondLoanId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentReference\":\"PAY-LN12-CONFIRMED-1\"}"))
             .andExpect(status().is(422))
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 

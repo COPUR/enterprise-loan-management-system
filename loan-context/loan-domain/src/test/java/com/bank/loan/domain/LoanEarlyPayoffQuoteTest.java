@@ -62,7 +62,7 @@ class LoanEarlyPayoffQuoteTest {
     }
 
     @Test
-    void quoteEarlyPayoffShouldHandleZeroInterestSameDayAndThirtyDayAccrualCap() {
+    void quoteEarlyPayoffShouldHandleZeroInterestSameDayAndFullElapsedAccrualPeriod() {
         Loan zeroInterest = Loan.createWithInstallments(
             LoanId.of("LOAN-LN12-ZERO"),
             CustomerId.of("CUST-LN12-ZERO"),
@@ -78,22 +78,24 @@ class LoanEarlyPayoffQuoteTest {
         assertThat(sameDayQuote.totalPayoffAmount()).isEqualTo(Money.aed(new BigDecimal("6000.00")));
         assertThat(sameDayQuote.projectedInterestSavings()).isEqualTo(Money.aed(new BigDecimal("0.00")));
 
-        Loan cappedInterest = Loan.create(
+        Loan fullPeriodLoan = Loan.create(
             LoanId.of("LOAN-LN12-CAP"),
             CustomerId.of("CUST-LN12-CAP"),
             Money.aed(new BigDecimal("12000.00")),
             InterestRate.of(new BigDecimal("10.00")),
             LoanTerm.ofMonths(12)
         );
-        cappedInterest.approve();
-        cappedInterest.disburse();
-        EarlyPayoffQuote day30 = cappedInterest.quoteEarlyPayoff(cappedInterest.getDisbursementDate().plusDays(30));
-        EarlyPayoffQuote day45 = cappedInterest.quoteEarlyPayoff(cappedInterest.getDisbursementDate().plusDays(45));
-        assertThat(day45.accruedInterest()).isEqualTo(day30.accruedInterest());
+        fullPeriodLoan.approve();
+        fullPeriodLoan.disburse();
+        EarlyPayoffQuote day30 = fullPeriodLoan.quoteEarlyPayoff(fullPeriodLoan.getDisbursementDate().plusDays(30));
+        EarlyPayoffQuote day45 = fullPeriodLoan.quoteEarlyPayoff(fullPeriodLoan.getDisbursementDate().plusDays(45));
+        EarlyPayoffQuote day90 = fullPeriodLoan.quoteEarlyPayoff(fullPeriodLoan.getDisbursementDate().plusDays(90));
+        assertThat(day45.accruedInterest().getAmount()).isGreaterThan(day30.accruedInterest().getAmount());
+        assertThat(day90.accruedInterest().getAmount()).isGreaterThan(day45.accruedInterest().getAmount());
     }
 
     @Test
-    void executeEarlyPayoffShouldReconcileInstallmentsMarkFullyPaidEmitEventsAndBlockRepeat() {
+    void executeEarlyPayoffShouldVerifyCompletedPaymentReconcileInstallmentsAndBlockRepeat() {
         Loan loan = Loan.createWithInstallments(
             LoanId.of("LOAN-LN12-002"),
             CustomerId.of("CUST-LN12-002"),
@@ -105,30 +107,53 @@ class LoanEarlyPayoffQuoteTest {
         loan.disburse();
         loan.clearDomainEvents();
 
-        LocalDate settlementDate = loan.getDisbursementDate().plusDays(10);
+        LocalDate settlementDate = loan.getDisbursementDate().plusDays(45);
         EarlyPayoffQuote quote = loan.quoteEarlyPayoff(settlementDate);
 
-        assertThatThrownBy(() -> loan.executeEarlyPayoff(settlementDate, quote.totalPayoffAmount(), " "))
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Verified early payoff payment");
+
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(new VerifiedEarlyPayoffPayment(
+            " ", LoanId.of("LOAN-LN12-002"), CustomerId.of("CUST-LN12-002"),
+            quote.totalPayoffAmount(), settlementDate, true)))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("reference");
 
-        assertThatThrownBy(() -> loan.executeEarlyPayoff(settlementDate, null, "PAY-CONF-001"))
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(new VerifiedEarlyPayoffPayment(
+            "PAY-PENDING-001", LoanId.of("LOAN-LN12-002"), CustomerId.of("CUST-LN12-002"),
+            quote.totalPayoffAmount(), settlementDate, false)))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Confirmed payment amount");
+            .hasMessageContaining("completed");
 
-        assertThatThrownBy(() -> loan.executeEarlyPayoff(
-            settlementDate, Money.usd(quote.totalPayoffAmount().getAmount()), "PAY-CONF-001"))
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(new VerifiedEarlyPayoffPayment(
+            "PAY-OTHER-LOAN", LoanId.of("LOAN-OTHER"), CustomerId.of("CUST-LN12-002"),
+            quote.totalPayoffAmount(), settlementDate, true)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("loan");
+
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(new VerifiedEarlyPayoffPayment(
+            "PAY-OTHER-CUST", LoanId.of("LOAN-LN12-002"), CustomerId.of("CUST-OTHER"),
+            quote.totalPayoffAmount(), settlementDate, true)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("customer");
+
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(new VerifiedEarlyPayoffPayment(
+            "PAY-WRONG-CCY", LoanId.of("LOAN-LN12-002"), CustomerId.of("CUST-LN12-002"),
+            Money.usd(quote.totalPayoffAmount().getAmount()), settlementDate, true)))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("currency");
 
-        assertThatThrownBy(() -> loan.executeEarlyPayoff(
-            settlementDate, Money.aed(new BigDecimal("5000.00")), "PAY-CONF-001"))
+        assertThatThrownBy(() -> loan.executeEarlyPayoff(new VerifiedEarlyPayoffPayment(
+            "PAY-UNDERPAID", LoanId.of("LOAN-LN12-002"), CustomerId.of("CUST-LN12-002"),
+            Money.aed(new BigDecimal("5000.00")), settlementDate, true)))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("less than early payoff quote");
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.DISBURSED);
 
-        PaymentResult result = loan.executeEarlyPayoff(
-            settlementDate, quote.totalPayoffAmount(), "PAY-CONF-LN12-002");
+        PaymentResult result = loan.executeEarlyPayoff(new VerifiedEarlyPayoffPayment(
+            "PAY-CONF-LN12-002", LoanId.of("LOAN-LN12-002"), CustomerId.of("CUST-LN12-002"),
+            quote.totalPayoffAmount(), settlementDate, true));
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.FULLY_PAID);

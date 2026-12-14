@@ -6,10 +6,12 @@ import com.bank.loan.application.dto.LoanResponse;
 import com.bank.loan.domain.*;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Optional;
 
 /**
  * Application Service for Loan Management
@@ -26,11 +28,22 @@ public class LoanManagementService {
     
     private final LoanRepository loanRepository;
     private final CustomerCreditService customerCreditService;
-    
-    public LoanManagementService(LoanRepository loanRepository, 
+    private final EarlyPayoffPaymentVerificationService paymentVerificationService;
+
+    public LoanManagementService(LoanRepository loanRepository,
                                 CustomerCreditService customerCreditService) {
+        this(loanRepository, customerCreditService, new FailClosedPaymentVerificationService());
+    }
+
+    @Autowired
+    public LoanManagementService(LoanRepository loanRepository,
+                                CustomerCreditService customerCreditService,
+                                EarlyPayoffPaymentVerificationService paymentVerificationService) {
         this.loanRepository = loanRepository;
         this.customerCreditService = customerCreditService;
+        this.paymentVerificationService = paymentVerificationService != null
+            ? paymentVerificationService
+            : new FailClosedPaymentVerificationService();
     }
     
     /**
@@ -186,25 +199,37 @@ public class LoanManagementService {
     }
 
     /**
-     * LN-12: Execute full early payoff settlement after verifying confirmed payment and release reserved credit.
+     * LN-12: Execute full early payoff settlement against a verified completed payment record and release credit.
      */
-    public LoanResponse executeEarlyPayoff(
-            String loanId,
-            LocalDate settlementDate,
-            Money confirmedPayment,
-            String paymentReference) {
+    public LoanResponse executeEarlyPayoff(String loanId, String paymentReference) {
         LoanId id = LoanId.of(loanId);
         Loan loan = loanRepository.findById(id)
             .orElseThrow(() -> LoanNotFoundException.withId(loanId));
 
-        loan.executeEarlyPayoff(
-            settlementDate != null ? settlementDate : LocalDate.now(),
-            confirmedPayment,
-            paymentReference
-        );
+        VerifiedEarlyPayoffPayment verifiedPayment = paymentVerificationService
+            .findCompletedPayment(paymentReference, id, loan.getCustomerId())
+            .orElseThrow(() -> new IllegalArgumentException(
+                "Verified completed payment not found for reference: " + paymentReference
+            ));
+
+        loan.executeEarlyPayoff(verifiedPayment);
+        paymentVerificationService.markPaymentConsumed(verifiedPayment.paymentReference(), id);
         customerCreditService.releaseCredit(loan.getCustomerId(), loan.getPrincipalAmount());
 
         Loan savedLoan = loanRepository.save(loan);
         return LoanResponse.from(savedLoan);
+    }
+
+    private static final class FailClosedPaymentVerificationService implements EarlyPayoffPaymentVerificationService {
+        @Override
+        public Optional<VerifiedEarlyPayoffPayment> findCompletedPayment(
+                String paymentReference, LoanId loanId, CustomerId customerId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void markPaymentConsumed(String paymentReference, LoanId loanId) {
+            throw new IllegalStateException("Payment verification service is not configured");
+        }
     }
 }

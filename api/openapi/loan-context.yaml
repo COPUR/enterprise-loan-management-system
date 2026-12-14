@@ -505,20 +505,23 @@ components:
 
     EarlyPayoffRequest:
       type: object
-      required: [paymentAmount, currency, paymentReference]
+      required: [paymentReference]
       properties:
         settlementDate:
           type: string
           format: date
+          description: Optional client advisory date; authoritative settlementDate is resolved from the verified payment record.
         paymentAmount:
           type: number
           format: double
           minimum: 0
           exclusiveMinimum: true
+          description: Optional client advisory amount; authoritative settled amount is resolved from the verified payment record.
         currency:
           type: string
           minLength: 3
           maxLength: 3
+          description: Optional client advisory currency; authoritative currency is resolved from the verified payment record.
         paymentReference:
           type: string
           minLength: 1

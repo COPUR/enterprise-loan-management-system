@@ -128,16 +128,7 @@ public class LoanController {
     public ResponseEntity<LoanResponse> executeEarlyPayoff(
             @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
             @Valid @RequestBody EarlyPayoffRequest request) {
-        com.bank.shared.kernel.domain.Money confirmedPayment = com.bank.shared.kernel.domain.Money.of(
-            request.paymentAmount(),
-            java.util.Currency.getInstance(request.currency().trim().toUpperCase(java.util.Locale.ROOT))
-        );
-        return ResponseEntity.ok(loanService.executeEarlyPayoff(
-            loanId,
-            request.settlementDate(),
-            confirmedPayment,
-            request.paymentReference()
-        ));
+        return ResponseEntity.ok(loanService.executeEarlyPayoff(loanId, request.paymentReference()));
     }
     
     // Request DTOs
@@ -146,10 +137,9 @@ public class LoanController {
     public record CancelLoanRequest(String reason) {}
     public record EarlyPayoffRequest(
         java.time.LocalDate settlementDate,
-        @jakarta.validation.constraints.NotNull
         @jakarta.validation.constraints.Positive
         java.math.BigDecimal paymentAmount,
-        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(min = 3, max = 3)
         String currency,
         @jakarta.validation.constraints.NotBlank
         String paymentReference

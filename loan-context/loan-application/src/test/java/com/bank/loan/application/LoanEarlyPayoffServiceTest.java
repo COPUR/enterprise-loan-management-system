@@ -8,6 +8,7 @@ import com.bank.loan.domain.LoanId;
 import com.bank.loan.domain.LoanStatus;
 import com.bank.loan.domain.LoanTerm;
 import com.bank.loan.domain.LoanRepository;
+import com.bank.loan.domain.VerifiedEarlyPayoffPayment;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,6 +36,9 @@ class LoanEarlyPayoffServiceTest {
 
     @Mock
     private CustomerCreditService customerCreditService;
+
+    @Mock
+    private EarlyPayoffPaymentVerificationService paymentVerificationService;
 
     @InjectMocks
     private LoanManagementService loanService;
@@ -55,27 +60,38 @@ class LoanEarlyPayoffServiceTest {
     }
 
     @Test
-    void executeEarlyPayoffShouldSettleLoanReleaseCreditAndPersist() {
+    void executeEarlyPayoffShouldVerifyCompletedPaymentSettleReleaseCreditAndMarkConsumed() {
         Loan loan = disbursedLoan("LOAN-SVC-EP-2", "CUST-SVC-EP-2");
+        LocalDate settledDate = loan.getDisbursementDate().plusDays(45);
         when(loanRepository.findById(LoanId.of("LOAN-SVC-EP-2"))).thenReturn(Optional.of(loan));
         when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentVerificationService.findCompletedPayment(
+            "PAY-UNVERIFIED", LoanId.of("LOAN-SVC-EP-2"), CustomerId.of("CUST-SVC-EP-2")))
+            .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> loanService.executeEarlyPayoff(
-            "LOAN-SVC-EP-2", LocalDate.now(), Money.aed(new BigDecimal("100.00")), "PAY-SHORT"))
+        assertThatThrownBy(() -> loanService.executeEarlyPayoff("LOAN-SVC-EP-2", "PAY-UNVERIFIED"))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("less than early payoff quote");
+            .hasMessageContaining("Verified completed payment");
         assertThat(loan.getStatus()).isEqualTo(LoanStatus.DISBURSED);
+        verify(customerCreditService, never()).releaseCredit(any(), any());
 
-        EarlyPayoffQuoteResponse quote = loanService.quoteEarlyPayoff("LOAN-SVC-EP-2", LocalDate.now());
-        LoanResponse response = loanService.executeEarlyPayoff(
-            "LOAN-SVC-EP-2",
-            LocalDate.now(),
-            Money.aed(quote.totalPayoffAmount()),
-            "PAY-SVC-EP-2"
-        );
+        EarlyPayoffQuoteResponse quote = loanService.quoteEarlyPayoff("LOAN-SVC-EP-2", settledDate);
+        when(paymentVerificationService.findCompletedPayment(
+            "PAY-SVC-EP-2", LoanId.of("LOAN-SVC-EP-2"), CustomerId.of("CUST-SVC-EP-2")))
+            .thenReturn(Optional.of(new VerifiedEarlyPayoffPayment(
+                "PAY-SVC-EP-2",
+                LoanId.of("LOAN-SVC-EP-2"),
+                CustomerId.of("CUST-SVC-EP-2"),
+                Money.aed(quote.totalPayoffAmount()),
+                settledDate,
+                true
+            )));
+
+        LoanResponse response = loanService.executeEarlyPayoff("LOAN-SVC-EP-2", "PAY-SVC-EP-2");
 
         assertThat(response.status()).isEqualTo(LoanStatus.FULLY_PAID.name());
         assertThat(response.outstandingBalance()).isEqualByComparingTo("0.00");
+        verify(paymentVerificationService).markPaymentConsumed("PAY-SVC-EP-2", LoanId.of("LOAN-SVC-EP-2"));
         verify(customerCreditService).releaseCredit(CustomerId.of("CUST-SVC-EP-2"), loan.getPrincipalAmount());
         verify(loanRepository).save(loan);
     }

@@ -38,6 +38,7 @@ public class Loan extends AggregateRoot<LoanId> {
     private LocalDate maturityDate;
     private Money outstandingBalance;
     private List<LoanInstallment> installments;
+    private String earlyPayoffPaymentReference;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     
@@ -475,7 +476,7 @@ public class Loan extends AggregateRoot<LoanId> {
             throw new IllegalArgumentException("Quote date cannot precede loan disbursement date");
         }
 
-        long daysElapsed = Math.max(1L, Math.min(30L, ChronoUnit.DAYS.between(anchorDate, quoteDate)));
+        long daysElapsed = Math.max(1L, ChronoUnit.DAYS.between(anchorDate, quoteDate));
         BigDecimal dailyRate = interestRate.getDailyRate();
         Money accruedInterest = outstandingBalance.multiply(dailyRate.multiply(BigDecimal.valueOf(daysElapsed)));
         Money earlySettlementFee = Money.zero(outstandingBalance.getCurrency());
@@ -511,16 +512,31 @@ public class Loan extends AggregateRoot<LoanId> {
     }
 
     /**
-     * LN-12: Executes full early payoff as of {@code settlementDate} after verifying confirmed payment.
+     * LN-12: Executes full early payoff using an authoritative verified completed payment record.
      */
-    public PaymentResult executeEarlyPayoff(LocalDate settlementDate, Money confirmedPayment, String paymentReference) {
-        EarlyPayoffQuote quote = quoteEarlyPayoff(settlementDate);
-        if (paymentReference == null || paymentReference.isBlank()) {
+    public PaymentResult executeEarlyPayoff(VerifiedEarlyPayoffPayment verifiedPayment) {
+        if (verifiedPayment == null) {
+            throw new IllegalArgumentException("Verified early payoff payment is required");
+        }
+        if (verifiedPayment.paymentReference() == null || verifiedPayment.paymentReference().isBlank()) {
             throw new IllegalArgumentException("Confirmed payment reference is required for early payoff settlement");
         }
-        if (confirmedPayment == null) {
-            throw new IllegalArgumentException("Confirmed payment amount is required for early payoff settlement");
+        if (!verifiedPayment.completed()) {
+            throw new IllegalArgumentException("Early payoff payment must be completed before settlement");
         }
+        if (!this.loanId.equals(verifiedPayment.loanId())) {
+            throw new IllegalArgumentException("Verified payment does not belong to loan " + this.loanId);
+        }
+        if (!this.customerId.equals(verifiedPayment.customerId())) {
+            throw new IllegalArgumentException("Verified payment does not belong to loan customer");
+        }
+        if (this.earlyPayoffPaymentReference != null) {
+            throw new IllegalStateException("Loan has already been settled by early payoff");
+        }
+
+        LocalDate settlementDate = verifiedPayment.settlementDate();
+        Money confirmedPayment = verifiedPayment.settledAmount();
+        EarlyPayoffQuote quote = quoteEarlyPayoff(settlementDate);
         if (!confirmedPayment.getCurrency().equals(quote.totalPayoffAmount().getCurrency())) {
             throw new IllegalArgumentException(
                 "Payment currency must match loan currency " + quote.totalPayoffAmount().getCurrency().getCurrencyCode()
@@ -536,6 +552,7 @@ public class Loan extends AggregateRoot<LoanId> {
             );
         }
         Money previousBalance = this.outstandingBalance;
+        this.earlyPayoffPaymentReference = verifiedPayment.paymentReference();
 
         PaymentDistribution distribution = PaymentDistribution.builder()
             .totalPayment(quote.totalPayoffAmount())

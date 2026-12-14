@@ -58,28 +58,24 @@ class LoanControllerEarlyPayoffTest {
         );
         LoanResponse settled = sampleSettled("LOAN-CTRL-EP-1", "CUST-OWNER", settleDate);
         when(loanService.quoteEarlyPayoff("LOAN-CTRL-EP-1", settleDate)).thenReturn(quote);
-        when(loanService.executeEarlyPayoff(
-            "LOAN-CTRL-EP-1", settleDate, Money.aed(new BigDecimal("12025.00")), "PAY-CTRL-1"))
-            .thenReturn(settled);
-        when(loanService.executeEarlyPayoff(
-            "LOAN-CTRL-EP-1", null, Money.aed(new BigDecimal("12025.00")), "PAY-CTRL-2"))
-            .thenReturn(settled);
+        when(loanService.executeEarlyPayoff("LOAN-CTRL-EP-1", "PAY-CTRL-1")).thenReturn(settled);
+        when(loanService.executeEarlyPayoff("LOAN-CTRL-EP-1", "PAY-CTRL-2")).thenReturn(settled);
 
         ResponseEntity<EarlyPayoffQuoteResponse> quoteRes = controller.quoteEarlyPayoff("LOAN-CTRL-EP-1", settleDate);
-        ResponseEntity<LoanResponse> withBody = controller.executeEarlyPayoff(
+        ResponseEntity<LoanResponse> withAdvisoryFields = controller.executeEarlyPayoff(
             "LOAN-CTRL-EP-1",
             new LoanController.EarlyPayoffRequest(settleDate, new BigDecimal("12025.00"), "AED", "PAY-CTRL-1")
         );
-        ResponseEntity<LoanResponse> withoutSettlementDate = controller.executeEarlyPayoff(
+        ResponseEntity<LoanResponse> referenceOnly = controller.executeEarlyPayoff(
             "LOAN-CTRL-EP-1",
-            new LoanController.EarlyPayoffRequest(null, new BigDecimal("12025.00"), "aed", "PAY-CTRL-2")
+            new LoanController.EarlyPayoffRequest(null, null, null, "PAY-CTRL-2")
         );
 
         assertThat(quoteRes.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(quoteRes.getBody().totalPayoffAmount()).isEqualByComparingTo("12025.00");
-        assertThat(withBody.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(withBody.getBody().status()).isEqualTo("FULLY_PAID");
-        assertThat(withoutSettlementDate.getBody().outstandingBalance()).isEqualByComparingTo("0.00");
+        assertThat(withAdvisoryFields.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(withAdvisoryFields.getBody().status()).isEqualTo("FULLY_PAID");
+        assertThat(referenceOnly.getBody().outstandingBalance()).isEqualByComparingTo("0.00");
     }
 
     @Test
