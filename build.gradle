@@ -40,6 +40,7 @@ repositories {
 // bounded-context build scripts that consume annotation processors directly.
 def rootCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
 def nettyFloor = rootCatalog.findVersion('netty').get().requiredVersion
+def springFrameworkFloor = rootCatalog.findVersion('spring-framework').get().requiredVersion
 ext {
     mapstructVersion = '1.6.3'
     lombokVersion = '1.18.46'
@@ -161,6 +162,7 @@ allprojects {
     version = '1.0.0-SNAPSHOT'
 
     ext['netty.version'] = nettyFloor
+    ext['spring-framework.version'] = springFrameworkFloor
 
     repositories {
         mavenCentral()
@@ -176,6 +178,10 @@ allprojects {
                     && !name.startsWith('netty-incubator')) {
                 details.useVersion(nettyFloor)
                 details.because('Pin latest stable Netty from version catalog to remediate GHSA-c4c3-7fpv-j4q5 and GHSA-fccg-mwvh-qqg4')
+            }
+            if (grp == 'org.springframework' && name != 'spring-framework-bom') {
+                details.useVersion(springFrameworkFloor)
+                details.because('Pin patched Spring Framework from version catalog to remediate GHSA-pc63-qcmh-9cmg and GHSA-j9f9-w8pj-32f8')
             }
         }
     }
@@ -226,6 +232,8 @@ subprojects { subproject ->
             imports {
                 // Override older Spring Boot BOM-managed Netty versions (GHSA-c4c3-7fpv-j4q5, GHSA-fccg-mwvh-qqg4).
                 mavenBom "io.netty:netty-bom:${nettyFloor}"
+                // Override older Spring Boot BOM-managed Spring Framework versions (GHSA-pc63-qcmh-9cmg, GHSA-j9f9-w8pj-32f8).
+                mavenBom "org.springframework:spring-framework-bom:${springFrameworkFloor}"
             }
             dependencies {
                 // Override older BOM-managed Byte Buddy versions for JDK 26.
