@@ -17,3 +17,123 @@ contracts:
         - status
         - createdAt
 
+  - contractId: consent-create-consent
+    providerSpec: api/openapi/consent-authorization-service.yaml
+    operation:
+      method: post
+      path: /consents
+    expected:
+      successStatus: "201"
+      responseSchemaRef: "#/components/schemas/ConsentResponse"
+      requiredParameters:
+        - Authorization
+        - DPoP
+        - X-FAPI-Interaction-ID
+      requiredResponseFields:
+        - consentId
+        - customerId
+        - participantId
+        - status
+        - scopes
+        - purpose
+        - createdAt
+        - expiresAt
+
+  - contractId: consent-authorize-consent
+    providerSpec: api/openapi/consent-authorization-service.yaml
+    operation:
+      method: post
+      path: /consents/{ConsentId}/authorize
+    expected:
+      successStatus: "200"
+      responseSchemaRef: "#/components/schemas/ConsentResponse"
+      requiredParameters:
+        - Authorization
+        - DPoP
+        - X-FAPI-Interaction-ID
+      requiredResponseFields:
+        - consentId
+        - status
+        - authorizedAt
+        - active
+
+  - contractId: consent-revoke-consent
+    providerSpec: api/openapi/consent-authorization-service.yaml
+    operation:
+      method: patch
+      path: /consents/{ConsentId}/revoke
+    expected:
+      successStatus: "200"
+      responseSchemaRef: "#/components/schemas/ConsentResponse"
+      requiredParameters:
+        - Authorization
+        - DPoP
+        - X-FAPI-Interaction-ID
+      requiredResponseFields:
+        - consentId
+        - status
+        - revokedAt
+        - revocationReason
+        - active
+
+  - contractId: payment-process-payment
+    providerSpec: api/openapi/payment-context.yaml
+    operation:
+      method: post
+      path: /api/v1/payments
+    expected:
+      successStatus: "201"
+      responseSchemaRef: "#/components/schemas/PaymentResponse"
+      requiredParameters:
+        - Authorization
+        - DPoP
+        - X-FAPI-Interaction-ID
+      requiredResponseFields:
+        - paymentId
+        - customerId
+        - fromAccountId
+        - toAccountId
+        - amount
+        - fee
+        - totalAmount
+        - currency
+        - paymentType
+        - status
+        - createdAt
+        - lastModifiedAt
+
+  - contractId: payment-confirm-payment
+    providerSpec: api/openapi/payment-context.yaml
+    operation:
+      method: post
+      path: /api/v1/payments/{paymentId}/confirm
+    expected:
+      successStatus: "200"
+      responseSchemaRef: "#/components/schemas/PaymentResponse"
+      requiredParameters:
+        - Authorization
+        - DPoP
+        - X-FAPI-Interaction-ID
+      requiredResponseFields:
+        - paymentId
+        - status
+        - completedAt
+        - lastModifiedAt
+
+  - contractId: payment-refund-payment
+    providerSpec: api/openapi/payment-context.yaml
+    operation:
+      method: post
+      path: /api/v1/payments/{paymentId}/refund
+    expected:
+      successStatus: "200"
+      responseSchemaRef: "#/components/schemas/PaymentResponse"
+      requiredParameters:
+        - Authorization
+        - DPoP
+        - X-FAPI-Interaction-ID
+      requiredResponseFields:
+        - paymentId
+        - status
+        - lastModifiedAt
+
