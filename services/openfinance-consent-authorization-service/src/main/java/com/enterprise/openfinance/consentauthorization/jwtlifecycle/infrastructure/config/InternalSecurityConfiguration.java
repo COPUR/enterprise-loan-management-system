@@ -28,7 +28,7 @@ public class InternalSecurityConfiguration {
             ObjectMapper objectMapper
     ) throws Exception {
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/internal/v1/**", "/open-finance/v1/**"))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)

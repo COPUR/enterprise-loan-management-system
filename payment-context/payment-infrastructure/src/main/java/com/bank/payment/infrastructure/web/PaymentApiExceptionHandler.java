@@ -69,10 +69,21 @@ public class PaymentApiExceptionHandler {
             HttpServletRequest request
     ) {
         String interactionId = request.getHeader(INTERACTION_ID_HEADER);
-        log.warn("Payment access denied interactionId={} reason={}", interactionId, ex.getMessage());
+        log.warn(
+                "Payment access denied interactionId={} exceptionType={}",
+                sanitizeForLog(interactionId),
+                ex.getClass().getSimpleName()
+        );
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(
                 PaymentErrorResponse.of("FORBIDDEN", "Access denied", interactionId)
         );
+    }
+
+    private static String sanitizeForLog(String value) {
+        if (value == null || value.isBlank()) {
+            return "missing";
+        }
+        return value.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
     static void writeError(
