@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Digital Dirham Business &amp; Operator Dashboard</title>
+  <link rel="stylesheet" href="/cbdc/dashboard/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Digital Dirham (CBDC) Dashboard</h1>
+      <p class="subtitle">CBUAE-aligned Business KPIs, Wallet Limits &amp; Operator Console</p>
+    </div>
+    <nav class="topbar-nav" aria-label="Dashboard controls">
+      <a href="#kpi-section" class="nav-link">KPIs</a>
+      <a href="#wallet-section" class="nav-link">Wallets</a>
+      <a href="#operator-section" class="nav-link">Operator Console</a>
+      <button id="theme-toggle" type="button" class="btn-secondary" aria-pressed="false">
+        Switch to Dark Theme
+      </button>
+    </nav>
+  </header>
+
+  <main id="main-content" class="layout-grid" data-breakpoints="360,1280,1440">
+    <section aria-labelledby="auth-heading" class="card auth-card">
+      <h2 id="auth-heading">FAPI 2.0 Operator Session</h2>
+      <p class="hint">Supply an operator Bearer JWT (RS256/ES256) to query <code>/api/v1/cbdc/digital-dirham/dashboard/summary</code> with RFC 9449 ES256 DPoP.</p>
+      <div class="form-row">
+        <label for="jwt-input">Operator Bearer JWT</label>
+        <input id="jwt-input" type="password" autocomplete="off" placeholder="eyJhbGciOiJSUzI1NiIs..." />
+      </div>
+      <div class="actions-row">
+        <button id="refresh-kpis-btn" type="button" class="btn-primary">Refresh Dashboard KPIs</button>
+      </div>
+      <div id="status-banner" class="status-banner" role="status" aria-live="polite">Ready</div>
+    </section>
+
+    <section id="kpi-section" aria-labelledby="kpi-heading" class="card kpi-section">
+      <h2 id="kpi-heading">Business &amp; Operational KPIs</h2>
+      <div class="kpi-grid">
+        <article class="kpi-tile">
+          <h3>Circulation Supply (minor)</h3>
+          <p id="kpi-circulation" class="kpi-value">0</p>
+          <p class="kpi-meta">Swept: <span id="kpi-swept">0</span> | Daily Spend: <span id="kpi-daily-spend">0</span></p>
+        </article>
+        <article class="kpi-tile">
+          <h3>Wallets by KYC Tier</h3>
+          <p id="kpi-total-wallets" class="kpi-value">0</p>
+          <p class="kpi-meta">T1: <span id="kpi-t1">0</span> | T2: <span id="kpi-t2">0</span> | T3: <span id="kpi-t3">0</span> | T4: <span id="kpi-t4">0</span></p>
+        </article>
+        <article class="kpi-tile">
+          <h3>Frozen Wallets</h3>
+          <p id="kpi-frozen-wallets" class="kpi-value">0</p>
+          <p class="kpi-meta">Freeze Audits: <span id="kpi-freeze-decisions">0</span></p>
+        </article>
+        <article class="kpi-tile">
+          <h3>P2P Volume &amp; Failure Rate</h3>
+          <p id="kpi-p2p-volume" class="kpi-value">0</p>
+          <p class="kpi-meta">Settled: <span id="kpi-p2p-settled">0</span> | Failure bps: <span id="kpi-failure-bps">0</span></p>
+        </article>
+        <article class="kpi-tile">
+          <h3>PvP &amp; Dual-Control HITL</h3>
+          <p id="kpi-pvp-count" class="kpi-value">0</p>
+          <p class="kpi-meta">Pending HITL: <span id="kpi-hitl-pending">0</span> | Approved: <span id="kpi-hitl-approved">0</span></p>
+        </article>
+        <article class="kpi-tile">
+          <h3>Service Health &amp; Outbox</h3>
+          <p id="kpi-health-status" class="kpi-value">UNKNOWN</p>
+          <p class="kpi-meta">Pending Outbox: <span id="kpi-outbox-pending">0</span></p>
+        </article>
+      </div>
+    </section>
+
+    <section id="wallet-section" aria-labelledby="wallet-heading" class="card">
+      <h2 id="wallet-heading">Wallet &amp; Limits Inspector</h2>
+      <div class="form-row">
+        <label for="lookup-wallet-id">Wallet ID</label>
+        <input id="lookup-wallet-id" type="text" placeholder="wallet-citizen-1" />
+      </div>
+      <div class="actions-row">
+        <button id="lookup-wallet-btn" type="button" class="btn-secondary">Inspect Wallet</button>
+      </div>
+      <pre id="wallet-details" class="details-box" aria-live="polite">No wallet queried yet.</pre>
+    </section>
+
+    <section id="operator-section" aria-labelledby="operator-heading" class="card">
+      <h2 id="operator-heading">Operator Compliance &amp; Dual-Approval Console</h2>
+      <div class="form-row">
+        <label for="op-wallet-id">Target Wallet ID</label>
+        <input id="op-wallet-id" type="text" placeholder="wallet-citizen-1" />
+      </div>
+      <div class="form-row">
+        <label for="op-reason">Compliance Reason</label>
+        <input id="op-reason" type="text" placeholder="AML_REVIEW" />
+      </div>
+      <div class="actions-row">
+        <button id="freeze-btn" type="button" class="btn-danger">Freeze Wallet</button>
+        <button id="unfreeze-btn" type="button" class="btn-primary">Unfreeze Wallet</button>
+      </div>
+      <hr class="divider" />
+      <div class="form-row">
+        <label for="hitl-id">HITL Challenge ID</label>
+        <input id="hitl-id" type="text" placeholder="hitl-challenge-1" />
+      </div>
+      <div class="actions-row">
+        <button id="hitl-approve-btn" type="button" class="btn-primary">Approve Dual Control</button>
+        <button id="hitl-reject-btn" type="button" class="btn-danger">Reject Dual Control</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>AmanahFi Digital Dirham Bounded Context — OpenAPI 3.1 Contract Consumer (360px &ndash; 1440px)</span>
+  </footer>
+
+  <script src="/cbdc/dashboard/app.js" defer></script>
+</body>
+</html>

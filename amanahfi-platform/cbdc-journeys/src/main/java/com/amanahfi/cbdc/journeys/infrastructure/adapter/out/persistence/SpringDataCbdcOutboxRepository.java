@@ -9,4 +9,5 @@ import java.util.List;
 public interface SpringDataCbdcOutboxRepository extends JpaRepository<CbdcOutboxEntity, String> {
     List<CbdcOutboxEntity> findByDeliveryStatusInOrderByCeTimeAsc(Collection<CbdcOutboxEvent.DeliveryStatus> statuses);
     List<CbdcOutboxEntity> findAllByOrderByCeTimeAsc();
+    long countByDeliveryStatusIn(Collection<CbdcOutboxEvent.DeliveryStatus> statuses);
 }

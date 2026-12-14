@@ -859,6 +859,28 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/dashboard/summary:
+    get:
+      tags: [LedgerAndOutbox]
+      operationId: getDigitalDirhamDashboardSummary
+      summary: Retrieve Digital Dirham business KPIs and operational health summary
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Digital Dirham business and operational KPI summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummaryResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
   /api/v1/cbdc/digital-dirham/transfer:
     post:
       tags: [Journeys]
@@ -1938,6 +1960,91 @@ components:
         idempotentReplay:
           type: boolean
         occurredAt:
+          type: string
+          format: date-time
+    DashboardSupplyDto:
+      type: object
+      additionalProperties: false
+      required: [totalCirculationMinor, totalDepositSweptMinor, totalDailySpendMinor]
+      properties:
+        totalCirculationMinor:
+          type: integer
+        totalDepositSweptMinor:
+          type: integer
+        totalDailySpendMinor:
+          type: integer
+    DashboardWalletTiersDto:
+      type: object
+      additionalProperties: false
+      required: [totalWallets, frozenWallets, tier1Count, tier2Count, tier3Count, tier4Count]
+      properties:
+        totalWallets:
+          type: integer
+        frozenWallets:
+          type: integer
+        tier1Count:
+          type: integer
+        tier2Count:
+          type: integer
+        tier3Count:
+          type: integer
+        tier4Count:
+          type: integer
+    DashboardTransfersDto:
+      type: object
+      additionalProperties: false
+      required: [totalP2pCount, settledP2pCount, failedOrRejectedCount, totalP2pVolumeMinor, failureRateBps]
+      properties:
+        totalP2pCount:
+          type: integer
+        settledP2pCount:
+          type: integer
+        failedOrRejectedCount:
+          type: integer
+        totalP2pVolumeMinor:
+          type: integer
+        failureRateBps:
+          type: integer
+    DashboardGovernanceDto:
+      type: object
+      additionalProperties: false
+      required: [pendingHitlCount, approvedHitlCount, pvpSettlementCount, freezeDecisionCount]
+      properties:
+        pendingHitlCount:
+          type: integer
+        approvedHitlCount:
+          type: integer
+        pvpSettlementCount:
+          type: integer
+        freezeDecisionCount:
+          type: integer
+    DashboardHealthDto:
+      type: object
+      additionalProperties: false
+      required: [status, dashboardEnabled, outboxPendingCount]
+      properties:
+        status:
+          type: string
+        dashboardEnabled:
+          type: boolean
+        outboxPendingCount:
+          type: integer
+    DashboardSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [supply, wallets, transfers, governance, health, generatedAt]
+      properties:
+        supply:
+          $ref: '#/components/schemas/DashboardSupplyDto'
+        wallets:
+          $ref: '#/components/schemas/DashboardWalletTiersDto'
+        transfers:
+          $ref: '#/components/schemas/DashboardTransfersDto'
+        governance:
+          $ref: '#/components/schemas/DashboardGovernanceDto'
+        health:
+          $ref: '#/components/schemas/DashboardHealthDto'
+        generatedAt:
           type: string
           format: date-time
   responses:

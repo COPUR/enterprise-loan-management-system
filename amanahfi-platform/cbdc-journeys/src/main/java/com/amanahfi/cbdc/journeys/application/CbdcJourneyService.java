@@ -1,6 +1,16 @@
 package com.amanahfi.cbdc.journeys.application;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.AuditAggregateRow;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.GovernanceSummary;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.HitlAggregateRow;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.OperationalHealthSummary;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.SupplySummary;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.TransferAggregateRow;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.TransferSummary;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.WalletAggregateRow;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.WalletTierSummary;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDepositAccount;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDisbursementMode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcFreezeDecisionResult;
@@ -2076,6 +2086,55 @@ public class CbdcJourneyService {
             saveIdempotencyDenial(scope, idempotencyKey, reqHash, denied, now);
             throw denied;
         }
+    }
+
+    @Transactional(readOnly = true)
+    public CbdcDashboardSummary getDashboardSummary(boolean dashboardEnabled) {
+        if (!dashboardEnabled) {
+            throw new CbdcJourneyException(503, "dashboard_disabled", "Digital Dirham business dashboard is disabled");
+        }
+        WalletAggregateRow wallets = walletRepository.summarizeWallets();
+        TransferAggregateRow transfers = p2pTransferRepository.summarizeTransfers();
+        HitlAggregateRow hitl = hitlRepository.summarizeApprovals();
+        AuditAggregateRow audits = auditRepository.summarizeDecisions();
+        long outboxPending = outboxRepository.countPendingOrFailed();
+
+        long totalAttempted = transfers.totalP2pCount() + audits.rejectedDecisionCount();
+        long totalFailures = transfers.failedP2pCount() + audits.rejectedDecisionCount();
+        int failureRateBps = totalAttempted == 0
+                ? 0
+                : (int) Math.min(10_000L, (totalFailures * 10_000L) / totalAttempted);
+
+        return new CbdcDashboardSummary(
+                new SupplySummary(
+                        wallets.totalCirculationMinor(),
+                        wallets.totalDepositSweptMinor(),
+                        wallets.totalDailySpendMinor()
+                ),
+                new WalletTierSummary(
+                        wallets.totalWallets(),
+                        wallets.frozenWallets(),
+                        wallets.tier1Count(),
+                        wallets.tier2Count(),
+                        wallets.tier3Count(),
+                        wallets.tier4Count()
+                ),
+                new TransferSummary(
+                        transfers.totalP2pCount(),
+                        transfers.settledP2pCount(),
+                        totalFailures,
+                        transfers.totalP2pVolumeMinor(),
+                        failureRateBps
+                ),
+                new GovernanceSummary(
+                        hitl.pendingHitlCount(),
+                        hitl.approvedHitlCount(),
+                        audits.pvpSettlementCount(),
+                        audits.freezeDecisionCount()
+                ),
+                new OperationalHealthSummary("UP", true, outboxPending),
+                Instant.now(clock)
+        );
     }
 
     private String canonicalHash(Map<String, Object> canonical) {

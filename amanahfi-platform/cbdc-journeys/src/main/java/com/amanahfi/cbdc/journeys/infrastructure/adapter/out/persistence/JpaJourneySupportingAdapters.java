@@ -1,6 +1,8 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.AuditAggregateRow;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcIdempotencyRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
@@ -49,6 +51,20 @@ public class JpaJourneySupportingAdapters implements
     }
 
     @Override
+    public AuditAggregateRow summarizeDecisions() {
+        List<Object[]> rows = auditJpa.summarizeDecisions();
+        if (rows.isEmpty()) {
+            return new AuditAggregateRow(0L, 0L, 0L);
+        }
+        Object[] row = rows.get(0);
+        return new AuditAggregateRow(
+                CbdcDashboardSummary.toLong(row[0]),
+                CbdcDashboardSummary.toLong(row[1]),
+                CbdcDashboardSummary.toLong(row[2])
+        );
+    }
+
+    @Override
     public Optional<CbdcIdempotencyRecord> find(String operation, String idempotencyKey) {
         Optional<CbdcIdempotencyEntity> entity = idempotencyJpa.findById(
                 CbdcIdempotencyEntity.compositeKey(operation, idempotencyKey));
@@ -90,5 +106,11 @@ public class JpaJourneySupportingAdapters implements
             entity.setDeliveryStatus(status);
             outboxJpa.save(entity);
         });
+    }
+
+    @Override
+    public long countPendingOrFailed() {
+        return outboxJpa.countByDeliveryStatusIn(
+                List.of(CbdcOutboxEvent.DeliveryStatus.PENDING, CbdcOutboxEvent.DeliveryStatus.FAILED));
     }
 }

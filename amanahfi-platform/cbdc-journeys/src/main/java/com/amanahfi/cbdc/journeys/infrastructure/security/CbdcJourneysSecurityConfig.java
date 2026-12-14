@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -107,6 +108,13 @@ public class CbdcJourneysSecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/cbdc/dashboard",
+                                "/cbdc/dashboard/",
+                                "/cbdc/dashboard/index.html",
+                                "/cbdc/dashboard/styles.css",
+                                "/cbdc/dashboard/app.js"
+                        ).permitAll()
                         .requestMatchers("/api/v1/cbdc/journeys/**", "/api/v1/cbdc/digital-dirham/**").authenticated()
                         .anyRequest().denyAll()
                 )

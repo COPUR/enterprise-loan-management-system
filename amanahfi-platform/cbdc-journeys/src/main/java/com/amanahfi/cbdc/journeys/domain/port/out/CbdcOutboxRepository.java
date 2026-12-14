@@ -8,4 +8,5 @@ public interface CbdcOutboxRepository {
     List<CbdcOutboxEvent> findPendingOrFailed();
     List<CbdcOutboxEvent> findAll();
     void markDelivery(String ceId, CbdcOutboxEvent.DeliveryStatus status);
+    long countPendingOrFailed();
 }

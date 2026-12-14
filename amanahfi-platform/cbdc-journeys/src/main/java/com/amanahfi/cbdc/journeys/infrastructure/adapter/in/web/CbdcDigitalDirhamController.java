@@ -2,6 +2,7 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.application.CbdcJourneyService;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.DashboardSummaryResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.P2pTransferRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.P2pTransferResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.WalletActionRequest;
@@ -9,6 +10,7 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcRoles;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,9 +29,27 @@ import java.net.URI;
 public class CbdcDigitalDirhamController {
 
     private final CbdcJourneyService journeyService;
+    private final boolean dashboardEnabled;
 
-    public CbdcDigitalDirhamController(CbdcJourneyService journeyService) {
+    public CbdcDigitalDirhamController(
+            CbdcJourneyService journeyService,
+            @Value("${amanahfi.cbdc.journeys.dashboard.enabled:true}") boolean dashboardEnabled
+    ) {
         this.journeyService = journeyService;
+        this.dashboardEnabled = dashboardEnabled;
+    }
+
+    @GetMapping("/dashboard/summary")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:compliance.freeze')")
+    public ResponseEntity<DashboardSummaryResponse> getDashboardSummary(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        requireSubject(principal);
+        var summary = journeyService.getDashboardSummary(dashboardEnabled);
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(DashboardSummaryResponse.from(summary));
     }
 
     @PostMapping("/transfer")
