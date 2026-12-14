@@ -65,4 +65,21 @@ class ConsentExceptionHandlerTest {
         assertThat(response.getBody().message()).isEqualTo("Unexpected error occurred");
         assertThat(response.getBody().interactionId()).isEqualTo("ix-003");
     }
+
+    @Test
+    void shouldMapAccessDeniedExceptionToForbidden() {
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+        Mockito.when(request.getHeader("X-FAPI-Interaction-ID")).thenReturn("ix-004");
+
+        ResponseEntity<ErrorResponse> response = handler.handleAccessDenied(
+                new org.springframework.security.access.AccessDeniedException("role mismatch"),
+                request
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("FORBIDDEN");
+        assertThat(response.getBody().message()).isEqualTo("Access denied");
+        assertThat(response.getBody().interactionId()).isEqualTo("ix-004");
+    }
 }

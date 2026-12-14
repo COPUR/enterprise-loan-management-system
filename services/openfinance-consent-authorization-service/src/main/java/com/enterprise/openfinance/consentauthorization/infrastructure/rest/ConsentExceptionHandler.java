@@ -6,6 +6,8 @@ import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.excep
 import com.enterprise.openfinance.consentauthorization.jwtlifecycle.domain.exception.InternalTokenUnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -15,6 +17,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class ConsentExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ConsentExceptionHandler.class);
 
     @ExceptionHandler({IllegalArgumentException.class, MissingRequestHeaderException.class, ConstraintViolationException.class})
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception exception,
@@ -26,8 +30,10 @@ public class ConsentExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException exception,
                                                             HttpServletRequest request) {
+        String interactionId = interactionId(request);
+        log.warn("Consent access denied interactionId={} reason={}", interactionId, exception.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(ErrorResponse.of("FORBIDDEN", "Access denied", interactionId(request)));
+                .body(ErrorResponse.of("FORBIDDEN", "Access denied", interactionId));
     }
 
     @ExceptionHandler(IllegalStateException.class)

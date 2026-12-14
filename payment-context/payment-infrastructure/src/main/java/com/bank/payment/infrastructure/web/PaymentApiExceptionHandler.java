@@ -2,6 +2,8 @@ package com.bank.payment.infrastructure.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +22,7 @@ import java.time.Instant;
 @RestControllerAdvice(assignableTypes = PaymentController.class)
 public class PaymentApiExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentApiExceptionHandler.class);
     public static final String INTERACTION_ID_HEADER = "X-FAPI-Interaction-ID";
 
     public record PaymentErrorResponse(
@@ -65,8 +68,10 @@ public class PaymentApiExceptionHandler {
             AccessDeniedException ex,
             HttpServletRequest request
     ) {
+        String interactionId = request.getHeader(INTERACTION_ID_HEADER);
+        log.warn("Payment access denied interactionId={} reason={}", interactionId, ex.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(
-                PaymentErrorResponse.of("FORBIDDEN", "Access denied", request.getHeader(INTERACTION_ID_HEADER))
+                PaymentErrorResponse.of("FORBIDDEN", "Access denied", interactionId)
         );
     }
 
