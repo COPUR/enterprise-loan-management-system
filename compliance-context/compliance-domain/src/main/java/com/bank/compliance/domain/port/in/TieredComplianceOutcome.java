@@ -1,4 +1,4 @@
-package com.bank.compliance.application;
+package com.bank.compliance.domain.port.in;
 
 import com.bank.compliance.domain.ComplianceResult;
 import com.bank.compliance.domain.tier.ComplianceCheckTier;
@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Application outcome for tiered compliance screening, capturing synchronous decision
+ * Domain outcome for tiered compliance screening, capturing synchronous decision
  * and whether non-critical checks were offloaded asynchronously.
  */
 public record TieredComplianceOutcome(

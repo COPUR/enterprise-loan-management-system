@@ -2,10 +2,13 @@ package com.bank.compliance.infrastructure.config;
 
 import com.bank.compliance.application.ComplianceScreeningService;
 import com.bank.compliance.domain.port.out.ComplianceResultRepository;
+import com.bank.compliance.domain.port.out.NonCriticalComplianceOffloadOutbox;
 import com.bank.compliance.domain.port.out.NonCriticalComplianceOffloadPort;
 import com.bank.compliance.domain.service.ComplianceRuleService;
 import com.bank.compliance.domain.service.TieredComplianceStrategy;
 import com.bank.compliance.infrastructure.async.AsyncNonCriticalComplianceOffloadAdapter;
+import com.bank.compliance.infrastructure.async.InMemoryNonCriticalComplianceOffloadOutbox;
+import com.bank.compliance.infrastructure.async.NonCriticalComplianceOffloadConsumer;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
@@ -45,6 +48,16 @@ public class ComplianceConfiguration {
     }
 
     @Bean
+    NonCriticalComplianceOffloadOutbox nonCriticalComplianceOffloadOutbox() {
+        return new InMemoryNonCriticalComplianceOffloadOutbox();
+    }
+
+    @Bean
+    NonCriticalComplianceOffloadConsumer nonCriticalComplianceOffloadConsumer() {
+        return new NonCriticalComplianceOffloadConsumer();
+    }
+
+    @Bean
     NonCriticalComplianceOffloadPort nonCriticalComplianceOffloadPort(
             ApplicationEventPublisher eventPublisher,
             @Qualifier("complianceAsyncExecutor") Executor complianceAsyncExecutor
@@ -59,8 +72,6 @@ public class ComplianceConfiguration {
         return new ComplianceScreeningService(complianceRuleService, complianceResultRepository);
     }
 
-    @Bean
-    @Primary
     ComplianceScreeningService tieredComplianceScreeningService(
             ComplianceRuleService complianceRuleService,
             ComplianceResultRepository complianceResultRepository,
@@ -72,6 +83,24 @@ public class ComplianceConfiguration {
                 complianceResultRepository,
                 tieredComplianceStrategy,
                 nonCriticalComplianceOffloadPort
+        );
+    }
+
+    @Bean
+    @Primary
+    ComplianceScreeningService tieredComplianceScreeningService(
+            ComplianceRuleService complianceRuleService,
+            ComplianceResultRepository complianceResultRepository,
+            TieredComplianceStrategy tieredComplianceStrategy,
+            NonCriticalComplianceOffloadPort nonCriticalComplianceOffloadPort,
+            NonCriticalComplianceOffloadOutbox nonCriticalComplianceOffloadOutbox
+    ) {
+        return new ComplianceScreeningService(
+                complianceRuleService,
+                complianceResultRepository,
+                tieredComplianceStrategy,
+                nonCriticalComplianceOffloadPort,
+                nonCriticalComplianceOffloadOutbox
         );
     }
 }

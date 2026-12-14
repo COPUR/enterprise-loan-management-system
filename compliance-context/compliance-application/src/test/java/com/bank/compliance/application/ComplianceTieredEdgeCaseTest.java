@@ -1,9 +1,12 @@
 package com.bank.compliance.application;
 
 import com.bank.compliance.domain.ComplianceDecision;
+import com.bank.compliance.domain.ComplianceResult;
 import com.bank.compliance.domain.command.ComplianceScreeningCommand;
 import com.bank.compliance.domain.event.NonCriticalComplianceOffloadEvent;
+import com.bank.compliance.domain.port.in.TieredComplianceOutcome;
 import com.bank.compliance.domain.port.out.ComplianceResultRepository;
+import com.bank.compliance.domain.port.out.NonCriticalComplianceOffloadOutbox;
 import com.bank.compliance.domain.port.out.NonCriticalComplianceOffloadPort;
 import com.bank.compliance.domain.service.ComplianceRuleService;
 import com.bank.compliance.domain.service.TieredComplianceStrategy;
@@ -12,7 +15,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -91,5 +98,106 @@ class ComplianceTieredEdgeCaseTest {
 
         verify(repository, never()).save(any());
         verify(offloadPort, never()).offload(any());
+    }
+
+    @Test
+    void shouldRecoverPendingOffloadOnRetryWhenExecutorRejectedSubmissionAfterResultSaved() {
+        ComplianceRuleService ruleService = new ComplianceRuleService();
+        Map<String, ComplianceResult> savedStore = new ConcurrentHashMap<>();
+        ComplianceResultRepository repository = new ComplianceResultRepository() {
+            @Override
+            public ComplianceResult save(ComplianceResult result) {
+                savedStore.put(result.getTransactionId(), result);
+                return result;
+            }
+
+            @Override
+            public Optional<ComplianceResult> findByTransactionId(String transactionId) {
+                return Optional.ofNullable(savedStore.get(transactionId));
+            }
+        };
+
+        NonCriticalComplianceOffloadPort offloadPort = mock(NonCriticalComplianceOffloadPort.class);
+        org.mockito.Mockito.doThrow(new RejectedExecutionException("executor queue full"))
+                .doNothing()
+                .when(offloadPort).offload(any());
+
+        ComplianceScreeningService service = new ComplianceScreeningService(
+                ruleService, repository, new TieredComplianceStrategy(ruleService), offloadPort);
+        ComplianceScreeningCommand command = new ComplianceScreeningCommand(
+                "TX-RETRY-OFFLOAD-1", "C-RETRY", new BigDecimal("500"), false, true, false);
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+        TieredComplianceOutcome firstAttempt = service.screenTiered(command, traceparent);
+        assertThat(firstAttempt.result().getDecision()).isEqualTo(ComplianceDecision.PASS);
+        assertThat(firstAttempt.asyncOffloaded()).isFalse();
+        assertThat(savedStore).containsKey("TX-RETRY-OFFLOAD-1");
+
+        TieredComplianceOutcome retryOutcome = service.screenTiered(command, traceparent);
+        assertThat(retryOutcome.result()).isEqualTo(firstAttempt.result());
+        assertThat(retryOutcome.asyncOffloaded()).isTrue();
+        assertThat(retryOutcome.offloadedChecks()).containsExactlyInAnyOrder(
+                "REGULATORY_BEHAVIORAL_ANALYTICS",
+                "PEP_PERIODIC_ENRICHMENT_AUDIT"
+        );
+
+        TieredComplianceOutcome idempotentThirdAttempt = service.screenTiered(command, traceparent);
+        assertThat(idempotentThirdAttempt.asyncOffloaded()).isFalse();
+        assertThat(idempotentThirdAttempt.offloadedChecks()).isEmpty();
+        verify(offloadPort, org.mockito.Mockito.times(2)).offload(any());
+    }
+
+    @Test
+    void shouldDrainPendingOffloadsViaBoundedRecoverySweep() {
+        ComplianceRuleService ruleService = new ComplianceRuleService();
+        ComplianceResultRepository repository = mock(ComplianceResultRepository.class);
+        when(repository.findByTransactionId(any())).thenReturn(Optional.empty());
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        NonCriticalComplianceOffloadPort offloadPort = mock(NonCriticalComplianceOffloadPort.class);
+        AtomicReference<NonCriticalComplianceOffloadEvent> dispatches = new AtomicReference<>();
+        org.mockito.Mockito.doThrow(new RejectedExecutionException("saturated"))
+                .doAnswer(inv -> {
+                    dispatches.set(inv.getArgument(0));
+                    return null;
+                })
+                .when(offloadPort).offload(any());
+
+        Map<String, NonCriticalComplianceOffloadEvent> pendingMap = new ConcurrentHashMap<>();
+        NonCriticalComplianceOffloadOutbox outbox = new NonCriticalComplianceOffloadOutbox() {
+            @Override
+            public void recordPending(NonCriticalComplianceOffloadEvent event) {
+                pendingMap.put(event.transactionId(), event);
+            }
+
+            @Override
+            public Optional<NonCriticalComplianceOffloadEvent> findPendingByTransactionId(String transactionId) {
+                return Optional.ofNullable(pendingMap.get(transactionId));
+            }
+
+            @Override
+            public java.util.List<NonCriticalComplianceOffloadEvent> findPending(int limit) {
+                return pendingMap.values().stream().limit(limit).toList();
+            }
+
+            @Override
+            public void markDispatched(String transactionId) {
+                pendingMap.remove(transactionId);
+            }
+        };
+
+        ComplianceScreeningService service = new ComplianceScreeningService(
+                ruleService, repository, new TieredComplianceStrategy(ruleService), offloadPort, outbox);
+        ComplianceScreeningCommand command = new ComplianceScreeningCommand(
+                "TX-SWEEP-1", "C-SWEEP", new BigDecimal("500"), false, true, false);
+
+        TieredComplianceOutcome initial = service.screenTiered(command, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+        assertThat(initial.asyncOffloaded()).isFalse();
+        assertThat(pendingMap).containsKey("TX-SWEEP-1");
+
+        int recovered = service.recoverPendingOffloads(10);
+        assertThat(recovered).isEqualTo(1);
+        assertThat(pendingMap).isEmpty();
+        assertThat(dispatches.get().transactionId()).isEqualTo("TX-SWEEP-1");
     }
 }

@@ -12,6 +12,7 @@ import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -61,5 +62,27 @@ class AsyncNonCriticalComplianceOffloadAdapterTest {
 
         assertThatCode(() -> adapter.offload(event)).doesNotThrowAnyException();
         verify(publisher).publishEvent(event);
+    }
+
+    @Test
+    void shouldPropagateExecutorRejectionSoCallerOutboxKeepsEventPendingForRecovery() {
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        Executor fullExecutor = task -> {
+            throw new java.util.concurrent.RejectedExecutionException("queue full");
+        };
+        AsyncNonCriticalComplianceOffloadAdapter adapter =
+                new AsyncNonCriticalComplianceOffloadAdapter(publisher, fullExecutor);
+
+        NonCriticalComplianceOffloadEvent event = NonCriticalComplianceOffloadEvent.of(
+                "TX-ASYNC-FULL",
+                "CUST-12",
+                ComplianceCheckTier.ASYNC_OFFLOAD,
+                ComplianceDecision.PASS,
+                List.of("REGULATORY_BEHAVIORAL_ANALYTICS"),
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        );
+
+        assertThatThrownBy(() -> adapter.offload(event))
+                .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
     }
 }
