@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot'
     id 'io.spring.dependency-management'
+    id 'jacoco'
 }
 
 group = 'com.amanahfi.gateway'
@@ -25,27 +26,28 @@ dependencies {
         }
     }
     implementation project(resolveModulePath('shared-kernel'))
-    
+
     // Spring Cloud Gateway
     implementation 'org.springframework.cloud:spring-cloud-starter-gateway-server-webflux'
     implementation('io.projectreactor.addons:reactor-extra') {
         version { strictly '3.6.0' }
     }
-    
+
     // Security
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
-    
+    implementation 'com.nimbusds:nimbus-jose-jwt'
+
     // Circuit Breaker
     implementation 'org.springframework.cloud:spring-cloud-starter-circuitbreaker-reactor-resilience4j'
-    
+
     // Monitoring
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    
+
     // JSON Processing
     implementation 'com.fasterxml.jackson.core:jackson-databind'
-    
+
     // Testing
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
@@ -75,4 +77,32 @@ test {
     testLogging {
         events "passed", "skipped", "failed"
     }
+    finalizedBy jacocoTestReport
 }
+
+jacoco {
+    toolVersion = '0.8.14'
+}
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+jacocoTestCoverageVerification {
+    dependsOn jacocoTestReport
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.85
+            }
+        }
+    }
+}
+
+check.dependsOn jacocoTestCoverageVerification

@@ -1,0 +1,150 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Reusing configuration cache.
+> Task :amanahfi-platform:shared-kernel:processResources NO-SOURCE
+> Task :amanahfi-platform:api-gateway:processTestResources UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:processResources UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:compileJava UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:classes UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:jar UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileJava UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:classes UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileTestJava
+> Task :amanahfi-platform:api-gateway:testClasses
+
+> Task :amanahfi-platform:api-gateway:test
+
+AuditSecurityEventListenerTest > recordsTheDeniedResourceAndAuthorizationResult() PASSED
+
+DPoPValidationFilterTest > enforcesDpopOnProtectedAccountsAndLoansRoutes() FAILED
+    java.lang.AssertionError: Chain should not execute without DPoP
+        at com.amanahfi.gateway.security.DPoPValidationFilterTest.lambda$enforcesDpopOnProtectedAccountsAndLoansRoutes$0(DPoPValidationFilterTest.java:53)
+        at com.amanahfi.gateway.security.DPoPValidationFilter.filter(DPoPValidationFilter.java:25)
+        at com.amanahfi.gateway.security.DPoPValidationFilterTest.enforcesDpopOnProtectedAccountsAndLoansRoutes(DPoPValidationFilterTest.java:55)
+
+DPoPValidationFilterTest > bypassesPublicHealthAndWellKnownRoutes() PASSED
+
+SecurityHeadersFilterTest > preservesAnExistingSecurityHeader() PASSED
+
+SecurityHeadersFilterTest > addsRequiredHeadersBeforeResponseCommit() PASSED
+
+DPoPValidationFilterTest > stripsSpoofedThumbprintHeaderAndPropagatesVerifiedJkt() FAILED
+    org.opentest4j.AssertionFailedError: 
+    expected: "fFIVM3i8mbb71G59e64flre_Lr2mTE6LHsoIEGRqy3k"
+     but was: null
+        at app//com.amanahfi.gateway.security.DPoPValidationFilterTest.stripsSpoofedThumbprintHeaderAndPropagatesVerifiedJkt(DPoPValidationFilterTest.java:90)
+
+DPoPTokenValidatorTest > rejectsWhenCnfJktDoesNotMatchProofThumbprint() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DPoPTokenValidatorTest.rejectsWhenCnfJktDoesNotMatchProofThumbprint(DPoPTokenValidatorTest.java:283)
+
+DPoPTokenValidatorTest > rejectsProofWithTamperedSignature() FAILED
+    java.lang.AssertionError: 
+    Expecting actual:
+      "Token binding validation failed"
+    to contain:
+      "signature"
+     (ignoring case)
+        at com.amanahfi.gateway.security.DPoPTokenValidatorTest.rejectsProofWithTamperedSignature(DPoPTokenValidatorTest.java:135)
+
+DPoPTokenValidatorTest > rejectsProofSignedByWrongKey() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DPoPTokenValidatorTest.rejectsProofSignedByWrongKey(DPoPTokenValidatorTest.java:164)
+
+DPoPTokenValidatorTest > acceptsValidEs256ProofWithDpopSchemeAndMatchingCnfJkt() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be true but was false
+        at app//com.amanahfi.gateway.security.DPoPTokenValidatorTest.acceptsValidEs256ProofWithDpopSchemeAndMatchingCnfJkt(DPoPTokenValidatorTest.java:76)
+
+DPoPTokenValidatorTest > rejectsExpiredAndFutureProofsAndMethodOrUriMismatches() PASSED
+
+DPoPTokenValidatorTest > rejectsInvalidTypHeaderAndMissingOrPrivateJwk() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DPoPTokenValidatorTest.rejectsInvalidTypHeaderAndMissingOrPrivateJwk(DPoPTokenValidatorTest.java:253)
+
+DPoPTokenValidatorTest > acceptsValidRs256ProofWithBearerSchemeAndMatchingCnfJkt() PASSED
+
+DPoPTokenValidatorTest > rejectsUnsignedAlgNoneAndSymmetricHs256Proofs() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DPoPTokenValidatorTest.rejectsUnsignedAlgNoneAndSymmetricHs256Proofs(DPoPTokenValidatorTest.java:204)
+
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by io.netty.util.internal.NativeLibraryUtil in an unnamed module (file:<HOME>/.gradle/caches/modules-2/files-2.1/io.netty/netty-common/4.2.20.Final/e87b2bbdc7b7ebcb59ab5c29576e40a423e0661b/netty-common-4.2.20.Final.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+22:50:26.322 [SpringApplicationShutdownHook] INFO  o.s.b.reactor.netty.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete
+22:50:26.323 [netty-shutdown] INFO  o.s.b.reactor.netty.GracefulShutdown - Graceful shutdown complete
+
+> Task :amanahfi-platform:api-gateway:test
+
+DpopGatewayAcceptanceTest > scenarioPublicHealthEndpointDoesNotRequireDpop() PASSED
+
+DpopGatewayAcceptanceTest > scenarioForgedDpopSignatureIsRejectedWith401AndDpopChallenge() FAILED
+    java.lang.AssertionError: 
+    Expecting actual not to be null
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.lambda$scenarioForgedDpopSignatureIsRejectedWith401AndDpopChallenge$0(DpopGatewayAcceptanceTest.java:160)
+        at org.springframework.test.web.support.AbstractHeaderAssertions.lambda$value$0(AbstractHeaderAssertions.java:166)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.HeaderAssertions.assertWithDiagnostics(HeaderAssertions.java:54)
+        at org.springframework.test.web.support.AbstractHeaderAssertions.value(AbstractHeaderAssertions.java:166)
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.scenarioForgedDpopSignatureIsRejectedWith401AndDpopChallenge(DpopGatewayAcceptanceTest.java:160)
+
+DpopGatewayAcceptanceTest > scenarioCnfJktMismatchIsRejected() FAILED
+    java.lang.AssertionError: 
+    Expecting actual:
+      "Bearer"
+    to start with:
+      "DPoP"
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.lambda$scenarioCnfJktMismatchIsRejected$0(DpopGatewayAcceptanceTest.java:198)
+        at org.springframework.test.web.support.AbstractHeaderAssertions.lambda$value$0(AbstractHeaderAssertions.java:166)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.HeaderAssertions.assertWithDiagnostics(HeaderAssertions.java:54)
+        at org.springframework.test.web.support.AbstractHeaderAssertions.value(AbstractHeaderAssertions.java:166)
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.scenarioCnfJktMismatchIsRejected(DpopGatewayAcceptanceTest.java:198)
+
+DpopGatewayAcceptanceTest > scenarioValidEs256DpopWithDpopAuthSchemePropagatesVerifiedThumbprint() FAILED
+    java.lang.AssertionError: Status expected:<200 OK> but was:<401 UNAUTHORIZED>
+        at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+        at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+        at org.springframework.test.web.support.AbstractStatusAssertions.lambda$assertStatusAndReturn$0(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.StatusAssertions.assertWithDiagnostics(StatusAssertions.java:50)
+        at org.springframework.test.web.support.AbstractStatusAssertions.assertStatusAndReturn(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.support.AbstractStatusAssertions.isOk(AbstractStatusAssertions.java:91)
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.scenarioValidEs256DpopWithDpopAuthSchemePropagatesVerifiedThumbprint(DpopGatewayAcceptanceTest.java:136)
+
+DpopGatewayAcceptanceTest > scenarioProtectedAccountsRouteRequiresDpopProof() FAILED
+    java.lang.AssertionError: 
+    Expecting actual:
+      "Bearer"
+    to start with:
+      "DPoP"
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.lambda$scenarioProtectedAccountsRouteRequiresDpopProof$0(DpopGatewayAcceptanceTest.java:178)
+        at org.springframework.test.web.support.AbstractHeaderAssertions.lambda$value$0(AbstractHeaderAssertions.java:166)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.HeaderAssertions.assertWithDiagnostics(HeaderAssertions.java:54)
+        at org.springframework.test.web.support.AbstractHeaderAssertions.value(AbstractHeaderAssertions.java:166)
+        at com.amanahfi.gateway.security.DpopGatewayAcceptanceTest.scenarioProtectedAccountsRouteRequiresDpopProof(DpopGatewayAcceptanceTest.java:178)
+
+19 tests completed, 12 failed
+
+> Task :amanahfi-platform:api-gateway:test FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':amanahfi-platform:api-gateway:test'.
+> There were failing tests. See the report at: file://<REPO_ROOT>/amanahfi-platform/api-gateway/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 12s
+7 actionable tasks: 2 executed, 5 up-to-date
+Configuration cache entry reused.
