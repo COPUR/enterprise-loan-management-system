@@ -38,6 +38,8 @@ repositories {
 // Versions are governed by gradle/libs.versions.toml and the Spring Boot/Cloud
 // BOMs imported by the convention plugins. These two properties remain for
 // bounded-context build scripts that consume annotation processors directly.
+def rootCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
+def nettyFloor = rootCatalog.findVersion('netty').get().requiredVersion
 ext {
     mapstructVersion = '1.6.3'
     lombokVersion = '1.18.46'
@@ -158,8 +160,24 @@ allprojects {
     group = 'com.bank'
     version = '1.0.0-SNAPSHOT'
 
+    ext['netty.version'] = nettyFloor
+
     repositories {
         mavenCentral()
+    }
+
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            def grp = details.requested.group
+            def name = details.requested.name
+            if (grp == 'io.netty'
+                    && name != 'netty-bom'
+                    && !name.startsWith('netty-tcnative')
+                    && !name.startsWith('netty-incubator')) {
+                details.useVersion(nettyFloor)
+                details.because('Pin latest stable Netty from version catalog to remediate GHSA-c4c3-7fpv-j4q5 and GHSA-fccg-mwvh-qqg4')
+            }
+        }
     }
 }
 
@@ -205,6 +223,10 @@ subprojects { subproject ->
 
     plugins.withId('io.spring.dependency-management') {
         dependencyManagement {
+            imports {
+                // Override older Spring Boot BOM-managed Netty versions (GHSA-c4c3-7fpv-j4q5, GHSA-fccg-mwvh-qqg4).
+                mavenBom "io.netty:netty-bom:${nettyFloor}"
+            }
             dependencies {
                 // Override older BOM-managed Byte Buddy versions for JDK 26.
                 dependency 'net.bytebuddy:byte-buddy:1.18.17'
