@@ -35,6 +35,7 @@ public class Loan extends AggregateRoot<LoanId> {
     private LocalDate disbursementDate;
     private LocalDate maturityDate;
     private Money outstandingBalance;
+    private Money restructuredBasePrincipal;
     private List<LoanInstallment> installments;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -393,28 +394,118 @@ public class Loan extends AggregateRoot<LoanId> {
     }
     
     public Money calculateMonthlyPayment() {
-        if (loanTerm.getMonths() == 0) {
-            return principalAmount;
+        Money basePrincipal = restructuredBasePrincipal != null ? restructuredBasePrincipal : principalAmount;
+        return calculateMonthlyPaymentFor(basePrincipal, interestRate, loanTerm);
+    }
+
+    private Money calculateMonthlyPaymentFor(Money basePrincipal, InterestRate rate, LoanTerm term) {
+        if (term.getMonths() == 0) {
+            return basePrincipal;
         }
-        
+
         // Business rule: For very short-term loans (1 month), return principal only
-        if (loanTerm.getMonths() == 1) {
-            return principalAmount;
+        if (term.getMonths() == 1) {
+            return basePrincipal;
         }
-        
-        BigDecimal monthlyRate = interestRate.getMonthlyRate();
+
+        BigDecimal monthlyRate = rate.getMonthlyRate();
         if (monthlyRate.compareTo(BigDecimal.ZERO) == 0) {
-            return principalAmount.divide(BigDecimal.valueOf(loanTerm.getMonths()));
+            return basePrincipal.divide(BigDecimal.valueOf(term.getMonths()));
         }
-        
+
         // PMT formula: P * [r(1+r)^n] / [(1+r)^n - 1]
         BigDecimal onePlusRate = BigDecimal.ONE.add(monthlyRate);
-        BigDecimal onePlusRateToN = onePlusRate.pow(loanTerm.getMonths());
+        BigDecimal onePlusRateToN = onePlusRate.pow(term.getMonths());
         BigDecimal numerator = monthlyRate.multiply(onePlusRateToN);
         BigDecimal denominator = onePlusRateToN.subtract(BigDecimal.ONE);
         BigDecimal paymentFactor = numerator.divide(denominator, 10, java.math.RoundingMode.HALF_UP);
-        
-        return principalAmount.multiply(paymentFactor);
+
+        return basePrincipal.multiply(paymentFactor);
+    }
+
+    /**
+     * LN-14: Restructures an active loan with human approval, rebuilding unpaid installments on remaining balance.
+     */
+    public LoanRestructuredEvent restructure(
+            LoanTerm newTerm,
+            InterestRate newInterestRate,
+            LocalDate restructureDate,
+            String reason,
+            String approvedBy) {
+        if (!status.canAcceptPayments() || outstandingBalance.isZero()) {
+            throw new IllegalStateException(
+                String.format("Loan in status %s cannot be restructured", status)
+            );
+        }
+        if (newTerm == null) {
+            throw new IllegalArgumentException("New loan term cannot be null");
+        }
+        if (newTerm.getMonths() < MIN_INSTALLMENTS || newTerm.getMonths() > MAX_INSTALLMENTS) {
+            throw new IllegalArgumentException(
+                String.format("Restructured loan term must be between %d and %d months",
+                    MIN_INSTALLMENTS, MAX_INSTALLMENTS)
+            );
+        }
+        if (newInterestRate == null || newInterestRate.isNegative()) {
+            throw new IllegalArgumentException("New interest rate cannot be null or negative");
+        }
+        if (restructureDate == null) {
+            throw new IllegalArgumentException("Restructure date cannot be null");
+        }
+        LocalDate anchorDate = disbursementDate != null ? disbursementDate : applicationDate;
+        if (anchorDate != null && restructureDate.isBefore(anchorDate)) {
+            throw new IllegalArgumentException("Restructure date cannot precede loan disbursement date");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Restructuring reason is required");
+        }
+        if (approvedBy == null || approvedBy.isBlank()) {
+            throw new IllegalArgumentException("Human approval (approvedBy) is required for loan restructuring");
+        }
+
+        LoanTerm previousTerm = this.loanTerm;
+        InterestRate previousRate = this.interestRate;
+
+        this.installments.removeIf(installment -> !installment.isPaid());
+        int nextInstallmentNumber = this.installments.stream()
+            .mapToInt(LoanInstallment::getInstallmentNumber)
+            .max()
+            .orElse(0) + 1;
+
+        Money newMonthlyPayment = calculateMonthlyPaymentFor(this.outstandingBalance, newInterestRate, newTerm);
+        LocalDate dueDate = restructureDate.plusMonths(1);
+        for (int i = 0; i < newTerm.getMonths(); i++) {
+            this.installments.add(LoanInstallment.create(
+                loanId,
+                customerId,
+                nextInstallmentNumber + i,
+                newMonthlyPayment,
+                dueDate
+            ));
+            dueDate = dueDate.plusMonths(1);
+        }
+
+        this.loanTerm = newTerm;
+        this.interestRate = newInterestRate;
+        this.restructuredBasePrincipal = this.outstandingBalance;
+        this.maturityDate = restructureDate.plusMonths(newTerm.getMonths());
+        this.status = LoanStatus.RESTRUCTURED;
+        this.updatedAt = LocalDateTime.now();
+
+        LoanRestructuredEvent event = new LoanRestructuredEvent(
+            loanId,
+            customerId,
+            previousTerm,
+            newTerm,
+            previousRate,
+            newInterestRate,
+            this.outstandingBalance,
+            restructureDate,
+            reason.trim(),
+            approvedBy.trim()
+        );
+        addDomainEvent(event);
+        return event;
     }
     
     // Archive business logic methods

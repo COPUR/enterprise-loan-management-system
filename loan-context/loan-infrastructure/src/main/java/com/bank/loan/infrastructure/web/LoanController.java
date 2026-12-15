@@ -3,13 +3,18 @@ package com.bank.loan.infrastructure.web;
 import com.bank.loan.application.LoanManagementService;
 import com.bank.loan.application.dto.CreateLoanRequest;
 import com.bank.loan.application.dto.LoanResponse;
+import com.bank.loan.application.dto.RestructureLoanRequest;
 import com.bank.shared.kernel.domain.Money;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Currency;
 
 /**
@@ -20,6 +25,7 @@ import java.util.Currency;
  */
 @RestController
 @RequestMapping("/api/v1/loans")
+@Validated
 public class LoanController {
     
     private final LoanManagementService loanService;
@@ -105,9 +111,52 @@ public class LoanController {
         LoanResponse response = loanService.cancelLoan(loanId, request.reason());
         return ResponseEntity.ok(response);
     }
+
+    /**
+     * LN-14: Restructure an active loan with human officer/banker approval
+     */
+    @PostMapping("/{loanId}/restructure")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
+    public ResponseEntity<LoanResponse> restructureLoan(
+            @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
+            @Valid @RequestBody RestructureLoanHttpRequest request,
+            Authentication authentication) {
+        String resolvedApprover = request.approvedBy();
+        if (authentication != null && authentication.getName() != null && !authentication.getName().isBlank()) {
+            if (resolvedApprover != null && !resolvedApprover.isBlank()
+                    && !resolvedApprover.trim().equals(authentication.getName())) {
+                throw new IllegalArgumentException("ApprovedBy must match authenticated approver");
+            }
+            resolvedApprover = authentication.getName();
+        }
+        RestructureLoanRequest command = new RestructureLoanRequest(
+            request.newTermInMonths(),
+            request.newAnnualInterestRate(),
+            request.restructureDate(),
+            request.reason(),
+            resolvedApprover
+        );
+        return ResponseEntity.ok(loanService.restructureLoan(loanId, command));
+    }
     
     // Request DTOs
     public record RejectLoanRequest(String reason) {}
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
+    public record RestructureLoanHttpRequest(
+        @jakarta.validation.constraints.NotNull
+        @jakarta.validation.constraints.Min(6)
+        @jakarta.validation.constraints.Max(60)
+        Integer newTermInMonths,
+        @jakarta.validation.constraints.NotNull
+        @jakarta.validation.constraints.DecimalMin("0.0")
+        @jakarta.validation.constraints.DecimalMax("100.0")
+        BigDecimal newAnnualInterestRate,
+        LocalDate restructureDate,
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(max = 500)
+        String reason,
+        @jakarta.validation.constraints.Size(max = 120)
+        String approvedBy
+    ) {}
 }

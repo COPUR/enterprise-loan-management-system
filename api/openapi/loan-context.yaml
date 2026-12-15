@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Loan Context Service API
-  version: 1.0.0
+  version: 1.1.0
   description: Loan origination and servicing APIs.
   license:
     name: Proprietary
@@ -316,6 +316,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/loans/{loanId}/restructure:
+    post:
+      tags: [LoanManagement]
+      summary: Restructure active loan with human approval
+      operationId: restructureLoan
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/LoanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestructureLoanRequest'
+      responses:
+        '200':
+          description: Loan restructured and schedule updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanResponse'
+        '400':
+          description: Invalid restructuring request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Loan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Loan cannot be restructured in current state or policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -388,6 +445,31 @@ components:
       properties:
         reason:
           type: string
+
+    RestructureLoanRequest:
+      type: object
+      required: [newTermInMonths, newAnnualInterestRate, reason]
+      properties:
+        newTermInMonths:
+          type: integer
+          minimum: 6
+          maximum: 60
+        newAnnualInterestRate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        restructureDate:
+          type: string
+          format: date
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: '\S'
+        approvedBy:
+          type: string
+          maxLength: 120
 
     LoanResponse:
       type: object

@@ -2,11 +2,14 @@ package com.bank.loan.application;
 
 import com.bank.loan.application.dto.CreateLoanRequest;
 import com.bank.loan.application.dto.LoanResponse;
+import com.bank.loan.application.dto.RestructureLoanRequest;
 import com.bank.loan.domain.*;
 import com.bank.shared.kernel.domain.CustomerId;
 import com.bank.shared.kernel.domain.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
 
 /**
  * Application Service for Loan Management
@@ -166,6 +169,32 @@ public class LoanManagementService {
         loan.cancel(reason);
         Loan savedLoan = loanRepository.save(loan);
         
+        return LoanResponse.from(savedLoan);
+    }
+
+    /**
+     * LN-14: Restructure an active loan with human officer approval.
+     */
+    public LoanResponse restructureLoan(String loanId, RestructureLoanRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Restructure request cannot be null");
+        }
+        if (request.newTermInMonths() == null || request.newAnnualInterestRate() == null) {
+            throw new IllegalArgumentException("New term and interest rate are required");
+        }
+        LoanId id = LoanId.of(loanId);
+        Loan loan = loanRepository.findById(id)
+            .orElseThrow(() -> LoanNotFoundException.withId(loanId));
+
+        LocalDate effectiveDate = request.restructureDate() != null ? request.restructureDate() : LocalDate.now();
+        loan.restructure(
+            LoanTerm.ofMonths(request.newTermInMonths()),
+            InterestRate.of(request.newAnnualInterestRate()),
+            effectiveDate,
+            request.reason(),
+            request.approvedBy()
+        );
+        Loan savedLoan = loanRepository.save(loan);
         return LoanResponse.from(savedLoan);
     }
 }
