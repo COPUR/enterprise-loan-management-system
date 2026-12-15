@@ -24,6 +24,13 @@ public interface CheckoutIdempotencyStore {
      */
     void release(String scopedKey, String fingerprint);
 
+    /**
+     * Release an in-memory reservation if the surrounding transaction rolls back after completion.
+     */
+    default void releaseRolledBack(String scopedKey, String fingerprint) {
+        release(scopedKey, fingerprint);
+    }
+
     record Reservation(boolean replay, LoanResponse response) {
         public static Reservation acquired() {
             return new Reservation(false, null);

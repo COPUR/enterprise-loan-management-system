@@ -77,6 +77,13 @@ public class BoundedAtomicCheckoutIdempotencyStore implements CheckoutIdempotenc
         );
     }
 
+    @Override
+    public void releaseRolledBack(String scopedKey, String fingerprint) {
+        entries.computeIfPresent(scopedKey, (key, existing) ->
+            existing.fingerprint().equals(fingerprint) ? null : existing
+        );
+    }
+
     private void evictExpiredOrOverflow(Instant now) {
         Iterator<Map.Entry<String, Entry>> it = entries.entrySet().iterator();
         while (it.hasNext()) {

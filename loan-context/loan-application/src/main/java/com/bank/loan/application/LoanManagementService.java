@@ -12,9 +12,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Currency;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Application Service for Loan Management
@@ -112,11 +118,14 @@ public class LoanManagementService {
             .orElseThrow(() -> LoanNotFoundException.withId(loanId));
         
         loan.reject(reason);
-        if (loan.isCreditReserved()) {
-            customerCreditService.releaseCredit(loan.getCustomerId(), loan.getPrincipalAmount());
+        boolean hadReservation = loan.isCreditReserved();
+        if (hadReservation) {
             loan.clearCreditReservation();
         }
         Loan savedLoan = loanRepository.save(loan);
+        if (hadReservation) {
+            releaseCreditAfterCommit(savedLoan.getCustomerId(), savedLoan.getPrincipalAmount());
+        }
         
         return LoanResponse.from(savedLoan);
     }
@@ -152,14 +161,13 @@ public class LoanManagementService {
         boolean wasFullyPaid = loan.getOutstandingBalance().equals(paymentAmount);
         
         loan.makePayment(paymentAmount);
-        
-        // If loan is fully paid, release the reserved credit
-        if (wasFullyPaid) {
-            customerCreditService.releaseCredit(loan.getCustomerId(), loan.getPrincipalAmount());
-        }
-        
         Loan savedLoan = loanRepository.save(loan);
-        
+
+        // If loan is fully paid, release the reserved credit once save/commit succeeds
+        if (wasFullyPaid) {
+            releaseCreditAfterCommit(savedLoan.getCustomerId(), savedLoan.getPrincipalAmount());
+        }
+
         return LoanResponse.from(savedLoan);
     }
     
@@ -196,12 +204,15 @@ public class LoanManagementService {
             .orElseThrow(() -> LoanNotFoundException.withId(loanId));
         
         loan.cancel(reason);
-        if (loan.isCreditReserved()) {
-            customerCreditService.releaseCredit(loan.getCustomerId(), loan.getPrincipalAmount());
+        boolean hadReservation = loan.isCreditReserved();
+        if (hadReservation) {
             loan.clearCreditReservation();
         }
         Loan savedLoan = loanRepository.save(loan);
-        
+        if (hadReservation) {
+            releaseCreditAfterCommit(savedLoan.getCustomerId(), savedLoan.getPrincipalAmount());
+        }
+
         return LoanResponse.from(savedLoan);
     }
 
@@ -234,15 +245,7 @@ public class LoanManagementService {
         String normalizedKey = request.customerId().trim() + ":" + idempotencyKey.trim();
         Currency currency = Currency.getInstance(request.currency().trim().toUpperCase(Locale.ROOT));
         Money principalAmount = Money.of(request.principalAmount(), currency);
-        String fingerprint = String.join("|",
-            principalAmount.getAmount().stripTrailingZeros().toPlainString(),
-            currency.getCurrencyCode(),
-            request.annualInterestRate().stripTrailingZeros().toPlainString(),
-            request.termInMonths().toString(),
-            Objects.toString(request.merchantId(), "").trim(),
-            Objects.toString(request.orderId(), "").trim(),
-            Objects.toString(request.lenderId(), "").trim()
-        );
+        String fingerprint = buildCheckoutFingerprint(principalAmount, currency, request);
 
         CheckoutIdempotencyStore.Reservation reservation =
             checkoutIdempotencyStore.acquire(normalizedKey, fingerprint);
@@ -251,6 +254,7 @@ public class LoanManagementService {
         }
 
         boolean reservedInThisCall = false;
+        final boolean[] reservationReleased = {false};
         CustomerId customerId = CustomerId.of(request.customerId().trim());
         try {
             if (!customerCreditService.hasAvailableCredit(customerId, principalAmount)) {
@@ -280,6 +284,8 @@ public class LoanManagementService {
                 );
             }
             reservedInThisCall = true;
+            registerCheckoutRollbackCompensation(
+                customerId, principalAmount, normalizedKey, fingerprint, reservationReleased);
             loan.markCreditReserved();
 
             Loan savedLoan = loanRepository.save(loan);
@@ -287,7 +293,8 @@ public class LoanManagementService {
             checkoutIdempotencyStore.complete(normalizedKey, fingerprint, response);
             return response;
         } catch (RuntimeException ex) {
-            if (reservedInThisCall) {
+            if (reservedInThisCall && !reservationReleased[0]) {
+                reservationReleased[0] = true;
                 try {
                     customerCreditService.releaseCredit(customerId, principalAmount);
                 } catch (RuntimeException releaseEx) {
@@ -296,6 +303,66 @@ public class LoanManagementService {
             }
             checkoutIdempotencyStore.release(normalizedKey, fingerprint);
             throw ex;
+        }
+    }
+
+    private void releaseCreditAfterCommit(CustomerId customerId, Money amount) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    customerCreditService.releaseCredit(customerId, amount);
+                }
+            });
+            return;
+        }
+        customerCreditService.releaseCredit(customerId, amount);
+    }
+
+    private void registerCheckoutRollbackCompensation(CustomerId customerId,
+                                                      Money principalAmount,
+                                                      String normalizedKey,
+                                                      String fingerprint,
+                                                      boolean[] reservationReleased) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    checkoutIdempotencyStore.releaseRolledBack(normalizedKey, fingerprint);
+                    if (!reservationReleased[0]) {
+                        reservationReleased[0] = true;
+                        customerCreditService.releaseCredit(customerId, principalAmount);
+                    }
+                }
+            }
+        });
+    }
+
+    private static String buildCheckoutFingerprint(Money principalAmount,
+                                                   Currency currency,
+                                                   CheckoutLoanRequest request) {
+        String[] fields = {
+            principalAmount.getAmount().stripTrailingZeros().toPlainString(),
+            currency.getCurrencyCode(),
+            request.annualInterestRate().stripTrailingZeros().toPlainString(),
+            request.termInMonths().toString(),
+            Objects.toString(request.merchantId(), "").trim(),
+            Objects.toString(request.orderId(), "").trim(),
+            Objects.toString(request.lenderId(), "").trim()
+        };
+        StringBuilder canonical = new StringBuilder();
+        for (String field : fields) {
+            canonical.append(field.length()).append(':').append(field).append(';');
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", e);
         }
     }
 }

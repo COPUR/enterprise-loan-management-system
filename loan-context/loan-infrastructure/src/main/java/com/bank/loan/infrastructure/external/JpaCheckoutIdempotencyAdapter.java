@@ -149,6 +149,13 @@ public class JpaCheckoutIdempotencyAdapter implements CheckoutIdempotencyStore {
             .executeUpdate();
     }
 
+    @Override
+    public void releaseRolledBack(String scopedKey, String fingerprint) {
+        if (entityManager == null) {
+            fallbackStore.releaseRolledBack(scopedKey, fingerprint);
+        }
+    }
+
     private static Instant parseExpiry(Object raw) {
         if (raw instanceof Timestamp ts) {
             return ts.toInstant();

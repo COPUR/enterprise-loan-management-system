@@ -15,7 +15,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -185,5 +188,149 @@ class LoanCheckoutServiceTest {
         assertThat(stored[0].isCreditReserved()).isFalse();
         verify(customerCreditService, times(2))
             .releaseCredit(CustomerId.of("CUST-CK-003"), Money.aed(new BigDecimal("3000.00")));
+    }
+
+    @Test
+    void cancelAndRejectShouldDeferCreditReleaseUntilSaveAndCommitSucceed() {
+        CheckoutLoanRequest request = new CheckoutLoanRequest(
+            "CUST-CK-004",
+            new BigDecimal("4200.00"),
+            "AED",
+            new BigDecimal("9.50"),
+            12,
+            "MERCHANT-04",
+            "ORD-994",
+            "LENDER-D"
+        );
+        when(customerCreditService.hasAvailableCredit(CustomerId.of("CUST-CK-004"), Money.aed(new BigDecimal("4200.00"))))
+            .thenReturn(true);
+        when(customerCreditService.reserveCredit(CustomerId.of("CUST-CK-004"), Money.aed(new BigDecimal("4200.00"))))
+            .thenReturn(true);
+        final Loan[] stored = new Loan[1];
+        when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> {
+            stored[0] = inv.getArgument(0);
+            return stored[0];
+        });
+        when(loanRepository.findById(any(LoanId.class))).thenAnswer(inv -> Optional.ofNullable(stored[0]));
+
+        LoanResponse loanToSaveFail = loanService.originateCheckoutLoan(request, "idem-ck-savefail-cancel");
+        when(loanRepository.save(any(Loan.class))).thenThrow(new IllegalStateException("Save aborted"));
+        assertThatThrownBy(() -> loanService.cancelLoan(loanToSaveFail.loanId(), "DB error"))
+            .isInstanceOf(IllegalStateException.class);
+        verify(customerCreditService, never())
+            .releaseCredit(CustomerId.of("CUST-CK-004"), Money.aed(new BigDecimal("4200.00")));
+
+        // Active Spring transaction synchronization: defer until afterCommit
+        when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> {
+            stored[0] = inv.getArgument(0);
+            return stored[0];
+        });
+        LoanResponse loanToCancel = loanService.originateCheckoutLoan(request, "idem-ck-sync-cancel");
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            loanService.cancelLoan(loanToCancel.loanId(), "Cancelled in tx");
+            verify(customerCreditService, never())
+                .releaseCredit(CustomerId.of("CUST-CK-004"), Money.aed(new BigDecimal("4200.00")));
+
+            List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
+            for (TransactionSynchronization sync : syncs) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+            verify(customerCreditService, never())
+                .releaseCredit(CustomerId.of("CUST-CK-004"), Money.aed(new BigDecimal("4200.00")));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        LoanResponse loanToReject = loanService.originateCheckoutLoan(request, "idem-ck-sync-reject");
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            loanService.rejectLoan(loanToReject.loanId(), "Rejected in tx");
+            verify(customerCreditService, never())
+                .releaseCredit(CustomerId.of("CUST-CK-004"), Money.aed(new BigDecimal("4200.00")));
+
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+                sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            }
+            verify(customerCreditService, times(1))
+                .releaseCredit(CustomerId.of("CUST-CK-004"), Money.aed(new BigDecimal("4200.00")));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void originateCheckoutLoanShouldCompensateReservationWhenTransactionRollsBackAtCommit() {
+        CheckoutLoanRequest request = new CheckoutLoanRequest(
+            "CUST-CK-005",
+            new BigDecimal("5100.00"),
+            "AED",
+            new BigDecimal("10.00"),
+            18,
+            "MERCHANT-05",
+            "ORD-995",
+            "LENDER-E"
+        );
+        when(customerCreditService.hasAvailableCredit(CustomerId.of("CUST-CK-005"), Money.aed(new BigDecimal("5100.00"))))
+            .thenReturn(true);
+        when(customerCreditService.reserveCredit(CustomerId.of("CUST-CK-005"), Money.aed(new BigDecimal("5100.00"))))
+            .thenReturn(true);
+        when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            loanService.originateCheckoutLoan(request, "idem-ck-rollback-commit");
+            verify(customerCreditService, never())
+                .releaseCredit(CustomerId.of("CUST-CK-005"), Money.aed(new BigDecimal("5100.00")));
+
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+            verify(customerCreditService, times(1))
+                .releaseCredit(CustomerId.of("CUST-CK-005"), Money.aed(new BigDecimal("5100.00")));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        // Retrying the same key after commit rollback succeeds cleanly instead of replaying rolled-back loan
+        LoanResponse retry = loanService.originateCheckoutLoan(request, "idem-ck-rollback-commit");
+        assertThat(retry.status()).isEqualTo("CREATED");
+        verify(customerCreditService, times(2))
+            .reserveCredit(CustomerId.of("CUST-CK-005"), Money.aed(new BigDecimal("5100.00")));
+    }
+
+    @Test
+    void originateCheckoutLoanShouldNotCollideOnMetadataContainingPipeDelimiters() {
+        CheckoutLoanRequest first = new CheckoutLoanRequest(
+            "CUST-CK-006",
+            new BigDecimal("6000.00"),
+            "AED",
+            new BigDecimal("8.50"),
+            12,
+            "M|O",
+            "R",
+            "LENDER-F"
+        );
+        CheckoutLoanRequest distinctWithSamePipeJoin = new CheckoutLoanRequest(
+            "CUST-CK-006",
+            new BigDecimal("6000.00"),
+            "AED",
+            new BigDecimal("8.50"),
+            12,
+            "M",
+            "O|R",
+            "LENDER-F"
+        );
+        when(customerCreditService.hasAvailableCredit(CustomerId.of("CUST-CK-006"), Money.aed(new BigDecimal("6000.00"))))
+            .thenReturn(true);
+        when(customerCreditService.reserveCredit(CustomerId.of("CUST-CK-006"), Money.aed(new BigDecimal("6000.00"))))
+            .thenReturn(true);
+        when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        loanService.originateCheckoutLoan(first, "idem-ck-pipe");
+        assertThatThrownBy(() -> loanService.originateCheckoutLoan(distinctWithSamePipeJoin, "idem-ck-pipe"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Idempotency-Key");
     }
 }
