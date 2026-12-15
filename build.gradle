@@ -41,6 +41,7 @@ repositories {
 def rootCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
 def nettyFloor = rootCatalog.findVersion('netty').get().requiredVersion
 def springFrameworkFloor = rootCatalog.findVersion('spring-framework').get().requiredVersion
+def tomcatFloor = rootCatalog.findVersion('tomcat').get().requiredVersion
 ext {
     mapstructVersion = '1.6.3'
     lombokVersion = '1.18.46'
@@ -163,6 +164,7 @@ allprojects {
 
     ext['netty.version'] = nettyFloor
     ext['spring-framework.version'] = springFrameworkFloor
+    ext['tomcat.version'] = tomcatFloor
 
     repositories {
         mavenCentral()
@@ -182,6 +184,10 @@ allprojects {
             if (grp == 'org.springframework' && name != 'spring-framework-bom') {
                 details.useVersion(springFrameworkFloor)
                 details.because('Pin patched Spring Framework from version catalog to remediate GHSA-pc63-qcmh-9cmg and GHSA-j9f9-w8pj-32f8')
+            }
+            if (grp == 'org.apache.tomcat.embed') {
+                details.useVersion(tomcatFloor)
+                details.because('Pin patched Apache Tomcat Embed from version catalog to remediate GHSA-gcx9-497g-6cp6, GHSA-9xv2-5v5q-p794, GHSA-h3x4-894j-xpx5, GHSA-f525-44xv-f2qj, GHSA-mqg3-r7h5-24x4, GHSA-h792-v28v-ppgr, and GHSA-5v3h-fjv2-54fg')
             }
         }
     }
@@ -236,6 +242,10 @@ subprojects { subproject ->
                 mavenBom "org.springframework:spring-framework-bom:${springFrameworkFloor}"
             }
             dependencies {
+                // Override older BOM-managed Tomcat Embed versions.
+                dependency "org.apache.tomcat.embed:tomcat-embed-core:${tomcatFloor}"
+                dependency "org.apache.tomcat.embed:tomcat-embed-el:${tomcatFloor}"
+                dependency "org.apache.tomcat.embed:tomcat-embed-websocket:${tomcatFloor}"
                 // Override older BOM-managed Byte Buddy versions for JDK 26.
                 dependency 'net.bytebuddy:byte-buddy:1.18.17'
                 dependency 'net.bytebuddy:byte-buddy-agent:1.18.17'

@@ -8,6 +8,7 @@ spring-boot = "4.2.0"
 spring-cloud = "2025.1.2"
 spring-dependency-management = "1.1.7"
 netty = "4.2.22.Final"
+tomcat = "11.0.25"
 
 # Core Spring Framework
 spring-framework = "7.1.0"
