@@ -23,6 +23,7 @@ public class Loan extends AggregateRoot<LoanId> {
     private static final Money MAX_LOAN_AMOUNT = Money.aed(new BigDecimal("500000.00"));
     private static final int MIN_INSTALLMENTS = 6;
     private static final int MAX_INSTALLMENTS = 60;
+    private static final int MAX_CHECKOUT_TERM_MONTHS = 36;
     
     private LoanId loanId;
     private CustomerId customerId;
@@ -36,6 +37,10 @@ public class Loan extends AggregateRoot<LoanId> {
     private LocalDate maturityDate;
     private Money outstandingBalance;
     private List<LoanInstallment> installments;
+    private String checkoutMerchantId;
+    private String checkoutOrderId;
+    private String checkoutLenderId;
+    private boolean creditReserved;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     
@@ -82,6 +87,76 @@ public class Loan extends AggregateRoot<LoanId> {
     public static Loan createWithInstallments(LoanId loanId, CustomerId customerId, Money principalAmount,
                                             InterestRate interestRate, LoanTerm loanTerm) {
         return new Loan(loanId, customerId, principalAmount, interestRate, loanTerm, true);
+    }
+
+    /**
+     * LN-07: Originate a shopping loan at merchant checkout with a maximum 36-month term and scheduled installments.
+     */
+    public static Loan createShoppingCheckoutLoan(
+            LoanId loanId,
+            CustomerId customerId,
+            Money principalAmount,
+            InterestRate interestRate,
+            LoanTerm loanTerm,
+            String merchantId,
+            String orderId,
+            String lenderId) {
+        if (loanTerm == null || loanTerm.getMonths() < 1 || loanTerm.getMonths() > MAX_CHECKOUT_TERM_MONTHS) {
+            throw new IllegalArgumentException(
+                String.format("Shopping checkout loan term must be between 1 and %d months", MAX_CHECKOUT_TERM_MONTHS)
+            );
+        }
+        String normalizedMerchant = requireNonBlankMetadata(merchantId, "Merchant ID cannot be null or blank");
+        String normalizedOrder = requireNonBlankMetadata(orderId, "Order ID cannot be null or blank");
+        String normalizedLender = requireNonBlankMetadata(lenderId, "Lender ID cannot be null or blank");
+
+        Loan loan = new Loan(loanId, customerId, principalAmount, interestRate, loanTerm, false);
+        loan.checkoutMerchantId = normalizedMerchant;
+        loan.checkoutOrderId = normalizedOrder;
+        loan.checkoutLenderId = normalizedLender;
+        loan.generateInstallments();
+        loan.addDomainEvent(new ShoppingLoanCheckoutCreatedEvent(
+            loanId,
+            customerId,
+            normalizedMerchant,
+            normalizedOrder,
+            normalizedLender,
+            principalAmount,
+            loanTerm.getMonths(),
+            interestRate.getAnnualRate()
+        ));
+        return loan;
+    }
+
+    public String getCheckoutMerchantId() {
+        return checkoutMerchantId;
+    }
+
+    public String getCheckoutOrderId() {
+        return checkoutOrderId;
+    }
+
+    public String getCheckoutLenderId() {
+        return checkoutLenderId;
+    }
+
+    public boolean isCreditReserved() {
+        return creditReserved;
+    }
+
+    public void markCreditReserved() {
+        this.creditReserved = true;
+    }
+
+    public void clearCreditReservation() {
+        this.creditReserved = false;
+    }
+
+    private static String requireNonBlankMetadata(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(message);
+        }
+        return value.trim();
     }
     
     private void validateLoanData() {

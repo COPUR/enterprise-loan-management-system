@@ -1,6 +1,7 @@
 package com.bank.loan.infrastructure.web;
 
 import com.bank.loan.application.LoanManagementService;
+import com.bank.loan.application.dto.CheckoutLoanRequest;
 import com.bank.loan.application.dto.CreateLoanRequest;
 import com.bank.loan.application.dto.LoanResponse;
 import com.bank.shared.kernel.domain.Money;
@@ -8,8 +9,10 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.Currency;
 
 /**
@@ -20,6 +23,7 @@ import java.util.Currency;
  */
 @RestController
 @RequestMapping("/api/v1/loans")
+@Validated
 public class LoanController {
     
     private final LoanManagementService loanService;
@@ -36,6 +40,27 @@ public class LoanController {
     public ResponseEntity<LoanResponse> createLoanApplication(@Valid @RequestBody CreateLoanRequest request) {
         LoanResponse response = loanService.createLoanApplication(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /**
+     * LN-07: Originate a shopping loan at merchant checkout (up to 36 months)
+     */
+    @PostMapping("/checkout")
+    @PreAuthorize("hasAnyRole('BANKER', 'ADMIN') or (hasRole('CUSTOMER') and #request.customerId() == authentication.name)")
+    public ResponseEntity<LoanResponse> originateCheckoutLoan(
+            @RequestHeader("Idempotency-Key") @jakarta.validation.constraints.NotBlank String idempotencyKey,
+            @Valid @RequestBody CheckoutLoanHttpRequest request) {
+        CheckoutLoanRequest command = new CheckoutLoanRequest(
+            request.customerId(),
+            request.principalAmount(),
+            request.currency(),
+            request.annualInterestRate(),
+            request.termInMonths(),
+            request.merchantId(),
+            request.orderId(),
+            request.lenderId()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(loanService.originateCheckoutLoan(command, idempotencyKey));
     }
     
     /**
@@ -110,4 +135,32 @@ public class LoanController {
     public record RejectLoanRequest(String reason) {}
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
+    public record CheckoutLoanHttpRequest(
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(max = 120)
+        String customerId,
+        @jakarta.validation.constraints.NotNull
+        @jakarta.validation.constraints.Positive
+        BigDecimal principalAmount,
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(min = 3, max = 3)
+        String currency,
+        @jakarta.validation.constraints.NotNull
+        @jakarta.validation.constraints.DecimalMin("0.0")
+        @jakarta.validation.constraints.DecimalMax("100.0")
+        BigDecimal annualInterestRate,
+        @jakarta.validation.constraints.NotNull
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(36)
+        Integer termInMonths,
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(max = 120)
+        String merchantId,
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(max = 120)
+        String orderId,
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(max = 120)
+        String lenderId
+    ) {}
 }
