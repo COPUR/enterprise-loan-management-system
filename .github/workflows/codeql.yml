@@ -44,7 +44,7 @@ jobs:
       matrix:
         include:
           - language: java-kotlin
-            build-mode: none
+            build-mode: manual
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -54,7 +54,24 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-          cache: gradle
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx768m -Xms128m -XX:MaxMetaspaceSize=256m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=1
+          org.gradle.daemon=false
+          org.gradle.unsafe.configuration-cache=false
+          EOF
 
       - name: Load CodeQL settings (single init script)
         shell: bash
@@ -71,6 +88,9 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Build Java modules for CodeQL
+        run: ./gradlew --no-daemon --max-workers=1 --no-build-cache --rerun-tasks -Dorg.gradle.configuration-cache=false -I scripts/ci/codeql-gradle-init.gradle compileJava
 
       - name: Analyze
         uses: github/codeql-action/analyze@v4

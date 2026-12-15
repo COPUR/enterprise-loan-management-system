@@ -1,0 +1,8 @@
+// Ensures Gradle forks javac per subproject so CodeQL's manual build tracer
+// intercepts every compilation unit within bounded 3g runner memory.
+allprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.fork = true
+        options.forkOptions.memoryMaximumSize = '512m'
+    }
+}

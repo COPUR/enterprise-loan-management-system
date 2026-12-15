@@ -1,19 +1,22 @@
 #!/bin/bash
-# Contract test: CodeQL RAM and thread budgets come from scripts/ci/codeql-init.sh
-# (sized for the 3g copur-free-elms container) and the workflow uses both.
+# Contract test: CodeQL uses bounded 3g manual Gradle compilation + CodeQL RAM/thread budgets
+# from scripts/ci/codeql-init.sh and scripts/ci/codeql-gradle-init.gradle.
 set -u
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 init="$root/scripts/ci/codeql-init.sh"
+ginit="$root/scripts/ci/codeql-gradle-init.gradle"
 wf="$root/.github/workflows/codeql.yml"
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (want '$3' got '$2')"; fail=1; fi; }
 
 [ -f "$init" ] || { echo "FAIL missing $init"; exit 1; }
-check "default ram is 1792"    "$(env -u CODEQL_RAM_MB bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 1792
-check "override 1536 accepted" "$(CODEQL_RAM_MB=1536 bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 1536
-for bad in 1024 3584 4097 abc "" "1792; id" -1; do
+[ -f "$ginit" ] || { echo "FAIL missing $ginit"; exit 1; }
+
+check "default ram is 1024"    "$(env -u CODEQL_RAM_MB bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 1024
+check "override 768 accepted"  "$(CODEQL_RAM_MB=768 bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 768
+for bad in 512 1792 4097 abc "" "1024; id" -1; do
   out="$(CODEQL_RAM_MB="$bad" bash -c ". '$init' || exit 7; echo \$CODEQL_RAM_MB" 2>/dev/null)"; rc=$?
-  if [ "$bad" = "" ]; then check "empty ram falls back to default" "$out" 1792; else
+  if [ "$bad" = "" ]; then check "empty ram falls back to default" "$out" 1024; else
     if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects ram '$bad'"; else echo "FAIL accepts ram '$bad' (rc=$rc out='$out')"; fail=1; fi
   fi
 done
@@ -27,9 +30,16 @@ for bad_t in 0 3 abc "" "1; id" -1; do
   fi
 done
 
+grep -q 'options.fork = true' "$ginit"; check "gradle init forks javac" "$?" 0
+grep -q 'build-mode: manual' "$wf"; check "workflow uses build-mode: manual" "$?" 0
+grep -q 'gradle/actions/setup-gradle@' "$wf"; check "workflow sets up gradle cache action" "$?" 0
+grep -q -- '-Xmx768m' "$wf"; check "workflow bounds gradle heap to -Xmx768m" "$?" 0
+grep -q -- '-I scripts/ci/codeql-gradle-init.gradle' "$wf"; check "workflow passes gradle fork init script" "$?" 0
+grep -q -- '--no-build-cache' "$wf"; check "workflow disables gradle build cache for tracing" "$?" 0
 grep -q 'scripts/ci/codeql-init.sh' "$wf"; check "workflow sources the init script" "$?" 0
 grep -q 'CODEQL_THREADS=' "$wf"; check "workflow exports CODEQL_THREADS" "$?" 0
 check "init step precedes CodeQL init" "$(awk '/codeql-init.sh/{a=NR} /codeql-action\/init/{b=NR} END{print (a>0 && b>a)}' "$wf")" 1
+check "manual build sits between init and analyze" "$(awk '/codeql-action\/init/{i=NR} /codeql-gradle-init\.gradle/{b=NR} /codeql-action\/analyze/{a=NR} END{print (i>0 && b>i && a>b)}' "$wf")" 1
 check "init action gets ram" "$(awk '/codeql-action\/init/{f=1} f&&/ram: \$\{\{ env.CODEQL_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
 check "analyze action gets ram" "$(awk '/codeql-action\/analyze/{f=1} f&&/ram: \$\{\{ env.CODEQL_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
 check "analyze action gets threads" "$(awk '/codeql-action\/analyze/{f=1} f&&/threads: \$\{\{ env.CODEQL_THREADS \}\}/{print "yes"; exit}' "$wf")" yes
