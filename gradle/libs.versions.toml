@@ -12,6 +12,7 @@ tomcat = "11.0.25"
 
 # Core Spring Framework
 spring-framework = "7.1.0"
+spring-framework-70 = "7.0.11"
 spring-security = "7.2.0"
 spring-data = "4.1.0"
 spring-integration = "7.1.0"

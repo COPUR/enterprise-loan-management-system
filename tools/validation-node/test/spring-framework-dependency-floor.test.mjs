@@ -24,38 +24,39 @@ function isAtLeast709(parts) {
   return patch >= 9;
 }
 
-test("gradle/libs.versions.toml pins an exact patched org.springframework version (>= 7.0.9)", () => {
+test("gradle/libs.versions.toml pins patched org.springframework versions (>= 7.0.9)", () => {
   const catalog = readRepoFile("gradle/libs.versions.toml");
-  const match = catalog.match(/^spring-framework\s*=\s*"([^"]+)"/m);
-  assert.ok(match, 'Expected spring-framework = "..." under [versions] in gradle/libs.versions.toml');
-  const parts = parseSemver(match[1]);
+  const match71 = catalog.match(/^spring-framework\s*=\s*"([^"]+)"/m);
+  assert.ok(match71, 'Expected spring-framework = "..." under [versions] in gradle/libs.versions.toml');
   assert.ok(
-    isAtLeast709(parts),
-    `Expected spring-framework pin >= 7.0.9 (GHSA-pc63-qcmh-9cmg / GHSA-j9f9-w8pj-32f8), got ${match[1]}`,
+    isAtLeast709(parseSemver(match71[1])),
+    `Expected spring-framework pin >= 7.0.9, got ${match71[1]}`,
+  );
+
+  const match70 = catalog.match(/^spring-framework-70\s*=\s*"([^"]+)"/m);
+  assert.ok(match70, 'Expected spring-framework-70 = "..." under [versions] in gradle/libs.versions.toml');
+  assert.ok(
+    isAtLeast709(parseSemver(match70[1])),
+    `Expected spring-framework-70 pin >= 7.0.9 (GHSA-pc63-qcmh-9cmg / GHSA-j9f9-w8pj-32f8), got ${match70[1]}`,
   );
 });
 
-test("root build.gradle enforces the catalog org.springframework floor across allprojects without 7.0.8 overrides", () => {
+test("root build.gradle upgrades vulnerable 7.0.x org.springframework requests across allprojects without 7.0.8 overrides", () => {
   const rootBuild = readRepoFile("build.gradle");
   assert.match(
     rootBuild,
-    /findVersion\(\s*['"]spring-framework['"]\s*\)/,
-    "root build.gradle must read the spring-framework version from gradle/libs.versions.toml",
-  );
-  assert.match(
-    rootBuild,
-    /allprojects\s*\{[\s\S]*ext\['spring-framework\.version'\]\s*=\s*springFrameworkFloor/,
-    "root build.gradle must set ext['spring-framework.version'] = springFrameworkFloor in allprojects",
-  );
-  assert.match(
-    rootBuild,
-    /mavenBom\s+["']org\.springframework:spring-framework-bom:\$\{springFrameworkFloor\}["']/,
-    "root build.gradle must import org.springframework:spring-framework-bom:${springFrameworkFloor}",
+    /findVersion\(\s*['"]spring-framework-70['"]\s*\)/,
+    "root build.gradle must read spring-framework-70 from gradle/libs.versions.toml",
   );
   assert.match(
     rootBuild,
     /allprojects\s*\{[\s\S]*configurations\.configureEach[\s\S]*resolutionStrategy\.eachDependency[\s\S]*grp\s*==\s*['"]org\.springframework['"]/,
     "root build.gradle must enforce org.springframework floor inside allprojects configurations.configureEach",
+  );
+  assert.doesNotMatch(
+    rootBuild,
+    /mavenBom\s+["']org\.springframework:spring-framework-bom:\$\{springFrameworkFloor\}["']/,
+    "root build.gradle must not force Spring Framework 7.1.0 BOM into Spring Boot 4.1.0 sibling modules",
   );
 
   const ofInfra = readRepoFile("open-finance-context/open-finance-infrastructure/build.gradle");

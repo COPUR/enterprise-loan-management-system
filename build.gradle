@@ -40,7 +40,7 @@ repositories {
 // bounded-context build scripts that consume annotation processors directly.
 def rootCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
 def nettyFloor = rootCatalog.findVersion('netty').get().requiredVersion
-def springFrameworkFloor = rootCatalog.findVersion('spring-framework').get().requiredVersion
+def springFramework70Floor = rootCatalog.findVersion('spring-framework-70').get().requiredVersion
 def tomcatFloor = rootCatalog.findVersion('tomcat').get().requiredVersion
 ext {
     mapstructVersion = '1.6.3'
@@ -163,7 +163,6 @@ allprojects {
     version = '1.0.0-SNAPSHOT'
 
     ext['netty.version'] = nettyFloor
-    ext['spring-framework.version'] = springFrameworkFloor
     ext['tomcat.version'] = tomcatFloor
 
     repositories {
@@ -182,8 +181,11 @@ allprojects {
                 details.because('Pin latest stable Netty from version catalog to remediate GHSA-c4c3-7fpv-j4q5 and GHSA-fccg-mwvh-qqg4')
             }
             if (grp == 'org.springframework' && name != 'spring-framework-bom') {
-                details.useVersion(springFrameworkFloor)
-                details.because('Pin patched Spring Framework from version catalog to remediate GHSA-pc63-qcmh-9cmg and GHSA-j9f9-w8pj-32f8')
+                def ver = details.requested.version ?: details.target.version
+                if (ver != null && ver.startsWith('7.0.')) {
+                    details.useVersion(springFramework70Floor)
+                    details.because('Pin patched Spring Framework 7.0.x from version catalog to remediate GHSA-pc63-qcmh-9cmg and GHSA-j9f9-w8pj-32f8')
+                }
             }
             if (grp == 'org.apache.tomcat.embed') {
                 details.useVersion(tomcatFloor)
@@ -238,8 +240,6 @@ subprojects { subproject ->
             imports {
                 // Override older Spring Boot BOM-managed Netty versions (GHSA-c4c3-7fpv-j4q5, GHSA-fccg-mwvh-qqg4).
                 mavenBom "io.netty:netty-bom:${nettyFloor}"
-                // Override older Spring Boot BOM-managed Spring Framework versions (GHSA-pc63-qcmh-9cmg, GHSA-j9f9-w8pj-32f8).
-                mavenBom "org.springframework:spring-framework-bom:${springFrameworkFloor}"
             }
             dependencies {
                 // Override older BOM-managed Tomcat Embed versions.
@@ -249,6 +249,16 @@ subprojects { subproject ->
                 // Override older BOM-managed Byte Buddy versions for JDK 26.
                 dependency 'net.bytebuddy:byte-buddy:1.18.17'
                 dependency 'net.bytebuddy:byte-buddy-agent:1.18.17'
+            }
+        }
+        if (!project.path.startsWith(':open-finance-context') && project.path != ':masrufi-framework') {
+            afterEvaluate {
+                dependencyManagement {
+                    imports {
+                        // Import after context build.gradle BOMs so Boot 4.1.0 modules upgrade Spring Framework 7.0.8 -> patched 7.0.x.
+                        mavenBom "org.springframework:spring-framework-bom:${springFramework70Floor}"
+                    }
+                }
             }
         }
     }
