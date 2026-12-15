@@ -23,7 +23,11 @@ dependencies {
         implementation(libs.bouncycastle.provider) {
             because 'CVE-2026-8763: Bouncy Castle name constraints bypass, fixed in 1.85'
         }
+        implementation(libs.bouncycastle.pkix) {
+            because 'Keep bcpkix-jdk18on aligned with bcprov-jdk18on 1.87 for X.509 CRL/OCSP verification'
+        }
     }
+    implementation libs.bouncycastle.pkix
     implementation project(resolveModulePath('shared-kernel'))
     
     // Spring Cloud Gateway
@@ -74,5 +78,21 @@ test {
     useJUnitPlatform()
     testLogging {
         events "passed", "skipped", "failed"
+    }
+}
+
+if (!plugins.hasPlugin('jacoco')) {
+    apply plugin: 'jacoco'
+}
+
+jacoco {
+    toolVersion = '0.8.14'
+}
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+        html.required = true
     }
 }

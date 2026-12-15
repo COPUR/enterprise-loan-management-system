@@ -35,3 +35,13 @@ logging:
     AUDIT: INFO
   pattern:
     console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
+amanahfi:
+  security:
+    mtls:
+      trusted-ca-path: ${MTLS_TRUSTED_CA_PATH:}
+      crl-check-enabled: ${MTLS_CRL_CHECK_ENABLED:true}
+      ocsp-check-enabled: ${MTLS_OCSP_CHECK_ENABLED:true}
+      fail-closed: ${MTLS_FAIL_CLOSED:true}
+      require-client-cert: ${MTLS_REQUIRE_CLIENT_CERT:false}
+      network-timeout-ms: ${MTLS_NETWORK_TIMEOUT_MS:2000}

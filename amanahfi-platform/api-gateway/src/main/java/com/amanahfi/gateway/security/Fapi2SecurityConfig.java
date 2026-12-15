@@ -60,6 +60,21 @@ public class Fapi2SecurityConfig {
     private String allowedOriginPatterns;
 
     @Bean
+    public MtlsCertificateRevocationValidator mtlsCertificateRevocationValidator(Environment environment) {
+        String trustedCaPath = environment.getProperty("amanahfi.security.mtls.trusted-ca-path", "");
+        boolean crlEnabled = environment.getProperty("amanahfi.security.mtls.crl-check-enabled", Boolean.class, true);
+        boolean ocspEnabled = environment.getProperty("amanahfi.security.mtls.ocsp-check-enabled", Boolean.class, true);
+        boolean failClosed = environment.getProperty("amanahfi.security.mtls.fail-closed", Boolean.class, true);
+        long timeoutMs = environment.getProperty("amanahfi.security.mtls.network-timeout-ms", Long.class, 2000L);
+        return new MtlsCertificateRevocationValidator(new MtlsCertificateRevocationValidator.RevocationPolicy(
+                trustedCaPath,
+                crlEnabled,
+                ocspEnabled,
+                failClosed,
+                Duration.ofMillis(timeoutMs)));
+    }
+
+    @Bean
     public SecurityWebFilterChain securityWebFilterChain(
             ServerHttpSecurity http,
             DPoPTokenValidator dPoPTokenValidator,
@@ -69,6 +84,10 @@ public class Fapi2SecurityConfig {
         IslamicBankingSecurityFilter islamicBankingFilter = new IslamicBankingSecurityFilter();
         DPoPValidationFilter dPoPValidationFilter = new DPoPValidationFilter(dPoPTokenValidator);
         PkceValidationFilter pkceValidationFilter = new PkceValidationFilter();
+        boolean requireClientCert = environment.getProperty("amanahfi.security.mtls.require-client-cert", Boolean.class, false);
+        MtlsCertificateRevocationFilter mtlsFilter = new MtlsCertificateRevocationFilter(
+                mtlsCertificateRevocationValidator(environment),
+                requireClientCert);
         
         ServerHttpSecurity httpBuilder = http
             // Disable defaults that don't fit FAPI 2.0
@@ -152,7 +171,8 @@ public class Fapi2SecurityConfig {
             )
             
             // Custom filters for FAPI compliance
-            .addFilterAt(pkceValidationFilter, SecurityWebFiltersOrder.FIRST)
+            .addFilterAt(mtlsFilter, SecurityWebFiltersOrder.FIRST)
+            .addFilterAfter(pkceValidationFilter, SecurityWebFiltersOrder.FIRST)
             .addFilterAfter(rateLimitingFilter, SecurityWebFiltersOrder.FIRST)
             .addFilterAfter(islamicBankingFilter, SecurityWebFiltersOrder.FIRST)
             .addFilterAt(dPoPValidationFilter, SecurityWebFiltersOrder.AUTHENTICATION)
