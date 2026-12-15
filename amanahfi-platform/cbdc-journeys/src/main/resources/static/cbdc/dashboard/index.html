@@ -26,10 +26,14 @@
   <main id="main-content" class="layout-grid" data-breakpoints="360,1280,1440">
     <section aria-labelledby="auth-heading" class="card auth-card">
       <h2 id="auth-heading">FAPI 2.0 Operator Session</h2>
-      <p class="hint">Supply an operator Bearer JWT (RS256/ES256) to query <code>/api/v1/cbdc/digital-dirham/dashboard/summary</code> with RFC 9449 ES256 DPoP.</p>
+      <p class="hint">Supply a DPoP-bound Access JWT (RS256/ES256, <code>Authorization: DPoP</code>) for <code>/api/v1/cbdc/digital-dirham/dashboard/summary</code> matching key thumbprint <code id="dpop-jkt-preview">computing...</code> (or paste the bound private P-256 JWK below).</p>
       <div class="form-row">
-        <label for="jwt-input">Operator Bearer JWT</label>
+        <label for="jwt-input">Operator DPoP Access JWT</label>
         <input id="jwt-input" type="password" autocomplete="off" placeholder="eyJhbGciOiJSUzI1NiIs..." />
+      </div>
+      <div class="form-row">
+        <label for="dpop-jwk-input">Bound ECDSA P-256 Private JWK (optional)</label>
+        <input id="dpop-jwk-input" type="password" autocomplete="off" placeholder='{"kty":"EC","crv":"P-256","x":...,"y":...,"d":...}' />
       </div>
       <div class="actions-row">
         <button id="refresh-kpis-btn" type="button" class="btn-primary">Refresh Dashboard KPIs</button>

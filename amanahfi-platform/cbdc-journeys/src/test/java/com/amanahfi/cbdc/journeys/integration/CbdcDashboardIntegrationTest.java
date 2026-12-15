@@ -1,5 +1,12 @@
 package com.amanahfi.cbdc.journeys.integration;
 
+import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletOwner;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,6 +37,7 @@ import java.security.Signature;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +50,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -81,6 +90,12 @@ class CbdcDashboardIntegrationTest {
     @Autowired
     private EntityManagerFactory entityManagerFactory;
 
+    @Autowired
+    private CbdcLedgerWalletRepository walletRepository;
+
+    @Autowired
+    private CbdcAuditDecisionRepository auditRepository;
+
     @MockitoBean
     private KafkaTemplate<String, String> kafkaTemplate;
 
@@ -97,6 +112,8 @@ class CbdcDashboardIntegrationTest {
     void shouldServeStaticUiEnforceRbacAndMeetBoundedSqlIoBudget() throws Exception {
         mockMvc.perform(get("/cbdc/dashboard/index.html"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", org.hamcrest.Matchers.containsString("default-src 'self'")))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Digital Dirham (CBDC) Dashboard")));
         mockMvc.perform(get("/cbdc/dashboard/styles.css")).andExpect(status().isOk());
         mockMvc.perform(get("/cbdc/dashboard/app.js")).andExpect(status().isOk());
@@ -155,9 +172,73 @@ class CbdcDashboardIntegrationTest {
                         .content("{\"transferId\":\"T-DASH-" + suffix + "\",\"amountMinor\":15000,\"currency\":\"AED\",\"senderRef\":\"SEED\"}"))
                 .andExpect(status().isOk());
 
+        // Open recipient wallet with its own mandate & execute real CONFIRMED P2P transfer before freeze
+        String rxWalletId = "wal-dash-rx-" + suffix;
+        String rxMandateResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
+                        "/api/v1/cbdc/journeys/mandates", plainOwnerToken, OWNER_EC_KEYPAIR)
+                        .header("Idempotency-Key", "idem-dash-mrx-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"agentId":"%s","holderWalletId":"%s","currency":"AED","perTxCapMinor":50000,"dailyCapMinor":100000,"hitlThresholdMinor":100000,"allowedJourneys":["CB-J1"],"allowedCounterparties":["LFI-FAB"],"allowedCorridors":["DOMESTIC"],"expiresAt":"%s"}
+                                """.formatted(ownerSub, rxWalletId, Instant.now().plusSeconds(3600))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String rxMandateId = objectMapper.readTree(rxMandateResp).path("mandateId").asText();
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets"), "POST",
+                        "/api/v1/cbdc/journeys/wallets", plainOwnerToken, OWNER_EC_KEYPAIR)
+                        .header("Idempotency-Key", "idem-dash-wrx-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":null,"tier":"TIER_1","currency":"AED"}
+                                """.formatted(rxMandateId, rxWalletId)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/transfer", plainOwnerToken, OWNER_EC_KEYPAIR)
+                        .header("Idempotency-Key", "idem-dash-p2p-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"sourceWalletId":"%s","targetWalletId":"%s","amountMinor":2000,"currency":"AED","transferId":"P2P-DASH-%s"}
+                                """.formatted(walletId, rxWalletId, suffix)))
+                .andExpect(status().isCreated());
+
+        // Seed edge cases: stale dailySpentDate wallet, non-P2P DENIED audit, and non-APPROVED CB_J4 audit
+        walletRepository.save(new CbdcLedgerWallet(
+                CbdcWalletOwner.of("stale-owner-" + suffix),
+                "wal-stale-" + suffix,
+                "LFI-FAB",
+                null,
+                CbdcWalletTier.TIER_2,
+                "AED",
+                BigInteger.valueOf(5000),
+                BigInteger.ZERO,
+                BigInteger.ZERO,
+                BigInteger.ZERO,
+                BigInteger.valueOf(99_999L),
+                LocalDate.of(2026, 12, 1),
+                false,
+                null,
+                null
+        ));
+        auditRepository.save(new CbdcAuditDecision(
+                "aud-j1-denied-" + suffix, CbdcJourneyCode.CB_J1, "DENIED", "KYC_PENDING",
+                "agent-1", mandateId, walletId, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", Instant.now()));
+        auditRepository.save(new CbdcAuditDecision(
+                "aud-j4-denied-" + suffix, CbdcJourneyCode.CB_J4, "DENIED", "FX_EXPIRED",
+                "agent-1", mandateId, walletId, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b8-01", Instant.now()));
+
+        // ROLE_cbdc-operator without SCOPE_cbdc:journey.read can inspect wallet for dashboard inspector
+        String roleOnlyOpToken = issueJwt("dash-role-op-" + suffix, OPERATOR_EC_KEYPAIR,
+                "cbdc:compliance.freeze", List.of("cbdc-operator"));
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/wallets/" + walletId), "GET",
+                        "/api/v1/cbdc/journeys/wallets/" + walletId, roleOnlyOpToken, OPERATOR_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.walletId").value(walletId));
+
         // Freeze wallet via operator console endpoint
         mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/wallet/" + walletId + "/freeze"), "POST",
-                        "/api/v1/cbdc/digital-dirham/wallet/" + walletId + "/freeze", operatorToken, OPERATOR_EC_KEYPAIR)
+                        "/api/v1/cbdc/digital-dirham/wallet/" + walletId + "/freeze", roleOnlyOpToken, OPERATOR_EC_KEYPAIR)
                         .header("Idempotency-Key", "idem-dash-frz-" + suffix)
                         .contentType("application/json")
                         .content("{\"reason\":\"AML_CHECK\"}"))
@@ -169,12 +250,20 @@ class CbdcDashboardIntegrationTest {
         stats.clear();
 
         mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/dashboard/summary"), "GET",
-                        "/api/v1/cbdc/digital-dirham/dashboard/summary", operatorToken, OPERATOR_EC_KEYPAIR))
+                        "/api/v1/cbdc/digital-dirham/dashboard/summary", roleOnlyOpToken, OPERATOR_EC_KEYPAIR))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.supply.totalCirculationMinor").value(15000))
-                .andExpect(jsonPath("$.wallets.totalWallets").value(1))
+                .andExpect(jsonPath("$.supply.totalCirculationMinor").value(20000))
+                .andExpect(jsonPath("$.supply.totalDailySpendMinor").value(2000))
+                .andExpect(jsonPath("$.wallets.totalWallets").value(3))
                 .andExpect(jsonPath("$.wallets.frozenWallets").value(1))
-                .andExpect(jsonPath("$.wallets.tier1Count").value(1))
+                .andExpect(jsonPath("$.wallets.tier1Count").value(2))
+                .andExpect(jsonPath("$.wallets.tier2Count").value(1))
+                .andExpect(jsonPath("$.transfers.totalP2pCount").value(1))
+                .andExpect(jsonPath("$.transfers.settledP2pCount").value(1))
+                .andExpect(jsonPath("$.transfers.failedOrRejectedCount").value(0))
+                .andExpect(jsonPath("$.transfers.totalP2pVolumeMinor").value(2000))
+                .andExpect(jsonPath("$.transfers.failureRateBps").value(0))
+                .andExpect(jsonPath("$.governance.pvpSettlementCount").value(0))
                 .andExpect(jsonPath("$.governance.freezeDecisionCount").value(1))
                 .andExpect(jsonPath("$.health.status").value("UP"))
                 .andExpect(jsonPath("$.health.dashboardEnabled").value(true));

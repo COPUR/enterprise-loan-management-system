@@ -1,11 +1,10 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
-import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.HitlAggregateRow;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcHitlApproval;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcHitlApprovalRepository;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.SpringDataCbdcHitlApprovalRepository.HitlSummaryProjection;
 import org.springframework.stereotype.Component;
-import java.util.List;
 import java.util.Optional;
 
 @Component
@@ -17,14 +16,13 @@ public class JpaHitlRepositoryAdapter implements CbdcHitlApprovalRepository {
 
     @Override
     public HitlAggregateRow summarizeApprovals() {
-        List<Object[]> rows = jpa.summarizeApprovals();
-        if (rows.isEmpty()) {
+        HitlSummaryProjection row = jpa.summarizeApprovals();
+        if (row == null) {
             return new HitlAggregateRow(0L, 0L);
         }
-        Object[] row = rows.get(0);
         return new HitlAggregateRow(
-                CbdcDashboardSummary.toLong(row[0]),
-                CbdcDashboardSummary.toLong(row[1])
+                JpaAggregateNumbers.toLong(row.getPendingHitlCount()),
+                JpaAggregateNumbers.toLong(row.getApprovedHitlCount())
         );
     }
 }

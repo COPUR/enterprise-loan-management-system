@@ -2093,7 +2093,7 @@ public class CbdcJourneyService {
         if (!dashboardEnabled) {
             throw new CbdcJourneyException(503, "dashboard_disabled", "Digital Dirham business dashboard is disabled");
         }
-        WalletAggregateRow wallets = walletRepository.summarizeWallets();
+        WalletAggregateRow wallets = walletRepository.summarizeWallets(LocalDate.now(clock.withZone(ZoneOffset.UTC)));
         TransferAggregateRow transfers = p2pTransferRepository.summarizeTransfers();
         HitlAggregateRow hitl = hitlRepository.summarizeApprovals();
         AuditAggregateRow audits = auditRepository.summarizeDecisions();

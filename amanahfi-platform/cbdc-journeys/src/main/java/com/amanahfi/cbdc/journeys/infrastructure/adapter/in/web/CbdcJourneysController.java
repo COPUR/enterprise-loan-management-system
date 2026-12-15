@@ -520,7 +520,7 @@ public class CbdcJourneysController {
     }
 
     @GetMapping("/wallets/{walletId}")
-    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund')")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'SCOPE_cbdc:journey.read', 'SCOPE_cbdc:journey.execute', 'SCOPE_cbdc:wallet.read', 'SCOPE_cbdc:wallet.fund')")
     public ResponseEntity<LedgerWalletResponse> getWallet(
             @PathVariable String walletId,
             @RequestHeader("X-FAPI-Interaction-ID") String interactionId

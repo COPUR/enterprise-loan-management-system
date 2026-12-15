@@ -881,6 +881,8 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
   /api/v1/cbdc/digital-dirham/transfer:
     post:
       tags: [Journeys]
@@ -2086,6 +2088,12 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
     ProblemTooManyRequests:
       description: Rate limit exceeded
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemServiceUnavailable:
+      description: Dashboard feature temporarily disabled or unavailable
       content:
         application/problem+json:
           schema:

@@ -85,27 +85,4 @@ public record CbdcDashboardSummary(
             long rejectedDecisionCount
     ) {
     }
-
-    public static long toLong(Object value) {
-        if (value == null) {
-            return 0L;
-        }
-        if (value instanceof Number num) {
-            return num.longValue();
-        }
-        return Long.parseLong(value.toString());
-    }
-
-    public static BigInteger toBigInteger(Object value) {
-        if (value == null) {
-            return BigInteger.ZERO;
-        }
-        if (value instanceof BigInteger bi) {
-            return bi;
-        }
-        if (value instanceof Number num) {
-            return BigInteger.valueOf(num.longValue());
-        }
-        return new BigInteger(value.toString());
-    }
 }

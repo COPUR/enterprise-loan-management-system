@@ -3,10 +3,16 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
-import java.util.List;
 import java.util.Optional;
 
 public interface SpringDataCbdcP2pTransferRepository extends JpaRepository<CbdcP2pTransferEntity, String> {
+
+    interface TransferSummaryProjection {
+        Long getTotalP2pCount();
+        Long getSettledP2pCount();
+        Long getFailedP2pCount();
+        Number getTotalP2pVolumeMinor();
+    }
 
     Optional<CbdcP2pTransferEntity> findBySenderWalletIdAndIdempotencyKey(
             String senderWalletId,
@@ -14,11 +20,11 @@ public interface SpringDataCbdcP2pTransferRepository extends JpaRepository<CbdcP
     );
 
     @Query("""
-            select count(t),
-                   sum(case when t.status = 'SETTLED' then 1 else 0 end),
-                   sum(case when t.status <> 'SETTLED' then 1 else 0 end),
-                   coalesce(sum(t.amountMinor), 0)
+            select count(t) as totalP2pCount,
+                   coalesce(sum(case when t.status in ('CONFIRMED', 'SETTLED') then 1L else 0L end), 0L) as settledP2pCount,
+                   coalesce(sum(case when t.status not in ('CONFIRMED', 'SETTLED') then 1L else 0L end), 0L) as failedP2pCount,
+                   sum(case when t.status in ('CONFIRMED', 'SETTLED') then t.amountMinor else null end) as totalP2pVolumeMinor
             from CbdcP2pTransferEntity t
             """)
-    List<Object[]> summarizeTransfers();
+    TransferSummaryProjection summarizeTransfers();
 }

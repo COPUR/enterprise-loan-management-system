@@ -13,6 +13,7 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcDigitalDirhamController;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.JpaAggregateNumbers;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcFapi2JwtDpopVerifier.VerifiedPrincipal;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Map;
 
@@ -95,6 +97,8 @@ class CbdcDashboardContractsAndServiceTest {
                 .contains("<nav")
                 .contains("data-theme")
                 .contains("360")
+                .contains("dpop-jwk-input")
+                .contains("dpop-jkt-preview")
                 .contains("/api/v1/cbdc/digital-dirham/dashboard/summary");
 
         String css = Files.readString(stylesCss);
@@ -108,7 +112,28 @@ class CbdcDashboardContractsAndServiceTest {
         assertThat(js)
                 .contains("/api/v1/cbdc/digital-dirham/dashboard/summary")
                 .contains("/api/v1/cbdc/digital-dirham/wallet/")
-                .contains("/api/v1/cbdc/journeys/hitl/");
+                .contains("/api/v1/cbdc/journeys/hitl/")
+                .contains("Authorization: `DPoP ${jwt}`")
+                .doesNotContain("Authorization: `Bearer ${jwt}`")
+                .contains("dpopJwkInput")
+                .contains("approve,")
+                .doesNotContain("{ approved, note");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldDeclareDashboard503InOpenApiAndAvoidCodeQlParseTruncation() throws Exception {
+        Path openApiPath = modulePath("contracts/cbdc-journeys-openapi.yaml");
+        Map<String, Object> spec = new Yaml().load(Files.readString(openApiPath));
+        Map<String, Object> paths = (Map<String, Object>) spec.get("paths");
+        Map<String, Object> summaryPath = (Map<String, Object>) paths.get("/api/v1/cbdc/digital-dirham/dashboard/summary");
+        Map<String, Object> getOp = (Map<String, Object>) summaryPath.get("get");
+        Map<String, Object> responses = (Map<String, Object>) getOp.get("responses");
+        assertThat(responses).containsKey("503");
+
+        BigInteger huge = new BigInteger("999999999999999999999999999999");
+        assertThat(JpaAggregateNumbers.toBigInteger(new java.math.BigDecimal(huge))).isEqualTo(huge);
+        assertThat(JpaAggregateNumbers.toLong(null)).isZero();
     }
 
     @Test
@@ -119,7 +144,8 @@ class CbdcDashboardContractsAndServiceTest {
         CbdcAuditDecisionRepository auditRepo = mock(CbdcAuditDecisionRepository.class);
         CbdcOutboxRepository outboxRepo = mock(CbdcOutboxRepository.class);
 
-        when(walletRepo.summarizeWallets()).thenReturn(new WalletAggregateRow(
+        LocalDate todayUtc = LocalDate.of(2026, 12, 15);
+        when(walletRepo.summarizeWallets(todayUtc)).thenReturn(new WalletAggregateRow(
                 10L, BigInteger.valueOf(500_000L), BigInteger.valueOf(50_000L), BigInteger.valueOf(120_000L),
                 2L, 3L, 4L, 2L, 1L));
         when(p2pRepo.summarizeTransfers()).thenReturn(new TransferAggregateRow(
@@ -150,7 +176,7 @@ class CbdcDashboardContractsAndServiceTest {
         assertThat(summary.governance().pvpSettlementCount()).isEqualTo(7L);
         assertThat(summary.health().outboxPendingCount()).isEqualTo(2L);
 
-        verify(walletRepo).summarizeWallets();
+        verify(walletRepo).summarizeWallets(todayUtc);
         verify(p2pRepo).summarizeTransfers();
         verify(hitlRepo).summarizeApprovals();
         verify(auditRepo).summarizeDecisions();
