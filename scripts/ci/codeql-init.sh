@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # Single load/init script for CodeQL CI settings (source it; do not execute).
 # CODEQL_RAM_MB: CodeQL --ram in MB during traced manual Gradle extraction (512..1024, default 640).
-# CODEQL_ANALYZE_RAM_MB: CodeQL --ram in MB during standalone query evaluation under 3072 MiB cgroup (2048..2560, default 2560).
+# CODEQL_ANALYZE_RAM_MB: CodeQL --ram in MB during standalone query evaluation under 3072 MiB cgroup (2048..2560, default 2432).
 # CODEQL_THREADS: worker thread limit (1..2, default 1) to cap evaluator memory.
 : "${CODEQL_RAM_MB:=640}"; export CODEQL_RAM_MB
-: "${CODEQL_ANALYZE_RAM_MB:=2560}"; export CODEQL_ANALYZE_RAM_MB
+: "${CODEQL_ANALYZE_RAM_MB:=2432}"; export CODEQL_ANALYZE_RAM_MB
 : "${CODEQL_THREADS:=1}"; export CODEQL_THREADS
 
 case "$CODEQL_RAM_MB" in

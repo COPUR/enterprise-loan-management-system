@@ -1,6 +1,6 @@
 #!/bin/bash
 # Contract test: CodeQL uses batched 2g manual Gradle compilation (scripts/ci/codeql-build.sh),
-# zero-skip subproject coverage vs settings.gradle, 2560 MiB analyze RAM within 3072 MiB cgroup, and security-extended suite.
+# zero-skip subproject coverage vs settings.gradle, 2432 MiB analyze RAM within 3072 MiB cgroup (with off-heap enabled), and security-extended suite.
 set -u
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 init="$root/scripts/ci/codeql-init.sh"
@@ -26,11 +26,11 @@ for bad in 256 1280 1792 4097 abc "" "640; id" -1; do
   fi
 done
 
-check "default analyze ram is 2560"    "$(env -u CODEQL_ANALYZE_RAM_MB bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2560
+check "default analyze ram is 2432"    "$(env -u CODEQL_ANALYZE_RAM_MB bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2432
 check "override analyze 2304 accepted" "$(CODEQL_ANALYZE_RAM_MB=2304 bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2304
-for bad_a in 1024 1792 2688 4096 abc "" "2560; id" -1; do
+for bad_a in 1024 1792 2688 4096 abc "" "2432; id" -1; do
   out="$(CODEQL_ANALYZE_RAM_MB="$bad_a" bash -c ". '$init' || exit 7; echo \$CODEQL_ANALYZE_RAM_MB" 2>/dev/null)"; rc=$?
-  if [ "$bad_a" = "" ]; then check "empty analyze ram falls back to default" "$out" 2560; else
+  if [ "$bad_a" = "" ]; then check "empty analyze ram falls back to default" "$out" 2432; else
     if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects analyze ram '$bad_a'"; else echo "FAIL accepts analyze ram '$bad_a' (rc=$rc out='$out')"; fail=1; fi
   fi
 done
@@ -52,7 +52,7 @@ grep -q 'scripts/ci/codeql-build.sh' "$wf"; check "workflow runs codeql-build.sh
 grep -q 'scripts/ci/codeql-init.sh' "$wf"; check "workflow sources the init script" "$?" 0
 grep -q 'CODEQL_ANALYZE_RAM_MB=' "$wf"; check "workflow exports CODEQL_ANALYZE_RAM_MB" "$?" 0
 grep -q 'CODEQL_THREADS=' "$wf"; check "workflow exports CODEQL_THREADS" "$?" 0
-grep -q -- '--off-heap-ram=0' "$wf"; check "analyze sets --off-heap-ram=0" "$?" 0
+grep -q -- '--off-heap-ram=0' "$wf"; check "analyze omits --off-heap-ram=0" "$?" 1
 check "init step precedes CodeQL init" "$(awk '/codeql-init.sh/{a=NR} /codeql-action\/init/{b=NR} END{print (a>0 && b>a)}' "$wf")" 1
 check "manual build sits between init and analyze" "$(awk '/codeql-action\/init/{i=NR} /codeql-build\.sh/{b=NR} /codeql-action\/analyze/{a=NR} END{print (i>0 && b>i && a>b)}' "$wf")" 1
 check "init action gets init ram" "$(awk '/codeql-action\/init/{f=1} f&&/ram: \$\{\{ env.CODEQL_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
