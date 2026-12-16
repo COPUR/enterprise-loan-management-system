@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # Single load/init script for CodeQL CI settings (source it; do not execute).
 # CODEQL_RAM_MB: CodeQL --ram in MB during traced manual Gradle extraction (512..1024, default 640).
-# CODEQL_ANALYZE_RAM_MB: CodeQL --ram in MB during standalone query evaluation under 2048 MiB cgroup (1280..1792, default 1536).
+# CODEQL_ANALYZE_RAM_MB: CodeQL --ram in MB during standalone query evaluation under 3072 MiB cgroup (2048..2560, default 2560).
 # CODEQL_THREADS: worker thread limit (1..2, default 1) to cap evaluator memory.
 : "${CODEQL_RAM_MB:=640}"; export CODEQL_RAM_MB
-: "${CODEQL_ANALYZE_RAM_MB:=1536}"; export CODEQL_ANALYZE_RAM_MB
+: "${CODEQL_ANALYZE_RAM_MB:=2560}"; export CODEQL_ANALYZE_RAM_MB
 : "${CODEQL_THREADS:=1}"; export CODEQL_THREADS
 
 case "$CODEQL_RAM_MB" in
@@ -17,8 +17,8 @@ fi
 case "$CODEQL_ANALYZE_RAM_MB" in
   ''|*[!0-9]*) echo "codeql-init: CODEQL_ANALYZE_RAM_MB must be an integer (MB)" >&2; unset CODEQL_RAM_MB CODEQL_ANALYZE_RAM_MB CODEQL_THREADS; return 2 2>/dev/null || exit 2;;
 esac
-if [ "$CODEQL_ANALYZE_RAM_MB" -lt 1280 ] || [ "$CODEQL_ANALYZE_RAM_MB" -gt 1792 ]; then
-  echo "codeql-init: CODEQL_ANALYZE_RAM_MB=$CODEQL_ANALYZE_RAM_MB outside 1280..1792" >&2; unset CODEQL_RAM_MB CODEQL_ANALYZE_RAM_MB CODEQL_THREADS; return 2 2>/dev/null || exit 2
+if [ "$CODEQL_ANALYZE_RAM_MB" -lt 2048 ] || [ "$CODEQL_ANALYZE_RAM_MB" -gt 2560 ]; then
+  echo "codeql-init: CODEQL_ANALYZE_RAM_MB=$CODEQL_ANALYZE_RAM_MB outside 2048..2560" >&2; unset CODEQL_RAM_MB CODEQL_ANALYZE_RAM_MB CODEQL_THREADS; return 2 2>/dev/null || exit 2
 fi
 
 case "$CODEQL_THREADS" in

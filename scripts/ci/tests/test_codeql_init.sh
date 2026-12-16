@@ -1,6 +1,6 @@
 #!/bin/bash
 # Contract test: CodeQL uses batched 2g manual Gradle compilation (scripts/ci/codeql-build.sh),
-# zero-skip subproject coverage vs settings.gradle, bounded init/analyze RAM (<1792), and security-extended suite.
+# zero-skip subproject coverage vs settings.gradle, 2560 MiB analyze RAM within 3072 MiB cgroup, and security-extended suite.
 set -u
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 init="$root/scripts/ci/codeql-init.sh"
@@ -26,11 +26,11 @@ for bad in 256 1280 1792 4097 abc "" "640; id" -1; do
   fi
 done
 
-check "default analyze ram is 1536"    "$(env -u CODEQL_ANALYZE_RAM_MB bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 1536
-check "override analyze 1280 accepted" "$(CODEQL_ANALYZE_RAM_MB=1280 bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 1280
-for bad_a in 1024 2048 2560 4096 abc "" "1536; id" -1; do
+check "default analyze ram is 2560"    "$(env -u CODEQL_ANALYZE_RAM_MB bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2560
+check "override analyze 2304 accepted" "$(CODEQL_ANALYZE_RAM_MB=2304 bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2304
+for bad_a in 1024 1792 2688 4096 abc "" "2560; id" -1; do
   out="$(CODEQL_ANALYZE_RAM_MB="$bad_a" bash -c ". '$init' || exit 7; echo \$CODEQL_ANALYZE_RAM_MB" 2>/dev/null)"; rc=$?
-  if [ "$bad_a" = "" ]; then check "empty analyze ram falls back to default" "$out" 1536; else
+  if [ "$bad_a" = "" ]; then check "empty analyze ram falls back to default" "$out" 2560; else
     if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects analyze ram '$bad_a'"; else echo "FAIL accepts analyze ram '$bad_a' (rc=$rc out='$out')"; fail=1; fi
   fi
 done
