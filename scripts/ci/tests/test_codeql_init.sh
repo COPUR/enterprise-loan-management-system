@@ -1,6 +1,6 @@
 #!/bin/bash
-# Contract test: CodeQL uses batched 3g manual Gradle compilation (scripts/ci/codeql-build.sh),
-# zero-skip subproject coverage vs settings.gradle, and RAM/thread budgets from codeql-init.sh.
+# Contract test: CodeQL uses batched 2g/3g manual Gradle compilation (scripts/ci/codeql-build.sh),
+# zero-skip subproject coverage vs settings.gradle, and split init vs analyze RAM budgets.
 set -u
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 init="$root/scripts/ci/codeql-init.sh"
@@ -15,12 +15,21 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (want '$3'
 [ -f "$ginit" ] || { echo "FAIL missing $ginit"; exit 1; }
 [ -f "$bscript" ] || { echo "FAIL missing $bscript"; fail=1; }
 
-check "default ram is 640"     "$(env -u CODEQL_RAM_MB bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 640
-check "override 512 accepted"  "$(CODEQL_RAM_MB=512 bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 512
+check "default init ram is 640"    "$(env -u CODEQL_RAM_MB bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 640
+check "override init 512 accepted" "$(CODEQL_RAM_MB=512 bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 512
 for bad in 256 1280 1792 4097 abc "" "640; id" -1; do
   out="$(CODEQL_RAM_MB="$bad" bash -c ". '$init' || exit 7; echo \$CODEQL_RAM_MB" 2>/dev/null)"; rc=$?
-  if [ "$bad" = "" ]; then check "empty ram falls back to default" "$out" 640; else
-    if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects ram '$bad'"; else echo "FAIL accepts ram '$bad' (rc=$rc out='$out')"; fail=1; fi
+  if [ "$bad" = "" ]; then check "empty init ram falls back to default" "$out" 640; else
+    if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects init ram '$bad'"; else echo "FAIL accepts init ram '$bad' (rc=$rc out='$out')"; fail=1; fi
+  fi
+done
+
+check "default analyze ram is 2560"    "$(env -u CODEQL_ANALYZE_RAM_MB bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2560
+check "override analyze 2048 accepted" "$(CODEQL_ANALYZE_RAM_MB=2048 bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2048
+for bad_a in 1024 4096 abc "" "2560; id" -1; do
+  out="$(CODEQL_ANALYZE_RAM_MB="$bad_a" bash -c ". '$init' || exit 7; echo \$CODEQL_ANALYZE_RAM_MB" 2>/dev/null)"; rc=$?
+  if [ "$bad_a" = "" ]; then check "empty analyze ram falls back to default" "$out" 2560; else
+    if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects analyze ram '$bad_a'"; else echo "FAIL accepts analyze ram '$bad_a' (rc=$rc out='$out')"; fail=1; fi
   fi
 done
 
@@ -39,11 +48,12 @@ grep -q 'build-mode: manual' "$wf"; check "workflow uses build-mode: manual" "$?
 grep -q 'gradle/actions/setup-gradle@' "$wf"; check "workflow sets up gradle cache action" "$?" 0
 grep -q 'scripts/ci/codeql-build.sh' "$wf"; check "workflow runs codeql-build.sh" "$?" 0
 grep -q 'scripts/ci/codeql-init.sh' "$wf"; check "workflow sources the init script" "$?" 0
+grep -q 'CODEQL_ANALYZE_RAM_MB=' "$wf"; check "workflow exports CODEQL_ANALYZE_RAM_MB" "$?" 0
 grep -q 'CODEQL_THREADS=' "$wf"; check "workflow exports CODEQL_THREADS" "$?" 0
 check "init step precedes CodeQL init" "$(awk '/codeql-init.sh/{a=NR} /codeql-action\/init/{b=NR} END{print (a>0 && b>a)}' "$wf")" 1
 check "manual build sits between init and analyze" "$(awk '/codeql-action\/init/{i=NR} /codeql-build\.sh/{b=NR} /codeql-action\/analyze/{a=NR} END{print (i>0 && b>i && a>b)}' "$wf")" 1
-check "init action gets ram" "$(awk '/codeql-action\/init/{f=1} f&&/ram: \$\{\{ env.CODEQL_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
-check "analyze action gets ram" "$(awk '/codeql-action\/analyze/{f=1} f&&/ram: \$\{\{ env.CODEQL_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
+check "init action gets init ram" "$(awk '/codeql-action\/init/{f=1} f&&/ram: \$\{\{ env.CODEQL_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
+check "analyze action gets analyze ram" "$(awk '/codeql-action\/analyze/{f=1} f&&/ram: \$\{\{ env.CODEQL_ANALYZE_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
 check "analyze action gets threads" "$(awk '/codeql-action\/analyze/{f=1} f&&/threads: \$\{\{ env.CODEQL_THREADS \}\}/{print "yes"; exit}' "$wf")" yes
 
 if [ -f "$bscript" ]; then

@@ -78,6 +78,7 @@ jobs:
         run: |
           . scripts/ci/codeql-init.sh
           echo "CODEQL_RAM_MB=$CODEQL_RAM_MB" >> "$GITHUB_ENV"
+          echo "CODEQL_ANALYZE_RAM_MB=$CODEQL_ANALYZE_RAM_MB" >> "$GITHUB_ENV"
           echo "CODEQL_THREADS=$CODEQL_THREADS" >> "$GITHUB_ENV"
 
       - name: Initialize CodeQL
@@ -95,6 +96,6 @@ jobs:
       - name: Analyze
         uses: github/codeql-action/analyze@v4
         with:
-          ram: ${{ env.CODEQL_RAM_MB }}
+          ram: ${{ env.CODEQL_ANALYZE_RAM_MB }}
           threads: ${{ env.CODEQL_THREADS }}
           category: "/language:${{ matrix.language }}/build-mode:${{ matrix.build-mode }}"
