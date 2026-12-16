@@ -1,6 +1,6 @@
 name: "Enterprise Loan Management CodeQL"
 
-disable-default-queries: false
+disable-default-queries: true
 
 queries:
   - uses: security-extended

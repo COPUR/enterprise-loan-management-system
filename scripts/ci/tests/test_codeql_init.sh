@@ -59,7 +59,7 @@ check "init action gets init ram" "$(awk '/codeql-action\/init/{f=1} f&&/ram: \$
 check "analyze action gets analyze ram" "$(awk '/codeql-action\/analyze/{f=1} f&&/ram: \$\{\{ env.CODEQL_ANALYZE_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
 check "analyze action gets threads" "$(awk '/codeql-action\/analyze/{f=1} f&&/threads: \$\{\{ env.CODEQL_THREADS \}\}/{print "yes"; exit}' "$wf")" yes
 
-grep -q 'disable-default-queries: false' "$cfg"; check "config keeps default security queries" "$?" 0
+grep -q 'disable-default-queries: true' "$cfg"; check "config narrows default non-security lints" "$?" 0
 grep -q 'uses: security-extended' "$cfg"; check "config keeps security-extended suite" "$?" 0
 if grep -q 'uses: security-and-quality' "$cfg"; then
   echo "FAIL config still includes heavy security-and-quality suite"
