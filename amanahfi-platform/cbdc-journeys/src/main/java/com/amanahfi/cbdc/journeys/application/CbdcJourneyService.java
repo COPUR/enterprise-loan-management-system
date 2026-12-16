@@ -5195,13 +5195,7 @@ public class CbdcJourneyService {
                 try {
                     sourceWallet.assertOwnedBy(callerSubject);
                 } catch (CbdcJourneyDeniedException denied) {
-                    boolean discloseDenied = amountMinor.compareTo(privacyProperties.getSmallValueThresholdMinor()) > 0;
-                    String maskedPayer = CbdcPrivacyPaymentRecord.aliasFor("PAYER", normTxId, normSource);
-                    recordAudit(CbdcJourneyCode.CB_14, "DENIED", denied.getMessage(),
-                            discloseDenied ? callerSubject : maskedPayer,
-                            null,
-                            discloseDenied ? normSource : maskedPayer,
-                            normTrace, now);
+                    recordMaskedPrivacyDenialAudit(normTxId, normSource, denied, normTrace, now);
                     saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
                     throw denied;
                 }
@@ -5363,13 +5357,7 @@ public class CbdcJourneyService {
                     saveIdempotencySuccess(scope, normIdem, reqHash, result, now);
                     return result;
                 } catch (CbdcJourneyDeniedException denied) {
-                    boolean discloseDenied = amountMinor.compareTo(privacyProperties.getSmallValueThresholdMinor()) > 0;
-                    String maskedPayer = CbdcPrivacyPaymentRecord.aliasFor("PAYER", normTxId, normSource);
-                    recordAudit(CbdcJourneyCode.CB_14, "DENIED", denied.getMessage(),
-                            discloseDenied ? callerSubject : maskedPayer,
-                            null,
-                            discloseDenied ? normSource : maskedPayer,
-                            normTrace, now);
+                    recordMaskedPrivacyDenialAudit(normTxId, normSource, denied, normTrace, now);
                     saveIdempotencyDenial(scope, normIdem, reqHash, denied, now);
                     throw denied;
                 }
@@ -5404,6 +5392,26 @@ public class CbdcJourneyService {
     private void assertTouristActiveForPairIfPresent(String firstWalletId, String secondWalletId, Instant now) {
         assertTouristActiveIfPresent(firstWalletId, now);
         assertTouristActiveIfPresent(secondWalletId, now);
+    }
+
+    private void recordMaskedPrivacyDenialAudit(
+            String transferId,
+            String sourceWalletId,
+            CbdcJourneyDeniedException denied,
+            String traceparent,
+            Instant now
+    ) {
+        String maskedPayer = CbdcPrivacyPaymentRecord.aliasFor("PAYER", transferId, sourceWalletId);
+        recordAudit(
+                CbdcJourneyCode.CB_14,
+                "DENIED",
+                "Denied privacy transfer " + transferId + " reason=" + denied.code(),
+                maskedPayer,
+                null,
+                maskedPayer,
+                traceparent,
+                now
+        );
     }
 
     private Optional<CbdcPrivacyPaymentResult> checkPrivacyPaymentReplay(

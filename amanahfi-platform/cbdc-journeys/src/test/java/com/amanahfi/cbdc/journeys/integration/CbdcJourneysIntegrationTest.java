@@ -3491,6 +3491,38 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
 
+        // Above-threshold DENIED CB-14 attempts (ownership denial + exited wallet denial) must also stay masked in /audit
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-priv-deny-own-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":15000,"currency":"AED"}
+                                """.formatted("priv-deny-own-" + suffix, wResident, wTourist)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay"), "POST",
+                        "/api/v1/cbdc/digital-dirham/privacy/pseudonymous-pay", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-priv-deny-lg-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"transferId":"%s","sourceWalletId":"%s","targetWalletId":"%s","amountMinor":15000,"currency":"AED"}
+                                """.formatted("priv-deny-lg-" + suffix, wTourist, wResident)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("tourist_wallet_exited"));
+
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET",
+                        "/api/v1/cbdc/journeys/audit", residentToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].agentId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))))
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].walletId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))))
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].reason")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(wResident)),
+                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(wTourist))))));
+
         // Standard P2P and incoming transfer also refuse an exited tourist wallet
         mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
                         "/api/v1/cbdc/digital-dirham/transfer", touristToken, CLIENT_EC_KEYPAIR)
