@@ -59,6 +59,8 @@ amanahfi:
         dry-run: ${CBDC_JOURNEYS_ENSEMBLE_DRY_RUN:true}
       privacy:
         small-value-threshold-minor: ${CBDC_JOURNEYS_PRIVACY_SMALL_VALUE_THRESHOLD_MINOR:10000}
+      supervisory:
+        near-limit-ratio-bps: ${CBDC_JOURNEYS_SUPERVISORY_NEAR_LIMIT_RATIO_BPS:8000}
       rate-limit:
         fund-per-minute: ${CBDC_JOURNEYS_FUND_RATE_LIMIT_PER_MINUTE:60}
         max-tracked-keys: ${CBDC_JOURNEYS_RATE_LIMIT_MAX_KEYS:10000}

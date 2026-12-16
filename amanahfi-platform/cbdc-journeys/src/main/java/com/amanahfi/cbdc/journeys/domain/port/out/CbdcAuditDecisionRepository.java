@@ -6,4 +6,5 @@ import java.util.List;
 public interface CbdcAuditDecisionRepository {
     CbdcAuditDecision save(CbdcAuditDecision decision);
     List<CbdcAuditDecision> findAllOrdered();
+    long countAll();
 }
