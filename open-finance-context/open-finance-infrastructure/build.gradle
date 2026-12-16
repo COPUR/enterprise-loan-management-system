@@ -210,14 +210,15 @@ test {
         includeEngines 'junit-jupiter'
     }
     systemProperty 'spring.profiles.active', 'test'
-    maxParallelForks = Runtime.runtime.availableProcessors().intdiv(2) ?: 1
+    maxParallelForks = 1
     
-    // JVM arguments for testing
+    // JVM arguments for testing (bounded for 3g CI runners)
     jvmArgs = [
         '-XX:+UseG1GC',
         '-XX:MaxGCPauseMillis=100',
-        '-Xmx2G',
-        '-Xms1G'
+        '-XX:MaxMetaspaceSize=256m',
+        '-Xmx512m',
+        '-Xms128m'
     ]
     
     // Test system properties

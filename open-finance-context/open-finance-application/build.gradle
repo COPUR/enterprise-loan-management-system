@@ -111,7 +111,7 @@ test {
         includeEngines 'junit-jupiter'
     }
     systemProperty 'spring.profiles.active', 'test'
-    maxParallelForks = Runtime.runtime.availableProcessors().intdiv(2) ?: 1
+    maxParallelForks = 1
 }
 
 jacoco {

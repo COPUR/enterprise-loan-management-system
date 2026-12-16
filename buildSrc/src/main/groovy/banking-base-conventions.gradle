@@ -55,9 +55,10 @@ tasks.withType(JavaCompile).configureEach {
 test {
     useJUnitPlatform()
     
-    // Memory configuration
-    minHeapSize = "512m"
-    maxHeapSize = "2g"
+    // Memory configuration bounded for 3g CI runners
+    minHeapSize = "128m"
+    maxHeapSize = "512m"
+    jvmArgs '-XX:MaxMetaspaceSize=256m'
     
     // Deterministic configuration
     systemProperty 'junit.jupiter.execution.parallel.enabled', 'false' // Start simple

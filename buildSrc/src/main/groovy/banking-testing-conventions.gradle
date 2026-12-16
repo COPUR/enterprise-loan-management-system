@@ -114,13 +114,14 @@ testing {
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
     
-    // Performance configuration
-    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))
+    // Bounded parallelism and heap for 3g CI runners
+    maxParallelForks = 1
     
     // JVM configuration
     jvmArgs = [
-        '-Xms512m',
-        '-Xmx2g',
+        '-Xms128m',
+        '-Xmx512m',
+        '-XX:MaxMetaspaceSize=256m',
         '-XX:+UseG1GC',
         '-XX:MaxGCPauseMillis=100'
     ]
