@@ -3335,7 +3335,15 @@ class CbdcJourneysIntegrationTest {
                                 """.formatted(wTourist, exitExpiresAt)))
                 .andExpect(status().is(422));
 
-        provisionKycPassed(touristSub, suffix);
+        String kycToken = issueJwt("kyc-tour-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write", Instant.now().plusSeconds(300));
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + touristSub), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + touristSub, kycToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-kyc-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"status\":\"PASSED\",\"verificationRef\":\"ppt-gbr-1\",\"passportCountry\":\"GBR\",\"passportNumber\":\"PP1234567\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passportCountry").value("GBR"))
+                .andExpect(jsonPath("$.passportHash").isNotEmpty());
         provisionKycPassed(payerSub, suffix);
         openOwnedWallet(residentToken, payerSub, wResident, "TIER_2", null);
 
@@ -3439,6 +3447,15 @@ class CbdcJourneysIntegrationTest {
                 .andExpect(jsonPath("$.identityDisclosed").value(true))
                 .andExpect(jsonPath("$.payerWalletId").value(wResident))
                 .andExpect(jsonPath("$.payeeWalletId").value(wTourist));
+
+        // Even for above-threshold payments, general /audit must keep CB-14 identities masked from non-regulator readers
+        mockMvc.perform(withDpop(get("/api/v1/cbdc/journeys/audit"), "GET",
+                        "/api/v1/cbdc/journeys/audit", residentToken, CLIENT_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].agentId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))))
+                .andExpect(jsonPath("$[?(@.journeyCode == 'CB-14')].walletId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.startsWith("pseudo-"))));
 
         // 5. CB-13 Defund full balance on exit + idempotent replay + refuse spend after exit
         mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets/" + wTourist + "/defund-exit"), "POST",
@@ -3570,6 +3587,58 @@ class CbdcJourneysIntegrationTest {
                         .andExpect(jsonPath("$.code").value("daily_limit_exceeded"));
             }
         }
+    }
+
+    @Test
+    void shouldRejectTouristWalletWhenPassportNotBoundToTrustedKyc() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String touristSub = "agent-tour-bind-" + suffix;
+        String wTourist = "w-tour-bind-" + suffix;
+        String userScopes = "cbdc:journey.execute cbdc:wallet.credit";
+        String touristToken = issueJwtWithRoles(touristSub, CLIENT_EC_KEYPAIR, userScopes, List.of("wallet-owner"), null);
+        String exitExpiresAt = Instant.now().plusSeconds(86400L * 14).toString();
+
+        // Subject-level PASSED KYC without passport metadata must NOT authorize tourist wallet onboarding
+        provisionKycPassed(touristSub, suffix);
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-unbound-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","lfiCode":"LFI-FAB","passportCountry":"GBR","passportNumber":"PP1234567","currency":"AED","exitExpiresAt":"%s"}
+                                """.formatted(wTourist, exitExpiresAt)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("kyc_passport_mismatch"));
+
+        // Bind KYC to GBR/PP1234567, reject a different passport, and accept the bound passport
+        String kycToken = issueJwt("kyc-bind-" + suffix, SUPERVISOR_EC_KEYPAIR, "cbdc:kyc.write", Instant.now().plusSeconds(300));
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/journeys/kyc-records/" + touristSub), "PUT",
+                        "/api/v1/cbdc/journeys/kyc-records/" + touristSub, kycToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-bind-kyc-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"status\":\"PASSED\",\"verificationRef\":\"ppt-bind-1\",\"passportCountry\":\"GBR\",\"passportNumber\":\"PP1234567\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-mismatch-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","lfiCode":"LFI-FAB","passportCountry":"FRA","passportNumber":"PP9999999","currency":"AED","exitExpiresAt":"%s"}
+                                """.formatted(wTourist, exitExpiresAt)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("kyc_passport_mismatch"));
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/tourist-wallets"), "POST",
+                        "/api/v1/cbdc/digital-dirham/tourist-wallets", touristToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-tour-bound-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"walletId":"%s","lfiCode":"LFI-FAB","passportCountry":"GBR","passportNumber":"PP1234567","currency":"AED","exitExpiresAt":"%s"}
+                                """.formatted(wTourist, exitExpiresAt)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.passportCountry").value("GBR"));
     }
 
 }

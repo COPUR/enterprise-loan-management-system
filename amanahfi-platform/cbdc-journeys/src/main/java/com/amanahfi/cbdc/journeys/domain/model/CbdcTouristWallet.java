@@ -105,11 +105,10 @@ public class CbdcTouristWallet {
             Instant now
     ) {
         String normCountry = normalizeCountry(passportCountry);
-        String normPassport = requireText(passportNumber, "passportNumber");
+        String passportHash = hashPassport(normCountry, passportNumber);
         if (exitExpiresAt == null || !exitExpiresAt.isAfter(Objects.requireNonNull(now, "now is required"))) {
             throw new CbdcJourneyException(400, "invalid_request", "exitExpiresAt must be in the future");
         }
-        String passportHash = CbdcTraceparentSupport.sha256Hex(normCountry + ":" + normPassport.toUpperCase());
         return new CbdcTouristWallet(
                 walletId,
                 ownerSubject,
@@ -162,12 +161,18 @@ public class CbdcTouristWallet {
         return this.defundedMinor;
     }
 
-    private static String normalizeCountry(String country) {
+    public static String normalizeCountry(String country) {
         String norm = requireText(country, "passportCountry").toUpperCase();
         if (!norm.matches("^[A-Z]{2,3}$")) {
             throw new CbdcJourneyException(400, "invalid_request", "passportCountry must be ISO-2/3 code");
         }
         return norm;
+    }
+
+    public static String hashPassport(String passportCountry, String passportNumber) {
+        String normCountry = normalizeCountry(passportCountry);
+        String normPassport = requireText(passportNumber, "passportNumber");
+        return CbdcTraceparentSupport.sha256Hex(normCountry + ":" + normPassport.toUpperCase());
     }
 
     private static String normalizeCurrency(String curr) {

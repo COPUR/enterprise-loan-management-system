@@ -94,6 +94,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -394,17 +396,37 @@ public class CbdcJourneyService {
             String idempotencyKey,
             String traceparent
     ) {
+        return upsertKycRecord(
+                verifierSubject, holderSubject, status, verificationRef, null, null, null, idempotencyKey, traceparent
+        );
+    }
+
+    @Transactional(noRollbackFor = CbdcJourneyDeniedException.class)
+    public CbdcKycRecord upsertKycRecord(
+            String verifierSubject,
+            String holderSubject,
+            CbdcKycRecord.Status status,
+            String verificationRef,
+            String passportCountry,
+            String passportNumber,
+            String passportHash,
+            String idempotencyKey,
+            String traceparent
+    ) {
         if (holderSubject == null || holderSubject.isBlank()) {
             throw new CbdcJourneyException(400, "invalid_request", "holderSubject is required");
         }
         String normalizedHolder = holderSubject.trim();
+        PassportBinding passportBinding = resolvePassportBinding(passportCountry, passportNumber, passportHash);
         Instant now = Instant.now(clock);
         String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
         String scope = "UPSERT_KYC:" + normalizedHolder + ":" + verifierSubject;
         String reqHash = canonicalHash(Map.of(
                 "holderSubject", normalizedHolder,
                 "status", status.name(),
-                "verificationRef", verificationRef.trim()
+                "verificationRef", verificationRef.trim(),
+                "passportCountry", passportBinding.country() == null ? "" : passportBinding.country(),
+                "passportHash", passportBinding.hash() == null ? "" : passportBinding.hash()
         ));
         Optional<String> replayId = checkIdempotencyId(scope, idempotencyKey, reqHash, now);
         if (replayId.isPresent()) {
@@ -412,16 +434,63 @@ public class CbdcJourneyService {
         }
         CbdcKycRecord record = kycRecordRepository.findBySubject(normalizedHolder)
                 .map(existing -> {
-                    existing.updateVerification(status, verifierSubject, verificationRef, now);
+                    existing.updateVerification(
+                            status, verifierSubject, verificationRef,
+                            passportBinding.country(), passportBinding.hash(), now
+                    );
                     return existing;
                 })
-                .orElseGet(() -> new CbdcKycRecord(normalizedHolder, status, verifierSubject, verificationRef, now, null));
+                .orElseGet(() -> new CbdcKycRecord(
+                        normalizedHolder, status, verifierSubject, verificationRef,
+                        passportBinding.country(), passportBinding.hash(), now, null
+                ));
         CbdcKycRecord saved = kycRecordRepository.save(record);
         recordAudit(CbdcJourneyCode.CB_J1, "KYC_" + status.name(),
                 "Trusted KYC record updated by " + verifierSubject + " ref=" + saved.getVerificationRef(),
                 verifierSubject, normalizedHolder, normalizedHolder, normTrace, now);
         saveIdempotencySuccessRaw(scope, idempotencyKey, reqHash, saved.getSubject(), now);
         return saved;
+    }
+
+    private record PassportBinding(String country, String hash) {
+    }
+
+    private PassportBinding resolvePassportBinding(
+            String passportCountry,
+            String passportNumber,
+            String passportHash
+    ) {
+        boolean hasCountry = passportCountry != null && !passportCountry.isBlank();
+        boolean hasNumber = passportNumber != null && !passportNumber.isBlank();
+        boolean hasHash = passportHash != null && !passportHash.isBlank();
+        if (!hasCountry && !hasNumber && !hasHash) {
+            return new PassportBinding(null, null);
+        }
+        if (!hasCountry || (!hasNumber && !hasHash)) {
+            throw new CbdcJourneyException(400, "invalid_request",
+                    "passportCountry must be accompanied by passportNumber or passportHash");
+        }
+        String normCountry = CbdcTouristWallet.normalizeCountry(passportCountry);
+        String computedHash = hasNumber ? CbdcTouristWallet.hashPassport(normCountry, passportNumber) : null;
+        String normHash = null;
+        if (hasHash) {
+            String candidate = passportHash.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!candidate.matches("^[0-9a-f]{64}$")) {
+                throw new CbdcJourneyException(400, "invalid_request",
+                        "passportHash must be a 64-character lowercase SHA-256 hex digest");
+            }
+            if (computedHash != null && !MessageDigest.isEqual(
+                    computedHash.getBytes(StandardCharsets.US_ASCII),
+                    candidate.getBytes(StandardCharsets.US_ASCII)
+            )) {
+                throw new CbdcJourneyException(400, "invalid_request",
+                        "passportHash does not match passportCountry and passportNumber");
+            }
+            normHash = candidate;
+        } else {
+            normHash = computedHash;
+        }
+        return new PassportBinding(normCountry, normHash);
     }
 
     @Transactional(readOnly = true)
@@ -4774,6 +4843,7 @@ public class CbdcJourneyService {
         String normWallet = validated.getWalletId();
         String normCurr = validated.getCurrency();
         String normDeposit = validated.getLinkedDepositId();
+        Optional<CbdcKycRecord> trustedKycRecord = kycRecordRepository.findBySubject(callerSubject);
         String effectiveKyc = resolveTrustedKycStatus(callerSubject, verifiedJwtKycStatus);
         String scope = "CB_13_TOURIST_OPEN:" + CbdcTraceparentSupport.sha256Hex(normWallet + ":" + callerSubject).substring(0, 32);
         String reqHash = canonicalHash(Map.of(
@@ -4805,10 +4875,15 @@ public class CbdcJourneyService {
                     return replay.get().asReplay();
                 }
                 try {
-                    if (!"PASSED".equals(effectiveKyc)) {
+                    if (trustedKycRecord.isEmpty() || trustedKycRecord.get().getStatus() != CbdcKycRecord.Status.PASSED) {
                         throw new CbdcJourneyDeniedException(422, "kyc_verification_failed",
                                 "Passport KYC verification failed or missing trusted KYC record (status="
                                         + effectiveKyc + ") for tourist wallet " + normWallet);
+                    }
+                    if (!trustedKycRecord.get().matchesPassport(
+                            validated.getPassportCountry(), validated.getPassportHash())) {
+                        throw new CbdcJourneyDeniedException(422, "kyc_passport_mismatch",
+                                "Trusted KYC record is not bound to the submitted passport for tourist wallet " + normWallet);
                     }
                     if (normDeposit != null) {
                         depositAccountRepository.findById(normDeposit)
@@ -5219,9 +5294,9 @@ public class CbdcJourneyService {
                             "APPROVED",
                             "Settled privacy transfer " + normTxId + " level=" + preview.disclosureLevel()
                                     + " amount=" + amountMinor,
-                            preview.identityDisclosed() ? callerSubject : preview.payerAlias(),
+                            preview.payerAlias(),
                             null,
-                            preview.identityDisclosed() ? normSource : preview.payerAlias(),
+                            preview.payerAlias(),
                             normTrace,
                             now
                     );

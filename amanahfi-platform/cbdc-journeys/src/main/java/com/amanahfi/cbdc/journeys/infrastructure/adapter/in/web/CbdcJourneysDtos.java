@@ -156,8 +156,14 @@ public final class CbdcJourneysDtos {
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record UpsertKycRecordRequest(
             @NotNull CbdcKycRecord.Status status,
-            @NotBlank @Size(min = 3, max = 128) String verificationRef
+            @NotBlank @Size(min = 3, max = 128) String verificationRef,
+            @Size(min = 2, max = 3) String passportCountry,
+            @Size(min = 3, max = 64) String passportNumber,
+            @Size(min = 64, max = 64) String passportHash
     ) {
+        public UpsertKycRecordRequest(CbdcKycRecord.Status status, String verificationRef) {
+            this(status, verificationRef, null, null, null);
+        }
     }
 
     public record KycRecordResponse(
@@ -165,6 +171,8 @@ public final class CbdcJourneysDtos {
             CbdcKycRecord.Status status,
             String verifiedBy,
             String verificationRef,
+            String passportCountry,
+            String passportHash,
             Instant updatedAt
     ) {
         public static KycRecordResponse from(CbdcKycRecord record) {
@@ -173,6 +181,8 @@ public final class CbdcJourneysDtos {
                     record.getStatus(),
                     record.getVerifiedBy(),
                     record.getVerificationRef(),
+                    record.getPassportCountry(),
+                    record.getPassportHash(),
                     record.getUpdatedAt()
             );
         }
