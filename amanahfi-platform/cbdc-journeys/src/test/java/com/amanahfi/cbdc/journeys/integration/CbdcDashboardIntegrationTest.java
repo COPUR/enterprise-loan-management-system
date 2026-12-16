@@ -254,6 +254,9 @@ class CbdcDashboardIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.supply.totalCirculationMinor").value(20000))
                 .andExpect(jsonPath("$.supply.totalDailySpendMinor").value(2000))
+                .andExpect(jsonPath("$.supply.totalMintedMinor").value(15000))
+                .andExpect(jsonPath("$.supply.totalBurnedMinor").value(0))
+                .andExpect(jsonPath("$.supply.reconciliationDriftMinor").value(-5000))
                 .andExpect(jsonPath("$.wallets.totalWallets").value(3))
                 .andExpect(jsonPath("$.wallets.frozenWallets").value(1))
                 .andExpect(jsonPath("$.wallets.tier1Count").value(2))
@@ -266,11 +269,14 @@ class CbdcDashboardIntegrationTest {
                 .andExpect(jsonPath("$.governance.pvpSettlementCount").value(0))
                 .andExpect(jsonPath("$.governance.freezeDecisionCount").value(1))
                 .andExpect(jsonPath("$.health.status").value("UP"))
-                .andExpect(jsonPath("$.health.dashboardEnabled").value(true));
+                .andExpect(jsonPath("$.health.dashboardEnabled").value(true))
+                .andExpect(jsonPath("$.health.outboxPublishedCount").value(0))
+                .andExpect(jsonPath("$.health.auditRejectedCount").value(0))
+                .andExpect(jsonPath("$.health.errorRateBps").value(0));
 
         assertThat(stats.getPrepareStatementCount())
-                .as("Dashboard KPI summary must execute <= 5 bounded SQL aggregate queries (O(1) I/O budget)")
-                .isLessThanOrEqualTo(5L);
+                .as("Dashboard KPI summary must execute <= 6 bounded SQL aggregate queries (O(1) I/O budget)")
+                .isLessThanOrEqualTo(6L);
     }
 
     private MockHttpServletRequestBuilder withDpop(

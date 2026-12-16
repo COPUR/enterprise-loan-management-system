@@ -781,7 +781,10 @@ public final class CbdcJourneysDtos {
     public record DashboardSupplyDto(
             BigInteger totalCirculationMinor,
             BigInteger totalDepositSweptMinor,
-            BigInteger totalDailySpendMinor
+            BigInteger totalDailySpendMinor,
+            BigInteger totalMintedMinor,
+            BigInteger totalBurnedMinor,
+            BigInteger reconciliationDriftMinor
     ) {
     }
 
@@ -815,7 +818,10 @@ public final class CbdcJourneysDtos {
     public record DashboardHealthDto(
             String status,
             boolean dashboardEnabled,
-            long outboxPendingCount
+            long outboxPendingCount,
+            long outboxPublishedCount,
+            long auditRejectedCount,
+            int errorRateBps
     ) {
     }
 
@@ -832,7 +838,10 @@ public final class CbdcJourneysDtos {
                     new DashboardSupplyDto(
                             s.supply().totalCirculationMinor(),
                             s.supply().totalDepositSweptMinor(),
-                            s.supply().totalDailySpendMinor()
+                            s.supply().totalDailySpendMinor(),
+                            s.supply().totalMintedMinor(),
+                            s.supply().totalBurnedMinor(),
+                            s.supply().reconciliationDriftMinor()
                     ),
                     new DashboardWalletTiersDto(
                             s.wallets().totalWallets(),
@@ -858,7 +867,10 @@ public final class CbdcJourneysDtos {
                     new DashboardHealthDto(
                             s.health().status(),
                             s.health().dashboardEnabled(),
-                            s.health().outboxPendingCount()
+                            s.health().outboxPendingCount(),
+                            s.health().outboxPublishedCount(),
+                            s.health().auditRejectedCount(),
+                            s.health().errorRateBps()
                     ),
                     s.generatedAt()
             );

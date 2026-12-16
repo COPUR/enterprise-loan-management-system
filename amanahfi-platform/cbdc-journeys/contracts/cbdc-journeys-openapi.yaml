@@ -1967,13 +1967,19 @@ components:
     DashboardSupplyDto:
       type: object
       additionalProperties: false
-      required: [totalCirculationMinor, totalDepositSweptMinor, totalDailySpendMinor]
+      required: [totalCirculationMinor, totalDepositSweptMinor, totalDailySpendMinor, totalMintedMinor, totalBurnedMinor, reconciliationDriftMinor]
       properties:
         totalCirculationMinor:
           type: integer
         totalDepositSweptMinor:
           type: integer
         totalDailySpendMinor:
+          type: integer
+        totalMintedMinor:
+          type: integer
+        totalBurnedMinor:
+          type: integer
+        reconciliationDriftMinor:
           type: integer
     DashboardWalletTiersDto:
       type: object
@@ -2023,13 +2029,19 @@ components:
     DashboardHealthDto:
       type: object
       additionalProperties: false
-      required: [status, dashboardEnabled, outboxPendingCount]
+      required: [status, dashboardEnabled, outboxPendingCount, outboxPublishedCount, auditRejectedCount, errorRateBps]
       properties:
         status:
           type: string
         dashboardEnabled:
           type: boolean
         outboxPendingCount:
+          type: integer
+        outboxPublishedCount:
+          type: integer
+        auditRejectedCount:
+          type: integer
+        errorRateBps:
           type: integer
     DashboardSummaryResponse:
       type: object

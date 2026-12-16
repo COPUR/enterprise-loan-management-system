@@ -14,7 +14,10 @@ public record CbdcDashboardSummary(
     public record SupplySummary(
             BigInteger totalCirculationMinor,
             BigInteger totalDepositSweptMinor,
-            BigInteger totalDailySpendMinor
+            BigInteger totalDailySpendMinor,
+            BigInteger totalMintedMinor,
+            BigInteger totalBurnedMinor,
+            BigInteger reconciliationDriftMinor
     ) {
     }
 
@@ -48,7 +51,22 @@ public record CbdcDashboardSummary(
     public record OperationalHealthSummary(
             String status,
             boolean dashboardEnabled,
-            long outboxPendingCount
+            long outboxPendingCount,
+            long outboxPublishedCount,
+            long auditRejectedCount,
+            int errorRateBps
+    ) {
+    }
+
+    public record LedgerSupplyRow(
+            BigInteger totalMintedMinor,
+            BigInteger totalBurnedMinor
+    ) {
+    }
+
+    public record OutboxAggregateRow(
+            long pendingOrFailedCount,
+            long publishedCount
     ) {
     }
 

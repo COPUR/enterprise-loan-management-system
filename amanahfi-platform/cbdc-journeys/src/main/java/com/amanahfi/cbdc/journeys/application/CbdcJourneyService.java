@@ -2094,10 +2094,15 @@ public class CbdcJourneyService {
             throw new CbdcJourneyException(503, "dashboard_disabled", "Digital Dirham business dashboard is disabled");
         }
         WalletAggregateRow wallets = walletRepository.summarizeWallets(LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+        CbdcDashboardSummary.LedgerSupplyRow ledgerSupply = ledgerEntryRepository.summarizeSupply();
         TransferAggregateRow transfers = p2pTransferRepository.summarizeTransfers();
         HitlAggregateRow hitl = hitlRepository.summarizeApprovals();
         AuditAggregateRow audits = auditRepository.summarizeDecisions();
-        long outboxPending = outboxRepository.countPendingOrFailed();
+        CbdcDashboardSummary.OutboxAggregateRow outboxHealth = outboxRepository.summarizeHealth();
+
+        BigInteger totalMintedMinor = ledgerSupply.totalMintedMinor();
+        BigInteger totalBurnedMinor = ledgerSupply.totalBurnedMinor();
+        BigInteger driftMinor = totalMintedMinor.subtract(totalBurnedMinor).subtract(wallets.totalCirculationMinor());
 
         long totalAttempted = transfers.totalP2pCount() + audits.rejectedDecisionCount();
         long totalFailures = transfers.failedP2pCount() + audits.rejectedDecisionCount();
@@ -2109,7 +2114,10 @@ public class CbdcJourneyService {
                 new SupplySummary(
                         wallets.totalCirculationMinor(),
                         wallets.totalDepositSweptMinor(),
-                        wallets.totalDailySpendMinor()
+                        wallets.totalDailySpendMinor(),
+                        totalMintedMinor,
+                        totalBurnedMinor,
+                        driftMinor
                 ),
                 new WalletTierSummary(
                         wallets.totalWallets(),
@@ -2132,7 +2140,14 @@ public class CbdcJourneyService {
                         audits.pvpSettlementCount(),
                         audits.freezeDecisionCount()
                 ),
-                new OperationalHealthSummary("UP", true, outboxPending),
+                new OperationalHealthSummary(
+                        "UP",
+                        true,
+                        outboxHealth.pendingOrFailedCount(),
+                        outboxHealth.publishedCount(),
+                        audits.rejectedDecisionCount(),
+                        failureRateBps
+                ),
                 Instant.now(clock)
         );
     }

@@ -137,6 +137,9 @@
 
   function renderSummary(data) {
     document.getElementById("kpi-circulation").textContent = String(data.supply.totalCirculationMinor);
+    document.getElementById("kpi-minted").textContent = String(data.supply.totalMintedMinor);
+    document.getElementById("kpi-burned").textContent = String(data.supply.totalBurnedMinor);
+    document.getElementById("kpi-drift").textContent = String(data.supply.reconciliationDriftMinor);
     document.getElementById("kpi-swept").textContent = String(data.supply.totalDepositSweptMinor);
     document.getElementById("kpi-daily-spend").textContent = String(data.supply.totalDailySpendMinor);
     document.getElementById("kpi-total-wallets").textContent = String(data.wallets.totalWallets);
@@ -154,6 +157,9 @@
     document.getElementById("kpi-hitl-approved").textContent = String(data.governance.approvedHitlCount);
     document.getElementById("kpi-health-status").textContent = data.health.status;
     document.getElementById("kpi-outbox-pending").textContent = String(data.health.outboxPendingCount);
+    document.getElementById("kpi-outbox-published").textContent = String(data.health.outboxPublishedCount);
+    document.getElementById("kpi-audit-rejected").textContent = String(data.health.auditRejectedCount);
+    document.getElementById("kpi-error-bps").textContent = String(data.health.errorRateBps);
   }
 
   themeBtn.addEventListener("click", () => {
