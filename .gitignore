@@ -654,3 +654,51 @@ build [0-9]*/
 **/build [0-9]*/
 target [0-9]*/
 **/target [0-9]*/
+
+# >>> SECRETS & LOCAL ARTIFACTS HARDENING >>>
+# Secrets, credentials, and local artifacts. Do not commit these.
+
+# Environment and token files
+!.env.sample
+!.env.*.example
+tokens.env
+
+# Key material (public example certs can be negated if tracked)
+id_rsa*
+
+# Credential JSON only (not source such as *secret*.ts). Fixtures may be negated.
+*secret*.json
+credentials*.json
+service-account*.json
+!**/src/test/**/fixtures/**/*secret*.json
+!**/src/test/**/fixtures/**/credentials*.json
+!**/src/test/**/fixtures/**/service-account*.json
+!**/tests/fixtures/**/*secret*.json
+!**/tests/fixtures/**/credentials*.json
+!**/tests/fixtures/**/service-account*.json
+!**/test/fixtures/**/*secret*.json
+!**/test/fixtures/**/credentials*.json
+!**/__fixtures__/**/*secret*.json
+!**/__fixtures__/**/credentials*.json
+
+# Auth-bearing client config
+.npmrc
+.netrc
+
+# Terraform state and unapproved var files
+*.tfvars
+!*.tfvars.example
+!infrastructure/aws/configs/*.tfvars
+
+# Build, caches, and dependency output
+.next/
+venv/
+*.egg-info/
+
+# Logs and temp
+
+# OS / IDE (keep shared VS Code files that are already tracked)
+!.vscode/extensions.json
+!.vscode/settings.default.json
+
+# <<< SECRETS & LOCAL ARTIFACTS HARDENING <<<

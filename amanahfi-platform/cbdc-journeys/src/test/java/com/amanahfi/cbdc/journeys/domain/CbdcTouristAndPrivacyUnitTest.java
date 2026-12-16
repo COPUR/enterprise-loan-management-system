@@ -2,6 +2,7 @@ package com.amanahfi.cbdc.journeys.domain;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTouristWallet;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcPrivacyProperties;
@@ -76,5 +77,14 @@ class CbdcTouristAndPrivacyUnitTest {
         assertThat(props.getSmallValueThresholdMinor()).isEqualByComparingTo(BigInteger.ZERO);
         assertThatThrownBy(() -> props.setSmallValueThresholdMinor(BigInteger.valueOf(-1L)))
                 .isInstanceOf(IllegalArgumentException.class);
+
+        String boundHash = CbdcTouristWallet.hashPassport("GBR", "P99887766");
+        CbdcKycRecord unbound = new CbdcKycRecord("tour-1", CbdcKycRecord.Status.PASSED, "verifier", "ref-1", now, null);
+        assertThat(unbound.matchesPassport("GBR", boundHash)).isFalse();
+
+        unbound.updateVerification(CbdcKycRecord.Status.PASSED, "verifier", "ref-2", "gbr", boundHash, now);
+        assertThat(unbound.matchesPassport("GBR", boundHash)).isTrue();
+        assertThat(unbound.matchesPassport("FRA", boundHash)).isFalse();
+        assertThat(unbound.matchesPassport("GBR", CbdcTouristWallet.hashPassport("GBR", "OTHER"))).isFalse();
     }
 }
