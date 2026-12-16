@@ -128,7 +128,7 @@ class CbdcDashboardIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String ownerSub = "dash-owner-" + suffix;
         String plainOwnerToken = issueJwt(ownerSub, OWNER_EC_KEYPAIR,
-                "cbdc:mandate.write cbdc:journey.execute cbdc:wallet.credit cbdc:wallet.transfer", List.of("wallet-owner"));
+                "cbdc:mandate.write cbdc:journey.execute cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.fund", List.of("wallet-owner"));
         mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/dashboard/summary"), "GET",
                         "/api/v1/cbdc/digital-dirham/dashboard/summary", plainOwnerToken, OWNER_EC_KEYPAIR))
                 .andExpect(status().isForbidden())
@@ -172,7 +172,17 @@ class CbdcDashboardIntegrationTest {
                         .content("{\"transferId\":\"T-DASH-" + suffix + "\",\"amountMinor\":15000,\"currency\":\"AED\",\"senderRef\":\"SEED\"}"))
                 .andExpect(status().isOk());
 
-        // Open recipient wallet with its own mandate & execute real CONFIRMED P2P transfer before freeze
+        // Open recipient wallet with linked deposit account near TIER_1 maxHolding (50_000) & execute P2P waterfall sweep (burns 1_000)
+        String rxDepositId = "dep-dash-rx-" + suffix;
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/deposits"), "POST",
+                        "/api/v1/cbdc/journeys/deposits", plainOwnerToken, OWNER_EC_KEYPAIR)
+                        .header("Idempotency-Key", "idem-dash-dep-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"depositAccountId":"%s","lfiCode":"LFI-FAB","currency":"AED","initialBalanceMinor":0}
+                                """.formatted(rxDepositId)))
+                .andExpect(status().isCreated());
+
         String rxWalletId = "wal-dash-rx-" + suffix;
         String rxMandateResp = mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/mandates"), "POST",
                         "/api/v1/cbdc/journeys/mandates", plainOwnerToken, OWNER_EC_KEYPAIR)
@@ -190,9 +200,16 @@ class CbdcDashboardIntegrationTest {
                         .header("Idempotency-Key", "idem-dash-wrx-" + suffix)
                         .contentType("application/json")
                         .content("""
-                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":null,"tier":"TIER_1","currency":"AED"}
-                                """.formatted(rxMandateId, rxWalletId)))
+                                {"mandateId":"%s","walletId":"%s","lfiCode":"LFI-FAB","linkedDepositAccountId":"%s","tier":"TIER_1","currency":"AED"}
+                                """.formatted(rxMandateId, rxWalletId, rxDepositId)))
                 .andExpect(status().isCreated());
+
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/journeys/wallets/" + rxWalletId + "/incoming-transfers"), "POST",
+                        "/api/v1/cbdc/journeys/wallets/" + rxWalletId + "/incoming-transfers", plainOwnerToken, OWNER_EC_KEYPAIR)
+                        .header("Idempotency-Key", "idem-dash-rxin-" + suffix)
+                        .contentType("application/json")
+                        .content("{\"transferId\":\"T-DASH-RX-" + suffix + "\",\"amountMinor\":49000,\"currency\":\"AED\",\"senderRef\":\"SEED\"}"))
+                .andExpect(status().isOk());
 
         mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/transfer"), "POST",
                         "/api/v1/cbdc/digital-dirham/transfer", plainOwnerToken, OWNER_EC_KEYPAIR)
@@ -244,7 +261,7 @@ class CbdcDashboardIntegrationTest {
                         .content("{\"reason\":\"AML_CHECK\"}"))
                 .andExpect(status().isOk());
 
-        // Measure exact SQL query count (Scale & Volume I/O budget: <= 5 queries)
+        // Measure exact SQL query count (Scale & Volume I/O budget: <= 6 queries)
         Statistics stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         stats.setStatisticsEnabled(true);
         stats.clear();
@@ -252,10 +269,11 @@ class CbdcDashboardIntegrationTest {
         mockMvc.perform(withDpop(get("/api/v1/cbdc/digital-dirham/dashboard/summary"), "GET",
                         "/api/v1/cbdc/digital-dirham/dashboard/summary", roleOnlyOpToken, OPERATOR_EC_KEYPAIR))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.supply.totalCirculationMinor").value(20000))
+                .andExpect(jsonPath("$.supply.totalCirculationMinor").value(68000))
+                .andExpect(jsonPath("$.supply.totalDepositSweptMinor").value(1000))
                 .andExpect(jsonPath("$.supply.totalDailySpendMinor").value(2000))
-                .andExpect(jsonPath("$.supply.totalMintedMinor").value(15000))
-                .andExpect(jsonPath("$.supply.totalBurnedMinor").value(0))
+                .andExpect(jsonPath("$.supply.totalMintedMinor").value(64000))
+                .andExpect(jsonPath("$.supply.totalBurnedMinor").value(1000))
                 .andExpect(jsonPath("$.supply.reconciliationDriftMinor").value(-5000))
                 .andExpect(jsonPath("$.wallets.totalWallets").value(3))
                 .andExpect(jsonPath("$.wallets.frozenWallets").value(1))

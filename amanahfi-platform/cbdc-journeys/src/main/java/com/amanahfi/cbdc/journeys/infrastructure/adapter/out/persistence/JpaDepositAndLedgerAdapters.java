@@ -67,7 +67,7 @@ public class JpaDepositAndLedgerAdapters implements CbdcDepositAccountRepository
     public LedgerSupplyRow summarizeSupply() {
         LedgerSupplyProjection row = ledgerJpa.summarizeSupply(
                 List.of(CbdcLedgerEntry.EntryType.CBDC_WALLET_CREDIT, CbdcLedgerEntry.EntryType.INCOMING_TRANSFER_CREDIT),
-                CbdcLedgerEntry.EntryType.SWEEP_WALLET_DEBIT
+                CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT
         );
         if (row == null) {
             return new LedgerSupplyRow(BigInteger.ZERO, BigInteger.ZERO);
