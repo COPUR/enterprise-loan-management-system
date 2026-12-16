@@ -2121,6 +2121,18 @@ components:
           type: string
           minLength: 3
           maxLength: 128
+        passportCountry:
+          type: ["string", "null"]
+          minLength: 2
+          maxLength: 3
+        passportNumber:
+          type: ["string", "null"]
+          minLength: 3
+          maxLength: 64
+        passportHash:
+          type: ["string", "null"]
+          minLength: 64
+          maxLength: 64
     KycRecordResponse:
       type: object
       additionalProperties: false
@@ -2135,6 +2147,10 @@ components:
           type: string
         verificationRef:
           type: string
+        passportCountry:
+          type: ["string", "null"]
+        passportHash:
+          type: ["string", "null"]
         updatedAt:
           type: string
           format: date-time
