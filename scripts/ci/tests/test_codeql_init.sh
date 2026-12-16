@@ -1,12 +1,13 @@
 #!/bin/bash
-# Contract test: CodeQL uses batched 2g/3g manual Gradle compilation (scripts/ci/codeql-build.sh),
-# zero-skip subproject coverage vs settings.gradle, and split init vs analyze RAM budgets.
+# Contract test: CodeQL uses batched 2g manual Gradle compilation (scripts/ci/codeql-build.sh),
+# zero-skip subproject coverage vs settings.gradle, bounded init/analyze RAM (<1792), and security-extended suite.
 set -u
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 init="$root/scripts/ci/codeql-init.sh"
 ginit="$root/scripts/ci/codeql-gradle-init.gradle"
 bscript="$root/scripts/ci/codeql-build.sh"
 wf="$root/.github/workflows/codeql.yml"
+cfg="$root/.github/codeql/codeql-config.yml"
 settings="$root/settings.gradle"
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (want '$3' got '$2')"; fail=1; fi; }
@@ -14,6 +15,7 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (want '$3'
 [ -f "$init" ] || { echo "FAIL missing $init"; exit 1; }
 [ -f "$ginit" ] || { echo "FAIL missing $ginit"; exit 1; }
 [ -f "$bscript" ] || { echo "FAIL missing $bscript"; fail=1; }
+[ -f "$cfg" ] || { echo "FAIL missing $cfg"; fail=1; }
 
 check "default init ram is 640"    "$(env -u CODEQL_RAM_MB bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 640
 check "override init 512 accepted" "$(CODEQL_RAM_MB=512 bash -c ". '$init'; echo \$CODEQL_RAM_MB")" 512
@@ -24,11 +26,11 @@ for bad in 256 1280 1792 4097 abc "" "640; id" -1; do
   fi
 done
 
-check "default analyze ram is 2560"    "$(env -u CODEQL_ANALYZE_RAM_MB bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2560
-check "override analyze 2048 accepted" "$(CODEQL_ANALYZE_RAM_MB=2048 bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 2048
-for bad_a in 1024 4096 abc "" "2560; id" -1; do
+check "default analyze ram is 1536"    "$(env -u CODEQL_ANALYZE_RAM_MB bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 1536
+check "override analyze 1280 accepted" "$(CODEQL_ANALYZE_RAM_MB=1280 bash -c ". '$init'; echo \$CODEQL_ANALYZE_RAM_MB")" 1280
+for bad_a in 1024 2048 2560 4096 abc "" "1536; id" -1; do
   out="$(CODEQL_ANALYZE_RAM_MB="$bad_a" bash -c ". '$init' || exit 7; echo \$CODEQL_ANALYZE_RAM_MB" 2>/dev/null)"; rc=$?
-  if [ "$bad_a" = "" ]; then check "empty analyze ram falls back to default" "$out" 2560; else
+  if [ "$bad_a" = "" ]; then check "empty analyze ram falls back to default" "$out" 1536; else
     if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   rejects analyze ram '$bad_a'"; else echo "FAIL accepts analyze ram '$bad_a' (rc=$rc out='$out')"; fail=1; fi
   fi
 done
@@ -50,11 +52,21 @@ grep -q 'scripts/ci/codeql-build.sh' "$wf"; check "workflow runs codeql-build.sh
 grep -q 'scripts/ci/codeql-init.sh' "$wf"; check "workflow sources the init script" "$?" 0
 grep -q 'CODEQL_ANALYZE_RAM_MB=' "$wf"; check "workflow exports CODEQL_ANALYZE_RAM_MB" "$?" 0
 grep -q 'CODEQL_THREADS=' "$wf"; check "workflow exports CODEQL_THREADS" "$?" 0
+grep -q -- '--off-heap-ram=0' "$wf"; check "analyze sets --off-heap-ram=0" "$?" 0
 check "init step precedes CodeQL init" "$(awk '/codeql-init.sh/{a=NR} /codeql-action\/init/{b=NR} END{print (a>0 && b>a)}' "$wf")" 1
 check "manual build sits between init and analyze" "$(awk '/codeql-action\/init/{i=NR} /codeql-build\.sh/{b=NR} /codeql-action\/analyze/{a=NR} END{print (i>0 && b>i && a>b)}' "$wf")" 1
 check "init action gets init ram" "$(awk '/codeql-action\/init/{f=1} f&&/ram: \$\{\{ env.CODEQL_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
 check "analyze action gets analyze ram" "$(awk '/codeql-action\/analyze/{f=1} f&&/ram: \$\{\{ env.CODEQL_ANALYZE_RAM_MB \}\}/{print "yes"; exit}' "$wf")" yes
 check "analyze action gets threads" "$(awk '/codeql-action\/analyze/{f=1} f&&/threads: \$\{\{ env.CODEQL_THREADS \}\}/{print "yes"; exit}' "$wf")" yes
+
+grep -q 'disable-default-queries: false' "$cfg"; check "config keeps default security queries" "$?" 0
+grep -q 'uses: security-extended' "$cfg"; check "config keeps security-extended suite" "$?" 0
+if grep -q 'uses: security-and-quality' "$cfg"; then
+  echo "FAIL config still includes heavy security-and-quality suite"
+  fail=1
+else
+  echo "ok   config narrows out heavy security-and-quality suite"
+fi
 
 if [ -f "$bscript" ]; then
   grep -q -- '-Xmx512m' "$bscript"; check "build script caps daemon at -Xmx512m" "$?" 0
