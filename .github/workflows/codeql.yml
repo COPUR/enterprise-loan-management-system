@@ -90,7 +90,7 @@ jobs:
           config-file: ./.github/codeql/codeql-config.yml
 
       - name: Build Java modules for CodeQL
-        run: ./gradlew --no-daemon --max-workers=1 --no-build-cache --rerun-tasks -Dorg.gradle.configuration-cache=false -Dorg.gradle.jvmargs="-Xmx512m -Xms128m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -XX:+UseSerialGC" -I scripts/ci/codeql-gradle-init.gradle compileJava
+        run: bash scripts/ci/codeql-build.sh
 
       - name: Analyze
         uses: github/codeql-action/analyze@v4
