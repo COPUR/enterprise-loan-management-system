@@ -9,9 +9,11 @@ import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.InterbankSettlementRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.InterbankSettlementResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.IssueMerchantQrRequest;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ShariaClassificationResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ShariaTransferRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ShariaTransferResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.SupervisoryObserverReportResponse;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.UpsertShariaClassificationRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteRequest;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgeFxQuoteResponse;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.MbridgePvpSettleRequest;
@@ -52,6 +54,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -748,6 +751,44 @@ public class CbdcDigitalDirhamController {
         return ResponseEntity.created(URI.create("/api/v1/cbdc/digital-dirham/sharia/screen-transfer/" + result.screeningId()))
                 .header("X-FAPI-Interaction-ID", interactionId)
                 .body(body);
+    }
+
+    @PutMapping("/sharia/classifications/{walletId}")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'ROLE_cbdc-compliance-officer')")
+    public ResponseEntity<ShariaClassificationResponse> upsertShariaClassification(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String walletId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @Valid @RequestBody UpsertShariaClassificationRequest req
+    ) {
+        var saved = journeyService.upsertShariaClassification(
+                requireSubject(principal),
+                walletId,
+                req.merchantId(),
+                req.mcc(),
+                req.purposeCode(),
+                req.acquirerRef(),
+                idempotencyKey,
+                traceparent
+        );
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(ShariaClassificationResponse.from(saved));
+    }
+
+    @GetMapping("/sharia/classifications/{walletId}")
+    @PreAuthorize("hasAnyAuthority('ROLE_cbdc-operator', 'ROLE_cbdc-compliance-officer')")
+    public ResponseEntity<ShariaClassificationResponse> getShariaClassification(
+            @AuthenticationPrincipal VerifiedPrincipal principal,
+            @PathVariable String walletId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId
+    ) {
+        requireSubject(principal);
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(ShariaClassificationResponse.from(journeyService.getShariaClassification(walletId)));
     }
 
     private static VerifiedPrincipal requirePrincipal(VerifiedPrincipal principal) {

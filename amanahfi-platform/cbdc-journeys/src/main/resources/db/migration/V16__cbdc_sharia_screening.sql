@@ -21,3 +21,13 @@ CREATE TABLE IF NOT EXISTS cbdc_sharia_screenings (
     CONSTRAINT chk_cbdc_sharia_amt CHECK (amount_minor > 0 AND swept_to_deposit_minor >= 0),
     CONSTRAINT chk_cbdc_sharia_dec CHECK (decision IN ('COMPLIANT'))
 );
+
+CREATE TABLE IF NOT EXISTS cbdc_sharia_merchant_classifications (
+    wallet_id               VARCHAR(128) PRIMARY KEY,
+    merchant_id             VARCHAR(64) NOT NULL,
+    mcc                     VARCHAR(16) NOT NULL,
+    purpose_code            VARCHAR(64) NOT NULL,
+    acquirer_ref            VARCHAR(128) NOT NULL,
+    attested_by             VARCHAR(128) NOT NULL,
+    updated_at              TIMESTAMP WITH TIME ZONE NOT NULL
+);

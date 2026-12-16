@@ -2,6 +2,8 @@ package com.amanahfi.cbdc.journeys.domain;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcShariaMerchantClassification;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcShariaScreening;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcShariaProperties;
 import org.junit.jupiter.api.Test;
@@ -53,7 +55,37 @@ class CbdcShariaComplianceUnitTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> props.setProhibitedMccs(Set.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> props.setProhibitedMccs(Set.of(" ", "\t")))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> props.setProhibitedPurposes(Set.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> props.setProhibitedPurposes(Set.of("   ")))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        CbdcShariaMerchantClassification ribaCls = CbdcShariaMerchantClassification.create(
+                "w-riba-bank", "M-RIBA", "6012", "RIBA_INTEREST", "ACQ-01", "officer-1", now);
+        assertThatThrownBy(() -> ribaCls.verifyAndEvaluate(
+                "scr-spoof", "w-islamic-1", "5411", "MURABAHA_GOODS_PURCHASE",
+                "SSB-UAE-RES-2026-01", BigInteger.TEN, "AED",
+                prohibitedMccs, prohibitedPurposes, now))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .extracting("code")
+                .isEqualTo("sharia_compliance_violation");
+
+        CbdcShariaMerchantClassification halalCls = CbdcShariaMerchantClassification.create(
+                "w-merchant-halal", "M-HALAL", "5411", "MURABAHA_GOODS_PURCHASE", "ACQ-02", "officer-1", now);
+        assertThatThrownBy(() -> halalCls.verifyAndEvaluate(
+                "scr-mis", "w-islamic-1", "5812", "MURABAHA_GOODS_PURCHASE",
+                "SSB-UAE-RES-2026-01", BigInteger.TEN, "AED",
+                prohibitedMccs, prohibitedPurposes, now))
+                .isInstanceOf(CbdcJourneyDeniedException.class)
+                .extracting("code")
+                .isEqualTo("sharia_classification_mismatch");
+
+        assertThatThrownBy(() -> CbdcShariaMerchantClassification.create(
+                "w-bad", "M-BAD", "INVALID!", "MURABAHA", "ACQ-03", "officer-1", now))
+                .isInstanceOf(CbdcJourneyException.class)
+                .extracting("code")
+                .isEqualTo("invalid_request");
     }
 }

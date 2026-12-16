@@ -3,6 +3,7 @@ package com.amanahfi.cbdc.journeys.infrastructure.security;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -32,13 +33,7 @@ public class CbdcShariaProperties {
     }
 
     public void setProhibitedMccs(Set<String> prohibitedMccs) {
-        if (prohibitedMccs == null || prohibitedMccs.isEmpty()) {
-            throw new IllegalArgumentException("amanahfi.cbdc.journeys.sharia.prohibited-mccs must be non-empty");
-        }
-        this.prohibitedMccs = prohibitedMccs.stream()
-                .map(s -> s.trim().toUpperCase())
-                .filter(s -> !s.isBlank())
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+        this.prohibitedMccs = normalizeNonEmpty(prohibitedMccs, "amanahfi.cbdc.journeys.sharia.prohibited-mccs");
     }
 
     public Set<String> getProhibitedPurposes() {
@@ -46,12 +41,22 @@ public class CbdcShariaProperties {
     }
 
     public void setProhibitedPurposes(Set<String> prohibitedPurposes) {
-        if (prohibitedPurposes == null || prohibitedPurposes.isEmpty()) {
-            throw new IllegalArgumentException("amanahfi.cbdc.journeys.sharia.prohibited-purposes must be non-empty");
+        this.prohibitedPurposes = normalizeNonEmpty(
+                prohibitedPurposes, "amanahfi.cbdc.journeys.sharia.prohibited-purposes");
+    }
+
+    private static Set<String> normalizeNonEmpty(Set<String> raw, String propertyName) {
+        if (raw == null || raw.isEmpty()) {
+            throw new IllegalArgumentException(propertyName + " must be non-empty");
         }
-        this.prohibitedPurposes = prohibitedPurposes.stream()
+        Set<String> normalized = raw.stream()
+                .filter(Objects::nonNull)
                 .map(s -> s.trim().toUpperCase())
                 .filter(s -> !s.isBlank())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException(propertyName + " must be non-empty");
+        }
+        return Set.copyOf(normalized);
     }
 }

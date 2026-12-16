@@ -126,7 +126,8 @@ class CbdcJourneysContractsAndUnitTest {
                 "/api/v1/cbdc/digital-dirham/interbank/settle",
                 "/api/v1/cbdc/digital-dirham/supervisory/observer-report",
                 "/api/v1/cbdc/digital-dirham/supervisory/summary",
-                "/api/v1/cbdc/digital-dirham/sharia/screen-transfer"
+                "/api/v1/cbdc/digital-dirham/sharia/screen-transfer",
+                "/api/v1/cbdc/digital-dirham/sharia/classifications/{walletId}"
         );
         Map<String, Object> mandateProps = (Map<String, Object>) ((Map<String, Object>) schemas.get("CreateJourneyMandateRequest")).get("properties");
         Map<String, Object> allowedJourneysItems = (Map<String, Object>) ((Map<String, Object>) mandateProps.get("allowedJourneys")).get("items");

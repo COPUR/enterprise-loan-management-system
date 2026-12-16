@@ -1728,4 +1728,37 @@ public final class CbdcJourneysDtos {
             );
         }
     }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record UpsertShariaClassificationRequest(
+            @NotBlank @Size(min = 2, max = 64) String merchantId,
+            @NotBlank @Pattern(regexp = "^[A-Za-z0-9]{2,16}$") String mcc,
+            @NotBlank @Size(min = 3, max = 64) String purposeCode,
+            @NotBlank @Size(min = 3, max = 128) String acquirerRef
+    ) {
+    }
+
+    public record ShariaClassificationResponse(
+            String walletId,
+            String merchantId,
+            String mcc,
+            String purposeCode,
+            String acquirerRef,
+            String attestedBy,
+            Instant updatedAt
+    ) {
+        public static ShariaClassificationResponse from(
+                com.amanahfi.cbdc.journeys.domain.model.CbdcShariaMerchantClassification c
+        ) {
+            return new ShariaClassificationResponse(
+                    c.walletId(),
+                    c.merchantId(),
+                    c.mcc(),
+                    c.purposeCode(),
+                    c.acquirerRef(),
+                    c.attestedBy(),
+                    c.updatedAt()
+            );
+        }
+    }
 }

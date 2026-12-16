@@ -216,6 +216,9 @@ class CbdcFlywayBaselineUpgradeTest {
             try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_sharia_screenings")) {
                 assertThat(rs.next()).isTrue();
             }
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM cbdc_sharia_merchant_classifications")) {
+                assertThat(rs.next()).isTrue();
+            }
         }
     }
 

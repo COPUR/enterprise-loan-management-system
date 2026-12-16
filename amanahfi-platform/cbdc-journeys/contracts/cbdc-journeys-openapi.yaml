@@ -1901,6 +1901,67 @@ paths:
           $ref: '#/components/responses/ProblemUnprocessable'
         '429':
           $ref: '#/components/responses/ProblemTooManyRequests'
+  /api/v1/cbdc/digital-dirham/sharia/classifications/{walletId}:
+    put:
+      tags: [Journeys]
+      operationId: upsertShariaClassification
+      summary: Register or update authoritative acquirer/merchant Sharia classification for a receiver wallet (CB-15)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertShariaClassificationRequest'
+      responses:
+        '200':
+          description: Trusted Sharia classification stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShariaClassificationResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+    get:
+      tags: [Journeys]
+      operationId: getShariaClassification
+      summary: Read authoritative acquirer/merchant Sharia classification for a receiver wallet (CB-15)
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WalletIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Trusted Sharia classification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShariaClassificationResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -4003,6 +4064,46 @@ components:
         idempotentReplay:
           type: boolean
         screenedAt:
+          type: string
+          format: date-time
+    UpsertShariaClassificationRequest:
+      type: object
+      additionalProperties: false
+      required: [merchantId, mcc, purposeCode, acquirerRef]
+      properties:
+        merchantId:
+          type: string
+          minLength: 2
+          maxLength: 64
+        mcc:
+          type: string
+          pattern: '^[A-Za-z0-9]{2,16}$'
+        purposeCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+        acquirerRef:
+          type: string
+          minLength: 3
+          maxLength: 128
+    ShariaClassificationResponse:
+      type: object
+      additionalProperties: false
+      required: [walletId, merchantId, mcc, purposeCode, acquirerRef, attestedBy, updatedAt]
+      properties:
+        walletId:
+          type: string
+        merchantId:
+          type: string
+        mcc:
+          type: string
+        purposeCode:
+          type: string
+        acquirerRef:
+          type: string
+        attestedBy:
+          type: string
+        updatedAt:
           type: string
           format: date-time
   responses:

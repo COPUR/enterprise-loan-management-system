@@ -116,6 +116,10 @@ class CbdcMerchantQrUnitTest {
                 .isInstanceOf(CbdcJourneyException.class)
                 .extracting("code")
                 .isEqualTo("invalid_qr_payload");
+        assertThatThrownBy(() -> CbdcMerchantQrCode.parseAndVerify("0002X016300800000000"))
+                .isInstanceOf(CbdcJourneyException.class)
+                .extracting("code")
+                .isEqualTo("invalid_qr_payload");
         assertThatThrownBy(() -> CbdcMerchantQrCode.issue(
                 "", "w-merchant-2", "MERCH-DEWA",
                 CbdcMerchantQrCode.Channel.IN_STORE, CbdcMerchantQrCode.QrType.DYNAMIC,

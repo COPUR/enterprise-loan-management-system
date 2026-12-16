@@ -288,7 +288,12 @@ public class CbdcMerchantQrCode {
                 throw new CbdcJourneyException(400, "invalid_qr_payload", "Truncated TLV header");
             }
             String tag = input.substring(idx, idx + 2);
-            int len = Integer.parseInt(input.substring(idx + 2, idx + 5));
+            int len;
+            try {
+                len = Integer.parseInt(input.substring(idx + 2, idx + 5));
+            } catch (NumberFormatException ex) {
+                throw new CbdcJourneyException(400, "invalid_qr_payload", "Invalid TLV length");
+            }
             int valStart = idx + 5;
             int valEnd = valStart + len;
             if (len < 0 || valEnd > input.length()) {

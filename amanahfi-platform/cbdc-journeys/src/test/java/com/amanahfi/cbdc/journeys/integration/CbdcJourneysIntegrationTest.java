@@ -2501,7 +2501,7 @@ class CbdcJourneysIntegrationTest {
                         .content("""
                                 {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":1000,"currency":"USD","transferId":"MQR-CUR-%s"}
                                 """.formatted(wConsumer, staticPayload, suffix)))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("currency_mismatch"));
 
         mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/merchant-qr/pay"), "POST",
@@ -2511,7 +2511,7 @@ class CbdcJourneysIntegrationTest {
                         .content("""
                                 {"sourceWalletId":"%s","qrPayload":"%s","amountMinor":1000,"currency":"AED","transferId":"MQR-SELF-%s"}
                                 """.formatted(wMerchant, staticPayload, suffix)))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("self_transfer_not_allowed"));
 
         // Verify ledger conservation and CB-05 audit trail (both APPROVED & DENIED persisted)
@@ -3782,30 +3782,92 @@ class CbdcJourneysIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String senderSub = "shr-sender-" + suffix;
         String recvSub = "shr-merchant-" + suffix;
+        String ribaSub = "shr-riba-bank-" + suffix;
+        String complianceSub = "shr-compliance-" + suffix;
         String wSender = "w-shr-s-" + suffix;
         String wRecv = "w-shr-r-" + suffix;
+        String wRibaRecv = "w-shr-riba-" + suffix;
         String scopes = "cbdc:mandate.write cbdc:journey.execute cbdc:journey.read cbdc:wallet.credit cbdc:wallet.transfer cbdc:wallet.read";
         String senderToken = issueJwtWithRoles(senderSub, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
         String recvToken = issueJwtWithRoles(recvSub, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String ribaToken = issueJwtWithRoles(ribaSub, CLIENT_EC_KEYPAIR, scopes, List.of("wallet-owner"), null);
+        String complianceToken = issueJwtWithRoles(complianceSub, SUPERVISOR_EC_KEYPAIR, scopes, List.of("cbdc-compliance-officer"), null);
 
         provisionKycPassed(senderSub, suffix);
         provisionKycPassed(recvSub, suffix);
+        provisionKycPassed(ribaSub, suffix);
         openOwnedWallet(senderToken, senderSub, wSender, "TIER_3", null);
         openOwnedWallet(recvToken, recvSub, wRecv, "TIER_3", null);
+        openOwnedWallet(ribaToken, ribaSub, wRibaRecv, "TIER_3", null);
         seedIncoming(senderToken, wSender, 100_000L);
 
-        // Riba / prohibited purpose rejected fail-closed with zero balance movement
-        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
-                        "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)
-                        .header(IDEMPOTENCY_HEADER, "idem-shr-riba-" + suffix)
+        // Non-privileged wallet-owner cannot register trusted merchant Sharia classifications (403)
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/digital-dirham/sharia/classifications/" + wRecv), "PUT",
+                        "/api/v1/cbdc/digital-dirham/sharia/classifications/" + wRecv, senderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-cls-forbid-" + suffix)
                         .contentType("application/json")
                         .content("""
-                                {"screeningId":"%s","senderWalletId":"%s","receiverWalletId":"%s","mcc":"6012","purposeCode":"RIBA_INTEREST","amountMinor":15000,"currency":"AED"}
-                                """.formatted("shr-riba-" + suffix, wSender, wRecv)))
+                                {"merchantId":"M-HALAL-%s","mcc":"5411","purposeCode":"MURABAHA_GOODS_PURCHASE","acquirerRef":"ACQ-ADCB-01"}
+                                """.formatted(suffix)))
+                .andExpect(status().isForbidden());
+
+        // Transfer against unclassified receiver fails closed (422)
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-unverified-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"screeningId":"%s","senderWalletId":"%s","receiverWalletId":"%s","mcc":"5411","purposeCode":"MURABAHA_GOODS_PURCHASE","amountMinor":10000,"currency":"AED"}
+                                """.formatted("shr-unver-" + suffix, wSender, wRecv)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("sharia_classification_unverified"));
+
+        // Compliance officer registers trusted acquirer classifications for both halal and riba receivers
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/digital-dirham/sharia/classifications/" + wRibaRecv), "PUT",
+                        "/api/v1/cbdc/digital-dirham/sharia/classifications/" + wRibaRecv, complianceToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-cls-riba-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"merchantId":"M-RIBA-%s","mcc":"6012","purposeCode":"RIBA_INTEREST","acquirerRef":"ACQ-RIBA-01"}
+                                """.formatted(suffix)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mcc").value("6012"))
+                .andExpect(jsonPath("$.purposeCode").value("RIBA_INTEREST"));
+
+        mockMvc.perform(withDpop(put("/api/v1/cbdc/digital-dirham/sharia/classifications/" + wRecv), "PUT",
+                        "/api/v1/cbdc/digital-dirham/sharia/classifications/" + wRecv, complianceToken, SUPERVISOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-cls-ok-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"merchantId":"M-HALAL-%s","mcc":"5411","purposeCode":"MURABAHA_GOODS_PURCHASE","acquirerRef":"ACQ-HALAL-01"}
+                                """.formatted(suffix)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mcc").value("5411"))
+                .andExpect(jsonPath("$.purposeCode").value("MURABAHA_GOODS_PURCHASE"));
+
+        // Spoofed halal MCC/purpose against trusted RIBA merchant is rejected fail-closed using trusted classification
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-spoof-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"screeningId":"%s","senderWalletId":"%s","receiverWalletId":"%s","mcc":"5411","purposeCode":"MURABAHA_GOODS_PURCHASE","amountMinor":15000,"currency":"AED"}
+                                """.formatted("shr-spoof-" + suffix, wSender, wRibaRecv)))
                 .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("sharia_compliance_violation"));
 
-        // Compliant Murabaha trade purchase settles + idempotent replay works
+        // Mismatched halal classification claim against trusted halal merchant fails closed
+        mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
+                        "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "idem-shr-mismatch-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {"screeningId":"%s","senderWalletId":"%s","receiverWalletId":"%s","mcc":"5812","purposeCode":"MURABAHA_GOODS_PURCHASE","amountMinor":15000,"currency":"AED"}
+                                """.formatted("shr-mismatch-" + suffix, wSender, wRecv)))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("sharia_classification_mismatch"));
+
+        // Compliant Murabaha trade purchase matching trusted classification settles + idempotent replay works
         String screenId = "shr-ok-" + suffix;
         mockMvc.perform(withDpop(post("/api/v1/cbdc/digital-dirham/sharia/screen-transfer"), "POST",
                         "/api/v1/cbdc/digital-dirham/sharia/screen-transfer", senderToken, CLIENT_EC_KEYPAIR)

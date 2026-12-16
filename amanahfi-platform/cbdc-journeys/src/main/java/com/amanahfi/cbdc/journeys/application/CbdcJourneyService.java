@@ -41,6 +41,7 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransferResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPaymentRail;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcPrivacyPaymentResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcShariaMerchantClassification;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcShariaScreening;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcShariaScreeningResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcSupervisoryReportResult;
@@ -84,6 +85,7 @@ import com.amanahfi.cbdc.journeys.domain.port.out.CbdcG2pDisbursementRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcP2pTransferRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcPrivacyPaymentRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcShariaClassificationRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcShariaScreeningRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcSupervisoryReportRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcTokenisedAssetDvpRepository;
@@ -158,6 +160,7 @@ public class CbdcJourneyService {
     private final CbdcPrivacyPaymentRepository privacyPaymentRepository;
     private final CbdcInterbankSettlementRepository interbankSettlementRepository;
     private final CbdcSupervisoryReportRepository supervisoryReportRepository;
+    private final CbdcShariaClassificationRepository shariaClassificationRepository;
     private final CbdcShariaScreeningRepository shariaScreeningRepository;
     private final CbdcOutboxRepository outboxRepository;
     private final CbdcTierLimitsProperties tierLimitsProperties;
@@ -203,6 +206,7 @@ public class CbdcJourneyService {
             CbdcPrivacyPaymentRepository privacyPaymentRepository,
             CbdcInterbankSettlementRepository interbankSettlementRepository,
             CbdcSupervisoryReportRepository supervisoryReportRepository,
+            CbdcShariaClassificationRepository shariaClassificationRepository,
             CbdcShariaScreeningRepository shariaScreeningRepository,
             CbdcOutboxRepository outboxRepository,
             CbdcTierLimitsProperties tierLimitsProperties,
@@ -240,6 +244,7 @@ public class CbdcJourneyService {
         this.privacyPaymentRepository = privacyPaymentRepository;
         this.interbankSettlementRepository = interbankSettlementRepository;
         this.supervisoryReportRepository = supervisoryReportRepository;
+        this.shariaClassificationRepository = shariaClassificationRepository;
         this.shariaScreeningRepository = shariaScreeningRepository;
         this.outboxRepository = outboxRepository;
         this.tierLimitsProperties = tierLimitsProperties;
@@ -5811,6 +5816,69 @@ public class CbdcJourneyService {
         );
     }
 
+    public CbdcShariaMerchantClassification upsertShariaClassification(
+            String callerSubject,
+            String walletId,
+            String merchantId,
+            String mcc,
+            String purposeCode,
+            String acquirerRef,
+            String idempotencyKey,
+            String traceparent
+    ) {
+        if (idempotencyKey == null || idempotencyKey.trim().length() < 8 || idempotencyKey.trim().length() > 128) {
+            throw new CbdcJourneyException(400, "invalid_idempotency_key",
+                    "Idempotency-Key header (8..128 chars) is required");
+        }
+        Instant now = Instant.now(clock);
+        CbdcShariaMerchantClassification candidate = CbdcShariaMerchantClassification.create(
+                walletId, merchantId, mcc, purposeCode, acquirerRef, callerSubject, now);
+        String normIdem = idempotencyKey.trim();
+        String normTrace = CbdcTraceparentSupport.normalizeOrGenerate(traceparent);
+        String scope = "CB_15_CLS:" + CbdcTraceparentSupport.sha256Hex(candidate.walletId()).substring(0, 32);
+        String reqHash = canonicalHash(Map.of(
+                "walletId", candidate.walletId(),
+                "merchantId", candidate.merchantId(),
+                "mcc", candidate.mcc(),
+                "purposeCode", candidate.purposeCode(),
+                "acquirerRef", candidate.acquirerRef()
+        ));
+        return executeInTx(() -> {
+            Optional<CbdcShariaMerchantClassification> replay = checkIdempotency(
+                    scope, normIdem, reqHash, now, CbdcShariaMerchantClassification.class);
+            if (replay.isPresent()) {
+                return replay.get();
+            }
+            walletRepository.findById(candidate.walletId()).orElseThrow(() ->
+                    new CbdcJourneyException(404, "wallet_not_found", "Unknown walletId: " + candidate.walletId()));
+            CbdcShariaMerchantClassification saved = shariaClassificationRepository.save(candidate);
+            recordAudit(
+                    CbdcJourneyCode.CB_15,
+                    "CLASSIFICATION_ATTESTED",
+                    "Trusted Sharia classification merchant=" + saved.merchantId()
+                            + " mcc=" + saved.mcc()
+                            + " purpose=" + saved.purposeCode()
+                            + " acquirerRef=" + saved.acquirerRef(),
+                    callerSubject,
+                    null,
+                    saved.walletId(),
+                    normTrace,
+                    now
+            );
+            saveIdempotencySuccess(scope, normIdem, reqHash, saved, now);
+            return saved;
+        });
+    }
+
+    public CbdcShariaMerchantClassification getShariaClassification(String walletId) {
+        if (walletId == null || walletId.isBlank()) {
+            throw new CbdcJourneyException(400, "invalid_request", "walletId is required");
+        }
+        return shariaClassificationRepository.findByWalletId(walletId.trim()).orElseThrow(() ->
+                new CbdcJourneyException(404, "sharia_classification_not_found",
+                        "No trusted Sharia classification for walletId: " + walletId.trim()));
+    }
+
     public CbdcShariaScreeningResult executeShariaCompliantTransfer(
             String callerSubject,
             String screeningId,
@@ -5896,11 +5964,20 @@ public class CbdcJourneyService {
                     if (linkedDeposit != null) {
                         linkedDeposit.assertCurrency(normCurr);
                     }
-                    CbdcShariaScreening preview = CbdcShariaScreening.evaluate(
-                            normScreeningId, normSender, normReceiver, normMcc, normPurpose,
+                    CbdcShariaMerchantClassification trusted = shariaClassificationRepository
+                            .findByWalletId(normReceiver)
+                            .orElseThrow(() -> new CbdcJourneyDeniedException(
+                                    422,
+                                    "sharia_classification_unverified",
+                                    "Receiver wallet has no trusted Sharia merchant/acquirer classification: " + normReceiver
+                            ));
+                    CbdcShariaScreening preview = trusted.verifyAndEvaluate(
+                            normScreeningId, normSender, normMcc, normPurpose,
                             shariaProperties.getBoardRuleId(), amountMinor, normCurr,
                             shariaProperties.getProhibitedMccs(), shariaProperties.getProhibitedPurposes(), now
                     );
+                    String verifiedMcc = trusted.mcc();
+                    String verifiedPurpose = trusted.purposeCode();
                     var srcLimit = tierLimitsProperties.limitFor(senderWallet.getTier());
                     var tgtLimit = tierLimitsProperties.limitFor(receiverWallet.getTier());
                     senderWallet.debitForTransfer(
@@ -5940,7 +6017,8 @@ public class CbdcJourneyService {
                             CbdcJourneyCode.CB_15,
                             "APPROVED",
                             "Sharia-compliant settlement " + normScreeningId + " rule=" + preview.shariaBoardRuleId()
-                                    + " mcc=" + normMcc + " purpose=" + normPurpose,
+                                    + " mcc=" + verifiedMcc + " purpose=" + verifiedPurpose
+                                    + " acquirerRef=" + trusted.acquirerRef(),
                             callerSubject,
                             null,
                             normSender,
@@ -5954,8 +6032,8 @@ public class CbdcJourneyService {
                     payload.put("screeningId", normScreeningId);
                     payload.put("senderWalletId", normSender);
                     payload.put("receiverWalletId", normReceiver);
-                    payload.put("mcc", normMcc);
-                    payload.put("purposeCode", normPurpose);
+                    payload.put("mcc", verifiedMcc);
+                    payload.put("purposeCode", verifiedPurpose);
                     payload.put("shariaBoardRuleId", preview.shariaBoardRuleId());
                     payload.put("decision", preview.decision().name());
                     payload.put("amountMinor", amountMinor.toString());
@@ -5975,8 +6053,8 @@ public class CbdcJourneyService {
                             execId,
                             normSender,
                             normReceiver,
-                            normMcc,
-                            normPurpose,
+                            verifiedMcc,
+                            verifiedPurpose,
                             preview.shariaBoardRuleId(),
                             preview.decision(),
                             amountMinor,
@@ -5991,7 +6069,7 @@ public class CbdcJourneyService {
                             now
                     );
                     shariaScreeningRepository.save(CbdcShariaScreening.createSettled(
-                            normScreeningId, execId, normSender, normReceiver, normMcc, normPurpose,
+                            normScreeningId, execId, normSender, normReceiver, verifiedMcc, verifiedPurpose,
                             preview.shariaBoardRuleId(), amountMinor, sweptMinor, normCurr,
                             shariaProperties.getProhibitedMccs(), shariaProperties.getProhibitedPurposes(),
                             normIdem, auditId, eventId, normTrace, reqHash, toJson(result), now
