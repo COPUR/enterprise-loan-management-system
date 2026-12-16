@@ -5546,7 +5546,8 @@ public class CbdcJourneyService {
                             normCurr, effectiveWindow, normIdem, "aud-pending", "evt-pending",
                             normTrace, reqHash, "{}", now
                     );
-                    senderWallet.debitForTransfer(amountMinor, false, null, null, null);
+                    senderWallet.debitForTransfer(
+                            amountMinor, false, null, null, LocalDate.ofInstant(now, ZoneOffset.UTC));
                     BigInteger receiverMaxHolding = tierLimitsProperties.limitFor(receiverWallet.getTier()).getMaxHoldingMinor();
                     BigInteger sweptMinor = receiverWallet.receiveIncomingWithSweep(amountMinor, receiverMaxHolding);
                     BigInteger creditedMinor = amountMinor.subtract(sweptMinor);
