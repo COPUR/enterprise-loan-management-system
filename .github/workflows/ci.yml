@@ -593,7 +593,7 @@ jobs:
         env:
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: ./gradlew --no-daemon --max-workers=1 check
+        run: ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx768m -Xms128m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200" -Djunit.jupiter.execution.parallel.enabled=false check
 
       - name: Publish test telemetry summary
         if: always()
