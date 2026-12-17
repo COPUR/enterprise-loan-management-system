@@ -33,6 +33,7 @@ class LoanContextOpenApiContractTest {
         assertThat(spec).contains("name: DPoP");
         assertThat(spec).contains("name: Idempotency-Key");
         assertThat(spec).contains("#/components/parameters/IdempotencyKey");
+        assertThat(spec.split("#/components/parameters/IdempotencyKey", -1).length - 1).isEqualTo(1);
         assertThat(spec).contains("required: true");
         assertThat(spec).contains("/api/v1/loans:");
         assertThat(spec).contains("security:");

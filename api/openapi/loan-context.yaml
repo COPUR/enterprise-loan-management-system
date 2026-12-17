@@ -76,7 +76,6 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
-        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       responses:
         '200':
@@ -116,7 +115,6 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
-        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       responses:
         '200':
@@ -156,7 +154,6 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
-        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
         required: true
@@ -202,7 +199,6 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
-        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       responses:
         '200':
@@ -242,7 +238,6 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
-        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
         required: true
@@ -288,7 +283,6 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
-        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
         required: true
