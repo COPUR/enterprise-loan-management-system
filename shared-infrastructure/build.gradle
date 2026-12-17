@@ -7,7 +7,6 @@
 
 plugins {
     id 'banking-spring-conventions'
-    id 'banking-security-conventions'
 }
 
 description = 'Shared Infrastructure - Cross-cutting infrastructure concerns'
@@ -63,4 +62,5 @@ dependencies {
     api 'io.github.resilience4j:resilience4j-timelimiter:2.4.0'
 
     testImplementation 'com.h2database:h2'
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.2'
 }

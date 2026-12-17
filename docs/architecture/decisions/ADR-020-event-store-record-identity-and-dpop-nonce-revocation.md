@@ -10,12 +10,13 @@ Accepted (2026-12-16, ELMS-20)
 ## Decision
 1. **Event Store Record Identity & Bounded Legacy Migration (`shared-kernel` + `shared-infrastructure`):**
    - `DomainEvent` adds default `getAggregateId()` (null by default).
-   - `JpaEventStore.EventEntity` resolves real aggregate identifiers from `getAggregateId()`, canonical domain ID accessors (`getCustomerId`, `getLoanId`, `getPaymentId`, `getWalletId`, etc., unwrapping `ValueObject` / `UUID`), or non-event `*Id()` getters, failing closed with `IllegalArgumentException` if absent or blank.
+   - `JpaEventStore.EventEntity` prioritizes owning-aggregate ID prefixes inferred from `eventType` (e.g., `LoanDisbursedEvent` -> `getLoanId()` / `loanId`) and domain entity IDs ahead of actor `customerId` in both `resolveAggregateId()` and `resolveLegacyRecordId()`, failing closed with `IllegalArgumentException` if absent or blank.
    - `JpaEventStore.migrateLegacyAggregateIds(int maxBatchSize)` backfills legacy placeholder rows (`aggregate_id = event_id`) in bounded batches (capped at 500 rows per call) via JSON payload field extraction or deserialization fallback.
-   - `shared-infrastructure/build.gradle` enables compilation and tests for `EventStore` and `JpaEventStore` under bounded 3g-runner fork/heap caps (`maxParallelForks = 1`, `maxHeapSize = '512m'`).
+   - `shared-infrastructure/build.gradle` applies `banking-spring-conventions` alone and enables compilation and tests for `EventStore` and `JpaEventStore` under bounded 3g-runner fork/heap caps (`maxParallelForks = 1`, `maxHeapSize = '512m'`), avoiding uncached NVD API `dependencyCheckAnalyze` (`nvd.delay = 16000`) 60-minute CI timeouts while repo-wide CVE scanning remains enforced by `OSS Vulnerability Scan (Trivy)` and `Dependency Review`.
 2. **User-Scoped DPoP Nonce Revocation (`amanahfi-platform`):**
    - `DPoPNonceStore` adds `generateNonceForUser(String)` and `associateNonceWithUser(String, String)`.
-   - `DPoPNonceStoreAdapter` maintains bounded per-user indexes (`userNonces` `ConcurrentHashMap` in-memory + `dpop:user:nonces:<userId>` Redis set with TTL) so `invalidateNoncesForUser(userId)` revokes all active nonces for that user in `O(k)` without `KEYS *` scans or touching other users' nonces, and wires `isTokenIdUsed(tokenId)` to check Redis before falling back to in-memory storage.
+   - `DPoPNonceStoreAdapter` maintains bounded per-user indexes (`userNonces` `ConcurrentHashMap` in-memory + `dpop:user:nonces:<userId>` Redis set with TTL), rolling back `redis.delete(dpop:nonce:<nonce>)` and failing closed if writing `dpop:user:nonces:<userId>` fails, so `invalidateNoncesForUser(userId)` revokes all active nonces for that user in `O(k)` without `KEYS *` scans or touching other users' nonces, and wires `isTokenIdUsed(tokenId)` to check Redis before falling back to in-memory storage.
+   - `DPoPValidationService.generateDPoPNonce()` binds issued nonces to the authenticated non-anonymous `SecurityContextHolder` subject (failing closed with `DPoPValidationException` when unauthenticated), and exposes `generateDPoPNonce(String userId)` and `revokeDPoPNoncesForUser(String userId)`.
 
 ## Consequences
 - Event stream queries by `aggregateId` index real domain entities cleanly without full table scans.
