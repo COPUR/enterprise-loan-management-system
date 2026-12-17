@@ -5,7 +5,7 @@ plugins {
 // Base Java configuration - High cohesion for core Java setup
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(26)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 

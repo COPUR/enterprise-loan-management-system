@@ -9,12 +9,12 @@ plugins {
 
 group = 'com.bank'
 version = '1.0.0'
-sourceCompatibility = '26'
-targetCompatibility = '26'
+sourceCompatibility = '25'
+targetCompatibility = '25'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(26)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
@@ -114,7 +114,7 @@ graalvmNative {
             ])
             
             javaLauncher = javaToolchains.launcherFor {
-                languageVersion = JavaLanguageVersion.of(26)
+                languageVersion = JavaLanguageVersion.of(25)
                 vendor = JvmVendorSpec.matching("GraalVM")
             }
         }
