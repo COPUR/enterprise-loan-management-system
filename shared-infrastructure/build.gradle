@@ -61,9 +61,10 @@ dependencies {
     api 'io.github.resilience4j:resilience4j-ratelimiter:2.4.0'
     api 'io.github.resilience4j:resilience4j-timelimiter:2.4.0'
 
-    // Preserve Bouncy Castle floor against spring-cloud-starter's 1.81.1 transitive (GHSA-9pwp-9qqc-pr26 / GHSA-qp49-qgx5-5m26)
-    implementation 'org.bouncycastle:bcprov-jdk18on:1.83'
-    implementation 'org.bouncycastle:bcpkix-jdk18on:1.83'
+    // Pin Bouncy Castle >= 1.85 floor (1.87 stable) against spring-cloud-starter's 1.81.1 transitive (GHSA-9pwp-9qqc-pr26 / GHSA-qp49-qgx5-5m26)
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcutil-jdk18on:1.87'
 
     testImplementation 'com.h2database:h2'
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.2'
