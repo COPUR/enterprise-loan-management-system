@@ -1,0 +1,110 @@
+apply plugin: 'jacoco'
+apply plugin: 'org.springframework.boot'
+
+description = 'Loan Journeys - Nightly LN-J1..J4 Testcontainers PostgreSQL and Kafka Regression Suite'
+
+configurations.configureEach {
+    exclude group: 'io.github.resilience4j', module: 'resilience4j-spring-boot3'
+}
+
+dependencies {
+    implementation project(':customer-context:customer-infrastructure')
+    implementation project(':loan-context:loan-infrastructure')
+    implementation project(':payment-context:payment-infrastructure')
+    implementation project(':payment-context:payment-application')
+    implementation project(':payment-context:payment-domain')
+    implementation project(':shared-kernel')
+    implementation project(':shared-infrastructure')
+
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+    implementation 'org.postgresql:postgresql'
+    implementation 'org.springframework.boot:spring-boot-starter-kafka'
+    implementation 'org.springframework.kafka:spring-kafka'
+    implementation 'com.fasterxml.jackson.core:jackson-databind'
+    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.security:spring-security-test'
+    testImplementation 'org.springframework.kafka:spring-kafka-test'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-postgresql:2.0.5'
+    testImplementation 'org.testcontainers:testcontainers-kafka:2.0.5'
+    testImplementation 'org.awaitility:awaitility'
+}
+
+springBoot {
+    mainClass = 'com.bank.loan.journeys.LendJourneysApplication'
+}
+
+bootJar {
+    enabled = false
+}
+
+jar {
+    enabled = true
+    archiveClassifier = ''
+}
+
+tasks.withType(Test).configureEach {
+    systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
+    maxParallelForks = 1
+    maxHeapSize = '448m'
+    jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC'
+}
+
+tasks.named('test') {
+    useJUnitPlatform {
+        excludeTags 'nightly-lend'
+    }
+}
+
+tasks.register('nightlyLendRegression', Test) {
+    description = 'Run nightly LN-J1..J4 Testcontainers PostgreSQL and Kafka regression suite'
+    group = 'verification'
+    useJUnitPlatform {
+        includeTags 'nightly-lend'
+    }
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    shouldRunAfter tasks.named('test')
+}
+
+jacoco {
+    toolVersion = '0.8.14'
+}
+
+jacocoTestReport {
+    dependsOn test, nightlyLendRegression
+    executionData.setFrom(files(
+        layout.buildDirectory.file('jacoco/test.exec'),
+        layout.buildDirectory.file('jacoco/nightlyLendRegression.exec')
+    ))
+    reports {
+        xml.required = true
+        html.required = true
+        csv.required = false
+    }
+}
+
+jacocoTestCoverageVerification {
+    dependsOn jacocoTestReport
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.85
+            }
+        }
+    }
+}
+
+check.dependsOn jacocoTestCoverageVerification
