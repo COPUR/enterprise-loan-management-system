@@ -8,6 +8,7 @@ public enum CbdcJourneyCode {
     CB_J3_SWEEP("CB-J3-SWEEP"),
     CB_J4("CB-J4"),
     CB_J4_P2P("CB-J4-P2P"),
+    CB_05("CB-05"),
     MANDATE("MANDATE"),
     HITL("HITL"),
     COMPLIANCE("COMPLIANCE");
