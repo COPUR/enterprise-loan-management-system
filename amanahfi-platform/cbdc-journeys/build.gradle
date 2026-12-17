@@ -35,7 +35,7 @@ dependencies {
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.yaml:snakeyaml'
     testImplementation 'org.junit.platform:junit-platform-suite'
-    testImplementation platform('io.cucumber:cucumber-bom:7.20.1')
+    testImplementation platform('io.cucumber:cucumber-bom:8.1.0')
     testImplementation 'io.cucumber:cucumber-java'
     testImplementation 'io.cucumber:cucumber-spring'
     testImplementation 'io.cucumber:cucumber-junit-platform-engine'
