@@ -14,11 +14,33 @@ description = 'Shared Infrastructure - Cross-cutting infrastructure concerns'
 
 sourceSets {
     main {
-        java.setSrcDirs([])
+        java {
+            setSrcDirs(['src/main/java'])
+            include 'com/bank/infrastructure/event/EventStore.java'
+            include 'com/bank/infrastructure/event/JpaEventStore.java'
+        }
     }
     test {
-        java.setSrcDirs([])
+        java {
+            setSrcDirs(['src/test/java'])
+            include 'com/bank/infrastructure/event/**'
+        }
     }
+}
+
+bootJar {
+    enabled = false
+}
+
+jar {
+    enabled = true
+}
+
+test {
+    maxParallelForks = 1
+    minHeapSize = '128m'
+    maxHeapSize = '512m'
+    jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC'
 }
 
 dependencies {
@@ -39,4 +61,6 @@ dependencies {
     api 'io.github.resilience4j:resilience4j-bulkhead:2.4.0'
     api 'io.github.resilience4j:resilience4j-ratelimiter:2.4.0'
     api 'io.github.resilience4j:resilience4j-timelimiter:2.4.0'
+
+    testImplementation 'com.h2database:h2'
 }
