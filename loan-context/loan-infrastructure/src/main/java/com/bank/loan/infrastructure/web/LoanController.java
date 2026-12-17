@@ -20,6 +20,7 @@ import java.util.Currency;
  */
 @RestController
 @RequestMapping("/api/v1/loans")
+@org.springframework.validation.annotation.Validated
 public class LoanController {
     
     private final LoanManagementService loanService;
@@ -105,9 +106,42 @@ public class LoanController {
         LoanResponse response = loanService.cancelLoan(loanId, request.reason());
         return ResponseEntity.ok(response);
     }
+
+    /**
+     * LN-12: Quote early payoff amount
+     */
+    @GetMapping("/{loanId}/early-payoff-quote")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
+    public ResponseEntity<com.bank.loan.application.dto.EarlyPayoffQuoteResponse> quoteEarlyPayoff(
+            @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
+            @RequestParam(required = false)
+            @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate quoteDate) {
+        return ResponseEntity.ok(loanService.quoteEarlyPayoff(loanId, quoteDate));
+    }
+
+    /**
+     * LN-12: Execute early payoff settlement
+     */
+    @PostMapping("/{loanId}/early-payoff")
+    @PreAuthorize("hasAnyRole('BANKER', 'ADMIN') or (hasRole('CUSTOMER') and @loanService.getCustomerIdForLoan(#loanId) == authentication.name)")
+    public ResponseEntity<LoanResponse> executeEarlyPayoff(
+            @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
+            @Valid @RequestBody EarlyPayoffRequest request) {
+        return ResponseEntity.ok(loanService.executeEarlyPayoff(loanId, request.paymentReference()));
+    }
     
     // Request DTOs
     public record RejectLoanRequest(String reason) {}
     public record MakePaymentRequest(java.math.BigDecimal amount, String currency) {}
     public record CancelLoanRequest(String reason) {}
+    public record EarlyPayoffRequest(
+        java.time.LocalDate settlementDate,
+        @jakarta.validation.constraints.Positive
+        java.math.BigDecimal paymentAmount,
+        @jakarta.validation.constraints.Size(min = 3, max = 3)
+        String currency,
+        @jakarta.validation.constraints.NotBlank
+        String paymentReference
+    ) {}
 }
