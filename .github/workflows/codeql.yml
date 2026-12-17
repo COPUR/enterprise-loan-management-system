@@ -44,7 +44,7 @@ jobs:
       matrix:
         include:
           - language: java-kotlin
-            build-mode: none
+            build-mode: manual
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -54,24 +54,48 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-          cache: gradle
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx512m -Xms128m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -XX:+UseSerialGC
+          org.gradle.parallel=false
+          org.gradle.workers.max=1
+          org.gradle.daemon=false
+          org.gradle.unsafe.configuration-cache=false
+          EOF
 
       - name: Load CodeQL settings (single init script)
         shell: bash
         run: |
           . scripts/ci/codeql-init.sh
           echo "CODEQL_RAM_MB=$CODEQL_RAM_MB" >> "$GITHUB_ENV"
+          echo "CODEQL_ANALYZE_RAM_MB=$CODEQL_ANALYZE_RAM_MB" >> "$GITHUB_ENV"
+          echo "CODEQL_THREADS=$CODEQL_THREADS" >> "$GITHUB_ENV"
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
           ram: ${{ env.CODEQL_RAM_MB }}
+          threads: ${{ env.CODEQL_THREADS }}
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           config-file: ./.github/codeql/codeql-config.yml
 
+      - name: Build Java modules for CodeQL
+        run: bash scripts/ci/codeql-build.sh
+
       - name: Analyze
         uses: github/codeql-action/analyze@v4
         with:
-          ram: ${{ env.CODEQL_RAM_MB }}
+          ram: ${{ env.CODEQL_ANALYZE_RAM_MB }}
+          threads: ${{ env.CODEQL_THREADS }}
           category: "/language:${{ matrix.language }}/build-mode:${{ matrix.build-mode }}"

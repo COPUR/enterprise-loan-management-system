@@ -5,6 +5,7 @@ import com.bank.shared.kernel.domain.AggregateRoot;
 import com.bank.shared.kernel.domain.Money;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ public class Loan extends AggregateRoot<LoanId> {
     private LocalDate maturityDate;
     private Money outstandingBalance;
     private List<LoanInstallment> installments;
+    private BureauCreditAssessment latestBureauAssessment;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     
@@ -454,6 +456,43 @@ public class Loan extends AggregateRoot<LoanId> {
         return installments.stream()
             .filter(installment -> !installment.isPaid() && installment.getDueDate().isBefore(today))
             .toList();
+    }
+
+    /**
+     * LN-10: Record an external KKB/Findeks bureau credit assessment only when explicit consent is active.
+     */
+    public BureauCreditAssessment recordBureauCreditScore(BureauProvider provider,
+                                                          String consentReference,
+                                                          boolean consentGranted,
+                                                          int score,
+                                                          Instant scoredAt) {
+        Objects.requireNonNull(provider, "Bureau provider cannot be null");
+        if (!consentGranted) {
+            throw new IllegalStateException("Fail-closed: active customer consent is required before bureau scoring");
+        }
+        BureauRiskTier tier = BureauRiskTier.fromScore(score);
+        BureauCreditAssessment assessment = new BureauCreditAssessment(
+            provider,
+            consentReference,
+            score,
+            tier,
+            scoredAt
+        );
+        this.latestBureauAssessment = assessment;
+        this.updatedAt = LocalDateTime.now();
+        addDomainEvent(new LoanBureauCreditScoredEvent(
+            loanId,
+            customerId,
+            assessment.provider(),
+            assessment.consentReference(),
+            assessment.score(),
+            assessment.riskTier()
+        ));
+        return assessment;
+    }
+
+    public BureauCreditAssessment getLatestBureauAssessment() {
+        return latestBureauAssessment;
     }
     
     private void generateInstallments() {
