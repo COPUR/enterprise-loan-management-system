@@ -6,13 +6,20 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "cbdc_journey_outbox")
-public class CbdcOutboxEntity {
+public class CbdcOutboxEntity implements Persistable<String> {
+
+    @Transient
+    private boolean isNewEntity = false;
 
     @Id
     @Column(name = "ce_id", length = 64)
@@ -51,6 +58,7 @@ public class CbdcOutboxEntity {
 
     public static CbdcOutboxEntity fromDomain(CbdcOutboxEvent e) {
         CbdcOutboxEntity row = new CbdcOutboxEntity();
+        row.isNewEntity = true;
         row.ceId = e.ceId();
         row.topic = e.topic();
         row.ceType = e.ceType();
@@ -62,6 +70,22 @@ public class CbdcOutboxEntity {
         row.payloadJson = e.payloadJson();
         row.deliveryStatus = e.deliveryStatus();
         return row;
+    }
+
+    @Override
+    public String getId() {
+        return ceId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNewEntity;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNewEntity = false;
     }
 
     public CbdcOutboxEvent toDomain() {

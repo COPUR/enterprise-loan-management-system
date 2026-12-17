@@ -118,7 +118,7 @@ class CbdcJisrIntegrationTest {
         walletRepository.save(new CbdcLedgerWallet(
                 walletId,
                 "LFI-FAB",
-                null,
+                "dep-jisr-" + suffix,
                 CbdcWalletTier.TIER_4,
                 "AED",
                 BigInteger.valueOf(5_000_000L),
@@ -207,11 +207,15 @@ class CbdcJisrIntegrationTest {
                         .content("{\"decision\":\"APPROVE\",\"reason\":\"self-bypass\"}"))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(withDpop(post(reviewUri), "POST", reviewUri, complianceToken, COMPLIANCE_EC_KEYPAIR)
+        var reviewResult = mockMvc.perform(withDpop(post(reviewUri), "POST", reviewUri, complianceToken, COMPLIANCE_EC_KEYPAIR)
                         .contentType("application/json")
                         .content("{\"decision\":\"APPROVE\",\"reason\":\"EDD cleared\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SETTLED"));
+                .andReturn();
+        assertThat(reviewResult.getResponse().getStatus())
+                .as("review response body=%s", reviewResult.getResponse().getContentAsString())
+                .isEqualTo(200);
+        assertThat(objectMapper.readTree(reviewResult.getResponse().getContentAsString()).path("status").asText())
+                .isEqualTo("SETTLED");
 
         // 5. Unauthorized wallet-owner -> 403, unsupported corridor -> 422
         mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, ownerToken, OWNER_EC_KEYPAIR)
