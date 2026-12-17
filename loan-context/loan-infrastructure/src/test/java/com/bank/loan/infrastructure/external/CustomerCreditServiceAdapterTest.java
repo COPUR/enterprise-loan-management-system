@@ -57,4 +57,14 @@ class CustomerCreditServiceAdapterTest {
         assertThat(adapter.releaseCredit(bounded, Money.usd(new BigDecimal("999999.00")))).isTrue();
         assertThat(adapter.getAvailableCredit(bounded).getAmount()).isEqualByComparingTo("50000.00");
     }
+
+    @Test
+    void isCustomerActiveShouldReflectKnownActiveUnknownAndInactiveCustomers() {
+        assertThat(adapter.isCustomerActive(CustomerId.of("CUST-12345678"))).isTrue();
+        assertThat(adapter.isCustomerActive(CustomerId.of("CUST-UNKNOWN"))).isFalse();
+        assertThat(adapter.isCustomerActive(null)).isFalse();
+
+        adapter.registerCustomer("CUST-INACTIVE-1", BigDecimal.valueOf(50000), BigDecimal.ZERO, false);
+        assertThat(adapter.isCustomerActive(CustomerId.of("CUST-INACTIVE-1"))).isFalse();
+    }
 }

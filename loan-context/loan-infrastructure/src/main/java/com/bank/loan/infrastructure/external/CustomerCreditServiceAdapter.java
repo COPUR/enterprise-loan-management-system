@@ -94,6 +94,19 @@ public class CustomerCreditServiceAdapter implements CustomerCreditService {
         BigDecimal availableCredit = creditInfo.getCreditLimit().subtract(creditInfo.getUsedCredit());
         return Money.usd(availableCredit);
     }
+
+    @Override
+    public boolean isCustomerActive(CustomerId customerId) {
+        if (customerId == null) {
+            return false;
+        }
+        CustomerCreditInfo creditInfo = mockCustomerCredit.get(customerId.getValue());
+        return creditInfo != null && creditInfo.isActive();
+    }
+
+    void registerCustomer(String customerId, BigDecimal creditLimit, BigDecimal usedCredit, boolean active) {
+        mockCustomerCredit.put(customerId, new CustomerCreditInfo(customerId, creditLimit, usedCredit, active));
+    }
     
     /**
      * Mock customer credit information
@@ -103,16 +116,23 @@ public class CustomerCreditServiceAdapter implements CustomerCreditService {
         private final String customerId;
         private final BigDecimal creditLimit;
         private BigDecimal usedCredit;
+        private final boolean active;
         
         public CustomerCreditInfo(String customerId, BigDecimal creditLimit, BigDecimal usedCredit) {
+            this(customerId, creditLimit, usedCredit, true);
+        }
+
+        public CustomerCreditInfo(String customerId, BigDecimal creditLimit, BigDecimal usedCredit, boolean active) {
             this.customerId = customerId;
             this.creditLimit = creditLimit;
             this.usedCredit = usedCredit;
+            this.active = active;
         }
         
         public String getCustomerId() { return customerId; }
         public BigDecimal getCreditLimit() { return creditLimit; }
         public BigDecimal getUsedCredit() { return usedCredit; }
+        public boolean isActive() { return active; }
         public void setUsedCredit(BigDecimal usedCredit) { this.usedCredit = usedCredit; }
     }
 }

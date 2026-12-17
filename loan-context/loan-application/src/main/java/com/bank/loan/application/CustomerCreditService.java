@@ -30,4 +30,9 @@ public interface CustomerCreditService {
      * Get customer's available credit limit
      */
     Money getAvailableCredit(CustomerId customerId);
+
+    /**
+     * Check whether the customer record exists and is active.
+     */
+    boolean isCustomerActive(CustomerId customerId);
 }

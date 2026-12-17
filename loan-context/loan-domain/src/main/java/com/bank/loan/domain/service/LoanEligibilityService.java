@@ -2,10 +2,17 @@ package com.bank.loan.domain.service;
 
 import com.bank.shared.kernel.domain.Money;
 import com.bank.loan.domain.Customer;
+import com.bank.loan.domain.InterestRate;
 import com.bank.loan.domain.LoanEligibilityResult;
 import com.bank.loan.domain.LoanEligibilityChecks;
+import com.bank.loan.domain.LoanPaymentCalculator;
+import com.bank.loan.domain.LoanTerm;
+import com.bank.loan.domain.PreApprovedOffer;
+import com.bank.loan.domain.PreQualificationProfile;
+import com.bank.loan.domain.PreQualificationRejectedException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.Period;
 
@@ -100,26 +107,137 @@ public class LoanEligibilityService {
         if (customer == null) {
             return false;
         }
+        return isPreQualified(PreQualificationProfile.fromCustomer(customer), LocalDate.now());
+    }
+
+    public boolean isPreQualified(PreQualificationProfile profile, LocalDate asOfDate) {
+        if (profile == null || asOfDate == null) {
+            return false;
+        }
 
         LoanEligibilityChecks checks = new LoanEligibilityChecks();
-        checkBasicEligibility(customer, checks);
-        checkCreditScore(customer, checks);
-        checkAgeRequirements(customer, checks);
-        checkEmploymentStability(customer, checks);
+        checkProfileBasicEligibility(profile.active(), checks);
+        checkProfileCreditScore(profile.creditScore(), checks);
+        checkProfileAgeRequirements(profile.dateOfBirth(), asOfDate, checks);
+        checkProfileEmploymentStability(profile.monthlyIncome(), checks);
 
         return checks.getFailedChecks().isEmpty();
+    }
+
+    /**
+     * LN-11: Generate a soft-qualification pre-approved limit and offer (15-day expiry,
+     * no hard bureau pull until the customer accepts the offer).
+     */
+    public PreApprovedOffer generatePreApprovedOffer(Customer customer) {
+        return generatePreApprovedOffer(customer, LocalDate.now());
+    }
+
+    /**
+     * LN-11: Generate a soft-qualification pre-approved limit and offer as of a specific date.
+     */
+    public PreApprovedOffer generatePreApprovedOffer(Customer customer, LocalDate issuedOn) {
+        if (customer == null) {
+            throw new PreQualificationRejectedException("Customer is not pre-qualified for a pre-approved loan offer");
+        }
+        return generatePreApprovedOffer(PreQualificationProfile.fromCustomer(customer), issuedOn);
+    }
+
+    /**
+     * LN-11: Generate a soft-qualification pre-approved limit and offer for an eligibility profile.
+     */
+    public PreApprovedOffer generatePreApprovedOffer(PreQualificationProfile profile, LocalDate issuedOn) {
+        if (issuedOn == null) {
+            throw new IllegalArgumentException("Issued date cannot be null");
+        }
+        if (profile == null || !isPreQualified(profile, issuedOn)) {
+            throw new PreQualificationRejectedException("Customer is not pre-qualified for a pre-approved loan offer");
+        }
+        if (profile.activeLoansCount() >= MAX_ACTIVE_LOANS) {
+            throw new PreQualificationRejectedException("Customer is not pre-qualified due to maximum active loan obligations");
+        }
+
+        InterestRate offeredRate = determineOfferedAnnualRate(profile.creditScore());
+        LoanTerm recommendedTerm = LoanTerm.ofMonths(DEFAULT_LOAN_TERM_MONTHS);
+
+        BigDecimal maxAllowableDebt = profile.monthlyIncome().multiply(MAX_DEBT_TO_INCOME_RATIO);
+        BigDecimal availableMonthlyDebt = maxAllowableDebt.subtract(profile.existingMonthlyObligations());
+        if (availableMonthlyDebt.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new PreQualificationRejectedException("Customer is not pre-qualified due to insufficient debt capacity");
+        }
+
+        BigDecimal baseAmount = calculateBaseAmountFromScoreAndIncome(profile.creditScore(), profile.monthlyIncome());
+        BigDecimal maxAmortizedPrincipal = LoanPaymentCalculator.calculateMaxPrincipalFromMonthlyPayment(
+            availableMonthlyDebt,
+            offeredRate,
+            DEFAULT_LOAN_TERM_MONTHS
+        );
+        BigDecimal rawLimit = baseAmount
+            .min(maxAmortizedPrincipal)
+            .min(PreApprovedOffer.MAX_PRE_APPROVED_LIMIT);
+        BigDecimal minCap = new BigDecimal("10000");
+        if (rawLimit.compareTo(minCap) < 0) {
+            throw new PreQualificationRejectedException("Customer is not pre-qualified due to insufficient debt capacity");
+        }
+
+        Money preApprovedLimit = Money.aed(rawLimit);
+        Money estimatedPayment = LoanPaymentCalculator.calculateMonthlyPayment(
+            preApprovedLimit,
+            offeredRate,
+            recommendedTerm
+        );
+        BigDecimal resultingDti = profile.existingMonthlyObligations()
+            .add(estimatedPayment.getAmount())
+            .divide(profile.monthlyIncome(), 4, RoundingMode.HALF_UP);
+        if (resultingDti.compareTo(MAX_DEBT_TO_INCOME_RATIO) > 0) {
+            throw new PreQualificationRejectedException("Customer is not pre-qualified due to debt-to-income limit");
+        }
+
+        return PreApprovedOffer.issue(
+            profile.customerId(),
+            preApprovedLimit,
+            offeredRate,
+            recommendedTerm,
+            profile.creditScore(),
+            issuedOn
+        );
+    }
+
+    /**
+     * Score-tiered annual interest rate (percentage) for LN-11 pre-approved offers.
+     */
+    public InterestRate determineOfferedAnnualRate(int creditScore) {
+        if (creditScore >= 800) {
+            return InterestRate.of(new BigDecimal("4.50"));
+        }
+        if (creditScore >= 750) {
+            return InterestRate.of(new BigDecimal("5.25"));
+        }
+        if (creditScore >= 700) {
+            return InterestRate.of(new BigDecimal("6.00"));
+        }
+        if (creditScore >= 650) {
+            return InterestRate.of(new BigDecimal("7.25"));
+        }
+        return InterestRate.of(new BigDecimal("8.50"));
     }
 
     // Private helper methods implementing specific business rules
 
     private void checkBasicEligibility(Customer customer, LoanEligibilityChecks checks) {
-        if (!customer.isActive()) {
+        checkProfileBasicEligibility(customer.isActive(), checks);
+    }
+
+    private void checkProfileBasicEligibility(boolean active, LoanEligibilityChecks checks) {
+        if (!active) {
             checks.addFailedCheck("Customer account is not active");
         }
     }
 
     private void checkCreditScore(Customer customer, LoanEligibilityChecks checks) {
-        Integer creditScore = customer.getCreditScore();
+        checkProfileCreditScore(customer.getCreditScore(), checks);
+    }
+
+    private void checkProfileCreditScore(Integer creditScore, LoanEligibilityChecks checks) {
         if (creditScore == null || creditScore < MIN_CREDIT_SCORE) {
             checks.addFailedCheck(String.format(
                 "Credit score (%s) is below minimum requirement (%d)", 
@@ -131,7 +249,11 @@ public class LoanEligibilityService {
     }
 
     private void checkAgeRequirements(Customer customer, LoanEligibilityChecks checks) {
-        int age = calculateAge(customer.getDateOfBirth());
+        checkProfileAgeRequirements(customer.getDateOfBirth(), LocalDate.now(), checks);
+    }
+
+    private void checkProfileAgeRequirements(LocalDate dateOfBirth, LocalDate asOfDate, LoanEligibilityChecks checks) {
+        int age = calculateAge(dateOfBirth, asOfDate);
         
         if (age < MIN_AGE) {
             checks.addFailedCheck(String.format("Customer age (%d) is below minimum (%d)", age, MIN_AGE));
@@ -218,20 +340,7 @@ public class LoanEligibilityService {
 
     private BigDecimal calculateMonthlyLoanPayment(BigDecimal loanAmount) {
         BigDecimal monthlyRate = DEFAULT_ANNUAL_INTEREST_RATE.divide(new BigDecimal("12"), 6, java.math.RoundingMode.HALF_UP);
-        int numberOfPayments = DEFAULT_LOAN_TERM_MONTHS;
-        
-        if (monthlyRate.compareTo(BigDecimal.ZERO) == 0) {
-            return loanAmount.divide(new BigDecimal(numberOfPayments), 2, java.math.RoundingMode.HALF_UP);
-        }
-        
-        // PMT formula: P * [r(1+r)^n] / [(1+r)^n - 1]
-        BigDecimal onePlusR = BigDecimal.ONE.add(monthlyRate);
-        BigDecimal onePlusRPowerN = onePlusR.pow(numberOfPayments);
-        
-        BigDecimal numerator = loanAmount.multiply(monthlyRate).multiply(onePlusRPowerN);
-        BigDecimal denominator = onePlusRPowerN.subtract(BigDecimal.ONE);
-        
-        return numerator.divide(denominator, 2, java.math.RoundingMode.HALF_UP);
+        return LoanPaymentCalculator.calculateMonthlyPaymentAmount(loanAmount, monthlyRate, DEFAULT_LOAN_TERM_MONTHS);
     }
 
     private Money calculateMaximumAmountBasedOnProfile(Customer customer) {
@@ -251,9 +360,10 @@ public class LoanEligibilityService {
     }
 
     private BigDecimal calculateBaseAmountFromCreditScore(Customer customer) {
-        Integer creditScore = customer.getCreditScore();
-        BigDecimal monthlyIncome = customer.getMonthlyIncome();
-        
+        return calculateBaseAmountFromScoreAndIncome(customer.getCreditScore(), customer.getMonthlyIncome());
+    }
+
+    private BigDecimal calculateBaseAmountFromScoreAndIncome(Integer creditScore, BigDecimal monthlyIncome) {
         if (creditScore == null || monthlyIncome == null) {
             return BigDecimal.ZERO;
         }
@@ -286,28 +396,39 @@ public class LoanEligibilityService {
     }
 
     private boolean hasStableEmployment(Customer customer) {
-        // Simplified employment stability check
-        // In production, this would integrate with employment verification services
-        BigDecimal monthlyIncome = customer.getMonthlyIncome();
-        return monthlyIncome != null && monthlyIncome.compareTo(MIN_MONTHLY_INCOME) >= 0;
+        return checkProfileEmploymentStability(customer.getMonthlyIncome(), null);
+    }
+
+    private boolean checkProfileEmploymentStability(BigDecimal monthlyIncome, LoanEligibilityChecks checks) {
+        boolean stable = monthlyIncome != null && monthlyIncome.compareTo(MIN_MONTHLY_INCOME) >= 0;
+        if (checks != null) {
+            if (!stable) {
+                checks.addFailedCheck("Employment stability requirement not met");
+            } else {
+                checks.addPassedCheck("Employment stability verified");
+            }
+        }
+        return stable;
     }
 
     private int estimateActiveLoansCount(Customer customer) {
-        // Simplified active loan estimation
-        // In production, this would query the loan repository
-        BigDecimal totalObligations = customer.getExistingMonthlyObligations();
+        return estimateActiveLoansCount(customer.getExistingMonthlyObligations());
+    }
+
+    private int estimateActiveLoansCount(BigDecimal totalObligations) {
+        BigDecimal safeObligations = totalObligations == null ? BigDecimal.ZERO : totalObligations;
         BigDecimal avgLoanPayment = new BigDecimal("2000");
         
-        return totalObligations
+        return safeObligations
             .divide(avgLoanPayment, 0, java.math.RoundingMode.DOWN)
             .intValue();
     }
 
-    private int calculateAge(LocalDate dateOfBirth) {
-        if (dateOfBirth == null) {
+    private int calculateAge(LocalDate dateOfBirth, LocalDate asOfDate) {
+        if (dateOfBirth == null || asOfDate == null) {
             return 0;
         }
-        return Period.between(dateOfBirth, LocalDate.now()).getYears();
+        return Period.between(dateOfBirth, asOfDate).getYears();
     }
 
     private LoanEligibilityResult assessBasicEligibility(Customer customer) {

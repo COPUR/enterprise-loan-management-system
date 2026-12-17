@@ -23,6 +23,10 @@ class LoanContextOpenApiContractTest {
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/disburse:\n");
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/payments:\n");
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/cancel:\n");
+        assertThat(spec).contains("\n  /api/v1/loans/pre-approved-offers:\n");
+        assertThat(spec).contains("PreApprovedOfferResponse:");
+        assertThat(spec).contains("exclusiveMinimum: true");
+        assertThat(spec).contains("minimum: 0");
     }
 
     @Test
