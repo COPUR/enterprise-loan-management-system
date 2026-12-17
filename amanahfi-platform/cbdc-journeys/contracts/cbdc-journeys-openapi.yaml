@@ -1008,6 +1008,141 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '422':
           $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/jisr/settlements:
+    post:
+      tags: [Journeys]
+      operationId: executeJisrBilateralSettlement
+      summary: Execute DD-17 Jisr bilateral cross-border CBDC settlement with sanctions screening and HITL hold
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JisrSettlementRequest'
+      responses:
+        '200':
+          description: Idempotent replay of an existing Jisr bilateral settlement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JisrSettlementResponse'
+        '201':
+          description: Jisr settlement settled atomically or held PENDING_HITL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JisrSettlementResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
+    get:
+      tags: [Journeys]
+      operationId: listJisrCorridorSettlements
+      summary: Keyset-paginated listing of Jisr bilateral settlements for a corridor
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - name: corridorId
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [UAE-CN, UAE-AZ]
+        - name: cursorCreatedAt
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: cursorSettlementId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Keyset-paginated Jisr bilateral settlements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JisrSettlementPageResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
+  /api/v1/cbdc/digital-dirham/jisr/settlements/{settlementId}/review:
+    post:
+      tags: [Journeys]
+      operationId: reviewJisrHitlSettlement
+      summary: Compliance-officer-only HITL approval or rejection for a held Jisr settlement
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SettlementIdPath'
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JisrReviewRequest'
+      responses:
+        '200':
+          description: Jisr settlement HITL review applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JisrSettlementResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -1021,6 +1156,12 @@ components:
   parameters:
     MandateIdPath:
       name: mandateId
+      in: path
+      required: true
+      schema:
+        type: string
+    SettlementIdPath:
+      name: settlementId
       in: path
       required: true
       schema:
@@ -1940,6 +2081,137 @@ components:
         occurredAt:
           type: string
           format: date-time
+    JisrSettlementRequest:
+      type: object
+      additionalProperties: false
+      required: [corridorId, sourceWalletId, counterpartyCbCode, counterpartyWalletRef, sourceAmountMinor, sourceCurrency, targetCurrency]
+      properties:
+        corridorId:
+          type: string
+          enum: [UAE-CN, UAE-AZ]
+        sourceWalletId:
+          type: string
+        counterpartyCbCode:
+          type: string
+        counterpartyWalletRef:
+          type: string
+        sourceAmountMinor:
+          type: integer
+          minimum: 1
+        sourceCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        targetCurrency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    JisrReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, reason]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        reason:
+          type: string
+    JisrBilateralLegDto:
+      type: object
+      additionalProperties: false
+      required: [legId, legSide, currency, amountMinor, legStatus, postedAt]
+      properties:
+        legId:
+          type: string
+        legSide:
+          type: string
+          enum: [SOURCE_DEBIT, TARGET_CREDIT]
+        currency:
+          type: string
+        amountMinor:
+          type: integer
+        legStatus:
+          type: string
+          enum: [PENDING_HITL, POSTED, REVERSED]
+        postedAt:
+          type: ["string", "null"]
+          format: date-time
+    JisrSettlementResponse:
+      type: object
+      additionalProperties: false
+      required: [settlementId, executionId, corridorId, sourceWalletId, counterpartyCbCode, counterpartyWalletRef, sourceCurrency, targetCurrency, sourceAmountMinor, fxRateBps, targetAmountMinor, jisrTxRef, dryRun, status, hitlChallengeId, complianceHoldReason, complianceDecidedBy, complianceDecidedAt, idempotentReplay, auditId, eventId, traceparent, createdAt, settledAt, legs]
+      properties:
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        corridorId:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyCbCode:
+          type: string
+        counterpartyWalletRef:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        sourceAmountMinor:
+          type: integer
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        jisrTxRef:
+          type: ["string", "null"]
+        dryRun:
+          type: boolean
+        status:
+          type: string
+          enum: [PENDING_HITL, SETTLED, REJECTED]
+        hitlChallengeId:
+          type: ["string", "null"]
+        complianceHoldReason:
+          type: ["string", "null"]
+        complianceDecidedBy:
+          type: ["string", "null"]
+        complianceDecidedAt:
+          type: ["string", "null"]
+          format: date-time
+        idempotentReplay:
+          type: boolean
+        auditId:
+          type: string
+        eventId:
+          type: string
+        traceparent:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        settledAt:
+          type: ["string", "null"]
+          format: date-time
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/JisrBilateralLegDto'
+    JisrSettlementPageResponse:
+      type: object
+      additionalProperties: false
+      required: [corridorId, limit, nextCursorCreatedAt, nextCursorSettlementId, items]
+      properties:
+        corridorId:
+          type: string
+        limit:
+          type: integer
+        nextCursorCreatedAt:
+          type: ["string", "null"]
+        nextCursorSettlementId:
+          type: ["string", "null"]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JisrSettlementResponse'
   responses:
     ProblemBadRequest:
       description: Bad request
@@ -1979,6 +2251,12 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
     ProblemTooManyRequests:
       description: Rate limit exceeded
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ProblemServiceUnavailable:
+      description: Jisr feature disabled or live corridor unavailable
       content:
         application/problem+json:
           schema:
