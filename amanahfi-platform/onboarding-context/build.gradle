@@ -1,8 +1,75 @@
+plugins {
+    id 'jacoco'
+}
+
 description = 'AmanahFi Onboarding Context - Customer registration and KYC'
 
 def modulePathPrefix = path.startsWith(':amanahfi-platform:') ? ':amanahfi-platform:' : ':'
 
 def resolveModulePath = { String moduleName -> "${modulePathPrefix}${moduleName}" }
+
+sourceSets {
+    main {
+        java {
+            srcDir '../src/main/java'
+            include 'com/amanahfi/onboarding/**'
+            include 'com/amanahfi/platform/security/port/out/DPoPNonceStore.java'
+            include 'com/amanahfi/platform/security/port/out/JWKValidationClient.java'
+            include 'com/amanahfi/platform/security/domain/DPoPToken.java'
+            include 'com/amanahfi/platform/security/application/DPoPValidationService.java'
+            include 'com/amanahfi/platform/security/infrastructure/adapter/DPoPNonceStoreAdapter.java'
+        }
+    }
+}
+
+bootJar {
+    enabled = false
+}
+
+jar {
+    enabled = true
+}
+
+test {
+    maxParallelForks = 1
+    minHeapSize = '128m'
+    maxHeapSize = '512m'
+    jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC'
+    finalizedBy jacocoTestReport
+}
+
+jacoco {
+    toolVersion = '0.8.14'
+}
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+        html.required = true
+    }
+    classDirectories.setFrom(files(classDirectories.files.collect {
+        fileTree(dir: it, include: ['com/amanahfi/platform/security/**'])
+    }))
+}
+
+jacocoTestCoverageVerification {
+    dependsOn jacocoTestReport
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.85
+            }
+        }
+    }
+    classDirectories.setFrom(files(classDirectories.files.collect {
+        fileTree(dir: it, include: ['com/amanahfi/platform/security/**'])
+    }))
+}
+
+check.dependsOn jacocoTestCoverageVerification
 
 dependencies {
     implementation project(resolveModulePath('shared-kernel'))
