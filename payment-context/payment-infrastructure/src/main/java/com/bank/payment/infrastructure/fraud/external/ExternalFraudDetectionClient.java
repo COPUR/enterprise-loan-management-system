@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
  * - NICE Actimize
  */
 @Component
+@SuppressWarnings("removal")
 public class ExternalFraudDetectionClient {
 
     private static final Logger logger = LoggerFactory.getLogger(ExternalFraudDetectionClient.class);

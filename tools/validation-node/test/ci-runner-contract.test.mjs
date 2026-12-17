@@ -312,3 +312,38 @@ test("ci.yml enforces CBDC cumulative regression gate, MVP-4 manifest, and locke
     "validate-coverage-gates.sh must run coverage gate tests serially (-Djunit.jupiter.execution.parallel.enabled=false)",
   );
 });
+
+test("buildSrc conventions and open-finance-context modules do not override 3g runner test fork or heap caps", () => {
+  const checkedFiles = [
+    "buildSrc/src/main/groovy/banking-base-conventions.gradle",
+    "buildSrc/src/main/groovy/banking-testing-conventions.gradle",
+    "open-finance-context/open-finance-application/build.gradle",
+    "open-finance-context/open-finance-infrastructure/build.gradle",
+  ];
+
+  for (const rel of checkedFiles) {
+    const content = readFileSync(path.join(repoRoot, rel), "utf8");
+    assert.doesNotMatch(
+      content,
+      /maxParallelForks\s*=\s*.*availableProcessors/,
+      `${rel} must not scale maxParallelForks by host availableProcessors() on 3g runners`,
+    );
+    assert.doesNotMatch(
+      content,
+      /(?:maxHeapSize\s*=\s*['"]2[gG]['"]|-Xmx2[gG])/,
+      `${rel} must not set a 2g unit-test worker heap on 3g runners`,
+    );
+    assert.doesNotMatch(
+      content,
+      /(?:minHeapSize\s*=\s*['"]512m['"]|-Xms(?:512m|1[gG]))/,
+      `${rel} must not pre-commit 512m-1g unit-test worker heap on 3g runners`,
+    );
+  }
+
+  const testingConv = readFileSync(
+    path.join(repoRoot, "buildSrc/src/main/groovy/banking-testing-conventions.gradle"),
+    "utf8",
+  );
+  assert.match(testingConv, /maxParallelForks\s*=\s*1/, "banking-testing-conventions.gradle must cap maxParallelForks = 1");
+  assert.match(testingConv, /-Xmx512m/, "banking-testing-conventions.gradle must cap test -Xmx512m");
+});
