@@ -77,22 +77,38 @@ class PreContractDisclosureApplicationTest {
         assertThat(response.bsmvRate()).isEqualByComparingTo("0.1500");
         assertThat(response.kkdfRate()).isEqualByComparingTo("0.1500");
         assertThat(response.monthlyInstallmentWithTaxes()).isEqualByComparingTo("9807.83");
-        assertThat(response.effectiveAnnualApr()).isBetween(new BigDecimal("37.00"), new BigDecimal("38.00"));
+        assertThat(response.effectiveAnnualApr().scale()).isGreaterThanOrEqualTo(4);
+        assertThat(response.effectiveAnnualApr()).isBetween(new BigDecimal("37.0000"), new BigDecimal("38.0000"));
+        assertThat(response.totalBsmvAmount()).isEqualByComparingTo(response.totalKkdfAmount().add(new BigDecimal("75.00")));
         assertThat(response.totalCostOfCredit()).isEqualByComparingTo(
             response.totalRepayableAmount()
                 .subtract(response.principalAmount())
                 .add(response.allocationFee())
+                .add(new BigDecimal("75.00"))
         );
         assertThat(response.mandatoryCoolingOffDays()).isEqualTo(14);
         assertThat(response.issuedDate()).isEqualTo(LocalDate.of(2026, 12, 12));
-        assertThat(response.withdrawalDeadline()).isEqualTo(LocalDate.of(2026, 12, 26));
+        assertThat(response.withdrawalDeadline()).isNull();
         assertThat(response.regulationReference()).isEqualTo("TKHK-6502-V1");
         assertThat(response.generatedAt()).isEqualTo(fixedInstant);
 
+        GeneratePreContractDisclosureRequest signedRequest = new GeneratePreContractDisclosureRequest(
+            "CUST-TR-APP1",
+            LoanCompliancePurpose.CONSUMER_CASH,
+            new BigDecimal("100000.00"),
+            "TRY",
+            new BigDecimal("24.0000"),
+            12,
+            new BigDecimal("500.00"),
+            LocalDate.of(2026, 12, 15)
+        );
+        PreContractDisclosureResponse signedResponse = loanService.generatePreContractDisclosure(signedRequest);
+        assertThat(signedResponse.withdrawalDeadline()).isEqualTo(LocalDate.of(2026, 12, 29));
+
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-        verify(eventPublisher).publishEvent(captor.capture());
-        assertThat(captor.getValue()).isInstanceOf(PreContractDisclosureGeneratedEvent.class);
-        PreContractDisclosureGeneratedEvent event = (PreContractDisclosureGeneratedEvent) captor.getValue();
+        verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+        assertThat(captor.getAllValues().get(0)).isInstanceOf(PreContractDisclosureGeneratedEvent.class);
+        PreContractDisclosureGeneratedEvent event = (PreContractDisclosureGeneratedEvent) captor.getAllValues().get(0);
         assertThat(event.getDisclosureId()).isEqualTo(response.disclosureId());
         assertThat(event.getOccurredOn()).isEqualTo(fixedInstant);
         assertThat(event.getTotalTaxAmount().getAmount())

@@ -183,7 +183,7 @@ class LoanPreContractDisclosureHttpJourneyTest {
             .andExpect(jsonPath("$.bsmvRate").value(0.15))
             .andExpect(jsonPath("$.kkdfRate").value(0.15))
             .andExpect(jsonPath("$.monthlyInstallmentWithTaxes").value(9807.83))
-            .andExpect(jsonPath("$.totalBsmvAmount").value(greaterThan(2000.0)))
+            .andExpect(jsonPath("$.totalBsmvAmount").value(greaterThan(2100.0)))
             .andExpect(jsonPath("$.totalKkdfAmount").value(greaterThan(2000.0)))
             .andExpect(jsonPath("$.totalRepayableAmount").value(greaterThan(117000.0)))
             .andExpect(jsonPath("$.totalCostOfCredit").value(greaterThan(17500.0)))
@@ -191,13 +191,52 @@ class LoanPreContractDisclosureHttpJourneyTest {
             .andExpect(jsonPath("$.effectiveAnnualApr").value(lessThan(38.0)))
             .andExpect(jsonPath("$.mandatoryCoolingOffDays").value(14))
             .andExpect(jsonPath("$.issuedDate").value(today.toString()))
-            .andExpect(jsonPath("$.withdrawalDeadline").value(today.plusDays(14).toString()))
+            .andExpect(jsonPath("$.withdrawalDeadline").isEmpty())
             .andExpect(jsonPath("$.regulationReference").value("TKHK-6502-V1"))
             .andExpect(jsonPath("$.generatedAt").isNotEmpty());
 
+        // Anchored contractDate sets withdrawalDeadline = contractDate + 14; COMMERCIAL FX applies 1% KKDF & 0 cooling-off days
+        LocalDate contractDate = today.plusDays(3);
+        mockMvc.perform(post("/api/v1/loans/disclosures/pre-contract")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-FAPI-Interaction-ID", "corr-ln18-002")
+                .content("""
+                    {
+                      "customerId": "CUST-TR-HTTP-02",
+                      "purpose": "CONSUMER_CASH",
+                      "principalAmount": 100000.00,
+                      "currency": "TRY",
+                      "nominalAnnualInterestRate": 24.0000,
+                      "termInMonths": 12,
+                      "allocationFee": 500.00,
+                      "contractDate": "%s"
+                    }
+                    """.formatted(contractDate)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.withdrawalDeadline").value(contractDate.plusDays(14).toString()));
+
+        mockMvc.perform(post("/api/v1/loans/disclosures/pre-contract")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-FAPI-Interaction-ID", "corr-ln18-com-fx")
+                .content("""
+                    {
+                      "customerId": "CUST-COM-FX-01",
+                      "purpose": "COMMERCIAL",
+                      "principalAmount": 50000.00,
+                      "currency": "EUR",
+                      "nominalAnnualInterestRate": 12.0000,
+                      "termInMonths": 12,
+                      "allocationFee": 200.00
+                    }
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.kkdfRate").value(0.01))
+            .andExpect(jsonPath("$.mandatoryCoolingOffDays").value(0))
+            .andExpect(jsonPath("$.withdrawalDeadline").isEmpty());
+
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-        verify(eventPublisher).publishEvent(captor.capture());
-        assertThat(captor.getValue()).isInstanceOf(PreContractDisclosureGeneratedEvent.class);
+        verify(eventPublisher, org.mockito.Mockito.times(3)).publishEvent(captor.capture());
+        assertThat(captor.getAllValues().get(0)).isInstanceOf(PreContractDisclosureGeneratedEvent.class);
     }
 
     @Test

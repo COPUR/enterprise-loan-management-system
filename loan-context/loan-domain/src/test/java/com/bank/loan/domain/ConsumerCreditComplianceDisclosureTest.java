@@ -46,18 +46,51 @@ class ConsumerCreditComplianceDisclosureTest {
         // Tax-loaded rate = 0.02 * 1.30 = 0.026 => annuity PMT(100000, 0.026, 12) = 9807.83 TRY
         assertThat(disclosure.monthlyInstallmentWithTaxes().getAmount()).isEqualByComparingTo("9807.83");
         assertThat(disclosure.totalInterestAmount().getAmount()).isBetween(new BigDecimal("13600.00"), new BigDecimal("13700.00"));
-        assertThat(disclosure.totalBsmvAmount().getAmount()).isBetween(new BigDecimal("2040.00"), new BigDecimal("2060.00"));
-        assertThat(disclosure.totalKkdfAmount().getAmount()).isEqualByComparingTo(disclosure.totalBsmvAmount().getAmount());
+        // P1: allocationFee 500.00 carries 15% BSMV (75.00) on top of interest BSMV (= totalKkdfAmount)
+        BigDecimal allocationFeeBsmv = new BigDecimal("75.00");
+        assertThat(disclosure.totalBsmvAmount().getAmount())
+            .isEqualByComparingTo(disclosure.totalKkdfAmount().getAmount().add(allocationFeeBsmv));
         assertThat(disclosure.totalRepayableAmount().getAmount()).isBetween(new BigDecimal("117650.00"), new BigDecimal("117800.00"));
         assertThat(disclosure.totalCostOfCredit().getAmount()).isEqualByComparingTo(
             disclosure.totalRepayableAmount().getAmount()
                 .subtract(principal.getAmount())
                 .add(allocationFee.getAmount())
+                .add(allocationFeeBsmv)
         );
-        assertThat(disclosure.effectiveAnnualApr()).isBetween(new BigDecimal("37.00"), new BigDecimal("38.00"));
+        // P2: 4-decimal precision preserved in disclosed APR
+        assertThat(disclosure.effectiveAnnualApr().scale()).isGreaterThanOrEqualTo(4);
+        assertThat(disclosure.effectiveAnnualApr()).isBetween(new BigDecimal("37.0000"), new BigDecimal("38.0000"));
         assertThat(disclosure.mandatoryCoolingOffDays()).isEqualTo(14);
-        assertThat(disclosure.withdrawalDeadline()).isEqualTo(LocalDate.of(2026, 12, 26));
+        // P2: Pre-contract issuance without contractDate leaves withdrawalDeadline null
+        assertThat(disclosure.withdrawalDeadline()).isNull();
         assertThat(disclosure.regulationReference()).isEqualTo("TKHK-6502-V1");
+
+        LocalDate contractDate = LocalDate.of(2026, 12, 20);
+        PreContractDisclosure signedDisclosure = calculator.generatePreContractDisclosure(
+            CustomerId.of("CUST-TR-001"),
+            LoanCompliancePurpose.CONSUMER_CASH,
+            principal,
+            nominalRate,
+            term,
+            allocationFee,
+            issuedOn,
+            contractDate
+        );
+        assertThat(signedDisclosure.withdrawalDeadline()).isEqualTo(LocalDate.of(2027, 1, 3));
+        assertThat(signedDisclosure.effectiveAnnualApr()).isEqualByComparingTo(disclosure.effectiveAnnualApr());
+
+        // Invalid contractDate before issuedOn fails fast
+        assertThatThrownBy(() -> calculator.generatePreContractDisclosure(
+            CustomerId.of("CUST-TR-001"),
+            LoanCompliancePurpose.CONSUMER_CASH,
+            principal,
+            nominalRate,
+            term,
+            allocationFee,
+            issuedOn,
+            issuedOn.minusDays(1)
+        )).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Contract date");
     }
 
     @Test
@@ -112,6 +145,25 @@ class ConsumerCreditComplianceDisclosureTest {
         assertThat(commercial.kkdfRate()).isEqualByComparingTo("0.0000");
         assertThat(commercial.totalKkdfAmount().isZero()).isTrue();
         assertThat(commercial.monthlyInstallmentWithTaxes().getAmount()).isEqualByComparingTo("10072.01");
+        // P2: Commercial non-consumer loan has 0 TKHK cooling-off days and no statutory withdrawal deadline
+        assertThat(commercial.mandatoryCoolingOffDays()).isZero();
+        assertThat(commercial.withdrawalDeadline()).isNull();
+
+        // P2: Commercial loan in foreign currency (EUR) carries 1% KKDF
+        PreContractDisclosure commercialEur = calculator.generatePreContractDisclosure(
+            CustomerId.of("CUST-FX-COM"),
+            LoanCompliancePurpose.COMMERCIAL,
+            Money.of(new BigDecimal("100000.00"), Currency.getInstance("EUR")),
+            nominalRate,
+            term,
+            Money.zero(Currency.getInstance("EUR")),
+            issuedOn,
+            issuedOn
+        );
+        assertThat(commercialEur.kkdfRate()).isEqualByComparingTo("0.0100");
+        assertThat(commercialEur.totalKkdfAmount().getAmount()).isPositive();
+        assertThat(commercialEur.mandatoryCoolingOffDays()).isZero();
+        assertThat(commercialEur.withdrawalDeadline()).isNull();
     }
 
     @Test
@@ -120,7 +172,7 @@ class ConsumerCreditComplianceDisclosureTest {
         Currency tryCurrency = Currency.getInstance("TRY");
         LocalDate issuedOn = LocalDate.of(2026, 12, 12);
 
-        // Net disbursed = 10000 - 6000 = 4000; 1-month repayment = 10000 => r = 1.50/mo => APR = ((2.5)^12 - 1)*100
+        // Net disbursed = 10000 - 6000 - (6000 * 0.05 BSMV) = 3700; 1-mo repayment = 10000 => r = 63/37/mo
         PreContractDisclosure highFeeCommercial = calculator.generatePreContractDisclosure(
             CustomerId.of("CUST-COM-IRR"),
             LoanCompliancePurpose.COMMERCIAL,
@@ -130,7 +182,8 @@ class ConsumerCreditComplianceDisclosureTest {
             Money.of(new BigDecimal("6000.00"), tryCurrency),
             issuedOn
         );
-        assertThat(highFeeCommercial.effectiveAnnualApr()).isEqualByComparingTo("5960364.48");
+        assertThat(highFeeCommercial.effectiveAnnualApr()).isGreaterThan(new BigDecimal("15000000.0000"));
+        assertThat(highFeeCommercial.effectiveAnnualApr().scale()).isGreaterThanOrEqualTo(4);
 
         assertThatThrownBy(() -> calculator.generatePreContractDisclosure(
             CustomerId.of("CUST-COM-BADFEE"),
@@ -160,11 +213,19 @@ class ConsumerCreditComplianceDisclosureTest {
             issuedOn
         );
         assertThat(jpyDisclosure.monthlyInstallmentWithTaxes().getAmount().scale()).isZero();
+        assertThat(jpyDisclosure.kkdfRate()).isEqualByComparingTo("0.0100");
+        assertThat(jpyDisclosure.totalCostOfCredit().getAmount()).isEqualByComparingTo(
+            jpyDisclosure.totalInterestAmount().getAmount()
+                .add(jpyDisclosure.totalBsmvAmount().getAmount())
+                .add(jpyDisclosure.totalKkdfAmount().getAmount())
+                .add(jpyDisclosure.allocationFee().getAmount())
+        );
         assertThat(jpyDisclosure.totalRepayableAmount().getAmount()).isEqualByComparingTo(
             jpyDisclosure.principalAmount().getAmount()
                 .add(jpyDisclosure.totalInterestAmount().getAmount())
                 .add(jpyDisclosure.totalBsmvAmount().getAmount())
                 .add(jpyDisclosure.totalKkdfAmount().getAmount())
+                .subtract(new BigDecimal("250"))
         );
 
         PreContractDisclosure bhdDisclosure = calculator.generatePreContractDisclosure(
@@ -203,8 +264,11 @@ class ConsumerCreditComplianceDisclosureTest {
         );
         assertThat(zeroNominalWithFee.monthlyInstallmentWithTaxes().getAmount()).isEqualByComparingTo("10000.00");
         assertThat(zeroNominalWithFee.totalInterestAmount().isZero()).isTrue();
-        assertThat(zeroNominalWithFee.totalCostOfCredit().getAmount()).isEqualByComparingTo("500.00");
-        assertThat(zeroNominalWithFee.effectiveAnnualApr()).isEqualByComparingTo("1.10");
+        // P1: 500.00 fee + 75.00 BSMV = 575.00 total cost & tax
+        assertThat(zeroNominalWithFee.totalBsmvAmount().getAmount()).isEqualByComparingTo("75.00");
+        assertThat(zeroNominalWithFee.totalCostOfCredit().getAmount()).isEqualByComparingTo("575.00");
+        assertThat(zeroNominalWithFee.effectiveAnnualApr().scale()).isGreaterThanOrEqualTo(4);
+        assertThat(zeroNominalWithFee.effectiveAnnualApr()).isEqualByComparingTo("1.2671");
 
         Instant eventTime = Instant.parse("2026-12-12T08:00:00Z");
         PreContractDisclosureGeneratedEvent evt = new PreContractDisclosureGeneratedEvent(

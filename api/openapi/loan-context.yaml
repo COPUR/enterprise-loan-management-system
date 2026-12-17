@@ -538,6 +538,10 @@ components:
           type: number
           format: double
           minimum: 0
+        contractDate:
+          type: string
+          format: date
+          nullable: true
 
     PreContractDisclosureResponse:
       type: object
@@ -622,6 +626,7 @@ components:
         withdrawalDeadline:
           type: string
           format: date
+          nullable: true
         regulationReference:
           type: string
         generatedAt:

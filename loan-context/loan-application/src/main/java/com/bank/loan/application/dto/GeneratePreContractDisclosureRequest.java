@@ -13,6 +13,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
  * Request DTO for LN-18 consumer-credit BSMV/KKDF/APR pre-contract disclosure calculation.
@@ -49,6 +50,27 @@ public record GeneratePreContractDisclosureRequest(
     @NotNull(message = "Allocation fee is required")
     @PositiveOrZero(message = "Allocation fee cannot be negative")
     @Digits(integer = 10, fraction = 2, message = "Allocation fee exceeds numeric precision bounds")
-    BigDecimal allocationFee
+    BigDecimal allocationFee,
+
+    LocalDate contractDate
 ) {
+    public GeneratePreContractDisclosureRequest(
+            String customerId,
+            LoanCompliancePurpose purpose,
+            BigDecimal principalAmount,
+            String currency,
+            BigDecimal nominalAnnualInterestRate,
+            Integer termInMonths,
+            BigDecimal allocationFee) {
+        this(
+            customerId,
+            purpose,
+            principalAmount,
+            currency,
+            nominalAnnualInterestRate,
+            termInMonths,
+            allocationFee,
+            null
+        );
+    }
 }

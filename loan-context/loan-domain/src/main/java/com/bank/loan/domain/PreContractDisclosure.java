@@ -58,13 +58,21 @@ public record PreContractDisclosure(
         Objects.requireNonNull(totalRepayableAmount, "Total repayable amount cannot be null");
         Objects.requireNonNull(totalCostOfCredit, "Total cost of credit cannot be null");
         Objects.requireNonNull(effectiveAnnualApr, "Effective APR cannot be null");
-        if (mandatoryCoolingOffDays != STATUTORY_COOLING_OFF_DAYS) {
-            throw new IllegalArgumentException("Statutory cooling-off period must be 14 days");
+        if (purpose.isConsumerLoan()) {
+            if (mandatoryCoolingOffDays != STATUTORY_COOLING_OFF_DAYS) {
+                throw new IllegalArgumentException("Statutory cooling-off period must be 14 days for consumer loans");
+            }
+        } else if (mandatoryCoolingOffDays != 0) {
+            throw new IllegalArgumentException("Commercial loans do not have statutory TKHK cooling-off days");
         }
         Objects.requireNonNull(issuedDate, "Issued date cannot be null");
-        Objects.requireNonNull(withdrawalDeadline, "Withdrawal deadline cannot be null");
-        if (!withdrawalDeadline.equals(issuedDate.plusDays(STATUTORY_COOLING_OFF_DAYS))) {
-            throw new IllegalArgumentException("Withdrawal deadline must equal issued date plus 14 days");
+        if (!purpose.isConsumerLoan() && withdrawalDeadline != null) {
+            throw new IllegalArgumentException("Commercial loans must not carry a statutory cooling-off deadline");
+        }
+        if (purpose.isConsumerLoan()
+                && withdrawalDeadline != null
+                && withdrawalDeadline.isBefore(issuedDate.plusDays(STATUTORY_COOLING_OFF_DAYS))) {
+            throw new IllegalArgumentException("Withdrawal deadline cannot precede issued date plus 14 days");
         }
         if (regulationReference == null || regulationReference.isBlank()) {
             throw new IllegalArgumentException("Regulation reference cannot be blank");

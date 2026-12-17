@@ -246,7 +246,8 @@ public class LoanManagementService {
             InterestRate.of(request.nominalAnnualInterestRate()),
             LoanTerm.ofMonths(request.termInMonths()),
             Money.of(request.allocationFee(), currency),
-            issuedOn
+            issuedOn,
+            request.contractDate()
         );
 
         if (domainEventPublisher != null) {

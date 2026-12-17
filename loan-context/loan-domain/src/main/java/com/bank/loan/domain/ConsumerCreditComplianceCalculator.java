@@ -39,6 +39,27 @@ public class ConsumerCreditComplianceCalculator {
             LoanTerm term,
             Money allocationFee,
             LocalDate issuedOn) {
+        return generatePreContractDisclosure(
+            customerId,
+            purpose,
+            principal,
+            nominalAnnualRate,
+            term,
+            allocationFee,
+            issuedOn,
+            null
+        );
+    }
+
+    public PreContractDisclosure generatePreContractDisclosure(
+            CustomerId customerId,
+            LoanCompliancePurpose purpose,
+            Money principal,
+            InterestRate nominalAnnualRate,
+            LoanTerm term,
+            Money allocationFee,
+            LocalDate issuedOn,
+            LocalDate contractDate) {
         Currency currency = validateInputs(
             customerId,
             purpose,
@@ -46,7 +67,8 @@ public class ConsumerCreditComplianceCalculator {
             nominalAnnualRate,
             term,
             allocationFee,
-            issuedOn
+            issuedOn,
+            contractDate
         );
         int currencyScale = currency.getDefaultFractionDigits();
 
@@ -55,20 +77,34 @@ public class ConsumerCreditComplianceCalculator {
             purpose,
             nominalAnnualRate,
             term.getMonths(),
-            currencyScale
+            currencyScale,
+            currency
         );
+
+        BigDecimal allocationFeeBsmv = allocationFee.getAmount()
+            .multiply(purpose.getBsmvRate(), CALC_CONTEXT)
+            .setScale(currencyScale, RoundingMode.HALF_UP);
+        BigDecimal totalBsmv = schedule.totalBsmv().add(allocationFeeBsmv);
 
         BigDecimal totalRepayable = principal.getAmount()
             .add(schedule.totalInterest())
             .add(schedule.totalBsmv())
             .add(schedule.totalKkdf());
         BigDecimal totalCost = schedule.totalInterest()
-            .add(schedule.totalBsmv())
+            .add(totalBsmv)
             .add(schedule.totalKkdf())
             .add(allocationFee.getAmount());
-        BigDecimal netDisbursed = principal.getAmount().subtract(allocationFee.getAmount());
+        BigDecimal netDisbursed = principal.getAmount()
+            .subtract(allocationFee.getAmount())
+            .subtract(allocationFeeBsmv);
+        if (netDisbursed.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Allocation fee including BSMV must be less than principal amount");
+        }
         BigDecimal effectiveAnnualApr = solveEffectiveAnnualApr(netDisbursed, schedule.installmentCashflows());
-        LocalDate withdrawalDeadline = issuedOn.plusDays(PreContractDisclosure.STATUTORY_COOLING_OFF_DAYS);
+        int coolingOffDays = purpose.isConsumerLoan() ? PreContractDisclosure.STATUTORY_COOLING_OFF_DAYS : 0;
+        LocalDate withdrawalDeadline = purpose.isConsumerLoan() && contractDate != null
+            ? contractDate.plusDays(PreContractDisclosure.STATUTORY_COOLING_OFF_DAYS)
+            : null;
 
         return new PreContractDisclosure(
             "DISC-" + UUID.randomUUID(),
@@ -79,15 +115,15 @@ public class ConsumerCreditComplianceCalculator {
             term,
             allocationFee,
             purpose.getBsmvRate(),
-            purpose.getKkdfRate(),
+            purpose.getKkdfRate(currency),
             Money.of(schedule.monthlyInstallment(), currency),
             Money.of(schedule.totalInterest(), currency),
-            Money.of(schedule.totalBsmv(), currency),
+            Money.of(totalBsmv, currency),
             Money.of(schedule.totalKkdf(), currency),
             Money.of(totalRepayable, currency),
             Money.of(totalCost, currency),
             effectiveAnnualApr,
-            PreContractDisclosure.STATUTORY_COOLING_OFF_DAYS,
+            coolingOffDays,
             issuedOn,
             withdrawalDeadline,
             PreContractDisclosure.TKHK_REGULATION_REFERENCE
@@ -101,7 +137,8 @@ public class ConsumerCreditComplianceCalculator {
             InterestRate nominalAnnualRate,
             LoanTerm term,
             Money allocationFee,
-            LocalDate issuedOn) {
+            LocalDate issuedOn,
+            LocalDate contractDate) {
         Objects.requireNonNull(customerId, "Customer ID cannot be null");
         Objects.requireNonNull(purpose, "Loan compliance purpose cannot be null");
         Objects.requireNonNull(principal, "Principal amount cannot be null");
@@ -109,6 +146,9 @@ public class ConsumerCreditComplianceCalculator {
         Objects.requireNonNull(term, "Loan term cannot be null");
         Objects.requireNonNull(allocationFee, "Allocation fee cannot be null");
         Objects.requireNonNull(issuedOn, "Issued date cannot be null");
+        if (contractDate != null && contractDate.isBefore(issuedOn)) {
+            throw new IllegalArgumentException("Contract date cannot precede disclosure issued date");
+        }
 
         if (!principal.isPositive()) {
             throw new IllegalArgumentException("Principal amount must be positive");
@@ -143,12 +183,14 @@ public class ConsumerCreditComplianceCalculator {
             LoanCompliancePurpose purpose,
             InterestRate nominalAnnualRate,
             int months,
-            int currencyScale) {
+            int currencyScale,
+            Currency currency) {
         BigDecimal nominalMonthlyRate = nominalAnnualRate.isZero()
             ? BigDecimal.ZERO
             : nominalAnnualRate.getMonthlyRate();
+        BigDecimal kkdfRate = purpose.getKkdfRate(currency);
         BigDecimal effectiveMonthlyRate = nominalMonthlyRate.multiply(
-            purpose.getTotalInterestTaxMultiplier(),
+            purpose.getTotalInterestTaxMultiplier(currency),
             CALC_CONTEXT
         );
         BigDecimal targetInstallment = calculateAnnuityPayment(
@@ -172,7 +214,7 @@ public class ConsumerCreditComplianceCalculator {
                 .multiply(purpose.getBsmvRate(), CALC_CONTEXT)
                 .setScale(currencyScale, RoundingMode.HALF_UP);
             BigDecimal kkdf = interest
-                .multiply(purpose.getKkdfRate(), CALC_CONTEXT)
+                .multiply(kkdfRate, CALC_CONTEXT)
                 .setScale(currencyScale, RoundingMode.HALF_UP);
 
             BigDecimal principalPart = month == months - 1
@@ -228,7 +270,7 @@ public class ConsumerCreditComplianceCalculator {
         BigDecimal annualCompoundFactor = BigDecimal.ONE.add(monthlyIrr, CALC_CONTEXT).pow(12, CALC_CONTEXT);
         return annualCompoundFactor.subtract(BigDecimal.ONE, CALC_CONTEXT)
             .multiply(ONE_HUNDRED, CALC_CONTEXT)
-            .setScale(2, RoundingMode.HALF_UP);
+            .setScale(4, RoundingMode.HALF_UP);
     }
 
     /**
