@@ -11,6 +11,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -33,7 +34,46 @@ public class OptimizedLoanRepository implements LoanRepository {
 
     @Override
     public Loan save(Loan loan) {
-        return entityManager.merge(loan);
+        Loan saved = entityManager.merge(loan);
+        BureauCreditAssessment assessment = loan.getLatestBureauAssessment();
+        if (assessment != null) {
+            persistBureauAssessment(saved, assessment);
+        }
+        return saved;
+    }
+
+    private void persistBureauAssessment(Loan loan, BureauCreditAssessment assessment) {
+        Timestamp scoredAtTs = Timestamp.from(assessment.scoredAt());
+        entityManager.createNativeQuery("""
+                INSERT INTO loan_service.loan_bureau_assessments
+                    (loan_id, customer_id, bureau_provider, consent_reference, bureau_score, bureau_risk_tier, scored_at)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                """)
+            .setParameter(1, loan.getId().getValue())
+            .setParameter(2, loan.getCustomerId().getValue())
+            .setParameter(3, assessment.provider().name())
+            .setParameter(4, assessment.consentReference())
+            .setParameter(5, assessment.score())
+            .setParameter(6, assessment.riskTier().name())
+            .setParameter(7, scoredAtTs)
+            .executeUpdate();
+
+        entityManager.createNativeQuery("""
+                UPDATE loan_service.loans
+                SET bureau_provider = ?1,
+                    consent_reference = ?2,
+                    bureau_score = ?3,
+                    bureau_risk_tier = ?4,
+                    scored_at = ?5
+                WHERE CAST(id AS VARCHAR(64)) = ?6
+                """)
+            .setParameter(1, assessment.provider().name())
+            .setParameter(2, assessment.consentReference())
+            .setParameter(3, assessment.score())
+            .setParameter(4, assessment.riskTier().name())
+            .setParameter(5, scoredAtTs)
+            .setParameter(6, loan.getId().getValue())
+            .executeUpdate();
     }
 
     @Override

@@ -6,48 +6,52 @@ import com.bank.loan.domain.BureauProvider;
 import com.bank.loan.domain.Loan;
 import com.bank.loan.domain.LoanId;
 import com.bank.loan.domain.LoanRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Objects;
 
 /**
  * Application service coordinating LN-10 consented KKB/Findeks credit bureau scoring.
  *
  * <p>Enforces fail-closed feature-flag kill switch, active consent verification prior to
- * bureau calls, bounded O(1) I/O per invocation, and idempotency-key conflict protection.
+ * bureau calls, durable scoped idempotency with transaction-rollback compensation, and bounded O(1) I/O.
  */
 @Service
 @Transactional
 public class LoanBureauScoringService {
 
-    private static final int MAX_IDEMPOTENCY_ENTRIES = 10_000;
-    private static final int LOCK_STRIPE_COUNT = 64;
-
     private final LoanRepository loanRepository;
     private final BureauConsentPort consentPort;
     private final BureauCreditPort bureauCreditPort;
-    private final Object[] idempotencyLocks = createStripes();
-    private final Map<String, IdempotentScoreEntry> idempotencyStore =
-        Collections.synchronizedMap(new LinkedHashMap<>(256, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, IdempotentScoreEntry> eldest) {
-                return size() > MAX_IDEMPOTENCY_ENTRIES;
-            }
-        });
+    private final BureauScoringIdempotencyStore idempotencyStore;
 
     private volatile boolean scoringEnabled = true;
 
     public LoanBureauScoringService(LoanRepository loanRepository,
                                     BureauConsentPort consentPort,
                                     BureauCreditPort bureauCreditPort) {
+        this(loanRepository, consentPort, bureauCreditPort, new BoundedAtomicBureauIdempotencyStore());
+    }
+
+    @Autowired
+    public LoanBureauScoringService(LoanRepository loanRepository,
+                                    BureauConsentPort consentPort,
+                                    BureauCreditPort bureauCreditPort,
+                                    BureauScoringIdempotencyStore idempotencyStore) {
         this.loanRepository = Objects.requireNonNull(loanRepository, "LoanRepository cannot be null");
         this.consentPort = Objects.requireNonNull(consentPort, "BureauConsentPort cannot be null");
         this.bureauCreditPort = Objects.requireNonNull(bureauCreditPort, "BureauCreditPort cannot be null");
+        this.idempotencyStore = Objects.requireNonNull(
+            idempotencyStore, "BureauScoringIdempotencyStore cannot be null");
     }
 
     @Value("${lending.bureau.scoring.enabled:true}")
@@ -73,24 +77,24 @@ public class LoanBureauScoringService {
         Objects.requireNonNull(provider, "Bureau provider cannot be null");
         String normalizedConsent = requireNonBlank(consentReference, "consentReference");
         String normalizedKey = requireNonBlank(idempotencyKey, "Idempotency-Key");
-        String fingerprint = normalizedLoanId + "|" + provider.name() + "|" + normalizedConsent;
 
-        synchronized (stripeFor(normalizedKey)) {
-            IdempotentScoreEntry existing = idempotencyStore.get(normalizedKey);
-            if (existing != null) {
-                if (!existing.requestFingerprint().equals(fingerprint)) {
-                    throw new IllegalStateException(
-                        "Idempotency-Key '" + normalizedKey + "' was already bound to a different bureau scoring request");
-                }
-                return existing.response();
-            }
+        Loan loan = loanRepository.findById(LoanId.of(normalizedLoanId))
+            .orElseThrow(() -> LoanNotFoundException.withId(normalizedLoanId));
 
-            Loan loan = loanRepository.findById(LoanId.of(normalizedLoanId))
-                .orElseThrow(() -> LoanNotFoundException.withId(normalizedLoanId));
+        String customerId = loan.getCustomerId().getValue();
+        String scopedKey = customerId + ":" + normalizedLoanId + ":" + normalizedKey;
+        String fingerprint = buildScoringFingerprint(customerId, normalizedLoanId, provider, normalizedConsent);
 
+        BureauScoringIdempotencyStore.Reservation reservation =
+            idempotencyStore.acquire(scopedKey, fingerprint);
+        if (reservation.replay()) {
+            return reservation.response();
+        }
+
+        registerRollbackCompensation(scopedKey, fingerprint);
+        try {
             if (!consentPort.hasActiveConsent(loan.getCustomerId(), normalizedConsent)) {
-                throw BureauConsentRequiredException.forCustomer(
-                    loan.getCustomerId().getValue(), normalizedConsent);
+                throw BureauConsentRequiredException.forCustomer(customerId, normalizedConsent);
             }
 
             BureauCreditPort.BureauPullResult pull =
@@ -109,21 +113,44 @@ public class LoanBureauScoringService {
             );
             Loan savedLoan = loanRepository.save(loan);
             BureauScoreResponse response = BureauScoreResponse.from(savedLoan, assessment);
-            idempotencyStore.put(normalizedKey, new IdempotentScoreEntry(fingerprint, response));
+            idempotencyStore.complete(scopedKey, fingerprint, response);
             return response;
+        } catch (RuntimeException ex) {
+            idempotencyStore.release(scopedKey, fingerprint);
+            throw ex;
         }
     }
 
-    private Object stripeFor(String key) {
-        return idempotencyLocks[Math.floorMod(key.hashCode(), LOCK_STRIPE_COUNT)];
+    private void registerRollbackCompensation(String scopedKey, String fingerprint) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    idempotencyStore.releaseRolledBack(scopedKey, fingerprint);
+                }
+            }
+        });
     }
 
-    private static Object[] createStripes() {
-        Object[] stripes = new Object[LOCK_STRIPE_COUNT];
-        for (int i = 0; i < LOCK_STRIPE_COUNT; i++) {
-            stripes[i] = new Object();
+    private static String buildScoringFingerprint(String customerId,
+                                                String loanId,
+                                                BureauProvider provider,
+                                                String consentReference) {
+        String[] fields = {customerId, loanId, provider.name(), consentReference};
+        StringBuilder canonical = new StringBuilder();
+        for (String field : fields) {
+            canonical.append(field.length()).append(':').append(field).append(';');
         }
-        return stripes;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", e);
+        }
     }
 
     private static String requireNonBlank(String value, String fieldName) {
@@ -132,6 +159,4 @@ public class LoanBureauScoringService {
         }
         return value.trim();
     }
-
-    private record IdempotentScoreEntry(String requestFingerprint, BureauScoreResponse response) {}
 }
