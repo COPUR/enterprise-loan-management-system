@@ -1,7 +1,11 @@
 package com.amanahfi.cbdc.journeys.jisr;
 
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,7 +50,9 @@ import java.util.concurrent.CompletableFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -92,6 +98,12 @@ class CbdcJisrIntegrationTest {
     private CbdcLedgerWalletRepository walletRepository;
 
     @Autowired
+    private CbdcLedgerEntryRepository ledgerEntryRepository;
+
+    @Autowired
+    private CbdcAuditDecisionRepository auditDecisionRepository;
+
+    @Autowired
     private EntityManagerFactory entityManagerFactory;
 
     @MockitoBean
@@ -131,15 +143,17 @@ class CbdcJisrIntegrationTest {
 
         String operatorToken = issueJwt("jisr-op-" + suffix, OPERATOR_EC_KEYPAIR,
                 "cbdc:jisr.settle cbdc:jisr.read", List.of("cbdc-operator"));
+        String dualRoleToken = issueJwt("jisr-dual-" + suffix, OPERATOR_EC_KEYPAIR,
+                "cbdc:jisr.settle cbdc:jisr.read", List.of("cbdc-operator", "cbdc-compliance-officer"));
         String complianceToken = issueJwt("jisr-comp-" + suffix, COMPLIANCE_EC_KEYPAIR,
                 "cbdc:jisr.read", List.of("cbdc-compliance-officer"));
-        String ownerToken = issueJwt("jisr-owner-" + suffix, OWNER_EC_KEYPAIR,
-                "cbdc:wallet.transfer", List.of("wallet-owner"));
+        String ownerWithExecuteScopeToken = issueJwt("jisr-owner-" + suffix, OWNER_EC_KEYPAIR,
+                "cbdc:wallet.transfer cbdc:journey.execute cbdc:journey.read", List.of("wallet-owner"));
 
         Statistics stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         stats.clear();
 
-        // 1. Atomic bilateral settlement (under threshold 1_000_000 minor) -> 201 SETTLED, SQL <= 5
+        // 1. Atomic bilateral settlement (under threshold 1_000_000 minor) -> 201 SETTLED, echoed FAPI id, SQL <= 9
         String body = """
                 {
                   "corridorId": "UAE-CN",
@@ -151,19 +165,28 @@ class CbdcJisrIntegrationTest {
                   "targetCurrency": "CNY"
                 }
                 """.formatted(walletId);
-        String settleResp = mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, operatorToken, OPERATOR_EC_KEYPAIR)
+        String fapi1 = UUID.randomUUID().toString();
+        String settleResp = mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, operatorToken, OPERATOR_EC_KEYPAIR, fapi1)
                         .header(IDEMPOTENCY_HEADER, "jisr-idem-1-" + suffix)
                         .contentType("application/json")
                         .content(body))
                 .andExpect(status().isCreated())
+                .andExpect(header().string("X-FAPI-Interaction-ID", fapi1))
                 .andExpect(jsonPath("$.status").value("SETTLED"))
                 .andExpect(jsonPath("$.dryRun").value(true))
                 .andExpect(jsonPath("$.legs.length()").value(2))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(5L);
+        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(9L);
         assertThat(walletRepository.findById(walletId).orElseThrow().getBalanceMinor())
                 .isEqualByComparingTo(BigInteger.valueOf(4_500_000L));
+        assertThat(ledgerEntryRepository.findByWalletIdOrderByOccurredAtDesc(walletId))
+                .anySatisfy(e -> assertThat(e.entryType()).isEqualTo(CbdcLedgerEntry.EntryType.JISR_BILATERAL_DEBIT));
+        assertThat(auditDecisionRepository.findAllOrdered())
+                .anySatisfy(a -> {
+                    assertThat(a.journeyCode()).isEqualTo(CbdcJourneyCode.DD_17);
+                    assertThat(a.decision()).isEqualTo("JISR_SETTLED");
+                });
 
         // 2. Idempotent replay -> 200 idempotentReplay=true
         mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, operatorToken, OPERATOR_EC_KEYPAIR)
@@ -181,8 +204,8 @@ class CbdcJisrIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("idempotency_conflict"));
 
-        // 4. Sanctions hit -> PENDING_HITL, operator review -> 403, compliance approve -> SETTLED
-        String hitResp = mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, operatorToken, OPERATOR_EC_KEYPAIR)
+        // 4. Sanctions hit -> PENDING_HITL, operator review -> 403, dual-role self-approval -> 403, compliance approve -> SETTLED
+        String hitResp = mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, dualRoleToken, OPERATOR_EC_KEYPAIR)
                         .header(IDEMPOTENCY_HEADER, "jisr-idem-2-" + suffix)
                         .contentType("application/json")
                         .content("""
@@ -204,12 +227,21 @@ class CbdcJisrIntegrationTest {
 
         mockMvc.perform(withDpop(post(reviewUri), "POST", reviewUri, operatorToken, OPERATOR_EC_KEYPAIR)
                         .contentType("application/json")
-                        .content("{\"decision\":\"APPROVE\",\"reason\":\"self-bypass\"}"))
+                        .content("{\"decision\":\"APPROVE\",\"reason\":\"operator-only\"}"))
                 .andExpect(status().isForbidden());
 
-        var reviewResult = mockMvc.perform(withDpop(post(reviewUri), "POST", reviewUri, complianceToken, COMPLIANCE_EC_KEYPAIR)
+        // Dual-role same subject who initiated cannot self-approve
+        mockMvc.perform(withDpop(post(reviewUri), "POST", reviewUri, dualRoleToken, OPERATOR_EC_KEYPAIR)
+                        .contentType("application/json")
+                        .content("{\"decision\":\"APPROVE\",\"reason\":\"dual-role-self-approve\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+
+        String fapiReview = UUID.randomUUID().toString();
+        var reviewResult = mockMvc.perform(withDpop(post(reviewUri), "POST", reviewUri, complianceToken, COMPLIANCE_EC_KEYPAIR, fapiReview)
                         .contentType("application/json")
                         .content("{\"decision\":\"APPROVE\",\"reason\":\"EDD cleared\"}"))
+                .andExpect(header().string("X-FAPI-Interaction-ID", fapiReview))
                 .andReturn();
         assertThat(reviewResult.getResponse().getStatus())
                 .as("review response body=%s", reviewResult.getResponse().getContentAsString())
@@ -217,12 +249,93 @@ class CbdcJisrIntegrationTest {
         assertThat(objectMapper.readTree(reviewResult.getResponse().getContentAsString()).path("status").asText())
                 .isEqualTo("SETTLED");
 
-        // 5. Unauthorized wallet-owner -> 403, unsupported corridor -> 422
-        mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, ownerToken, OWNER_EC_KEYPAIR)
+        // 5. HITL threshold REJECT persists complianceHoldReason and updated traceparent in DB
+        String thresholdHoldResp = mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, operatorToken, OPERATOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "jisr-idem-reject-" + suffix)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "corridorId": "UAE-CN",
+                                  "sourceWalletId": "%s",
+                                  "counterpartyCbCode": "PBOC-01",
+                                  "counterpartyWalletRef": "pboc-acct-reject",
+                                  "sourceAmountMinor": 1500000,
+                                  "sourceCurrency": "AED",
+                                  "targetCurrency": "CNY"
+                                }
+                                """.formatted(walletId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING_HITL"))
+                .andReturn().getResponse().getContentAsString();
+        String rejectId = objectMapper.readTree(thresholdHoldResp).path("settlementId").asText();
+        String rejectTraceparent = "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01";
+        mockMvc.perform(withDpop(post(ENDPOINT + "/" + rejectId + "/review"),
+                        "POST", ENDPOINT + "/" + rejectId + "/review", complianceToken, COMPLIANCE_EC_KEYPAIR)
+                        .header("traceparent", rejectTraceparent)
+                        .contentType("application/json")
+                        .content("{\"decision\":\"REJECT\",\"reason\":\"AML_EDD_REJECTED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.complianceHoldReason").value("AML_EDD_REJECTED"))
+                .andExpect(jsonPath("$.traceparent").value(rejectTraceparent));
+
+        // 6. Create 3rd UAE-CN settlement so multi-page keyset GET pagination (limit=2 -> page1 + page2) is proven end-to-end
+        mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, operatorToken, OPERATOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "jisr-idem-page-" + suffix)
+                        .contentType("application/json")
+                        .content(body.replace("500000", "200000")))
+                .andExpect(status().isCreated());
+
+        // Retail wallet-owner EVEN WITH cbdc:journey.execute / cbdc:journey.read is denied 403 on POST and GET
+        mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, ownerWithExecuteScopeToken, OWNER_EC_KEYPAIR)
                         .header(IDEMPOTENCY_HEADER, "jisr-idem-3-" + suffix)
                         .contentType("application/json")
                         .content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("forbidden"));
+        mockMvc.perform(withDpop(get(ENDPOINT + "?corridorId=UAE-CN&limit=2"),
+                        "GET", ENDPOINT, ownerWithExecuteScopeToken, OWNER_EC_KEYPAIR))
                 .andExpect(status().isForbidden());
+
+        // Unsupported corridor -> 422
+        mockMvc.perform(withDpop(post(ENDPOINT), "POST", ENDPOINT, operatorToken, OPERATOR_EC_KEYPAIR)
+                        .header(IDEMPOTENCY_HEADER, "jisr-idem-422-" + suffix)
+                        .contentType("application/json")
+                        .content(body.replace("UAE-CN", "UAE-XX")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("jisr_corridor_unsupported"));
+
+        // Multi-page GET keyset pagination check
+        String fapiGet = UUID.randomUUID().toString();
+        String page1Body = mockMvc.perform(withDpop(get(ENDPOINT + "?corridorId=UAE-CN&limit=2"),
+                        "GET", ENDPOINT, complianceToken, COMPLIANCE_EC_KEYPAIR, fapiGet))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-FAPI-Interaction-ID", fapiGet))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode page1Json = objectMapper.readTree(page1Body);
+        assertThat(page1Json.path("items")).anySatisfy(item -> {
+            if (rejectId.equals(item.path("settlementId").asText())) {
+                assertThat(item.path("complianceHoldReason").asText()).isEqualTo("AML_EDD_REJECTED");
+                assertThat(item.path("traceparent").asText()).isEqualTo(rejectTraceparent);
+            }
+        });
+        String nextCreatedAt = page1Json.path("nextCursorCreatedAt").asText();
+        String nextSettlementId = page1Json.path("nextCursorSettlementId").asText();
+        String page2Body = mockMvc.perform(withDpop(
+                        get(ENDPOINT + "?corridorId=UAE-CN&limit=2&cursorCreatedAt=" + nextCreatedAt
+                                + "&cursorSettlementId=" + nextSettlementId),
+                        "GET", ENDPOINT, complianceToken, COMPLIANCE_EC_KEYPAIR))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode page2Json = objectMapper.readTree(page2Body);
+        assertThat(page2Json.path("items").size()).isGreaterThanOrEqualTo(1);
+        List<String> page1Ids = List.of(
+                page1Json.path("items").get(0).path("settlementId").asText(),
+                page1Json.path("items").get(1).path("settlementId").asText());
+        for (JsonNode p2Item : page2Json.path("items")) {
+            assertThat(page1Ids).doesNotContain(p2Item.path("settlementId").asText());
+        }
 
         assertThat(JsonNode.class.cast(objectMapper.readTree(settleResp)).path("corridorId").asText()).isEqualTo("UAE-CN");
     }
@@ -260,6 +373,17 @@ class CbdcJisrIntegrationTest {
             String jwt,
             KeyPair ecKey
     ) throws Exception {
+        return withDpop(builder, method, uriPath, jwt, ecKey, UUID.randomUUID().toString());
+    }
+
+    private MockHttpServletRequestBuilder withDpop(
+            MockHttpServletRequestBuilder builder,
+            String method,
+            String uriPath,
+            String jwt,
+            KeyPair ecKey,
+            String fapiInteractionId
+    ) throws Exception {
         ECPublicKey pub = (ECPublicKey) ecKey.getPublic();
         Map<String, Object> jwk = new LinkedHashMap<>();
         jwk.put("crv", "P-256");
@@ -289,7 +413,7 @@ class CbdcJisrIntegrationTest {
         return builder
                 .header("Authorization", "DPoP " + jwt)
                 .header("DPoP", dpop)
-                .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString());
+                .header("X-FAPI-Interaction-ID", fapiInteractionId);
     }
 
     private static String jwkThumbprint(ECPublicKey pub) throws Exception {

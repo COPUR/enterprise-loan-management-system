@@ -1,16 +1,20 @@
 package com.amanahfi.cbdc.journeys.application;
 
+import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJisrCorridor;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJisrSettlement;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyCode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyDeniedException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcTraceparentSupport;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJisrCorridorGateway;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJisrSanctionsPort;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJisrSettlementRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcJisrProperties;
@@ -47,6 +51,8 @@ public class CbdcJisrSettlementService {
     private final CbdcJisrProperties properties;
     private final CbdcJisrSettlementRepository settlementRepository;
     private final CbdcLedgerWalletRepository walletRepository;
+    private final CbdcLedgerEntryRepository ledgerEntryRepository;
+    private final CbdcAuditDecisionRepository auditDecisionRepository;
     private final CbdcJisrCorridorGateway corridorGateway;
     private final CbdcJisrSanctionsPort sanctionsPort;
     private final CbdcOutboxRepository outboxRepository;
@@ -58,6 +64,8 @@ public class CbdcJisrSettlementService {
             CbdcJisrProperties properties,
             CbdcJisrSettlementRepository settlementRepository,
             CbdcLedgerWalletRepository walletRepository,
+            CbdcLedgerEntryRepository ledgerEntryRepository,
+            CbdcAuditDecisionRepository auditDecisionRepository,
             CbdcJisrCorridorGateway corridorGateway,
             CbdcJisrSanctionsPort sanctionsPort,
             CbdcOutboxRepository outboxRepository,
@@ -68,6 +76,8 @@ public class CbdcJisrSettlementService {
         this.properties = properties;
         this.settlementRepository = settlementRepository;
         this.walletRepository = walletRepository;
+        this.ledgerEntryRepository = ledgerEntryRepository;
+        this.auditDecisionRepository = auditDecisionRepository;
         this.corridorGateway = corridorGateway;
         this.sanctionsPort = sanctionsPort;
         this.outboxRepository = outboxRepository;
@@ -106,7 +116,8 @@ public class CbdcJisrSettlementService {
     public SettlementOutcome settle(SettleCommand command) {
         Timer.Sample timerSample = Timer.start(meterRegistry);
         try {
-            assertFeatureEnabled(command.idempotencyKey());
+            assertGlobalFeatureEnabled();
+            assertRolloutSampled(command.idempotencyKey());
             validateSettleInput(command);
 
             CbdcJisrCorridor corridor = CbdcJisrCorridor.fromWireCode(command.corridorId());
@@ -162,8 +173,11 @@ public class CbdcJisrSettlementService {
                         settlementId, executionId, corridor, command, reqHash, auditId,
                         traceparent, now, holdReason);
                 CbdcJisrSettlement saved = settlementRepository.saveNew(held);
+                auditDecisionRepository.save(new CbdcAuditDecision(
+                        auditId, CbdcJourneyCode.DD_17, "JISR_HELD", holdReason,
+                        command.actorSubject(), settlementId, command.sourceWalletId(), traceparent, now));
                 outboxRepository.save(buildHeldOutbox(saved));
-                meterRegistry.counter("cbdc.jisr.db.queries").increment(2);
+                meterRegistry.counter("cbdc.jisr.db.queries").increment(3);
                 return new SettlementOutcome(saved, false);
             }
 
@@ -186,7 +200,7 @@ public class CbdcJisrSettlementService {
     public CbdcJisrSettlement review(ReviewCommand command) {
         Timer.Sample timerSample = Timer.start(meterRegistry);
         try {
-            assertFeatureEnabled(command.settlementId());
+            assertGlobalFeatureEnabled();
             if (command.decision() == null || (!"APPROVE".equals(command.decision()) && !"REJECT".equals(command.decision()))) {
                 throw new CbdcJourneyException(400, "invalid_review_decision", "decision must be APPROVE or REJECT");
             }
@@ -197,11 +211,19 @@ public class CbdcJisrSettlementService {
                 throw new CbdcJourneyException(409, "jisr_review_conflict",
                         "Settlement is already finalized with status " + settlement.status());
             }
+            if (settlement.initiatedBy() != null && settlement.initiatedBy().equals(command.complianceOfficerSubject())) {
+                throw new CbdcJourneyDeniedException(403, "forbidden",
+                        "Separation of duties forbids the initiator from reviewing their own Jisr settlement");
+            }
 
             Instant now = clock.instant();
             String traceparent = CbdcTraceparentSupport.normalizeOrGenerate(command.traceparent());
+            String reviewAuditId = "aud-jisr-rev-" + UUID.randomUUID();
 
             if ("REJECT".equals(command.decision())) {
+                String rejectReason = command.reason() == null || command.reason().isBlank()
+                        ? "COMPLIANCE_REJECTED"
+                        : command.reason().trim();
                 List<CbdcJisrSettlement.Leg> reversedLegs = settlement.legs().stream()
                         .map(leg -> new CbdcJisrSettlement.Leg(
                                 leg.legId(), leg.settlementId(), leg.legSide(), leg.ledgerEntryId(),
@@ -212,12 +234,17 @@ public class CbdcJisrSettlementService {
                         settlement.sourceWalletId(), settlement.counterpartyCbCode(), settlement.counterpartyWalletRef(),
                         settlement.sourceCurrency(), settlement.targetCurrency(), settlement.sourceAmountMinor(),
                         settlement.fxRateBps(), settlement.targetAmountMinor(), null, settlement.dryRun(),
-                        CbdcJisrSettlement.Status.REJECTED, settlement.hitlChallengeId(),
-                        command.reason(), command.complianceOfficerSubject(), now,
-                        settlement.idempotencyKey(), settlement.reqHash(), settlement.auditId(),
+                        CbdcJisrSettlement.Status.REJECTED, settlement.initiatedBy(), settlement.hitlChallengeId(),
+                        rejectReason, command.complianceOfficerSubject(), now,
+                        settlement.idempotencyKey(), settlement.reqHash(), reviewAuditId,
                         settlement.eventId(), traceparent, settlement.createdAt(), null, reversedLegs
                 );
-                return settlementRepository.saveUpdated(rejected);
+                CbdcJisrSettlement saved = settlementRepository.saveUpdated(rejected);
+                auditDecisionRepository.save(new CbdcAuditDecision(
+                        reviewAuditId, CbdcJourneyCode.DD_17, "JISR_REJECTED", rejectReason,
+                        command.complianceOfficerSubject(), settlement.settlementId(), settlement.sourceWalletId(),
+                        traceparent, now));
+                return saved;
             }
 
             CbdcLedgerWallet wallet = walletRepository.findByIdForUpdate(settlement.sourceWalletId())
@@ -243,17 +270,30 @@ public class CbdcJisrSettlementService {
             List<CbdcJisrSettlement.Leg> postedLegs = buildPostedLegs(
                     settlement.settlementId(), corridor, settlement.sourceAmountMinor(),
                     receipt.targetAmountMinor(), receipt.settledAt());
+            String sourceLedgerEntryId = postedLegs.getFirst().ledgerEntryId();
+            ledgerEntryRepository.save(new CbdcLedgerEntry(
+                    sourceLedgerEntryId, settlement.executionId(), CbdcLedgerEntry.EntryType.JISR_BILATERAL_DEBIT,
+                    wallet.getWalletId(), wallet.getLinkedDepositAccountId(), settlement.sourceAmountMinor(),
+                    corridor.sourceCurrency(), wallet.getBalanceMinor(), traceparent, receipt.settledAt(),
+                    settlement.settlementId()));
+            String approveReason = command.reason() == null || command.reason().isBlank()
+                    ? "COMPLIANCE_APPROVED"
+                    : command.reason().trim();
             CbdcJisrSettlement settled = new CbdcJisrSettlement(
                     settlement.settlementId(), settlement.executionId(), settlement.corridorId(),
                     settlement.sourceWalletId(), settlement.counterpartyCbCode(), settlement.counterpartyWalletRef(),
                     settlement.sourceCurrency(), settlement.targetCurrency(), settlement.sourceAmountMinor(),
                     receipt.fxRateBps(), receipt.targetAmountMinor(), receipt.jisrTxRef(), receipt.dryRun(),
-                    CbdcJisrSettlement.Status.SETTLED, settlement.hitlChallengeId(),
+                    CbdcJisrSettlement.Status.SETTLED, settlement.initiatedBy(), settlement.hitlChallengeId(),
                     settlement.complianceHoldReason(), command.complianceOfficerSubject(), now,
-                    settlement.idempotencyKey(), settlement.reqHash(), settlement.auditId(),
+                    settlement.idempotencyKey(), settlement.reqHash(), reviewAuditId,
                     eventId, traceparent, settlement.createdAt(), receipt.settledAt(), postedLegs
             );
             CbdcJisrSettlement saved = settlementRepository.saveUpdated(settled);
+            auditDecisionRepository.save(new CbdcAuditDecision(
+                    reviewAuditId, CbdcJourneyCode.DD_17, "JISR_SETTLED", approveReason,
+                    command.complianceOfficerSubject(), settlement.settlementId(), wallet.getWalletId(),
+                    traceparent, now));
             outboxRepository.save(buildSettledOutbox(saved));
             return saved;
         } catch (RuntimeException ex) {
@@ -274,7 +314,7 @@ public class CbdcJisrSettlementService {
             String cursorSettlementId,
             int limit
     ) {
-        assertFeatureEnabled(corridorId);
+        assertGlobalFeatureEnabled();
         CbdcJisrCorridor corridor = CbdcJisrCorridor.fromWireCode(corridorId);
         meterRegistry.counter("cbdc.jisr.db.queries").increment();
         return settlementRepository.findByCorridorKeyset(
@@ -306,18 +346,27 @@ public class CbdcJisrSettlementService {
         List<CbdcJisrSettlement.Leg> postedLegs = buildPostedLegs(
                 settlementId, corridor, command.sourceAmountMinor(),
                 receipt.targetAmountMinor(), receipt.settledAt());
+        String sourceLedgerEntryId = postedLegs.getFirst().ledgerEntryId();
+        ledgerEntryRepository.save(new CbdcLedgerEntry(
+                sourceLedgerEntryId, executionId, CbdcLedgerEntry.EntryType.JISR_BILATERAL_DEBIT,
+                wallet.getWalletId(), wallet.getLinkedDepositAccountId(), command.sourceAmountMinor(),
+                corridor.sourceCurrency(), wallet.getBalanceMinor(), traceparent, receipt.settledAt(),
+                settlementId));
         CbdcJisrSettlement settled = new CbdcJisrSettlement(
                 settlementId, executionId, corridor.wireCode(), command.sourceWalletId(),
                 command.counterpartyCbCode(), command.counterpartyWalletRef(),
                 corridor.sourceCurrency(), corridor.targetCurrency(), command.sourceAmountMinor(),
                 receipt.fxRateBps(), receipt.targetAmountMinor(), receipt.jisrTxRef(), receipt.dryRun(),
-                CbdcJisrSettlement.Status.SETTLED, null, null, null, null,
+                CbdcJisrSettlement.Status.SETTLED, command.actorSubject(), null, null, null, null,
                 command.idempotencyKey().trim(), reqHash, auditId, eventId, traceparent,
                 now, receipt.settledAt(), postedLegs
         );
         CbdcJisrSettlement saved = settlementRepository.saveNew(settled);
+        auditDecisionRepository.save(new CbdcAuditDecision(
+                auditId, CbdcJourneyCode.DD_17, "JISR_SETTLED", "ATOMIC_BILATERAL_SETTLEMENT",
+                command.actorSubject(), settlementId, wallet.getWalletId(), traceparent, now));
         outboxRepository.save(buildSettledOutbox(saved));
-        meterRegistry.counter("cbdc.jisr.db.queries").increment(3);
+        meterRegistry.counter("cbdc.jisr.db.queries").increment(5);
         return new SettlementOutcome(saved, false);
     }
 
@@ -352,7 +401,7 @@ public class CbdcJisrSettlementService {
                 command.counterpartyCbCode(), command.counterpartyWalletRef(),
                 corridor.sourceCurrency(), corridor.targetCurrency(), command.sourceAmountMinor(),
                 corridor.fxRateBps(), quotedTarget, null, properties.isDryRun(),
-                CbdcJisrSettlement.Status.PENDING_HITL, challengeId, holdReason, null, null,
+                CbdcJisrSettlement.Status.PENDING_HITL, command.actorSubject(), challengeId, holdReason, null, null,
                 command.idempotencyKey().trim(), reqHash, auditId, eventId, traceparent,
                 now, null, pendingLegs
         );
@@ -375,7 +424,7 @@ public class CbdcJisrSettlementService {
                 new CbdcJisrSettlement.Leg(
                         "leg-tgt-" + UUID.randomUUID(), settlementId,
                         CbdcJisrSettlement.LegSide.TARGET_CREDIT,
-                        "le-jisr-tgt-" + UUID.randomUUID(),
+                        "ext-jisr-tgt-" + UUID.randomUUID(),
                         corridor.targetCurrency(), targetAmountMinor,
                         CbdcJisrSettlement.LegStatus.POSTED, settledAt)
         );
@@ -431,11 +480,14 @@ public class CbdcJisrSettlementService {
         );
     }
 
-    private void assertFeatureEnabled(String routingKey) {
+    private void assertGlobalFeatureEnabled() {
         if (!properties.isEnabled() || properties.getRolloutPercent() <= 0) {
             throw new CbdcJourneyException(503, "jisr_feature_disabled",
                     "Jisr bilateral settlement feature is currently disabled");
         }
+    }
+
+    private void assertRolloutSampled(String routingKey) {
         int pct = properties.getRolloutPercent();
         if (pct < 100 && routingKey != null) {
             int bucket = Math.floorMod(routingKey.hashCode(), 100);

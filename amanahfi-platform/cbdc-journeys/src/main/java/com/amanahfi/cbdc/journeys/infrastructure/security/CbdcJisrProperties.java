@@ -1,5 +1,6 @@
 package com.amanahfi.cbdc.journeys.infrastructure.security;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
@@ -107,6 +108,11 @@ public class CbdcJisrProperties {
 
     public void setRolloutPercent(int rolloutPercent) {
         this.rolloutPercent = rolloutPercent;
+    }
+
+    @AssertTrue(message = "Live Jisr corridor mode (dry-run=false) requires HTTPS corridorBaseUrl and mtlsEnabled=true")
+    public boolean isLiveCorridorConfigValid() {
+        return dryRun || hasValidLiveCorridorConfig();
     }
 
     public boolean hasValidLiveCorridorConfig() {

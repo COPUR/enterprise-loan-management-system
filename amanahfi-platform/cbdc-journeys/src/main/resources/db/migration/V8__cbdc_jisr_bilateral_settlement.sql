@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS cbdc_jisr_settlements (
     jisr_tx_ref              VARCHAR(128),
     dry_run                  BOOLEAN      NOT NULL,
     status                   VARCHAR(24)  NOT NULL,
+    initiated_by             VARCHAR(128) NOT NULL,
     hitl_challenge_id        VARCHAR(128),
     compliance_hold_reason   VARCHAR(256),
     compliance_decided_by    VARCHAR(128),
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS cbdc_jisr_bilateral_legs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_cbdc_jisr_corridor_cursor
-    ON cbdc_jisr_settlements (corridor_id, created_at DESC, settlement_id);
+    ON cbdc_jisr_settlements (corridor_id, created_at DESC, settlement_id DESC);
 
 CREATE INDEX IF NOT EXISTS idx_cbdc_jisr_status_time
     ON cbdc_jisr_settlements (status, created_at DESC);

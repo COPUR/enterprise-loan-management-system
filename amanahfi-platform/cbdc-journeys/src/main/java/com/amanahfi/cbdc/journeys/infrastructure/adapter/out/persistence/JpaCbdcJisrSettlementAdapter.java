@@ -1,6 +1,7 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJisrSettlement;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJisrSettlementRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -82,8 +83,16 @@ public class JpaCbdcJisrSettlementAdapter implements CbdcJisrSettlementRepositor
             int limit
     ) {
         int capped = Math.min(Math.max(limit, 1), 100);
-        List<CbdcJisrSettlementEntity> rows = jpa.findKeysetPage(
-                corridorId, cursorCreatedAt, cursorSettlementId, PageRequest.of(0, capped));
+        boolean hasCreated = cursorCreatedAt != null;
+        boolean hasSettlement = cursorSettlementId != null && !cursorSettlementId.isBlank();
+        if (hasCreated != hasSettlement) {
+            throw new CbdcJourneyException(400, "invalid_cursor",
+                    "Both cursorCreatedAt and cursorSettlementId must be supplied together");
+        }
+        List<CbdcJisrSettlementEntity> rows = hasCreated
+                ? jpa.findCorridorPageAfterCursor(
+                        corridorId, cursorCreatedAt, cursorSettlementId.trim(), PageRequest.of(0, capped))
+                : jpa.findFirstCorridorPage(corridorId, PageRequest.of(0, capped));
         if (rows.isEmpty()) {
             return List.of();
         }

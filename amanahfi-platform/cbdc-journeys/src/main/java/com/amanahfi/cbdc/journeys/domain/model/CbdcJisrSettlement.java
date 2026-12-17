@@ -19,6 +19,7 @@ public record CbdcJisrSettlement(
         String jisrTxRef,
         boolean dryRun,
         Status status,
+        String initiatedBy,
         String hitlChallengeId,
         String complianceHoldReason,
         String complianceDecidedBy,

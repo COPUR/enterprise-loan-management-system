@@ -180,7 +180,9 @@ public class Dd17JisrJourneySteps {
 
     @When("{string} submits a Jisr settlement for corridor {string} as transfer {string}")
     public void actorSubmitsSettlementForCorridor(String actor, String corridorId, String alias) throws Exception {
-        String scopes = "wallet-owner".equals(actor) ? "cbdc:wallet.transfer" : "cbdc:jisr.settle";
+        String scopes = "wallet-owner".equals(actor)
+                ? "cbdc:wallet.transfer cbdc:journey.execute"
+                : "cbdc:jisr.settle";
         submitSettlement("bdd-" + actor + "-" + runSuffix, scopes, List.of(actor),
                 corridorId, "W-JISR-1", "PBOC-01", BigDecimal.valueOf(500.00), alias);
     }
@@ -412,11 +414,12 @@ public class Dd17JisrJourneySteps {
 
     private void sendPost(String path, String jwt, String idempotencyKey, String body) throws Exception {
         String uri = baseUrl() + path;
+        String fapiId = UUID.randomUUID().toString();
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(uri))
                 .timeout(TIMEOUT)
                 .header("Authorization", "DPoP " + jwt)
                 .header("DPoP", signDpop("POST", uri, jwt))
-                .header("X-FAPI-Interaction-ID", UUID.randomUUID().toString())
+                .header("X-FAPI-Interaction-ID", fapiId)
                 .header("Content-Type", "application/json");
         if (idempotencyKey != null) {
             req.header("Idempotency-Key", idempotencyKey);
@@ -424,6 +427,8 @@ public class Dd17JisrJourneySteps {
         lastResponse = httpClient.send(
                 req.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        lastResponse.headers().firstValue("X-FAPI-Interaction-ID")
+                .ifPresent(echoed -> assertThat(echoed).isEqualTo(fapiId));
         lastJson = objectMapper.readTree(lastResponse.body());
     }
 

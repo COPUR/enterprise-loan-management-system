@@ -36,10 +36,11 @@ public class CbdcJisrController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:jisr.settle', 'SCOPE_cbdc:journey.execute')")
+    @PreAuthorize("hasRole('cbdc-operator') and hasAuthority('SCOPE_cbdc:jisr.settle')")
     public ResponseEntity<JisrSettlementResponse> settle(
             @AuthenticationPrincipal VerifiedPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody JisrSettlementRequest request
     ) {
@@ -57,7 +58,9 @@ public class CbdcJisrController {
                         traceparent
                 ));
         HttpStatus status = outcome.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED;
-        return ResponseEntity.status(status).body(toResponse(outcome.settlement(), outcome.idempotentReplay()));
+        return ResponseEntity.status(status)
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(toResponse(outcome.settlement(), outcome.idempotentReplay()));
     }
 
     @PostMapping("/{settlementId}/review")
@@ -65,6 +68,7 @@ public class CbdcJisrController {
     public ResponseEntity<JisrSettlementResponse> review(
             @AuthenticationPrincipal VerifiedPrincipal principal,
             @PathVariable("settlementId") String settlementId,
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestHeader(value = "traceparent", required = false) String traceparent,
             @Valid @RequestBody JisrReviewRequest request
     ) {
@@ -76,12 +80,15 @@ public class CbdcJisrController {
                         requireSubject(principal),
                         traceparent
                 ));
-        return ResponseEntity.ok(toResponse(updated, false));
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(toResponse(updated, false));
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('SCOPE_cbdc:jisr.read', 'SCOPE_cbdc:journey.read', 'ROLE_cbdc-compliance-officer', 'ROLE_cbdc-operator')")
+    @PreAuthorize("hasAuthority('SCOPE_cbdc:jisr.read') and hasAnyRole('cbdc-operator', 'cbdc-compliance-officer')")
     public ResponseEntity<JisrSettlementPageResponse> listByCorridor(
+            @RequestHeader("X-FAPI-Interaction-ID") String interactionId,
             @RequestParam("corridorId") String corridorId,
             @RequestParam(value = "cursorCreatedAt", required = false) Instant cursorCreatedAt,
             @RequestParam(value = "cursorSettlementId", required = false) String cursorSettlementId,
@@ -92,13 +99,15 @@ public class CbdcJisrController {
                 corridorId, cursorCreatedAt, cursorSettlementId, capped);
         String nextCreatedAt = rows.isEmpty() ? null : rows.getLast().createdAt().toString();
         String nextSettlementId = rows.isEmpty() ? null : rows.getLast().settlementId();
-        return ResponseEntity.ok(new JisrSettlementPageResponse(
-                corridorId,
-                capped,
-                nextCreatedAt,
-                nextSettlementId,
-                rows.stream().map(s -> toResponse(s, false)).toList()
-        ));
+        return ResponseEntity.ok()
+                .header("X-FAPI-Interaction-ID", interactionId)
+                .body(new JisrSettlementPageResponse(
+                        corridorId,
+                        capped,
+                        nextCreatedAt,
+                        nextSettlementId,
+                        rows.stream().map(s -> toResponse(s, false)).toList()
+                ));
     }
 
     private static String requireSubject(VerifiedPrincipal principal) {

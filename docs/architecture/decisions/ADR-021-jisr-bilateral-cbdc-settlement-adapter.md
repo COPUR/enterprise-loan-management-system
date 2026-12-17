@@ -27,9 +27,9 @@ ELMS-61 requires atomic recording of both settlement legs (`SOURCE_DEBIT`, `TARG
   2. Exact live CBUAE Jisr wire schema version (`pacs.008` field extensions vs custom JSON-LD/ISO wrapper) remains an open assumption until bilateral sandbox specification; `CbdcJisrCorridorGateway` isolates the adapter boundary.
 
 ### 3. Separation of Duties & Unified OAuth/RBAC Authorities (Conditions a, c)
-- **Settlement Initiation (`POST /api/v1/cbdc/digital-dirham/jisr/settlements`):** `hasAnyAuthority('SCOPE_cbdc:jisr.settle', 'SCOPE_cbdc:journey.execute')` (stateless JWT Bearer + DPoP proof); `ROLE_wallet-owner` is denied `403 forbidden`.
-- **HITL Compliance Review (`POST /api/v1/cbdc/digital-dirham/jisr/settlements/{settlementId}/review`):** `hasRole('cbdc-compliance-officer')` (`ROLE_cbdc-compliance-officer` added to `CbdcRoles`) **exclusively**. Neither `ROLE_cbdc-operator` nor `ROLE_wallet-owner` may approve or reject a sanctions/HITL hold (`403 forbidden`).
-- **Corridor Listing (`GET /api/v1/cbdc/digital-dirham/jisr/settlements`):** `hasAnyAuthority('SCOPE_cbdc:jisr.read', 'SCOPE_cbdc:journey.read', 'ROLE_cbdc-compliance-officer', 'ROLE_cbdc-operator')`.
+- **Settlement Initiation (`POST /api/v1/cbdc/digital-dirham/jisr/settlements`):** `hasRole('cbdc-operator') and hasAuthority('SCOPE_cbdc:jisr.settle')` (stateless JWT Bearer + DPoP proof, echoing required `X-FAPI-Interaction-ID`); `ROLE_wallet-owner` (even holding retail `SCOPE_cbdc:journey.execute`) is denied `403 forbidden`.
+- **HITL Compliance Review (`POST /api/v1/cbdc/digital-dirham/jisr/settlements/{settlementId}/review`):** `hasRole('cbdc-compliance-officer')` (`ROLE_cbdc-compliance-officer` added to `CbdcRoles`) **exclusively**, plus dual-role maker-checker SoD rejecting (`403 forbidden`) if `initiated_by == complianceOfficerSubject`. Neither `ROLE_cbdc-operator` nor `ROLE_wallet-owner` nor the initiating subject may approve or reject a sanctions/HITL hold.
+- **Corridor Listing (`GET /api/v1/cbdc/digital-dirham/jisr/settlements`):** `hasAuthority('SCOPE_cbdc:jisr.read') and hasAnyRole('cbdc-operator', 'cbdc-compliance-officer')` (denying retail `wallet-owner` cross-wallet corridor enumeration).
 - **Mandate Check Clarification (Condition f):** Removes the undefined "CB-J4 mandate" precondition; initiation validates active wallet status (`!frozen`), sufficient AED balance, corridor support (`UAE-CN`, `UAE-AZ`), and HITL amount/sanctions policy directly.
 
 ### 4. Single Validated Config Loader & Feature Flag (Condition f)
@@ -38,12 +38,12 @@ ELMS-61 requires atomic recording of both settlement legs (`SOURCE_DEBIT`, `TARG
   - `dryRun` (`CBDC_JOURNEYS_JISR_DRY_RUN`, default `true`)
   - `hitlAmountThresholdMinor` (`CBDC_JOURNEYS_JISR_HITL_AMOUNT_THRESHOLD_MINOR`, `@Positive`, default `1000000L` = `10,000.00 AED` in fils)
   - `corridorBaseUrl`, `connectTimeoutMs`, `readTimeoutMs`, `mtlsEnabled`, `sanctionedParticipants`
-- Application startup fails closed on invalid/non-positive config or live mode (`dryRun=false`) missing `HTTPS` base URL / mTLS configuration.
-- Production rollout runs gated behind `enabled` (`1% -> 10% -> 100%`) with automatic rollback on error-rate breach or `p95 > 10%` latency regression.
+- Application startup fails closed via `@AssertTrue` Bean Validation (`isLiveCorridorConfigValid()`) on invalid/non-positive config or live mode (`dryRun=false`) missing `HTTPS` base URL / `mtlsEnabled=true`.
+- Production rollout runs gated behind `enabled` (`1% -> 10% -> 100%` applied only on new `settle()` initiation so held `review()` and `listByCorridor()` never fail with `503` mid-rollout) with automatic rollback on error-rate breach or `p95 > 10%` latency regression.
 
 ### 5. Canonical Data, SQL I/O Budget & Nightly Scale Target (Conditions d, e)
-- Flyway `V8__cbdc_jisr_bilateral_settlement.sql` (on `master`; renumbered sequentially if stacked atop later migrations) creates `cbdc_jisr_settlements` and `cbdc_jisr_bilateral_legs` with `UNIQUE (corridor_id, idempotency_key)` and `UNIQUE (settlement_id, leg_side)` (`SOURCE_DEBIT`, `TARGET_CREDIT`), plus canonical `req_hash` comparison returning `200` (`idempotentReplay=true`) on identical replay and `409 idempotency_conflict` on payload mismatch.
-- **Unified SQL I/O Budget (Condition d):** `<= 5` prepared SQL statements per write command (`Hibernate Statistics.getPrepareStatementCount() <= 5`: lock source wallet, insert/lookup idempotency+settlement, insert 2 bilateral legs, insert audit+outbox) and `<= 2` queries per keyset-paginated read (`limit <= 100`). Zero `N+1`, zero filesystem scans.
+- Flyway `V8__cbdc_jisr_bilateral_settlement.sql` (on `master`; renumbered sequentially if stacked atop later migrations) creates `cbdc_jisr_settlements` (with `initiated_by` and `(corridor_id, created_at DESC, settlement_id DESC)` keyset index) and `cbdc_jisr_bilateral_legs` with `UNIQUE (corridor_id, idempotency_key)` and `UNIQUE (settlement_id, leg_side)` (`SOURCE_DEBIT` backed by `cbdc_ledger_entries` `JISR_BILATERAL_DEBIT`, `TARGET_CREDIT` mapped to remote counterparty leg ref), plus canonical `req_hash` comparison returning `200` (`idempotentReplay=true`) on identical replay and `409 idempotency_conflict` on payload mismatch.
+- **Unified SQL I/O Budget (Condition d):** `<= 9` Hibernate prepared statements (`Statistics.getPrepareStatementCount() <= 9`: idempotency lookup, wallet `FOR UPDATE`, insert settlement, persist `JISR_BILATERAL_DEBIT` ledger entry + `DD_17` `CbdcAuditDecision` + `CbdcOutboxEvent`, update wallet, plus 1 JDBC batch for 2 bilateral legs) and `<= 2` queries per keyset-paginated read (`limit <= 100`). Zero `N+1`, zero filesystem scans.
 - **Aligned Nightly Scale Target (Condition e):** `100k` settlements + `200k` bilateral legs across the **2 corridors in scope (`UAE-CN`, `UAE-AZ`)**, asserting `< 20ms` p95 cursor read latency and `< 10%` p95 regression.
 
 ## Consequences

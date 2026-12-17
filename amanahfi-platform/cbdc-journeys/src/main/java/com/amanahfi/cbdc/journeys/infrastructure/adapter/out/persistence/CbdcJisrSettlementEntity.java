@@ -68,6 +68,9 @@ public class CbdcJisrSettlementEntity implements Persistable<String> {
     @Column(name = "status", nullable = false, length = 24)
     private CbdcJisrSettlement.Status status;
 
+    @Column(name = "initiated_by", nullable = false, length = 128)
+    private String initiatedBy;
+
     @Column(name = "hitl_challenge_id", length = 128)
     private String hitlChallengeId;
 
@@ -125,6 +128,7 @@ public class CbdcJisrSettlementEntity implements Persistable<String> {
         row.jisrTxRef = s.jisrTxRef();
         row.dryRun = s.dryRun();
         row.status = s.status();
+        row.initiatedBy = s.initiatedBy();
         row.hitlChallengeId = s.hitlChallengeId();
         row.complianceHoldReason = s.complianceHoldReason();
         row.complianceDecidedBy = s.complianceDecidedBy();
@@ -143,9 +147,12 @@ public class CbdcJisrSettlementEntity implements Persistable<String> {
         this.jisrTxRef = s.jisrTxRef();
         this.dryRun = s.dryRun();
         this.status = s.status();
+        this.complianceHoldReason = s.complianceHoldReason();
         this.complianceDecidedBy = s.complianceDecidedBy();
         this.complianceDecidedAt = s.complianceDecidedAt();
+        this.auditId = s.auditId();
         this.eventId = s.eventId();
+        this.traceparent = s.traceparent();
         this.settledAt = s.settledAt();
     }
 
@@ -153,7 +160,7 @@ public class CbdcJisrSettlementEntity implements Persistable<String> {
         return new CbdcJisrSettlement(
                 settlementId, executionId, corridorId, sourceWalletId, counterpartyCbCode, counterpartyWalletRef,
                 sourceCurrency, targetCurrency, sourceAmountMinor, fxRateBps, targetAmountMinor, jisrTxRef, dryRun,
-                status, hitlChallengeId, complianceHoldReason, complianceDecidedBy, complianceDecidedAt,
+                status, initiatedBy, hitlChallengeId, complianceHoldReason, complianceDecidedBy, complianceDecidedAt,
                 idempotencyKey, reqHash, auditId, eventId, traceparent, createdAt, settledAt, legs
         );
     }

@@ -6,10 +6,13 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJisrSettlement;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcWalletTier;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJisrCorridorGateway;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcJisrSettlementRepository;
+import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerWalletRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
+import jakarta.validation.Validation;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.corridor.DryRunJisrCorridorAdapter;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.corridor.DryRunJisrSanctionsAdapter;
 import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcJisrProperties;
@@ -74,7 +77,8 @@ class CbdcJisrSettlementUnitTest {
         CbdcJisrProperties props = new CbdcJisrProperties();
         props.setEnabled(false);
         CbdcJisrSettlementService service = buildService(props, mock(CbdcJisrSettlementRepository.class),
-                mock(CbdcLedgerWalletRepository.class), mock(CbdcOutboxRepository.class));
+                mock(CbdcLedgerWalletRepository.class), mock(CbdcLedgerEntryRepository.class),
+                mock(CbdcAuditDecisionRepository.class), mock(CbdcOutboxRepository.class));
 
         assertThatThrownBy(() -> service.settle(new CbdcJisrSettlementService.SettleCommand(
                 "idem-off-1", "UAE-CN", "w-1", "PBOC-01", "pboc-1",
@@ -104,6 +108,8 @@ class CbdcJisrSettlementUnitTest {
 
         CbdcJisrSettlementRepository settlementRepo = mock(CbdcJisrSettlementRepository.class);
         CbdcLedgerWalletRepository walletRepo = mock(CbdcLedgerWalletRepository.class);
+        CbdcLedgerEntryRepository ledgerRepo = mock(CbdcLedgerEntryRepository.class);
+        CbdcAuditDecisionRepository auditRepo = mock(CbdcAuditDecisionRepository.class);
         CbdcOutboxRepository outboxRepo = mock(CbdcOutboxRepository.class);
 
         CbdcLedgerWallet wallet = new CbdcLedgerWallet(
@@ -113,28 +119,62 @@ class CbdcJisrSettlementUnitTest {
         when(settlementRepo.findByCorridorAndIdempotencyKey("UAE-CN", "idem-hitl-1")).thenReturn(Optional.empty());
         when(walletRepo.findByIdForUpdate("w-jisr-1")).thenReturn(Optional.of(wallet));
         when(settlementRepo.saveNew(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(auditRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(outboxRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        CbdcJisrSettlementService service = buildService(props, settlementRepo, walletRepo, outboxRepo);
+        CbdcJisrSettlementService service = buildService(
+                props, settlementRepo, walletRepo, ledgerRepo, auditRepo, outboxRepo);
         var heldOutcome = service.settle(new CbdcJisrSettlementService.SettleCommand(
                 "idem-hitl-1", "UAE-CN", "w-jisr-1", "PBOC-01", "pboc-1",
                 BigInteger.valueOf(1_500_000L), "AED", "CNY", "op-1", null));
 
         assertThat(heldOutcome.settlement().status()).isEqualTo(CbdcJisrSettlement.Status.PENDING_HITL);
+        assertThat(heldOutcome.settlement().initiatedBy()).isEqualTo("op-1");
         assertThat(heldOutcome.settlement().complianceHoldReason()).isEqualTo("AMOUNT_ABOVE_HITL_THRESHOLD");
         verify(walletRepo, never()).save(any());
+        verify(ledgerRepo, never()).save(any());
 
         when(settlementRepo.findByIdForUpdate(heldOutcome.settlement().settlementId()))
                 .thenReturn(Optional.of(heldOutcome.settlement()));
         when(settlementRepo.saveUpdated(any())).thenAnswer(inv -> inv.getArgument(0));
 
+        // Dual-role same subject self-approval must fail 403 even with compliance role
+        assertThatThrownBy(() -> service.review(new CbdcJisrSettlementService.ReviewCommand(
+                heldOutcome.settlement().settlementId(), "APPROVE", "self-approve", "op-1", null)))
+                .isInstanceOf(CbdcJourneyException.class)
+                .extracting(ex -> ((CbdcJourneyException) ex).httpStatus(), ex -> ((CbdcJourneyException) ex).code())
+                .containsExactly(403, "forbidden");
+
+        // Staged rolloutPercent=1% must NOT block compliance review of an already-held settlement
+        props.setRolloutPercent(1);
+        when(settlementRepo.findByCorridorKeyset("UAE-CN", null, null, 20)).thenReturn(List.of(heldOutcome.settlement()));
+        assertThat(service.listByCorridor("UAE-CN", null, null, 20)).hasSize(1);
+
         CbdcJisrSettlement rejected = service.review(new CbdcJisrSettlementService.ReviewCommand(
                 heldOutcome.settlement().settlementId(), "REJECT", "AML_EDD_REJECTED", "comp-officer-1", null));
 
         assertThat(rejected.status()).isEqualTo(CbdcJisrSettlement.Status.REJECTED);
+        assertThat(rejected.complianceHoldReason()).isEqualTo("AML_EDD_REJECTED");
         assertThat(rejected.complianceDecidedBy()).isEqualTo("comp-officer-1");
         assertThat(rejected.legs()).allMatch(l -> l.legStatus() == CbdcJisrSettlement.LegStatus.REVERSED);
         verify(walletRepo, never()).save(any());
+    }
+
+    @Test
+    void shouldFailBeanValidationAtStartupWhenLiveModeLacksHttpsOrMtls() {
+        CbdcJisrProperties invalidLive = new CbdcJisrProperties();
+        invalidLive.setEnabled(true);
+        invalidLive.setDryRun(false);
+        invalidLive.setCorridorBaseUrl("http://insecure.jisr.local");
+        invalidLive.setMtlsEnabled(false);
+
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var violations = factory.getValidator().validate(invalidLive);
+            assertThat(violations).isNotEmpty();
+            invalidLive.setCorridorBaseUrl("https://jisr.cbuae.gov.ae");
+            invalidLive.setMtlsEnabled(true);
+            assertThat(factory.getValidator().validate(invalidLive)).isEmpty();
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -142,6 +182,8 @@ class CbdcJisrSettlementUnitTest {
             CbdcJisrProperties props,
             CbdcJisrSettlementRepository settlementRepo,
             CbdcLedgerWalletRepository walletRepo,
+            CbdcLedgerEntryRepository ledgerRepo,
+            CbdcAuditDecisionRepository auditRepo,
             CbdcOutboxRepository outboxRepo
     ) {
         ObjectProvider<MeterRegistry> provider = mock(ObjectProvider.class);
@@ -152,6 +194,8 @@ class CbdcJisrSettlementUnitTest {
                 props,
                 settlementRepo,
                 walletRepo,
+                ledgerRepo,
+                auditRepo,
                 new DryRunJisrCorridorAdapter(props, FIXED_CLOCK),
                 new DryRunJisrSanctionsAdapter(props),
                 outboxRepo,

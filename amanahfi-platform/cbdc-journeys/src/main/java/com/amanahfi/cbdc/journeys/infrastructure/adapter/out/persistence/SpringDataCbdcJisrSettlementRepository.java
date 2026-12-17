@@ -21,11 +21,21 @@ public interface SpringDataCbdcJisrSettlementRepository extends JpaRepository<Cb
     @Query("""
             SELECT s FROM CbdcJisrSettlementEntity s
             WHERE s.corridorId = :corridorId
-              AND (:cursorCreatedAt IS NULL OR s.createdAt < :cursorCreatedAt
+            ORDER BY s.createdAt DESC, s.settlementId DESC
+            """)
+    List<CbdcJisrSettlementEntity> findFirstCorridorPage(
+            @Param("corridorId") String corridorId,
+            org.springframework.data.domain.Pageable pageable
+    );
+
+    @Query("""
+            SELECT s FROM CbdcJisrSettlementEntity s
+            WHERE s.corridorId = :corridorId
+              AND (s.createdAt < :cursorCreatedAt
                    OR (s.createdAt = :cursorCreatedAt AND s.settlementId < :cursorSettlementId))
             ORDER BY s.createdAt DESC, s.settlementId DESC
             """)
-    List<CbdcJisrSettlementEntity> findKeysetPage(
+    List<CbdcJisrSettlementEntity> findCorridorPageAfterCursor(
             @Param("corridorId") String corridorId,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
             @Param("cursorSettlementId") String cursorSettlementId,
