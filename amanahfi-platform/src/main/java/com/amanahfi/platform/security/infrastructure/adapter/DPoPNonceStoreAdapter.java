@@ -328,22 +328,32 @@ public class DPoPNonceStoreAdapter implements DPoPNonceStore {
     }
 
     private void storeNonceInRedis(String nonce, String userId) {
+        String key = NONCE_KEY_PREFIX + nonce;
+        RedisTemplate<String, Object> redis = redisTemplate.get();
+        Duration ttl = Duration.ofMinutes(nonceValidityMinutes);
         try {
-            String key = NONCE_KEY_PREFIX + nonce;
-            RedisTemplate<String, Object> redis = redisTemplate.get();
-            Duration ttl = Duration.ofMinutes(nonceValidityMinutes);
             redis.opsForValue().set(key, "unused", ttl);
-            if (userId != null) {
-                String userKey = USER_NONCES_KEY_PREFIX + userId;
-                redis.opsForSet().add(userKey, nonce);
-                redis.expire(userKey, ttl);
-            }
         } catch (Exception e) {
             log.error("Failed to store nonce in Redis, falling back to in-memory: {}", e.getMessage());
             Instant expiresAt = Instant.now().plusSeconds(nonceValidityMinutes * 60);
             nonces.put(nonce, new NonceEntry(nonce, expiresAt, false, userId));
             if (userId != null) {
                 userNonces.computeIfAbsent(userId, ignored -> ConcurrentHashMap.newKeySet()).add(nonce);
+            }
+            return;
+        }
+        if (userId != null) {
+            try {
+                String userKey = USER_NONCES_KEY_PREFIX + userId;
+                redis.opsForSet().add(userKey, nonce);
+                redis.expire(userKey, ttl);
+            } catch (Exception indexEx) {
+                try {
+                    redis.delete(key);
+                } catch (Exception cleanupEx) {
+                    log.error("Failed to roll back unindexed Redis DPoP nonce: {}", cleanupEx.getMessage());
+                }
+                throw new IllegalStateException("Failed to index user DPoP nonce in Redis", indexEx);
             }
         }
     }

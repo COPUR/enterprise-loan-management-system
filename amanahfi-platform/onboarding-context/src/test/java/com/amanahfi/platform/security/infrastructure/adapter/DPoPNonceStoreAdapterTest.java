@@ -1,13 +1,18 @@
 package com.amanahfi.platform.security.infrastructure.adapter;
 
+import com.amanahfi.platform.security.application.DPoPValidationService;
 import com.amanahfi.platform.security.port.out.DPoPNonceStore;
+import com.amanahfi.platform.security.port.out.JWKValidationClient;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.SetOperations;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -17,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -123,6 +129,54 @@ class DPoPNonceStoreAdapterTest {
             assertThat(store.isTokenIdUsed("jti-99")).isTrue();
             store.storeTokenId("jti-100", Instant.now().plusSeconds(60));
         } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldCleanUpRedisNonceAndFailClosedWhenUserIndexWriteFails() throws Exception {
+        RedisTemplate<String, Object> redis = mock(RedisTemplate.class);
+        ValueOperations<String, Object> valueOps = mock(ValueOperations.class);
+        SetOperations<String, Object> setOps = mock(SetOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(redis.opsForSet()).thenReturn(setOps);
+        when(setOps.add(any(), any())).thenThrow(new RuntimeException("redis set write error"));
+
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        try {
+            DPoPNonceStoreAdapter store = new DPoPNonceStoreAdapter(Optional.of(redis), executor);
+            setField(store, "redisEnabled", true);
+            setField(store, "nonceValidityMinutes", 10L);
+
+            assertThatThrownBy(() -> store.generateNonceForUser("user-alice"))
+                    .isInstanceOf(IllegalStateException.class);
+            verify(redis).delete(argThat((String k) -> k.startsWith("dpop:nonce:")));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldBindNoncesIssuedThroughDPoPValidationServiceToAuthenticatedUserAndRevoke() {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        try {
+            DPoPNonceStoreAdapter store = new DPoPNonceStoreAdapter(Optional.empty(), executor);
+            DPoPValidationService service = new DPoPValidationService(mock(JWKValidationClient.class), store);
+
+            SecurityContextHolder.clearContext();
+            assertThatThrownBy(service::generateDPoPNonce)
+                    .isInstanceOf(DPoPValidationService.DPoPValidationException.class);
+
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken("user-alice", "n/a", List.of()));
+            String aliceChallengeNonce = service.generateDPoPNonce();
+            assertThat(store.isValidNonce(aliceChallengeNonce)).isTrue();
+
+            store.invalidateNoncesForUser("user-alice");
+            assertThat(store.isValidNonce(aliceChallengeNonce)).isFalse();
+        } finally {
+            SecurityContextHolder.clearContext();
             executor.shutdownNow();
         }
     }

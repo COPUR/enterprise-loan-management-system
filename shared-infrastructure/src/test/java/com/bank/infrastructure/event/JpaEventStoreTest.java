@@ -131,6 +131,34 @@ class JpaEventStoreTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldPreferOwningAggregateIdOverRelatedCustomerIdInEventAndLegacyMigration() throws Exception {
+        UUID loanUuid = UUID.fromString("22222222-3333-4444-5555-666666666666");
+        LoanDisbursedTestEvent event = new LoanDisbursedTestEvent("evt-disb-1", CustomerId.of("CUST-001"), loanUuid);
+        JpaEventStore.EventEntity entity = new JpaEventStore.EventEntity(event, objectMapper);
+        assertThat(entity.getAggregateId()).isEqualTo(loanUuid.toString());
+
+        var aggField = JpaEventStore.EventEntity.class.getDeclaredField("aggregateId");
+        aggField.setAccessible(true);
+        aggField.set(entity, "evt-disb-1");
+
+        EntityManager em = mock(EntityManager.class);
+        TypedQuery<JpaEventStore.EventEntity> query = mock(TypedQuery.class);
+        when(em.createQuery(anyString(), eq(JpaEventStore.EventEntity.class))).thenReturn(query);
+        when(query.setMaxResults(anyInt())).thenReturn(query);
+        when(query.getResultList()).thenReturn(List.of(entity));
+
+        JpaEventStore store = new JpaEventStore(objectMapper);
+        var emField = JpaEventStore.class.getDeclaredField("entityManager");
+        emField.setAccessible(true);
+        emField.set(store, em);
+
+        int migrated = store.migrateLegacyAggregateIds(50);
+        assertThat(migrated).isEqualTo(1);
+        assertThat(entity.getAggregateId()).isEqualTo(loanUuid.toString());
+    }
+
     static class CustomerDomainTestEvent implements DomainEvent {
         private String eventId;
         private CustomerId customerId;
@@ -204,5 +232,26 @@ class JpaEventStoreTest {
 
         @Override public String getEventId() { return eventId; }
         @Override public Instant getOccurredOn() { return Instant.now(); }
+    }
+
+    static class LoanDisbursedTestEvent implements DomainEvent {
+        private String eventId;
+        private CustomerId customerId;
+        private UUID loanId;
+        private Instant occurredOn = Instant.parse("2026-12-17T06:00:00Z");
+
+        LoanDisbursedTestEvent() {
+        }
+
+        LoanDisbursedTestEvent(String eventId, CustomerId customerId, UUID loanId) {
+            this.eventId = eventId;
+            this.customerId = customerId;
+            this.loanId = loanId;
+        }
+
+        @Override public String getEventId() { return eventId; }
+        @Override public Instant getOccurredOn() { return occurredOn; }
+        public CustomerId getCustomerId() { return customerId; }
+        public UUID getLoanId() { return loanId; }
     }
 }

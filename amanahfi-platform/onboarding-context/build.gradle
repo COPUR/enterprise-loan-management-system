@@ -14,6 +14,9 @@ sourceSets {
             srcDir '../src/main/java'
             include 'com/amanahfi/onboarding/**'
             include 'com/amanahfi/platform/security/port/out/DPoPNonceStore.java'
+            include 'com/amanahfi/platform/security/port/out/JWKValidationClient.java'
+            include 'com/amanahfi/platform/security/domain/DPoPToken.java'
+            include 'com/amanahfi/platform/security/application/DPoPValidationService.java'
             include 'com/amanahfi/platform/security/infrastructure/adapter/DPoPNonceStoreAdapter.java'
         }
     }

@@ -34,36 +34,35 @@ public class JpaEventStore implements EventStore {
 
     private static final int MAX_MIGRATION_BATCH_SIZE = 500;
     private static final List<String> RECORD_ID_ACCESSORS = List.of(
-            "getAggregateId",
-            "getCustomerId",
             "getLoanId",
             "getPaymentId",
             "getMandateId",
             "getWalletId",
             "getAccountId",
-            "getProductId",
-            "getComplianceId",
             "getOrderId",
             "getSettlementId",
             "getScreeningId",
+            "getProductId",
+            "getComplianceId",
             "getRecordId",
-            "getEntityId"
+            "getEntityId",
+            "getCustomerId"
     );
     private static final List<String> RECORD_ID_JSON_FIELDS = List.of(
             "aggregateId",
-            "customerId",
             "loanId",
             "paymentId",
             "mandateId",
             "walletId",
             "accountId",
-            "productId",
-            "complianceId",
             "orderId",
             "settlementId",
             "screeningId",
+            "productId",
+            "complianceId",
             "recordId",
-            "entityId"
+            "entityId",
+            "customerId"
     );
     private static final Set<String> EXCLUDED_ID_ACCESSORS = Set.of(
             "getEventId",
@@ -200,10 +199,15 @@ public class JpaEventStore implements EventStore {
         if (explicit != null) {
             return explicit;
         }
-        for (String accessorName : RECORD_ID_ACCESSORS) {
-            if ("getAggregateId".equals(accessorName)) {
-                continue;
+        String owningPrefix = extractOwningPrefix(event.getClass().getSimpleName());
+        if (owningPrefix != null) {
+            String capitalized = Character.toUpperCase(owningPrefix.charAt(0)) + owningPrefix.substring(1);
+            String owned = invokeRecordIdAccessor(event, "get" + capitalized + "Id");
+            if (owned != null) {
+                return owned;
             }
+        }
+        for (String accessorName : RECORD_ID_ACCESSORS) {
             String extracted = invokeRecordIdAccessor(event, accessorName);
             if (extracted != null) {
                 return extracted;
@@ -230,15 +234,17 @@ public class JpaEventStore implements EventStore {
         if (mapper != null && row.getEventData() != null && !row.getEventData().isBlank()) {
             try {
                 JsonNode tree = mapper.readTree(row.getEventData());
+                String owningPrefix = extractOwningPrefix(row.getEventType());
+                if (owningPrefix != null) {
+                    String owned = extractJsonFieldId(tree, owningPrefix + "Id", row.getEventId());
+                    if (owned != null) {
+                        return owned;
+                    }
+                }
                 for (String field : RECORD_ID_JSON_FIELDS) {
-                    JsonNode candidate = tree.get(field);
-                    if (candidate != null && !candidate.isNull()) {
-                        String text = candidate.isTextual()
-                                ? normalizeNonBlank(candidate.asText())
-                                : normalizeNonBlank(candidate.path("value").asText(null));
-                        if (text != null && !text.equals(row.getEventId())) {
-                            return text;
-                        }
+                    String text = extractJsonFieldId(tree, field, row.getEventId());
+                    if (text != null) {
+                        return text;
                     }
                 }
             } catch (Exception ignored) {
@@ -250,6 +256,32 @@ public class JpaEventStore implements EventStore {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    private static String extractJsonFieldId(JsonNode tree, String field, String eventId) {
+        JsonNode candidate = tree.get(field);
+        if (candidate == null || candidate.isNull()) {
+            return null;
+        }
+        String text = candidate.isTextual()
+                ? normalizeNonBlank(candidate.asText())
+                : normalizeNonBlank(candidate.path("value").asText(null));
+        if (text != null && !text.equals(eventId)) {
+            return text;
+        }
+        return null;
+    }
+
+    private static String extractOwningPrefix(String eventType) {
+        if (eventType == null || eventType.isBlank()) {
+            return null;
+        }
+        String trimmed = eventType.trim();
+        int end = 1;
+        while (end < trimmed.length() && Character.isLowerCase(trimmed.charAt(end))) {
+            end++;
+        }
+        return trimmed.substring(0, end).toLowerCase(Locale.ROOT);
     }
 
     private static String invokeRecordIdAccessor(DomainEvent event, String methodName) {
