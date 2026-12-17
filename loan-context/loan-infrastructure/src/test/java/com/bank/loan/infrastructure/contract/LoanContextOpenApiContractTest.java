@@ -23,6 +23,7 @@ class LoanContextOpenApiContractTest {
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/disburse:\n");
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/payments:\n");
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/cancel:\n");
+        assertThat(spec).contains("\n  /api/v1/loans/{loanId}/restructure:\n");
     }
 
     @Test
@@ -30,6 +31,9 @@ class LoanContextOpenApiContractTest {
         String spec = loadSpec();
 
         assertThat(spec).contains("name: DPoP");
+        assertThat(spec).contains("name: Idempotency-Key");
+        assertThat(spec).contains("#/components/parameters/IdempotencyKey");
+        assertThat(spec.split("#/components/parameters/IdempotencyKey", -1).length - 1).isEqualTo(1);
         assertThat(spec).contains("required: true");
         assertThat(spec).contains("/api/v1/loans:");
         assertThat(spec).contains("security:");
