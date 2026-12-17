@@ -76,6 +76,7 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       responses:
         '200':
@@ -115,6 +116,7 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       responses:
         '200':
@@ -154,6 +156,7 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
         required: true
@@ -199,6 +202,7 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       responses:
         '200':
@@ -238,6 +242,7 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
         required: true
@@ -283,6 +288,7 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
         required: true
@@ -328,6 +334,7 @@ paths:
         - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/DPoP'
         - $ref: '#/components/parameters/InteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/LoanId'
       requestBody:
         required: true
@@ -402,6 +409,14 @@ components:
       required: true
       schema:
         type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
     LoanId:
       name: loanId
       in: path

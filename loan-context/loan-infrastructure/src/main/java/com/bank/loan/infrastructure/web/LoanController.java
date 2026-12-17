@@ -119,6 +119,10 @@ public class LoanController {
     @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'BANKER', 'ADMIN')")
     public ResponseEntity<LoanResponse> restructureLoan(
             @PathVariable @jakarta.validation.constraints.NotBlank String loanId,
+            @RequestHeader("Idempotency-Key")
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(max = 128)
+            String idempotencyKey,
             @Valid @RequestBody RestructureLoanHttpRequest request,
             Authentication authentication) {
         String resolvedApprover = request.approvedBy();
@@ -136,7 +140,9 @@ public class LoanController {
             request.reason(),
             resolvedApprover
         );
-        return ResponseEntity.ok(loanService.restructureLoan(loanId, command));
+        return ResponseEntity.ok()
+            .header("X-Idempotency-Key", idempotencyKey.trim())
+            .body(loanService.restructureLoan(loanId, command, idempotencyKey));
     }
     
     // Request DTOs

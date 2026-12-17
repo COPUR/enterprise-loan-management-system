@@ -36,6 +36,7 @@ public class Loan extends AggregateRoot<LoanId> {
     private LocalDate maturityDate;
     private Money outstandingBalance;
     private Money restructuredBasePrincipal;
+    private transient LoanRestructuredEvent latestRestructuringEvent;
     private List<LoanInstallment> installments;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -540,7 +541,18 @@ public class Loan extends AggregateRoot<LoanId> {
             reason.trim(),
             approvedBy.trim()
         );
+        this.latestRestructuringEvent = event;
         addDomainEvent(event);
+        return event;
+    }
+
+    public Money getRestructuredBasePrincipal() {
+        return restructuredBasePrincipal;
+    }
+
+    public LoanRestructuredEvent consumeLatestRestructuringEvent() {
+        LoanRestructuredEvent event = this.latestRestructuringEvent;
+        this.latestRestructuringEvent = null;
         return event;
     }
     

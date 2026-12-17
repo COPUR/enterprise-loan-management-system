@@ -67,8 +67,24 @@ class LoanRestructuringHttpJourneyTest {
         JsonNode createdJson = objectMapper.readTree(createResult.getResponse().getContentAsString());
         String loanId = createdJson.get("loanId").asText();
 
+        // Missing Idempotency-Key returns 400 Bad Request
+        mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .header("X-FAPI-Interaction-ID", "int-ln14-400-no-idem")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "newTermInMonths": 24,
+                      "newAnnualInterestRate": 7.50,
+                      "reason": "Missing idempotency key",
+                      "approvedBy": "LOAN_OFFICER_1"
+                    }
+                    """))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
         // Pre-disbursement loan cannot be restructured
         mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .header("Idempotency-Key", "idem-ln14-pre")
                 .header("X-FAPI-Interaction-ID", "int-ln14-422-pre")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -88,6 +104,7 @@ class LoanRestructuringHttpJourneyTest {
 
         // Invalid term bound fails Bean Validation (400)
         mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .header("Idempotency-Key", "idem-ln14-bad-term")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {
@@ -102,6 +119,7 @@ class LoanRestructuringHttpJourneyTest {
 
         // Missing human approval fails (422) when unauthenticated
         mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .header("Idempotency-Key", "idem-ln14-no-auth")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {
@@ -114,22 +132,52 @@ class LoanRestructuringHttpJourneyTest {
             .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
         LocalDate restructureDate = LocalDate.now().plusDays(15);
+        String restructureBody = """
+            {
+              "newTermInMonths": 24,
+              "newAnnualInterestRate": 7.00,
+              "restructureDate": "%s",
+              "reason": "Approved hardship rescheduling",
+              "approvedBy": "LOAN_OFFICER_42"
+            }
+            """.formatted(restructureDate);
         mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .header("Idempotency-Key", "idem-ln14-success")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {
-                      "newTermInMonths": 24,
-                      "newAnnualInterestRate": 7.00,
-                      "restructureDate": "%s",
-                      "reason": "Approved hardship rescheduling",
-                      "approvedBy": "LOAN_OFFICER_42"
-                    }
-                    """.formatted(restructureDate)))
+                .content(restructureBody))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("RESTRUCTURED"))
             .andExpect(jsonPath("$.termInMonths").value(24))
             .andExpect(jsonPath("$.annualInterestRate").value(7.00))
             .andExpect(jsonPath("$.outstandingBalance").value(12000.00));
+
+        // Duplicate retry with same Idempotency-Key replays stored response without emitting a second event
+        mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .header("Idempotency-Key", "idem-ln14-success")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(restructureBody))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("RESTRUCTURED"))
+            .andExpect(jsonPath("$.termInMonths").value(24));
+
+        assertThat(repository.recordedEvents.stream().filter(LoanRestructuredEvent.class::isInstance).count())
+            .isEqualTo(1);
+
+        // Reusing same Idempotency-Key with mismatched body returns 422
+        mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", loanId)
+                .header("Idempotency-Key", "idem-ln14-success")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "newTermInMonths": 36,
+                      "newAnnualInterestRate": 7.00,
+                      "restructureDate": "%s",
+                      "reason": "Conflicting payload",
+                      "approvedBy": "LOAN_OFFICER_42"
+                    }
+                    """.formatted(restructureDate)))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
 
         assertThat(repository.recordedEvents)
             .anySatisfy(e -> {
@@ -153,6 +201,7 @@ class LoanRestructuringHttpJourneyTest {
 
         // Unknown loan returns 404
         mockMvc.perform(post("/api/v1/loans/{loanId}/restructure", "LOAN-UNKNOWN")
+                .header("Idempotency-Key", "key-404")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {

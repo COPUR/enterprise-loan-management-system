@@ -11,6 +11,8 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Date;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -33,7 +35,53 @@ public class OptimizedLoanRepository implements LoanRepository {
 
     @Override
     public Loan save(Loan loan) {
-        return entityManager.merge(loan);
+        Loan saved = entityManager.merge(loan);
+        LoanRestructuredEvent restructuringEvent = loan.consumeLatestRestructuringEvent();
+        Money restructuredBasePrincipal = loan.getRestructuredBasePrincipal();
+        if (restructuringEvent != null || restructuredBasePrincipal != null) {
+            persistRestructuringDetails(saved, restructuringEvent, restructuredBasePrincipal);
+        }
+        return saved;
+    }
+
+    private void persistRestructuringDetails(
+            Loan loan,
+            LoanRestructuredEvent event,
+            Money restructuredBasePrincipal) {
+        if (event != null) {
+            entityManager.createNativeQuery("""
+                    INSERT INTO loan_service.loan_restructurings
+                        (loan_id, customer_id, approved_by, reason, previous_term, new_term,
+                         previous_rate, new_rate, restructured_principal, restructure_date)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                    """)
+                .setParameter(1, loan.getId().getValue())
+                .setParameter(2, loan.getCustomerId().getValue())
+                .setParameter(3, event.getApprovedBy())
+                .setParameter(4, event.getReason())
+                .setParameter(5, event.getPreviousTerm().getMonths())
+                .setParameter(6, event.getNewTerm().getMonths())
+                .setParameter(7, event.getPreviousRate().getAnnualRate())
+                .setParameter(8, event.getNewRate().getAnnualRate())
+                .setParameter(9, event.getRestructuredPrincipal().getAmount())
+                .setParameter(10, Date.valueOf(event.getRestructureDate()))
+                .executeUpdate();
+        }
+        if (restructuredBasePrincipal != null) {
+            Timestamp restructuredAtTs = event != null
+                ? Timestamp.from(event.getOccurredOn())
+                : new Timestamp(System.currentTimeMillis());
+            entityManager.createNativeQuery("""
+                    UPDATE loan_service.loans
+                    SET restructured_base_principal = ?1,
+                        restructured_at = COALESCE(restructured_at, ?2)
+                    WHERE CAST(id AS VARCHAR(64)) = ?3
+                    """)
+                .setParameter(1, restructuredBasePrincipal.getAmount())
+                .setParameter(2, restructuredAtTs)
+                .setParameter(3, loan.getId().getValue())
+                .executeUpdate();
+        }
     }
 
     @Override

@@ -63,11 +63,13 @@ class LoanControllerRestructuringTest {
             "officer-42", "n/a", List.of(new SimpleGrantedAuthority("ROLE_LOAN_OFFICER")));
         when(loanService.restructureLoan(
             "LOAN-CTRL-RS-1",
-            new RestructureLoanRequest(24, new BigDecimal("6.50"), restructureDate, "Hardship extension", "officer-42")
+            new RestructureLoanRequest(24, new BigDecimal("6.50"), restructureDate, "Hardship extension", "officer-42"),
+            "idem-ctrl-1"
         )).thenReturn(restructured);
 
         ResponseEntity<LoanResponse> response = controller.restructureLoan(
             "LOAN-CTRL-RS-1",
+            "idem-ctrl-1",
             new LoanController.RestructureLoanHttpRequest(
                 24, new BigDecimal("6.50"), restructureDate, "Hardship extension", null),
             officerAuth
@@ -79,6 +81,7 @@ class LoanControllerRestructuringTest {
 
         assertThatThrownBy(() -> controller.restructureLoan(
             "LOAN-CTRL-RS-1",
+            "idem-ctrl-2",
             new LoanController.RestructureLoanHttpRequest(
                 24, new BigDecimal("6.50"), restructureDate, "Spoof attempt", "other-officer"),
             officerAuth
@@ -90,11 +93,11 @@ class LoanControllerRestructuringTest {
     void preAuthorizeShouldEnforceHumanOfficerOrBankerApprovalForRestructuring() throws Exception {
         DefaultMethodSecurityExpressionHandler handler = new DefaultMethodSecurityExpressionHandler();
         Method method = LoanController.class.getMethod(
-            "restructureLoan", String.class, LoanController.RestructureLoanHttpRequest.class, Authentication.class);
+            "restructureLoan", String.class, String.class, LoanController.RestructureLoanHttpRequest.class, Authentication.class);
         MethodInvocation invocation = MethodInvocationUtils.createFromClass(
             controller, LoanController.class, "restructureLoan",
-            new Class<?>[]{String.class, LoanController.RestructureLoanHttpRequest.class, Authentication.class},
-            new Object[]{"LOAN-CTRL-RS-1",
+            new Class<?>[]{String.class, String.class, LoanController.RestructureLoanHttpRequest.class, Authentication.class},
+            new Object[]{"LOAN-CTRL-RS-1", "idem-ctrl-auth",
                 new LoanController.RestructureLoanHttpRequest(24, new BigDecimal("6.50"), LocalDate.now(), "Hardship", "officer-1"),
                 null});
 
