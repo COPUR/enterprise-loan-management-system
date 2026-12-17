@@ -23,6 +23,8 @@ class LoanContextOpenApiContractTest {
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/disburse:\n");
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/payments:\n");
         assertThat(spec).contains("\n  /api/v1/loans/{loanId}/cancel:\n");
+        assertThat(spec).contains("\n  /api/v1/loans/disclosures/pre-contract:\n");
+        assertThat(spec).contains("PreContractDisclosureResponse:");
     }
 
     @Test
