@@ -228,6 +228,7 @@ public class Loan extends AggregateRoot<LoanId> {
         
         PaymentDistribution distribution = distributePaymentAcrossInstallments(paymentAmount);
         updateLoanBalance(distribution);
+        applyPaymentToInstallments(distribution.getTotalPayment());
         updateLoanStatus();
         publishPaymentEvents(distribution);
         
@@ -330,6 +331,41 @@ public class Loan extends AggregateRoot<LoanId> {
     private void updateLoanBalance(PaymentDistribution distribution) {
         this.outstandingBalance = this.outstandingBalance.subtract(distribution.getPrincipalPayment());
         this.updatedAt = LocalDateTime.now();
+    }
+
+    private void applyPaymentToInstallments(Money paymentAmount) {
+        if (installments.isEmpty()) {
+            return;
+        }
+        Money zero = Money.zero(paymentAmount.getCurrency());
+        if (this.outstandingBalance.isZero()) {
+            for (LoanInstallment installment : installments) {
+                if (!installment.isPaid()) {
+                    Money remaining = installment.getRemainingAmount();
+                    if (remaining.compareTo(zero) > 0) {
+                        installment.makePayment(remaining);
+                    }
+                }
+            }
+            return;
+        }
+        Money remainingToApply = paymentAmount;
+        for (LoanInstallment installment : installments) {
+            if (remainingToApply.compareTo(zero) <= 0) {
+                break;
+            }
+            if (installment.isPaid()) {
+                continue;
+            }
+            Money installmentRemaining = installment.getRemainingAmount();
+            Money applied = remainingToApply.compareTo(installmentRemaining) <= 0
+                ? remainingToApply
+                : installmentRemaining;
+            if (applied.compareTo(zero) > 0) {
+                installment.makePayment(applied);
+                remainingToApply = remainingToApply.subtract(applied);
+            }
+        }
     }
 
     /**

@@ -79,4 +79,39 @@ class LoanRestructuringTest {
         )).isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("approval");
     }
+
+    @Test
+    void makePaymentShouldMarkRestructuredInstallmentsPaidAndKeepScheduleInSync() {
+        Loan loan = Loan.createWithInstallments(
+            LoanId.of("LOAN-LN14-003"),
+            CustomerId.of("CUST-LN14-003"),
+            Money.aed(new BigDecimal("12000.00")),
+            InterestRate.of(new BigDecimal("10.00")),
+            LoanTerm.ofMonths(12)
+        );
+        loan.approve();
+        loan.disburse();
+
+        loan.restructure(
+            LoanTerm.ofMonths(24),
+            InterestRate.of(new BigDecimal("7.50")),
+            loan.getDisbursementDate().plusDays(1),
+            "Income adjustment",
+            "LOAN_OFFICER_42"
+        );
+        Money firstInstallmentAmount = loan.getInstallments().get(0).getAmount();
+        assertThat(loan.getRemainingInstallments()).isEqualTo(24);
+
+        loan.makePayment(firstInstallmentAmount);
+
+        assertThat(loan.getInstallments().get(0).isPaid()).isTrue();
+        assertThat(loan.getRemainingInstallments()).isEqualTo(23);
+        assertThat(loan.getOverdueInstallments()).isEmpty();
+
+        // Paying off remaining balance settles the rest of the rescheduled installments
+        loan.makePayment(loan.getOutstandingBalance());
+        assertThat(loan.getStatus()).isEqualTo(LoanStatus.FULLY_PAID);
+        assertThat(loan.getRemainingInstallments()).isZero();
+        assertThat(loan.isFullyPaid()).isTrue();
+    }
 }
