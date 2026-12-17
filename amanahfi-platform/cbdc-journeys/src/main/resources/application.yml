@@ -50,6 +50,8 @@ management:
 amanahfi:
   cbdc:
     journeys:
+      dashboard:
+        enabled: ${CBDC_JOURNEYS_DASHBOARD_ENABLED:true}
       outbox:
         ack-timeout-ms: ${CBDC_JOURNEYS_OUTBOX_ACK_TIMEOUT_MS:5000}
       rate-limit:

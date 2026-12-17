@@ -1,10 +1,14 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.LedgerSupplyRow;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDepositAccount;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcDepositAccountRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcLedgerEntryRepository;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.SpringDataCbdcLedgerEntryRepository.LedgerSupplyProjection;
 import org.springframework.stereotype.Component;
+
+import java.math.BigInteger;
 
 import java.util.Collection;
 import java.util.List;
@@ -57,5 +61,20 @@ public class JpaDepositAndLedgerAdapters implements CbdcDepositAccountRepository
         return ledgerJpa.findByWalletIdAndEntryTypeInOrderByOccurredAtDesc(walletId, entryTypes).stream()
                 .map(CbdcLedgerEntryEntity::toDomain)
                 .toList();
+    }
+
+    @Override
+    public LedgerSupplyRow summarizeSupply() {
+        LedgerSupplyProjection row = ledgerJpa.summarizeSupply(
+                List.of(CbdcLedgerEntry.EntryType.CBDC_WALLET_CREDIT, CbdcLedgerEntry.EntryType.INCOMING_TRANSFER_CREDIT),
+                CbdcLedgerEntry.EntryType.SWEEP_DEPOSIT_CREDIT
+        );
+        if (row == null) {
+            return new LedgerSupplyRow(BigInteger.ZERO, BigInteger.ZERO);
+        }
+        return new LedgerSupplyRow(
+                JpaAggregateNumbers.toBigInteger(row.getTotalMintedMinor()),
+                JpaAggregateNumbers.toBigInteger(row.getTotalBurnedMinor())
+        );
     }
 }

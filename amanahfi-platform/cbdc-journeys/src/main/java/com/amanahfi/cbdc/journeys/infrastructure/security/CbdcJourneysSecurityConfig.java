@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -17,6 +18,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 import java.time.Clock;
 import java.util.LinkedHashMap;
@@ -107,6 +109,13 @@ public class CbdcJourneysSecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/cbdc/dashboard",
+                                "/cbdc/dashboard/",
+                                "/cbdc/dashboard/index.html",
+                                "/cbdc/dashboard/styles.css",
+                                "/cbdc/dashboard/app.js"
+                        ).permitAll()
                         .requestMatchers("/api/v1/cbdc/journeys/**", "/api/v1/cbdc/digital-dirham/**").authenticated()
                         .anyRequest().denyAll()
                 )
@@ -114,7 +123,10 @@ public class CbdcJourneysSecurityConfig {
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(cbdcProblemEntryPoint)
                         .accessDeniedHandler(cbdcProblemDeniedHandler))
-                .headers(Customizer.withDefaults());
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"))
+                        .referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)));
         return http.build();
     }
 }
