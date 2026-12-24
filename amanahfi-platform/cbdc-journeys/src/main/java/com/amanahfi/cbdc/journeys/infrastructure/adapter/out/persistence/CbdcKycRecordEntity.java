@@ -29,6 +29,12 @@ public class CbdcKycRecordEntity {
     @Column(name = "verification_ref", nullable = false, length = 128)
     private String verificationRef;
 
+    @Column(name = "passport_country", length = 3)
+    private String passportCountry;
+
+    @Column(name = "passport_hash", length = 64)
+    private String passportHash;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -44,12 +50,16 @@ public class CbdcKycRecordEntity {
         entity.status = record.getStatus();
         entity.verifiedBy = record.getVerifiedBy();
         entity.verificationRef = record.getVerificationRef();
+        entity.passportCountry = record.getPassportCountry();
+        entity.passportHash = record.getPassportHash();
         entity.updatedAt = record.getUpdatedAt();
         entity.version = record.getVersion();
         return entity;
     }
 
     public CbdcKycRecord toDomain() {
-        return new CbdcKycRecord(subject, status, verifiedBy, verificationRef, updatedAt, version);
+        return new CbdcKycRecord(
+                subject, status, verifiedBy, verificationRef, passportCountry, passportHash, updatedAt, version
+        );
     }
 }

@@ -291,6 +291,9 @@ public class CbdcJourneysController {
                 subject,
                 req.status(),
                 req.verificationRef(),
+                req.passportCountry(),
+                req.passportNumber(),
+                req.passportHash(),
                 idempotencyKey,
                 traceparent
         );

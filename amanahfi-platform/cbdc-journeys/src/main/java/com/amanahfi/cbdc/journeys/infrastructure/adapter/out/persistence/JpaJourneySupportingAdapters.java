@@ -49,6 +49,11 @@ public class JpaJourneySupportingAdapters implements
     }
 
     @Override
+    public long countAll() {
+        return auditJpa.count();
+    }
+
+    @Override
     public Optional<CbdcIdempotencyRecord> find(String operation, String idempotencyKey) {
         Optional<CbdcIdempotencyEntity> entity = idempotencyJpa.findById(
                 CbdcIdempotencyEntity.compositeKey(operation, idempotencyKey));
