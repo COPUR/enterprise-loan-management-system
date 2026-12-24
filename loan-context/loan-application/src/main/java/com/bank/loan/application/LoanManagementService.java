@@ -168,4 +168,26 @@ public class LoanManagementService {
         
         return LoanResponse.from(savedLoan);
     }
+
+    /**
+     * Restructure an active or disbursed loan with revised rate and term.
+     */
+    public LoanResponse restructureLoan(
+            String loanId,
+            java.math.BigDecimal annualInterestRate,
+            int termMonths,
+            String reason) {
+        LoanId id = LoanId.of(loanId);
+        Loan loan = loanRepository.findById(id)
+            .orElseThrow(() -> LoanNotFoundException.withId(loanId));
+
+        loan.restructure(
+            InterestRate.of(annualInterestRate),
+            LoanTerm.ofMonths(termMonths),
+            reason
+        );
+        Loan savedLoan = loanRepository.save(loan);
+
+        return LoanResponse.from(savedLoan);
+    }
 }

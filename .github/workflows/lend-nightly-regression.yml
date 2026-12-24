@@ -1,0 +1,79 @@
+name: LEND Nightly Regression
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch: {}
+  pull_request:
+    branches: [master, main]
+    paths:
+      - "loan-context/**"
+      - "customer-context/**"
+      - "payment-context/**"
+      - "api/openapi/loan-context.yaml"
+      - "settings.gradle"
+      - ".github/workflows/lend-nightly-regression.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "26"
+
+jobs:
+  lend-nightly-regression:
+    name: LEND Nightly LN-J1..J4 Regression (Postgres + Kafka)
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+      - name: Configure bounded Gradle memory for 3g runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          cat <<'EOF' > "${gradle_user_home}/gradle.properties"
+          org.gradle.jvmargs=-Xmx1280m -Xms256m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          EOF
+
+      - name: Run loan-context quality gates and nightly LN-J1..J4 Testcontainers suite
+        run: |
+          ./gradlew --no-daemon --max-workers=1 \
+            -Dorg.gradle.jvmargs="-Xmx768m -Xms128m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8 -XX:+UseG1GC -XX:MaxGCPauseMillis=200" \
+            :loan-context:loan-domain:check \
+            :loan-context:loan-application:check \
+            :loan-context:loan-infrastructure:check \
+            :loan-context:loan-journeys:check \
+            --console=plain
+
+      - name: Upload LEND regression reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lend-nightly-regression-reports
+          path: |
+            loan-context/*/build/reports/tests/**
+            loan-context/*/build/reports/jacoco/**
+            loan-context/*/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7

@@ -35,6 +35,7 @@ public class Loan extends AggregateRoot<LoanId> {
     private LocalDate disbursementDate;
     private LocalDate maturityDate;
     private Money outstandingBalance;
+    private Money restructuredPrincipal;
     private List<LoanInstallment> installments;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -82,6 +83,97 @@ public class Loan extends AggregateRoot<LoanId> {
     public static Loan createWithInstallments(LoanId loanId, CustomerId customerId, Money principalAmount,
                                             InterestRate interestRate, LoanTerm loanTerm) {
         return new Loan(loanId, customerId, principalAmount, interestRate, loanTerm, true);
+    }
+
+    /**
+     * Rehydrates a Loan aggregate from persistent storage without emitting creation events.
+     */
+    public static Loan rehydrate(
+            LoanId loanId,
+            CustomerId customerId,
+            Money principalAmount,
+            InterestRate interestRate,
+            LoanTerm loanTerm,
+            LoanStatus status,
+            LocalDate applicationDate,
+            LocalDate approvalDate,
+            LocalDate disbursementDate,
+            LocalDate maturityDate,
+            Money outstandingBalance,
+            List<LoanInstallment> installments,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt) {
+        return rehydrate(
+            loanId, customerId, principalAmount, interestRate, loanTerm, status,
+            applicationDate, approvalDate, disbursementDate, maturityDate,
+            outstandingBalance, installments, createdAt, updatedAt, 0L
+        );
+    }
+
+    /**
+     * Rehydrates a Loan aggregate from persistent storage including optimistic lock version.
+     */
+    public static Loan rehydrate(
+            LoanId loanId,
+            CustomerId customerId,
+            Money principalAmount,
+            InterestRate interestRate,
+            LoanTerm loanTerm,
+            LoanStatus status,
+            LocalDate applicationDate,
+            LocalDate approvalDate,
+            LocalDate disbursementDate,
+            LocalDate maturityDate,
+            Money outstandingBalance,
+            List<LoanInstallment> installments,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            long version) {
+        return rehydrate(
+            loanId, customerId, principalAmount, interestRate, loanTerm, status,
+            applicationDate, approvalDate, disbursementDate, maturityDate,
+            outstandingBalance, installments, createdAt, updatedAt, version, null
+        );
+    }
+
+    /**
+     * Rehydrates a Loan aggregate from persistent storage including optimistic lock version and restructure basis.
+     */
+    public static Loan rehydrate(
+            LoanId loanId,
+            CustomerId customerId,
+            Money principalAmount,
+            InterestRate interestRate,
+            LoanTerm loanTerm,
+            LoanStatus status,
+            LocalDate applicationDate,
+            LocalDate approvalDate,
+            LocalDate disbursementDate,
+            LocalDate maturityDate,
+            Money outstandingBalance,
+            List<LoanInstallment> installments,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            long version,
+            Money restructuredPrincipal) {
+        Loan loan = new Loan();
+        loan.loanId = Objects.requireNonNull(loanId, "Loan ID cannot be null");
+        loan.customerId = Objects.requireNonNull(customerId, "Customer ID cannot be null");
+        loan.principalAmount = Objects.requireNonNull(principalAmount, "Principal amount cannot be null");
+        loan.interestRate = Objects.requireNonNull(interestRate, "Interest rate cannot be null");
+        loan.loanTerm = Objects.requireNonNull(loanTerm, "Loan term cannot be null");
+        loan.status = Objects.requireNonNull(status, "Loan status cannot be null");
+        loan.applicationDate = Objects.requireNonNull(applicationDate, "Application date cannot be null");
+        loan.approvalDate = approvalDate;
+        loan.disbursementDate = disbursementDate;
+        loan.maturityDate = maturityDate;
+        loan.outstandingBalance = Objects.requireNonNull(outstandingBalance, "Outstanding balance cannot be null");
+        loan.restructuredPrincipal = restructuredPrincipal;
+        loan.installments = installments != null ? new ArrayList<>(installments) : new ArrayList<>();
+        loan.createdAt = createdAt != null ? createdAt : LocalDateTime.now();
+        loan.updatedAt = updatedAt != null ? updatedAt : LocalDateTime.now();
+        loan.setVersion(Math.max(0L, version));
+        return loan;
     }
     
     private void validateLoanData() {
@@ -209,6 +301,48 @@ public class Loan extends AggregateRoot<LoanId> {
         this.updatedAt = LocalDateTime.now();
         
         addDomainEvent(new LoanCancelledEvent(loanId, customerId, reason));
+    }
+
+    /**
+     * Restructure an active or disbursed loan with revised interest rate and term.
+     */
+    public void restructure(InterestRate newInterestRate, LoanTerm newLoanTerm, String reason) {
+        if (!status.canBeRestructured()) {
+            throw new IllegalStateException("Loan cannot be restructured in current status: " + status);
+        }
+        if (outstandingBalance.isZero() || outstandingBalance.isNegative()) {
+            throw new IllegalStateException("Loan cannot be restructured without positive outstanding balance");
+        }
+        Objects.requireNonNull(newInterestRate, "New interest rate cannot be null");
+        if (newInterestRate.isNegative()) {
+            throw new IllegalArgumentException("Interest rate cannot be negative");
+        }
+        Objects.requireNonNull(newLoanTerm, "New loan term cannot be null");
+        if (newLoanTerm.getMonths() < MIN_INSTALLMENTS || newLoanTerm.getMonths() > MAX_INSTALLMENTS) {
+            throw new IllegalArgumentException(
+                String.format("Loan term must be between %d and %d months", MIN_INSTALLMENTS, MAX_INSTALLMENTS));
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Restructure reason must not be blank");
+        }
+
+        this.interestRate = newInterestRate;
+        this.loanTerm = newLoanTerm;
+        this.status = LoanStatus.RESTRUCTURED;
+        this.restructuredPrincipal = this.outstandingBalance;
+        LocalDate baseDate = LocalDate.now();
+        this.maturityDate = baseDate.plusMonths(newLoanTerm.getMonths());
+        this.updatedAt = LocalDateTime.now();
+        generateInstallmentsForAmount(this.restructuredPrincipal, baseDate);
+
+        addDomainEvent(new LoanRestructuredEvent(
+            loanId,
+            customerId,
+            newInterestRate,
+            newLoanTerm.getMonths(),
+            this.restructuredPrincipal,
+            reason.trim()
+        ));
     }
     
     /**
@@ -360,7 +494,7 @@ public class Loan extends AggregateRoot<LoanId> {
         
         // Publish fully paid event if applicable
         if (this.outstandingBalance.isZero()) {
-            addDomainEvent(new LoanFullyPaidEvent(loanId, customerId));
+            addDomainEvent(new LoanFullyPaidEvent(loanId, customerId, principalAmount));
         }
     }
 
@@ -392,29 +526,50 @@ public class Loan extends AggregateRoot<LoanId> {
         return LocalDate.now().isAfter(maturityDate) && !outstandingBalance.isZero();
     }
     
+    public Money getRestructuredPrincipal() {
+        return restructuredPrincipal;
+    }
+
+    private Money resolveAmortizedPrincipalBasis() {
+        if (restructuredPrincipal != null) {
+            return restructuredPrincipal;
+        }
+        if (status == LoanStatus.RESTRUCTURED) {
+            return outstandingBalance;
+        }
+        return principalAmount;
+    }
+
     public Money calculateMonthlyPayment() {
-        if (loanTerm.getMonths() == 0) {
-            return principalAmount;
+        if ((restructuredPrincipal != null || status == LoanStatus.RESTRUCTURED) && !installments.isEmpty()) {
+            return installments.get(0).getAmount();
+        }
+        return calculateAmortizedPayment(resolveAmortizedPrincipalBasis(), interestRate, loanTerm);
+    }
+
+    private Money calculateAmortizedPayment(Money baseAmount, InterestRate rate, LoanTerm term) {
+        if (term.getMonths() == 0) {
+            return baseAmount;
         }
         
-        // Business rule: For very short-term loans (1 month), return principal only
-        if (loanTerm.getMonths() == 1) {
-            return principalAmount;
+        // Business rule: For very short-term loans (1 month), return base amount only
+        if (term.getMonths() == 1) {
+            return baseAmount;
         }
         
-        BigDecimal monthlyRate = interestRate.getMonthlyRate();
+        BigDecimal monthlyRate = rate.getMonthlyRate();
         if (monthlyRate.compareTo(BigDecimal.ZERO) == 0) {
-            return principalAmount.divide(BigDecimal.valueOf(loanTerm.getMonths()));
+            return baseAmount.divide(BigDecimal.valueOf(term.getMonths()));
         }
         
         // PMT formula: P * [r(1+r)^n] / [(1+r)^n - 1]
         BigDecimal onePlusRate = BigDecimal.ONE.add(monthlyRate);
-        BigDecimal onePlusRateToN = onePlusRate.pow(loanTerm.getMonths());
+        BigDecimal onePlusRateToN = onePlusRate.pow(term.getMonths());
         BigDecimal numerator = monthlyRate.multiply(onePlusRateToN);
         BigDecimal denominator = onePlusRateToN.subtract(BigDecimal.ONE);
         BigDecimal paymentFactor = numerator.divide(denominator, 10, java.math.RoundingMode.HALF_UP);
         
-        return principalAmount.multiply(paymentFactor);
+        return baseAmount.multiply(paymentFactor);
     }
     
     // Archive business logic methods
@@ -429,7 +584,7 @@ public class Loan extends AggregateRoot<LoanId> {
     }
     
     public Money getTotalInterest() {
-        return getTotalInstallmentAmount().subtract(principalAmount);
+        return getTotalInstallmentAmount().subtract(resolveAmortizedPrincipalBasis());
     }
     
     public Money getRemainingInstallmentAmount() {
@@ -457,8 +612,13 @@ public class Loan extends AggregateRoot<LoanId> {
     }
     
     private void generateInstallments() {
-        Money monthlyPayment = calculateMonthlyPayment();
-        LocalDate currentDueDate = applicationDate.plusMonths(1);
+        generateInstallmentsForAmount(principalAmount, applicationDate);
+    }
+
+    private void generateInstallmentsForAmount(Money baseAmount, LocalDate startDate) {
+        installments.clear();
+        Money monthlyPayment = calculateAmortizedPayment(baseAmount, interestRate, loanTerm);
+        LocalDate currentDueDate = startDate.plusMonths(1);
         
         for (int i = 1; i <= loanTerm.getMonths(); i++) {
             LoanInstallment installment = LoanInstallment.create(
