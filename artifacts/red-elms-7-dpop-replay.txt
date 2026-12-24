@@ -40,7 +40,7 @@ InMemoryDPoPReplayCacheTest > evictsExpiredFirstAndThenOldestWhenMaxCapacityReac
 InMemoryDPoPReplayCacheTest > allowsExactlyOneWinnerUnderConcurrentReplayRace() PASSED
 
 WARNING: A restricted method in java.lang.System has been called
-WARNING: java.lang.System::loadLibrary has been called by io.netty.util.internal.NativeLibraryUtil in an unnamed module (file:/home/alicopur.guest/.gradle/caches/modules-2/files-2.1/io.netty/netty-common/4.2.20.Final/e87b2bbdc7b7ebcb59ab5c29576e40a423e0661b/netty-common-4.2.20.Final.jar)
+WARNING: java.lang.System::loadLibrary has been called by io.netty.util.internal.NativeLibraryUtil in an unnamed module (<gradle-home>/caches/modules-2/files-2.1/io.netty/netty-common/4.2.20.Final/e87b2bbdc7b7ebcb59ab5c29576e40a423e0661b/netty-common-4.2.20.Final.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
 WARNING: Restricted methods will be blocked in a future release unless native access is enabled
 
@@ -82,13 +82,13 @@ DpopReplayProtectionAcceptanceTest > scenarioConcurrentReplayRaceAllowsExactlyOn
 
 > Task :amanahfi-platform:api-gateway:test FAILED
 
-[Incubating] Problems report is available at: file:///home/alicopur.guest/agent-work/LEND/enterprise-loan-management-system/build/reports/problems/problems-report.html
+[Incubating] Problems report is available at: <repo>/build/reports/problems/problems-report.html
 
 FAILURE: Build failed with an exception.
 
 * What went wrong:
 Execution failed for task ':amanahfi-platform:api-gateway:test'.
-> There were failing tests. See the report at: file:///home/alicopur.guest/agent-work/LEND/enterprise-loan-management-system/amanahfi-platform/api-gateway/build/reports/tests/test/index.html
+> There were failing tests. See the report at: <repo>/amanahfi-platform/api-gateway/build/reports/tests/test/index.html
 
 * Try:
 > Run with --scan to get full insights from a Build Scan (powered by Develocity).
