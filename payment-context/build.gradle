@@ -17,7 +17,9 @@ subprojects {
 
     dependencyManagement {
         imports {
-            mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.0'
+            // Pin 4.1.3 (Spring Framework 7.0.11) to remediate GHSA-pc63-qcmh-9cmg & GHSA-j9f9-w8pj-32f8
+            // while preserving RestTemplate compatibility under -Xlint:deprecation -Werror.
+            mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.3'
         }
     }
 

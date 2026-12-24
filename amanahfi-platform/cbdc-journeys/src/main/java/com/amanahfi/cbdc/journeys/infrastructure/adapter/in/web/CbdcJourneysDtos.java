@@ -11,6 +11,9 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyExecutionResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyMandate;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcKycRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrCode;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrIssueResult;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcMerchantQrPaymentResult;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerWallet;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcP2pTransfer;
@@ -24,6 +27,7 @@ import com.amanahfi.cbdc.journeys.infrastructure.security.CbdcTierLimitsProperti
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -775,5 +779,105 @@ public final class CbdcJourneysDtos {
             String code,
             String interactionId
     ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record IssueMerchantQrRequest(
+            @NotBlank @Size(max = 128) String merchantWalletId,
+            @NotBlank @Size(min = 3, max = 128) String merchantId,
+            @NotNull CbdcMerchantQrCode.Channel channel,
+            @NotNull CbdcMerchantQrCode.QrType qrType,
+            @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @Min(30) @Max(86400) Long ttlSeconds
+    ) {
+    }
+
+    public record MerchantQrResponse(
+            String qrId,
+            String merchantWalletId,
+            String merchantId,
+            String channel,
+            String qrType,
+            BigInteger amountMinor,
+            String currency,
+            String qrPayload,
+            String status,
+            Instant createdAt,
+            Instant expiresAt,
+            boolean idempotentReplay
+    ) {
+        public static MerchantQrResponse from(CbdcMerchantQrIssueResult r) {
+            return new MerchantQrResponse(
+                    r.qrId(),
+                    r.merchantWalletId(),
+                    r.merchantId(),
+                    r.channel().name(),
+                    r.qrType().name(),
+                    r.amountMinor(),
+                    r.currency(),
+                    r.qrPayload(),
+                    r.status().name(),
+                    r.createdAt(),
+                    r.expiresAt(),
+                    r.idempotentReplay()
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record PayMerchantQrRequest(
+            @NotBlank @Size(max = 128) String sourceWalletId,
+            @NotBlank @Size(max = 2048) String qrPayload,
+            @Positive BigInteger amountMinor,
+            @NotBlank @Pattern(regexp = "^[A-Z]{3}$") String currency,
+            @Size(min = 3, max = 128) String transferId
+    ) {
+    }
+
+    public record MerchantQrPaymentResponse(
+            String paymentId,
+            String executionId,
+            String qrId,
+            String merchantId,
+            String sourceWalletId,
+            String merchantWalletId,
+            String channel,
+            String qrType,
+            BigInteger amountMinor,
+            String currency,
+            String status,
+            BigInteger consumerBalanceAfterMinor,
+            BigInteger merchantBalanceAfterMinor,
+            BigInteger sweptToDepositMinor,
+            String auditId,
+            String confirmationEventId,
+            String traceparent,
+            boolean idempotentReplay,
+            Instant occurredAt
+    ) {
+        public static MerchantQrPaymentResponse from(CbdcMerchantQrPaymentResult r) {
+            return new MerchantQrPaymentResponse(
+                    r.paymentId(),
+                    r.executionId(),
+                    r.qrId(),
+                    r.merchantId(),
+                    r.sourceWalletId(),
+                    r.merchantWalletId(),
+                    r.channel().name(),
+                    r.qrType().name(),
+                    r.amountMinor(),
+                    r.currency(),
+                    r.status(),
+                    r.consumerBalanceAfterMinor(),
+                    r.merchantBalanceAfterMinor(),
+                    r.sweptToDepositMinor(),
+                    r.auditId(),
+                    r.confirmationEventId(),
+                    r.traceparent(),
+                    r.idempotentReplay(),
+                    r.occurredAt()
+            );
+        }
     }
 }
