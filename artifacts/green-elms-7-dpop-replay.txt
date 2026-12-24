@@ -1,0 +1,144 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Reusing configuration cache.
+> Task :amanahfi-platform:shared-kernel:processResources NO-SOURCE
+> Task :amanahfi-platform:api-gateway:processTestResources
+> Task :amanahfi-platform:api-gateway:processResources
+> Task :amanahfi-platform:shared-kernel:compileJava
+> Task :amanahfi-platform:shared-kernel:classes
+> Task :amanahfi-platform:shared-kernel:jar
+> Task :amanahfi-platform:api-gateway:compileJava
+> Task :amanahfi-platform:api-gateway:classes
+> Task :amanahfi-platform:api-gateway:compileTestJava
+> Task :amanahfi-platform:api-gateway:testClasses
+
+> Task :amanahfi-platform:api-gateway:test
+
+AuditSecurityEventListenerTest > recordsAuditAndAuthenticationLifecycleEvents() PASSED
+
+AuditSecurityEventListenerTest > recordsTheDeniedResourceAndAuthorizationResult() PASSED
+
+InMemoryDPoPReplayCacheTest > rejectsReplayWithinTtlAndAllowsAgainAtExactExpiryBoundary() PASSED
+
+FallbackControllerTest > returnsServiceUnavailableWithComplianceHeadersAcrossAllFallbacks() PASSED
+
+InMemoryDPoPReplayCacheTest > allowsExactlyOneWinnerUnderConcurrentReplayRace() PASSED
+
+InMemoryDPoPReplayCacheTest > isolatesSameJtiAcrossDifferentKeyThumbprints() PASSED
+
+InMemoryDPoPReplayCacheTest > evictsExpiredFirstAndThenOldestWhenMaxCapacityReached() PASSED
+
+InMemoryDPoPReplayCacheTest > rejectsInvalidConstructorCapacityAndInvalidInputs() PASSED
+
+DPoPValidationFilterTest > stripsSpoofedDpopHeadersUnconditionallyAcrossPublicOptionsAndDisabledRoutes() PASSED
+
+SecurityHeadersFilterTest > addsRequiredHeadersBeforeResponseCommit() PASSED
+
+SecurityHeadersFilterTest > preservesAnExistingSecurityHeader() PASSED
+
+PkceValidationFilterTest > allowsValidAuthorizeAndNonAuthorizeRequests() PASSED
+
+DPoPTokenValidatorTest > trustsForwardedHeadersOnlyWhenExplicitlyEnabledAndProxyMatchesCidr() PASSED
+
+PkceValidationFilterTest > rejectsAuthorizeRequestMissingCodeChallengeOrMethod() PASSED
+
+DPoPTokenValidatorTest > allowsSameJtiAcrossDifferentKeyThumbprints() PASSED
+
+DPoPTokenValidatorTest > rejectsUnsignedAlgNoneAndSymmetricHs256Proofs() PASSED
+
+Fapi2SecurityConfigTest > failsClosedWhenIssuerUriMissingOutsideTestAndLocalProfiles() PASSED
+
+DPoPTokenValidatorTest > acceptsValidRs256ProofWithBearerSchemeAndMatchingCnfJkt() PASSED
+
+DPoPTokenValidatorTest > rejectsInvalidTypHeaderAndMissingOrPrivateJwk() PASSED
+
+DPoPTokenValidatorTest > rejectsReplayedJtiWithinTtlWindowForSameKeyThumbprint() PASSED
+
+DPoPValidationFilterTest > publishesAuditApplicationEventAndMetricAndIssuesNonceHeaderWhenRequired() PASSED
+
+DPoPTokenValidatorTest > rejectsProofSignedByWrongKey() PASSED
+
+DPoPValidationFilterTest > bypassesPublicHealthAndWellKnownRoutes() PASSED
+
+DPoPTokenValidatorTest > acceptsValidEs256ProofWithDpopSchemeAndMatchingCnfJkt() PASSED
+
+DPoPValidationFilterTest > stripsSpoofedThumbprintHeaderAndPropagatesVerifiedJkt() PASSED
+
+DPoPTokenValidatorTest > enforcesHmacNonceExpiryAndBoundedReplayCacheTtl() PASSED
+
+DPoPValidationFilterTest > enforcesDpopOnProtectedAccountsAndLoansRoutes() PASSED
+
+Fapi2SecurityConfigTest > buildsCorsAndJwtConvertersFromConfiguredProperties() PASSED
+
+DPoPValidationFilterTest > normalizesPathsBeforeCheckingProtectedPrefixes() PASSED
+
+DPoPTokenValidatorTest > rejectsExpiredAndFutureProofsAndMethodOrUriMismatches() PASSED
+
+DPoPValidationFilterTest > bypassesWhenDisabledOrOptionsPreflight() PASSED
+
+DPoPTokenValidatorTest > rejectsMissingClaimsMalformedProofUnsupportedSchemeAndMissingCnf() PASSED
+
+DPoPTokenValidatorTest > rejectsProofWithTamperedSignature() PASSED
+
+DPoPTokenValidatorTest > normalizesDefaultPortsForwardedHeadersAndPublicBaseUrl() PASSED
+
+DPoPTokenValidatorTest > rejectsWhenCnfJktDoesNotMatchProofThumbprint() PASSED
+
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+
+> Task :amanahfi-platform:api-gateway:test
+
+Fapi2SecurityConfigTest > failsClosedWhenRequireNonceEnabledWithoutNonceSecretOutsideTestAndLocalProfiles() PASSED
+
+Fapi2SecurityConfigTest > extractsAccessTokenFromBothDpopAndBearerAuthorizationSchemes() PASSED
+
+Fapi2SecurityConfigTest > enforcesCsrfProtectionForNonBearerPostAndBypassesForDpopOrBearerRequests() PASSED
+
+Fapi2SecurityConfigTest > storesGatewayRouteAndDpopPropertiesFromConfiguration() PASSED
+
+Fapi2SecurityConfigTest > failsClosedWhenGatewayRouteUriIsMissingInsteadOfSilentNoOpFallback() PASSED
+
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by io.netty.util.internal.NativeLibraryUtil in an unnamed module (file:/home/alicopur.guest/.gradle/caches/modules-2/files-2.1/io.netty/netty-common/4.2.20.Final/e87b2bbdc7b7ebcb59ab5c29576e40a423e0661b/netty-common-4.2.20.Final.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+
+> Task :amanahfi-platform:api-gateway:test
+
+DpopGatewayAcceptanceTest > scenarioForgedDpopSignatureIsRejectedWith401AndDpopChallenge() PASSED
+
+DpopGatewayAcceptanceTest > scenarioCsrfProtectionRejectsStateChangingRequestWithoutTokenAuthWhileAllowingStatelessDpopPost() PASSED
+
+DpopGatewayAcceptanceTest > scenarioCnfJktMismatchIsRejected() PASSED
+
+DpopGatewayAcceptanceTest > scenarioPublicHealthEndpointDoesNotRequireDpop() PASSED
+
+DpopGatewayAcceptanceTest > scenarioRejectionPublishesAuditApplicationEventAndIncrementsMicrometerCounter() PASSED
+
+DpopGatewayAcceptanceTest > scenarioValidEs256DpopWithDpopAuthSchemePropagatesVerifiedThumbprint() PASSED
+
+DpopGatewayAcceptanceTest > scenarioProtectedAccountsRouteRequiresDpopProof() PASSED
+
+DpopGatewayAcceptanceTest > scenarioReplayedDpopProofIsRejectedWith401InvalidDpopProof() PASSED
+
+DpopGatewayAcceptanceTest > scenarioHighValuePaymentsEnforceHighValueScopeBeforeGeneralPaymentsRule() PASSED
+
+DpopReplayProtectionAcceptanceTest > scenarioSameJtiAcrossDifferentKeyThumbprintsIsIsolatedAndAccepted() PASSED
+
+DpopReplayProtectionAcceptanceTest > scenarioConcurrentReplayRaceAllowsExactlyOneRequestAndAuditsAllReplays() PASSED
+
+DpopReplayProtectionAcceptanceTest > scenarioReplayedDpopProofIsRejectedWith401AndEmitsStructuredReplayAuditEvent() PASSED
+
+2026-12-24 18:13:32,750 [SpringApplicationShutdownHook] INFO  o.s.b.reactor.netty.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-24 18:13:32,798 [netty-shutdown] INFO  o.s.b.reactor.netty.GracefulShutdown - Graceful shutdown complete
+2026-12-24 18:13:34,821 [SpringApplicationShutdownHook] INFO  o.s.b.reactor.netty.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-24 18:13:34,823 [netty-shutdown] INFO  o.s.b.reactor.netty.GracefulShutdown - Graceful shutdown complete
+
+> Task :amanahfi-platform:api-gateway:jacocoTestReport
+> Task :amanahfi-platform:api-gateway:jacocoTestCoverageVerification
+> Task :amanahfi-platform:api-gateway:check
+
+BUILD SUCCESSFUL in 30s
+9 actionable tasks: 9 executed
+Configuration cache entry reused.

@@ -239,6 +239,35 @@ public class DPoPValidationFilter implements WebFilter {
                     new AuditEvent(Instant.now(clock), principal, "DPOP_VALIDATION_FAILED", details)));
         }
 
+        if (result.isReplayDetected()) {
+            String jti = result.getJti() != null ? result.getJti() : "unknown";
+            String jkt = result.getJktThumbprint() != null ? result.getJktThumbprint() : "unknown";
+            auditLogger.warn(
+                    "event=DPOP_REPLAY_DETECTED method={} path={} error={} jti={} jkt={} reason={} remote_address={}",
+                    method, normalizedPath, errorCode, jti, jkt, reason, remoteAddress);
+
+            Counter.builder("gateway.dpop.replay.detections")
+                    .tag("method", method)
+                    .register(meterRegistry)
+                    .increment();
+
+            currentSpan.setAttribute("dpop.replay", true);
+
+            if (eventPublisher != null) {
+                Map<String, Object> replayDetails = Map.of(
+                        "method", method,
+                        "path", normalizedPath,
+                        "error", errorCode,
+                        "reason", reason,
+                        "remoteAddress", remoteAddress,
+                        "jti", jti,
+                        "jkt", jkt
+                );
+                eventPublisher.publishEvent(new AuditApplicationEvent(
+                        new AuditEvent(Instant.now(clock), principal, "DPOP_REPLAY_DETECTED", replayDetails)));
+            }
+        }
+
         String description = sanitizeForJson(result.getErrorMessage());
         String body = """
                 {
