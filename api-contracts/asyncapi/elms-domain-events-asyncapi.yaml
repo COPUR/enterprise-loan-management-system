@@ -1,0 +1,52 @@
+asyncapi: 3.0.0
+info:
+  title: Enterprise Loan Management System — Domain & Security Events
+  version: 1.0.0
+  description: Canonical AsyncAPI 3.0 contract for ELMS transactional outbox domain events and gateway security audit events.
+channels:
+  loanEvents:
+    address: elms.loan.events.v1
+    messages:
+      loanOriginated:
+        name: LoanOriginatedEvent
+        contentType: application/json
+        payload:
+          type: object
+          required: [eventId, loanId, amount, currency, occurredAt]
+          properties:
+            eventId: { type: string, format: uuid }
+            loanId: { type: string }
+            amount: { type: string }
+            currency: { type: string }
+            occurredAt: { type: string, format: date-time }
+  paymentEvents:
+    address: elms.payment.events.v1
+    messages:
+      paymentSettled:
+        name: PaymentSettledEvent
+        contentType: application/json
+        payload:
+          type: object
+          required: [eventId, paymentId, loanId, amount, occurredAt]
+          properties:
+            eventId: { type: string, format: uuid }
+            paymentId: { type: string }
+            loanId: { type: string }
+            amount: { type: string }
+            occurredAt: { type: string, format: date-time }
+  dpopSecurityAudit:
+    address: elms.gateway.dpop.audit.v1
+    messages:
+      dpopReplayDetected:
+        name: DpopReplayDetectedEvent
+        contentType: application/json
+        payload:
+          type: object
+          required: [eventType, jti, jkt, method, path, occurredAt]
+          properties:
+            eventType: { type: string, const: DPOP_REPLAY_DETECTED }
+            jti: { type: string }
+            jkt: { type: string }
+            method: { type: string }
+            path: { type: string }
+            occurredAt: { type: string, format: date-time }

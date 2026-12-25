@@ -80,3 +80,36 @@ Local infrastructure is for development and verification. Production workloads u
 ## Contribution Controls
 
 Use a `codex/*` or approved feature branch, signed conventional commits, reviewed pull requests, and the repository quality gates. Do not commit credentials, private keys, PII, generated build output, or environment-specific secret values. Architecture boundary changes require an ADR and updates to governed ownership metadata.
+
+
+## Enterprise Architecture Showcase
+
+### Core Modules & BIAN Service Domain Mapping
+
+| Module / Context | BIAN Service Domain | Responsibility |
+| --- | --- | --- |
+| `loan-context` | Consumer Loan | Loan origination, amortization, repayment schedules, and lifecycle state |
+| `payment-context` | Payment Execution | Payment initiation, idempotency, settlement, and ledger postings |
+| `customer-context` | Party Reference Data | Customer onboarding, KYC tiers, and profile management |
+| `risk-context` | Credit Risk Models | Credit scoring, bureau integration, and limit assessment |
+| `compliance-context` | Regulatory Compliance | AML/sanctions screening, audit trails, and policy enforcement |
+| `open-finance-context` & `services/openfinance-*` | Open Banking / Consent | UAE Open Finance v2 consents, data sharing, and confirmation of payee |
+| `amanahfi-platform` | API Gateway, CBDC & Islamic Finance | FAPI 2.0 + RFC 9449 DPoP verification, replay protection, Murabaha, and CBDC wallets |
+
+### High-Level Architecture
+
+```mermaid
+flowchart LR
+    Client["Client / TPP (FAPI 2.0 + DPoP)"] --> GW["amanahfi-platform/api-gateway"]
+    GW --> Loan["loan-context (Consumer Loan)"]
+    GW --> Pay["payment-context (Payment Execution)"]
+    GW --> OF["open-finance-context & services/openfinance-*"]
+    Loan --> Kafka["Kafka / Transactional Outbox"]
+    Pay --> Kafka
+    OF --> Kafka
+    Kafka --> Comp["compliance-context & risk-context"]
+```
+
+### Canonical Contracts & Hygiene Inventory
+- **API & Event Contracts**: See [`api-contracts/`](api-contracts/README.md) ([OpenAPI 3.1](api-contracts/openapi/elms-core-lending-openapi.yaml) | [AsyncAPI 3.0](api-contracts/asyncapi/elms-domain-events-asyncapi.yaml)).
+- **Repo Inventory & Removal Records**: See [`docs/audit/ELMS-122-INVENTORY-AND-REMOVAL-RECORDS.md`](docs/audit/ELMS-122-INVENTORY-AND-REMOVAL-RECORDS.md).
