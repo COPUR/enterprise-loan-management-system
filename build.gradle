@@ -35,6 +35,17 @@ repositories {
     mavenCentral()
 }
 
+subprojects {
+    pluginManager.withPlugin('java') {
+        apply plugin: 'jacoco'
+        tasks.withType(JacocoReport).configureEach {
+            reports {
+                xml.required = true
+            }
+        }
+    }
+}
+
 // Versions are governed by gradle/libs.versions.toml and the Spring Boot/Cloud
 // BOMs imported by the convention plugins. These two properties remain for
 // bounded-context build scripts that consume annotation processors directly.

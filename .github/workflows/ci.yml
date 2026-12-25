@@ -262,7 +262,11 @@ jobs:
       - name: Enforce module coverage gates
         env:
           COVERAGE_THRESHOLD: "0.85"
-        run: bash tools/validation/validate-coverage-gates.sh --group "${{ matrix.group }}"
+        run: |
+          bash tools/validation/validate-coverage-gates.sh --group "${{ matrix.group }}"
+          if [ "${{ matrix.group }}" = "all" ]; then
+            bash tools/validation/validate-coverage-gates.sh --report-only --root .
+          fi
 
       - name: Upload coverage gate summaries
         if: always()

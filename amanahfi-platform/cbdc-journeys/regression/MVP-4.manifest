@@ -297,3 +297,14 @@ inherited_scenarios_and_tests:
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
     embedded_result: PASS
+  # ELMS-124 (CB-16 / CB-FS-16 / CB-F16-02): Per-module JaCoCo line coverage print & >= 85% CI gate
+  - id: "CB-16#1: Per-module coverage gate prints XX.XX% line coverage and enforces >= 85% minimum"
+    origin: MVP-4
+    tags: ["@cbdc", "@mvp", "@mvp4", "@CB-16", "@CB-FS-16", "@CB-F16-02", "@p0", "@regression"]
+    file: src/test/resources/features/07_cbdc_per_module_coverage_print.feature
+    embedded_result: PASS
+  - id: "CbdcPerModuleCoverageLockedTest"
+    origin: MVP-4
+    file: src/test/java/locked/CbdcPerModuleCoverageLockedTest.java
+    sha256: "a92b8cdef4aa4e0b5dfa6092581ac6959ef87eb23d9e12af30d0f2e51639a4a8"
+    embedded_result: PASS
