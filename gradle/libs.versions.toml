@@ -4,8 +4,8 @@
 [versions]
 # Core platform versions
 java = "25"
-spring-boot = "4.2.0"
-spring-cloud = "2025.1.2"
+spring-boot = "4.2.1"
+spring-cloud = "2025.1.6"
 spring-dependency-management = "1.1.7"
 
 # Core Spring Framework
@@ -23,7 +23,7 @@ spring-cloud-contract = "5.0.3"
 # Database & Persistence
 postgresql = "42.7.15"
 h2 = "2.5.252"
-flyway = "12.4.0"
+flyway = "13.15.0"
 liquibase = "5.0.4"
 hibernate = "7.4.17.Final"
 redis = "7.4.9"
@@ -31,9 +31,9 @@ jedis = "7.4.1"
 lettuce = "7.9.0.RELEASE"
 
 # Message Queue & Streaming
-kafka = "4.3.1"
-apache-kafka = "4.3.1"
-spring-kafka = "4.2.0"
+kafka = "4.4.0"
+apache-kafka = "4.4.0"
+spring-kafka = "4.2.1"
 rabbitmq = "3.12.10"
 activemq = "6.0.1"
 
@@ -65,7 +65,7 @@ mockito = "5.25.0"
 assertj = "3.27.7"
 testcontainers = "2.0.5"
 archunit = "1.5.1"
-rest-assured = "6.3.0"
+rest-assured = "7.0.0"
 wiremock = "2.35.1"
 awaitility = "4.3.0"
 jqwik = "1.10.2"
@@ -79,7 +79,7 @@ sonarqube = "7.6.0.18749"
 owasp-dependency-check = "12.2.2"
 
 # Build & Deployment
-gradle = "9.6.1"
+gradle = "9.9.4"
 docker-compose = "2.23.3"
 kubernetes = "1.29.0"
 helm = "3.13.3"
@@ -87,7 +87,7 @@ istio = "1.20.0"
 envoy = "1.28.0"
 
 # Serialization & Data Processing
-jackson = "2.23.0"
+jackson = "2.23.1"
 jackson-annotations = "2.23"
 gson = "2.15.0"
 protobuf = "4.36.2"
@@ -101,7 +101,7 @@ commons-io = "2.22.0"
 commons-codec = "1.23.0"
 commons-csv = "1.14.1"
 apache-commons-math3 = "3.6.1"
-guava = "33.7.1-jre"
+guava = "33.8.0-jre"
 vavr = "0.10.4"
 mapstruct = "1.6.3"
 
