@@ -9,7 +9,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Import(TestJwtDecoderConfig.class)
 public abstract class AbstractLendJourneyContainersTest {
 
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
         .withDatabaseName("elms_journeys")
         .withUsername("elms")
         .withPassword("elms-test-only")

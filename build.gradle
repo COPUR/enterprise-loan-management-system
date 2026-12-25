@@ -43,6 +43,9 @@ subprojects {
                 xml.required = true
             }
         }
+        tasks.matching { it.name == 'test' }.configureEach {
+            finalizedBy(tasks.matching { it.name == 'jacocoTestReport' })
+        }
     }
 }
 
