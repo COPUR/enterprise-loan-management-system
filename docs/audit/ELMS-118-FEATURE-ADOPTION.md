@@ -27,3 +27,16 @@
 
 ## CI Note — CodeQL Exit 32 OOM
 CodeQL `Analyze (java-kotlin, none)` exit 32 on `master` is caused by `[ODASA Javac] Non-zero exit code 137` (Linux OOM killer) when `--ram=4096` runs inside the 3g ARM64 self-hosted runner container; workflow files are not modified here (owned by `owner` / runner ops).
+
+## ELMS-127 Follow-Up (PR #209 Sequenced After ELMS-122 PR #210)
+- **Branch Sequencing**: Merged `origin/chore/elms-122-hygiene-contracts-readme` (`9993a33b`, PR #210 not yet merged into `master`) into `feat/elms-118-ent-elms-dep-upgrades` (no force-push; `ELMS-99` untouched).
+- **Module Convergence**: Converged all 23 remaining `4.1.0` / `4.2.0` Spring Boot declarations (`loan-context`, `payment-context`, `customer-context`, `buildSrc`, `amanahfi-platform/settings.gradle`, `services/openfinance-*`, `open-finance-context/*`, `shared-infrastructure`, `masrufi-framework`, `gradle/builds/*`, `templates/microservice`, `test-plugin-compatibility`) to **`4.2.1`** (`0` remaining `4.1.0`/`4.2.0`).
+- **Springdoc**: Upgraded `springdoc-openapi` (`3.2.1 -> 3.3.1`) and `springdoc-openapi-starter-webmvc-ui` (`3.0.3 -> 3.3.1`) in `gradle/libs.versions.toml`.
+- **Strengthened Locked Test** (`tools/validation-node/test/elms-118-dep-upgrades-locked.test.mjs`, `chmod 444`, 0 weakening):
+  - Old SHA-256: `c4e395a9e8a8c5a97d5e3c80477cd416138ef43e0923bb912399ca5e49fe5f20`
+  - New SHA-256: `e4491cb3e8bc5eb29345c2c02232c91c28565fd67546d63011855814e9ded5ae`
+- **Multi-Module Verification & Coverage (Java 25 LTS, Gradle 9.9.4, Spring Boot 4.2.1)**:
+  - `amanahfi-platform/api-gateway`: `87.79%` (`992/1130`)
+  - `amanahfi-platform/cbdc-journeys`: `91.36%` (`2665/2917`)
+  - `shared-kernel`: `check` PASS
+  - **Bundle-wide**: `90.36%` (`3657/4047` >= `85%`)

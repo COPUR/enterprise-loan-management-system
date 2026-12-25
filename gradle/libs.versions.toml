@@ -121,9 +121,9 @@ hazelcast = "5.7.0"
 lombok = "1.18.48"
 mapstruct-processor = "1.6.3"
 swagger-annotations = "2.2.44"
-springdoc-openapi = "3.2.1"
+springdoc-openapi = "3.3.1"
 openapi-generator = "7.28.0"
-springdoc-openapi-starter-webmvc-ui = "3.0.3"
+springdoc-openapi-starter-webmvc-ui = "3.3.1"
 
 # Cloud & Infrastructure
 aws-java-sdk = "2.59.10"

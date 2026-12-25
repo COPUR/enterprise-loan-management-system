@@ -45,7 +45,7 @@ repositories {
 }
 
 ext {
-    springBootVersion = '4.2.0'
+    springBootVersion = '4.2.1'
     springCloudVersion = '2025.1.2'
     mapstructVersion = '1.6.3'
     testcontainersVersion = '2.0.5'

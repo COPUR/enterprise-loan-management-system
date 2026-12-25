@@ -15,6 +15,7 @@ test("ELMS-118: gradle/libs.versions.toml converges to Spring Boot 4.2.1 and tar
     'kafka = "4.4.0"',
     'spring-kafka = "4.2.1"',
     'flyway = "13.15.0"',
+    'springdoc-openapi = "3.3.1"',
     'jackson = "2.23.1"',
     'guava = "33.8.0-jre"',
     'rest-assured = "7.0.0"',
@@ -22,6 +23,35 @@ test("ELMS-118: gradle/libs.versions.toml converges to Spring Boot 4.2.1 and tar
   ];
   for (const needle of expected) {
     assert.ok(toml.includes(needle), `Missing ${needle} in gradle/libs.versions.toml`);
+  }
+});
+
+test("ELMS-118: all module build files and conventions converge to Spring Boot 4.2.1 with zero 4.1.0/4.2.0 leftovers", () => {
+  const filesToCheck = [
+    "loan-context/build.gradle",
+    "payment-context/build.gradle",
+    "customer-context/build.gradle",
+    "buildSrc/build.gradle",
+    "buildSrc/src/main/groovy/banking-spring-conventions.gradle",
+    "buildSrc/src/main/groovy/banking-testing-conventions.gradle",
+    "amanahfi-platform/settings.gradle",
+    "shared-infrastructure/build.gradle",
+    "masrufi-framework/build.gradle",
+    "open-finance-context/open-finance-application/build.gradle",
+    "open-finance-context/open-finance-infrastructure/build.gradle",
+    "services/openfinance-atm-directory-service/build.gradle",
+    "services/openfinance-banking-metadata-service/build.gradle",
+    "services/openfinance-business-financial-data-service/build.gradle",
+    "services/openfinance-confirmation-of-payee-service/build.gradle",
+    "services/openfinance-consent-authorization-service/build.gradle",
+    "services/openfinance-open-products-service/build.gradle",
+    "services/openfinance-personal-financial-data-service/build.gradle",
+  ];
+  const staleBoot = /org\.springframework\.boot(?::[a-z0-9-]+)?['"]?\s*(?:version\s*)?['"]?:?4\.[12]\.0|springBootVersion\s*=\s*['"]4\.[12]\.0['"]/;
+  for (const rel of filesToCheck) {
+    const content = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+    assert.ok(content.includes("4.2.1"), `${rel} must declare Spring Boot 4.2.1`);
+    assert.ok(!staleBoot.test(content), `${rel} must not contain stale Spring Boot 4.1.0/4.2.0`);
   }
 });
 
