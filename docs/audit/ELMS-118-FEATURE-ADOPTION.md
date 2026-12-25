@@ -40,3 +40,10 @@ CodeQL `Analyze (java-kotlin, none)` exit 32 on `master` is caused by `[ODASA Ja
   - `amanahfi-platform/cbdc-journeys`: `91.36%` (`2665/2917`)
   - `shared-kernel`: `check` PASS
   - **Bundle-wide**: `90.36%` (`3657/4047` >= `85%`)
+
+## ELMS-136 Follow-Up (Springdoc 3.3.1 Convergence & `payment-infrastructure` `-Werror`)
+- **Springdoc Resolved `3.3.1`**: Replaced stale `3.2.1`/`3.0.3` pins across `shared-infrastructure/build.gradle`, `payment-context/payment-infrastructure/build.gradle`, `masrufi-framework/build.gradle`, `open-finance-context/open-finance-infrastructure/build.gradle`, `gradle/builds/build-native.gradle`, and `gradle/builds/build-simple.gradle`.
+- **`payment-infrastructure` `-Werror`**: Resolved Spring Boot 4.2.1 `RestTemplate` / `RestTemplateBuilder` removal warnings in `MLModelService`, `ExternalFraudDetectionClient`, and `FraudDetectionConfiguration`.
+- **Locked Test** (`tools/validation-node/test/elms-118-dep-upgrades-locked.test.mjs`, `chmod 444`):
+  - Old SHA-256: `e4491cb3e8bc5eb29345c2c02232c91c28565fd67546d63011855814e9ded5ae`
+  - New SHA-256: `cae936bee49d66b97dec494cecaedf86d1bd10e3b9ea33100e0a83e9991af876`
