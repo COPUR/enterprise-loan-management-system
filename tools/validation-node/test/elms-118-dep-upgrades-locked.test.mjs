@@ -73,3 +73,19 @@ test("ELMS-118: Gherkin feature and RULE-GATE-04 feature-adoption document exist
     fs.existsSync(path.join(REPO_ROOT, "docs/audit/ELMS-118-FEATURE-ADOPTION.md"))
   );
 });
+
+test("ELMS-136: all module build files and native/simple builds converge org.springdoc to 3.3.1 (zero 3.2.1/3.0.3 pins)", () => {
+  const springdocFiles = [
+    "shared-infrastructure/build.gradle",
+    "payment-context/payment-infrastructure/build.gradle",
+    "masrufi-framework/build.gradle",
+    "open-finance-context/open-finance-infrastructure/build.gradle",
+    "gradle/builds/build-native.gradle",
+    "gradle/builds/build-simple.gradle",
+  ];
+  for (const rel of springdocFiles) {
+    const content = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+    assert.ok(!/springdoc[^\n]*3\.[02]\.[13]/.test(content), `${rel} must not pin stale springdoc 3.2.1/3.0.3`);
+    assert.ok(content.includes("3.3.1"), `${rel} must resolve springdoc 3.3.1`);
+  }
+});
