@@ -569,8 +569,12 @@ ns(platformData));
         return 8.75; // Example rate
     }
 
-    private double calculateShariaCompliantPercentage(Money islamicFinance, Money totalFinance) {
-        if (totalFinance.isZero()) return 0.0;
-        return islamicFinance.divide(totalFinance).multiply(100.0).doubleValue();
+    private java.math.BigDecimal calculateShariaCompliantPercentage(Money islamicFinance, Money totalFinance) {
+        if (totalFinance.isZero()) {
+            return java.math.BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_EVEN);
+        }
+        return islamicFinance.getAmount()
+                .multiply(java.math.BigDecimal.valueOf(100))
+                .divide(totalFinance.getAmount(), 2, java.math.RoundingMode.HALF_EVEN);
     }
 }

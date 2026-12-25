@@ -297,3 +297,10 @@ inherited_scenarios_and_tests:
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
     embedded_result: PASS
+  # ELMS-129 (UC-ELMS-05): Enterprise ELMS Golden Principles v4.0 BLOCKER & CRITICAL fixes
+  - id: "ELMS-129#1: HsaApiAdapter BigDecimal, OpenFinanceLoanController BigDecimal+RoundingMode, open-in-view=false, 14 digest-pinned non-root Dockerfiles"
+    origin: MVP-4
+    file: docs/features/lend/adm/21_enterprise_elms_gp_blocker_fixes.feature
+    locked_test: tools/validation-node/test/elms-129-gp-blocker-fixes-locked.test.mjs
+    sha256: "ab85cf5138a7a67b65e86ef654158d9d2d306b6b3ad6fe24e561e7857ab7c333"
+    embedded_result: PASS
