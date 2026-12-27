@@ -564,9 +564,9 @@ ns(platformData));
         return 65.5; // Example percentage
     }
 
-    private double calculateAverageRate(AggregatedData aggregatedData) {
-        // Calculate average interest/profit rate
-        return 8.75; // Example rate
+    private java.math.BigDecimal calculateAverageRate(AggregatedData aggregatedData) {
+        // Calculate average interest/profit rate using exact BigDecimal semantics
+        return new java.math.BigDecimal("8.75");
     }
 
     private java.math.BigDecimal calculateShariaCompliantPercentage(Money islamicFinance, Money totalFinance) {

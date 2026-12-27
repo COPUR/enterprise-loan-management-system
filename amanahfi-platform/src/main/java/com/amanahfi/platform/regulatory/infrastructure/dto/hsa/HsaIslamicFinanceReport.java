@@ -3,6 +3,8 @@ package com.amanahfi.platform.regulatory.infrastructure.dto.hsa;
 import lombok.Builder;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 /**
  * DTO for HSA Islamic finance report
  */
@@ -17,5 +19,5 @@ public class HsaIslamicFinanceReport {
     private Long ijarahContracts;
     private Long qardHassanContracts;
     private Double totalShariaCompliantAssets;
-    private Double zakatCalculated;
+    private BigDecimal zakatCalculated;
 }
