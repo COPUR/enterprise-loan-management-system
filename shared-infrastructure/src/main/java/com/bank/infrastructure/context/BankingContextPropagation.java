@@ -137,9 +137,10 @@ public class BankingContextPropagation {
         String correlationId = extractCorrelationId(requestAttributes)
             .orElse(UUID.randomUUID().toString());
         
-        // Get tenant ID from request
-        String tenantId = extractTenantId(requestAttributes)
-            .orElse("default");
+        // RULE-SEC-11: Resolve signed IAM tenant_id claim first; fail-closed when absent
+        String tenantId = extractSignedTenantClaim(securityContext)
+            .or(() -> extractTenantId(requestAttributes))
+            .orElse(null);
         
         // Get user ID from security context
         String userId = extractUserId(securityContext)
@@ -193,6 +194,20 @@ public class BankingContextPropagation {
         }
         
         return Optional.ofNullable(correlationId);
+    }
+
+    private Optional<String> extractSignedTenantClaim(SecurityContext securityContext) {
+        if (securityContext == null || securityContext.getAuthentication() == null) {
+            return Optional.empty();
+        }
+        Object principal = securityContext.getAuthentication().getPrincipal();
+        if (principal instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
+            String claim = jwt.getClaimAsString("tenant_id");
+            if (claim != null && !claim.isBlank()) {
+                return Optional.of(claim);
+            }
+        }
+        return Optional.empty();
     }
 
     /**

@@ -415,11 +415,13 @@ ALTER TABLE banking_customer.customers_enhanced ENABLE ROW LEVEL SECURITY;
 -- Enhanced RLS policies
 CREATE POLICY customer_enhanced_app_policy ON banking_customer.customers_enhanced
     FOR ALL TO banking_app_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 CREATE POLICY customer_enhanced_readonly_policy ON banking_customer.customers_enhanced
     FOR SELECT TO banking_readonly_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 -- Trigger for maintaining search indices
 CREATE OR REPLACE FUNCTION banking_customer.maintain_search_indices() RETURNS TRIGGER AS $$

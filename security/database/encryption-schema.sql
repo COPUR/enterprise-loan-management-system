@@ -293,11 +293,13 @@ ALTER TABLE banking_customer.customers ENABLE ROW LEVEL SECURITY;
 -- RLS policies
 CREATE POLICY customer_app_policy ON banking_customer.customers
     FOR ALL TO banking_app_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 CREATE POLICY customer_readonly_policy ON banking_customer.customers
     FOR SELECT TO banking_readonly_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 CREATE POLICY customer_compliance_policy ON banking_customer.customers
     FOR SELECT TO banking_compliance_role
@@ -380,11 +382,13 @@ ALTER TABLE banking_loan.loans ENABLE ROW LEVEL SECURITY;
 -- RLS policies
 CREATE POLICY loan_app_policy ON banking_loan.loans
     FOR ALL TO banking_app_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 CREATE POLICY loan_readonly_policy ON banking_loan.loans
     FOR SELECT TO banking_readonly_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 -- Create audit trigger
 CREATE TRIGGER loan_audit_trigger
@@ -457,11 +461,13 @@ ALTER TABLE banking_payment.payments ENABLE ROW LEVEL SECURITY;
 -- RLS policies
 CREATE POLICY payment_app_policy ON banking_payment.payments
     FOR ALL TO banking_app_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 CREATE POLICY payment_readonly_policy ON banking_payment.payments
     FOR SELECT TO banking_readonly_role
-    USING (true);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 -- Create audit trigger
 CREATE TRIGGER payment_audit_trigger
