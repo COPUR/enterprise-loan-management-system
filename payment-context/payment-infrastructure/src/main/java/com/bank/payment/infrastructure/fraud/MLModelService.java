@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
  * - Isolation Forest for anomaly detection
  * - Time Series models for temporal patterns
  */
+@SuppressWarnings("removal")
 @Service
 @Slf4j
 public class MLModelService {

@@ -169,7 +169,7 @@ dependencies {
     
     // OpenAPI documentation
     implementation libs.springdoc.openapi.starter.webmvc.ui
-    implementation 'org.springdoc:springdoc-openapi-starter-common:3.2.1'
+    implementation 'org.springdoc:springdoc-openapi-starter-common:3.3.1'
     
     // Lombok
     compileOnly libs.lombok

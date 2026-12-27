@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 /**
  * Configuration for external fraud detection service integrations
  */
+@SuppressWarnings("removal")
 @Configuration
 public class FraudDetectionConfiguration {
 
