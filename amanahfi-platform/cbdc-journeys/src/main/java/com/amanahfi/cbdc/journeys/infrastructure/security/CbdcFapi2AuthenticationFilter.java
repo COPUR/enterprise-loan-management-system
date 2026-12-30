@@ -12,8 +12,17 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Set;
 
 public class CbdcFapi2AuthenticationFilter extends OncePerRequestFilter {
+
+    private static final Set<String> PUBLIC_DASHBOARD_ASSETS = Set.of(
+            "/cbdc/dashboard",
+            "/cbdc/dashboard/",
+            "/cbdc/dashboard/index.html",
+            "/cbdc/dashboard/styles.css",
+            "/cbdc/dashboard/app.js"
+    );
 
     private final CbdcFapi2JwtDpopVerifier verifier;
     private final AuthenticationEntryPoint authenticationEntryPoint;
@@ -37,7 +46,8 @@ public class CbdcFapi2AuthenticationFilter extends OncePerRequestFilter {
                 && !path.contains("..")
                 && ("/actuator/health".equals(path)
                 || "/actuator/health/liveness".equals(path)
-                || "/actuator/health/readiness".equals(path));
+                || "/actuator/health/readiness".equals(path)
+                || ("GET".equalsIgnoreCase(request.getMethod()) && PUBLIC_DASHBOARD_ASSETS.contains(path)));
     }
 
     @Override

@@ -1,11 +1,15 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.AuditAggregateRow;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.OutboxAggregateRow;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcIdempotencyRecord;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcOutboxEvent;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcAuditDecisionRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcIdempotencyRepository;
 import com.amanahfi.cbdc.journeys.domain.port.out.CbdcOutboxRepository;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.SpringDataCbdcAuditDecisionRepository.AuditSummaryProjection;
+import com.amanahfi.cbdc.journeys.infrastructure.adapter.out.persistence.SpringDataCbdcOutboxRepository.OutboxHealthProjection;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Component;
@@ -46,6 +50,19 @@ public class JpaJourneySupportingAdapters implements
         return auditJpa.findAllByOrderByOccurredAtAsc().stream()
                 .map(CbdcAuditDecisionEntity::toDomain)
                 .toList();
+    }
+
+    @Override
+    public AuditAggregateRow summarizeDecisions() {
+        AuditSummaryProjection row = auditJpa.summarizeDecisions();
+        if (row == null) {
+            return new AuditAggregateRow(0L, 0L, 0L);
+        }
+        return new AuditAggregateRow(
+                JpaAggregateNumbers.toLong(row.getPvpSettlementCount()),
+                JpaAggregateNumbers.toLong(row.getFreezeDecisionCount()),
+                JpaAggregateNumbers.toLong(row.getRejectedDecisionCount())
+        );
     }
 
     @Override
@@ -90,5 +107,26 @@ public class JpaJourneySupportingAdapters implements
             entity.setDeliveryStatus(status);
             outboxJpa.save(entity);
         });
+    }
+
+    @Override
+    public long countPendingOrFailed() {
+        return outboxJpa.countByDeliveryStatusIn(
+                List.of(CbdcOutboxEvent.DeliveryStatus.PENDING, CbdcOutboxEvent.DeliveryStatus.FAILED));
+    }
+
+    @Override
+    public OutboxAggregateRow summarizeHealth() {
+        OutboxHealthProjection row = outboxJpa.summarizeHealth(
+                List.of(CbdcOutboxEvent.DeliveryStatus.PENDING, CbdcOutboxEvent.DeliveryStatus.FAILED),
+                CbdcOutboxEvent.DeliveryStatus.PUBLISHED
+        );
+        if (row == null) {
+            return new OutboxAggregateRow(0L, 0L);
+        }
+        return new OutboxAggregateRow(
+                JpaAggregateNumbers.toLong(row.getPendingOrFailedCount()),
+                JpaAggregateNumbers.toLong(row.getPublishedCount())
+        );
     }
 }

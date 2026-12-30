@@ -1,5 +1,6 @@
 package com.amanahfi.cbdc.journeys.domain.port.out;
 
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary.LedgerSupplyRow;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcLedgerEntry;
 
 import java.util.Collection;
@@ -12,4 +13,6 @@ public interface CbdcLedgerEntryRepository {
 
     List<CbdcLedgerEntry> findByWalletIdAndEntryTypeInOrderByOccurredAtDesc(
             String walletId, Collection<CbdcLedgerEntry.EntryType> entryTypes);
+
+    LedgerSupplyRow summarizeSupply();
 }

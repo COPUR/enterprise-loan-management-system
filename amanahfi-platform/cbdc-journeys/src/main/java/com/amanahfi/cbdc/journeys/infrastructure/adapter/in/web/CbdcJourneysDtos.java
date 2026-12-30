@@ -1,6 +1,7 @@
 package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcAuditDecision;
+import com.amanahfi.cbdc.journeys.domain.model.CbdcDashboardSummary;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDepositAccount;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcDisbursementMode;
 import com.amanahfi.cbdc.journeys.domain.model.CbdcFreezeDecisionResult;
@@ -775,5 +776,104 @@ public final class CbdcJourneysDtos {
             String code,
             String interactionId
     ) {
+    }
+
+    public record DashboardSupplyDto(
+            BigInteger totalCirculationMinor,
+            BigInteger totalDepositSweptMinor,
+            BigInteger totalDailySpendMinor,
+            BigInteger totalMintedMinor,
+            BigInteger totalBurnedMinor,
+            BigInteger reconciliationDriftMinor
+    ) {
+    }
+
+    public record DashboardWalletTiersDto(
+            long totalWallets,
+            long frozenWallets,
+            long tier1Count,
+            long tier2Count,
+            long tier3Count,
+            long tier4Count
+    ) {
+    }
+
+    public record DashboardTransfersDto(
+            long totalP2pCount,
+            long settledP2pCount,
+            long failedOrRejectedCount,
+            BigInteger totalP2pVolumeMinor,
+            int failureRateBps
+    ) {
+    }
+
+    public record DashboardGovernanceDto(
+            long pendingHitlCount,
+            long approvedHitlCount,
+            long pvpSettlementCount,
+            long freezeDecisionCount
+    ) {
+    }
+
+    public record DashboardHealthDto(
+            String status,
+            boolean dashboardEnabled,
+            long outboxPendingCount,
+            long outboxPublishedCount,
+            long auditRejectedCount,
+            int errorRateBps
+    ) {
+    }
+
+    public record DashboardSummaryResponse(
+            DashboardSupplyDto supply,
+            DashboardWalletTiersDto wallets,
+            DashboardTransfersDto transfers,
+            DashboardGovernanceDto governance,
+            DashboardHealthDto health,
+            Instant generatedAt
+    ) {
+        public static DashboardSummaryResponse from(CbdcDashboardSummary s) {
+            return new DashboardSummaryResponse(
+                    new DashboardSupplyDto(
+                            s.supply().totalCirculationMinor(),
+                            s.supply().totalDepositSweptMinor(),
+                            s.supply().totalDailySpendMinor(),
+                            s.supply().totalMintedMinor(),
+                            s.supply().totalBurnedMinor(),
+                            s.supply().reconciliationDriftMinor()
+                    ),
+                    new DashboardWalletTiersDto(
+                            s.wallets().totalWallets(),
+                            s.wallets().frozenWallets(),
+                            s.wallets().tier1Count(),
+                            s.wallets().tier2Count(),
+                            s.wallets().tier3Count(),
+                            s.wallets().tier4Count()
+                    ),
+                    new DashboardTransfersDto(
+                            s.transfers().totalP2pCount(),
+                            s.transfers().settledP2pCount(),
+                            s.transfers().failedOrRejectedCount(),
+                            s.transfers().totalP2pVolumeMinor(),
+                            s.transfers().failureRateBps()
+                    ),
+                    new DashboardGovernanceDto(
+                            s.governance().pendingHitlCount(),
+                            s.governance().approvedHitlCount(),
+                            s.governance().pvpSettlementCount(),
+                            s.governance().freezeDecisionCount()
+                    ),
+                    new DashboardHealthDto(
+                            s.health().status(),
+                            s.health().dashboardEnabled(),
+                            s.health().outboxPendingCount(),
+                            s.health().outboxPublishedCount(),
+                            s.health().auditRejectedCount(),
+                            s.health().errorRateBps()
+                    ),
+                    s.generatedAt()
+            );
+        }
     }
 }
