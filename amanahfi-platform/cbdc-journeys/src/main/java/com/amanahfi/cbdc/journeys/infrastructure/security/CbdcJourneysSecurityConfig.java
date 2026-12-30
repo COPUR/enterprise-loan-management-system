@@ -1,6 +1,7 @@
 package com.amanahfi.cbdc.journeys.infrastructure.security;
 
 import com.amanahfi.cbdc.journeys.jisrkz.infrastructure.config.CbdcJisrKazakhstanProperties;
+import com.amanahfi.cbdc.journeys.timeout.infrastructure.config.CbdcTimeoutSweepProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -29,7 +30,8 @@ import java.util.Map;
 @EnableConfigurationProperties({
         CbdcFapi2SecurityProperties.class,
         CbdcTierLimitsProperties.class,
-        CbdcJisrKazakhstanProperties.class
+        CbdcJisrKazakhstanProperties.class,
+        CbdcTimeoutSweepProperties.class
 })
 public class CbdcJourneysSecurityConfig {
 

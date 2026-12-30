@@ -34,6 +34,9 @@ spec:
         - cbdc.jisr.kz.settled.v1
         - cbdc.jisr.kz.held.v1
         - cbdc.jisr.kz.reversed.v1
+        - cbdc.escrow.booked.v1
+        - cbdc.escrow.settled.v1
+        - cbdc.escrow.swept-back.v1
   journeys:
     - CB-J1
     - CB-J2
@@ -43,6 +46,7 @@ spec:
     - CB-J4
     - CB-J4-P2P
     - JISR-KZ
+    - TIMEOUT-SWEEP
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]

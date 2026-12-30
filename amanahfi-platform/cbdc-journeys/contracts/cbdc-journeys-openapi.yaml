@@ -1174,6 +1174,171 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '503':
           $ref: '#/components/responses/ProblemServiceUnavailable'
+  /api/v1/cbdc/digital-dirham/escrow-settlements:
+    post:
+      tags: [Journeys]
+      operationId: bookEscrowSettlement
+      summary: Initiate and book a timeout-governed CBDC escrow settlement
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookEscrowRequest'
+      responses:
+        '200':
+          description: Idempotent replay of existing escrow settlement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowSettlementResponse'
+        '201':
+          description: Escrow settlement booked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowSettlementResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
+  /api/v1/cbdc/digital-dirham/escrow-settlements/{settlementId}/finalize:
+    post:
+      tags: [Journeys]
+      operationId: finalizeEscrowSettlement
+      summary: Finalize a booked CBDC escrow settlement before its timeout deadline
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: settlementId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 128
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+      responses:
+        '200':
+          description: Escrow settlement finalized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowSettlementResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+  /api/v1/cbdc/digital-dirham/escrow-settlements/{settlementId}/sweep-back:
+    post:
+      tags: [Journeys]
+      operationId: sweepBackTimedOutEscrowSettlement
+      summary: Atomically sweep back an expired booked CBDC escrow settlement to source wallet or linked deposit
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: settlementId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 128
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SweepBackRequest'
+      responses:
+        '200':
+          description: Timed-out escrow swept back and reconciled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowSettlementResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+  /api/v1/cbdc/digital-dirham/escrow-settlements/reconcile:
+    post:
+      tags: [Journeys]
+      operationId: reconcileExpiredEscrowSettlements
+      summary: Sweep a bounded batch of expired booked escrows and return the liquidity reconciliation report
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+      responses:
+        '200':
+          description: Escrow reconciliation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowReconciliationResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/escrow-settlements/reconciliation:
+    get:
+      tags: [Journeys]
+      operationId: getEscrowReconciliationReport
+      summary: Read-only keyset-paginated escrow reconciliation snapshot
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Escrow reconciliation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowReconciliationResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
 components:
   securitySchemes:
     bearerAuth:
@@ -1692,7 +1857,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, JISR_KZ_DEBIT, JISR_KZ_REVERSAL_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, JISR_KZ_DEBIT, JISR_KZ_REVERSAL_CREDIT, ESCROW_RESERVE_DEBIT, ESCROW_SWEEP_BACK_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -2240,6 +2405,115 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/JisrKazakhstanSettlementResponse'
+    BookEscrowRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceWalletId, counterpartyRef, amountMinor, currency]
+      properties:
+        sourceWalletId:
+          type: string
+        counterpartyRef:
+          type: string
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+        timeoutSeconds:
+          type: ["integer", "null"]
+        explicitTimeoutAt:
+          type: ["string", "null"]
+          format: date-time
+    SweepBackRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: ["string", "null"]
+    EscrowSettlementResponse:
+      type: object
+      additionalProperties: false
+      required: [settlementId, executionId, sourceWalletId, counterpartyRef, amountMinor, currency, controlState, sweptToWalletMinor, sweptToDepositMinor, reconciled, auditId, traceparent, idempotentReplay, createdAt, timeoutAt]
+      properties:
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyRef:
+          type: string
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        controlState:
+          type: string
+          enum: [INITIATED, BOOKED, SETTLED, REVERSED]
+        sweptToWalletMinor:
+          type: integer
+        sweptToDepositMinor:
+          type: integer
+        reconciled:
+          type: boolean
+        reversalReason:
+          type: ["string", "null"]
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        timeoutAt:
+          type: string
+          format: date-time
+        bookedAt:
+          type: ["string", "null"]
+        settledAt:
+          type: ["string", "null"]
+        sweptBackAt:
+          type: ["string", "null"]
+    EscrowReconciliationResponse:
+      type: object
+      additionalProperties: false
+      required: [evaluatedAt, sweptInRunCount, totalCount, activeBookedCount, settledCount, sweptBackCount, expiredUnsweptCount, totalEscrowMinor, totalActiveBookedMinor, totalSettledMinor, totalSweptBackMinor, balanced, items]
+      properties:
+        evaluatedAt:
+          type: string
+          format: date-time
+        sweptInRunCount:
+          type: integer
+        totalCount:
+          type: integer
+        activeBookedCount:
+          type: integer
+        settledCount:
+          type: integer
+        sweptBackCount:
+          type: integer
+        expiredUnsweptCount:
+          type: integer
+        totalEscrowMinor:
+          type: integer
+        totalActiveBookedMinor:
+          type: integer
+        totalSettledMinor:
+          type: integer
+        totalSweptBackMinor:
+          type: integer
+        balanced:
+          type: boolean
+        nextCursorCreatedAt:
+          type: ["string", "null"]
+        nextCursorSettlementId:
+          type: ["string", "null"]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EscrowSettlementResponse'
   responses:
     ProblemBadRequest:
       description: Bad request

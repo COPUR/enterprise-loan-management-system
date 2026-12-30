@@ -11,7 +11,8 @@ public enum CbdcJourneyCode {
     MANDATE("MANDATE"),
     HITL("HITL"),
     COMPLIANCE("COMPLIANCE"),
-    JISR_KZ("JISR-KZ");
+    JISR_KZ("JISR-KZ"),
+    TIMEOUT_SWEEP("TIMEOUT-SWEEP");
 
     private final String wireCode;
 
