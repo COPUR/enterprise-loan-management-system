@@ -87,3 +87,13 @@ amanahfi:
         jti-cache-max-entries: ${CBDC_JOURNEYS_JTI_CACHE_MAX_ENTRIES:10000}
         # Startup refuses missing/invalid security settings (validated in CbdcFapi2SecurityProperties)
         fail-fast-on-missing-config: ${CBDC_JOURNEYS_SECURITY_FAIL_FAST:true}
+      jisr:
+        enabled: ${CBDC_JOURNEYS_JISR_ENABLED:false}
+        dry-run: ${CBDC_JOURNEYS_JISR_DRY_RUN:true}
+        hitl-amount-threshold-minor: ${CBDC_JOURNEYS_JISR_HITL_AMOUNT_THRESHOLD_MINOR:1000000}
+        corridor-base-url: ${CBDC_JOURNEYS_JISR_BASE_URL:}
+        connect-timeout-ms: ${CBDC_JOURNEYS_JISR_CONNECT_TIMEOUT_MS:2000}
+        read-timeout-ms: ${CBDC_JOURNEYS_JISR_READ_TIMEOUT_MS:5000}
+        mtls-enabled: ${CBDC_JOURNEYS_JISR_MTLS_ENABLED:false}
+        sanctioned-participants: ${CBDC_JOURNEYS_JISR_SANCTIONED_PARTICIPANTS:}
+        rollout-percent: ${CBDC_JOURNEYS_JISR_ROLLOUT_PERCENT:100}

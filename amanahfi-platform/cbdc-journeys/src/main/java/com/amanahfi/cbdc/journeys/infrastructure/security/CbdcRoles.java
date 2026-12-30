@@ -14,8 +14,10 @@ public final class CbdcRoles {
 
     /** Holder of a Digital Dirham wallet; may transfer only from wallets bound to its own {@code sub}. */
     public static final String WALLET_OWNER = "wallet-owner";
-    /** Back-office operator; may read the transactional outbox and any transfer status. */
+    /** Back-office operator; may read the transactional outbox and initiate bilateral settlements. */
     public static final String CBDC_OPERATOR = "cbdc-operator";
+    /** Compliance officer; sole authority permitted to approve or reject sanctions and HITL holds. */
+    public static final String CBDC_COMPLIANCE_OFFICER = "cbdc-compliance-officer";
 
     private static final String AUTHORITY_PREFIX = "ROLE_";
 
@@ -38,6 +40,7 @@ public final class CbdcRoles {
         return switch (claimRole) {
             case WALLET_OWNER -> Optional.of(authority(WALLET_OWNER));
             case CBDC_OPERATOR -> Optional.of(authority(CBDC_OPERATOR));
+            case CBDC_COMPLIANCE_OFFICER -> Optional.of(authority(CBDC_COMPLIANCE_OFFICER));
             default -> Optional.empty();
         };
     }

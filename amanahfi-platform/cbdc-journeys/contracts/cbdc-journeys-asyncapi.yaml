@@ -321,6 +321,56 @@ components:
         occurredAt:
           type: string
           format: date-time
+    CbdcJisrSettlementSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, settlementId, corridorId, sourceWalletId, counterpartyCbCode, sourceAmountMinor, targetAmountMinor, fxRateBps, jisrTxRef, dryRun, settledAt]
+      properties:
+        journeyCode:
+          type: string
+          const: DD-17
+        settlementId:
+          type: string
+        corridorId:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyCbCode:
+          type: string
+        sourceAmountMinor:
+          type: string
+        targetAmountMinor:
+          type: string
+        fxRateBps:
+          type: integer
+        jisrTxRef:
+          type: string
+        dryRun:
+          type: boolean
+        settledAt:
+          type: string
+          format: date-time
+    CbdcJisrSettlementHeldPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, settlementId, corridorId, sourceWalletId, hitlChallengeId, holdReason, heldAt]
+      properties:
+        journeyCode:
+          type: string
+          const: DD-17
+        settlementId:
+          type: string
+        corridorId:
+          type: string
+        sourceWalletId:
+          type: string
+        hitlChallengeId:
+          type: string
+        holdReason:
+          type: string
+        heldAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -377,6 +427,16 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/WalletTierUpgradedPayload'
+    CbdcJisrSettlementSettled:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/CbdcJisrSettlementSettledPayload'
+    CbdcJisrSettlementHeld:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/CbdcJisrSettlementHeldPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -433,6 +493,16 @@ channels:
     messages:
       WalletTierUpgraded:
         $ref: '#/components/messages/WalletTierUpgraded'
+  jisrSettled:
+    address: cbdc.jisr.settled.v1
+    messages:
+      CbdcJisrSettlementSettled:
+        $ref: '#/components/messages/CbdcJisrSettlementSettled'
+  jisrHeld:
+    address: cbdc.jisr.held.v1
+    messages:
+      CbdcJisrSettlementHeld:
+        $ref: '#/components/messages/CbdcJisrSettlementHeld'
 operations:
   publishWalletFunded:
     action: send
@@ -478,3 +548,11 @@ operations:
     action: send
     channel:
       $ref: '#/channels/walletTierUpgraded'
+  publishJisrSettled:
+    action: send
+    channel:
+      $ref: '#/channels/jisrSettled'
+  publishJisrHeld:
+    action: send
+    channel:
+      $ref: '#/channels/jisrHeld'
