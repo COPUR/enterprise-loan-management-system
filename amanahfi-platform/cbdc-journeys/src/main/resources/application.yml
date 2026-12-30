@@ -100,3 +100,9 @@ amanahfi:
         rollout-percent: ${CBDC_JOURNEYS_JISR_KZ_ROLLOUT_PERCENT:100}
         onboarded-kazakhstan-banks: ${CBDC_JOURNEYS_JISR_KZ_ONBOARDED_BANKS:KZ-HALYK-01,KZ-KASPI-01,KZ-FORTE-01}
         sanctioned-participants: ${CBDC_JOURNEYS_JISR_KZ_SANCTIONED_PARTICIPANTS:}
+      timeout-sweep:
+        enabled: ${CBDC_JOURNEYS_TIMEOUT_SWEEP_ENABLED:false}
+        default-timeout-seconds: ${CBDC_JOURNEYS_TIMEOUT_SWEEP_DEFAULT_SECONDS:300}
+        max-timeout-seconds: ${CBDC_JOURNEYS_TIMEOUT_SWEEP_MAX_SECONDS:86400}
+        max-batch-size: ${CBDC_JOURNEYS_TIMEOUT_SWEEP_MAX_BATCH_SIZE:50}
+        rollout-percent: ${CBDC_JOURNEYS_TIMEOUT_SWEEP_ROLLOUT_PERCENT:100}

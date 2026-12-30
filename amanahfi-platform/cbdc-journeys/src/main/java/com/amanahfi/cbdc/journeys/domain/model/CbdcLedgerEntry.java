@@ -40,6 +40,8 @@ public record CbdcLedgerEntry(
         P2P_DEBIT,
         P2P_CREDIT,
         JISR_KZ_DEBIT,
-        JISR_KZ_REVERSAL_CREDIT
+        JISR_KZ_REVERSAL_CREDIT,
+        ESCROW_RESERVE_DEBIT,
+        ESCROW_SWEEP_BACK_CREDIT
     }
 }

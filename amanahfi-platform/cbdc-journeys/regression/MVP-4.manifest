@@ -331,3 +331,27 @@ inherited_scenarios_and_tests:
     origin: MVP-5-ELMS-101
     file: src/test/java/com/amanahfi/cbdc/journeys/jisrkz/CbdcJisrKazakhstanServiceAndBudgetTest.java
     embedded_result: PASS
+  # ELMS-143 (31 Dec 2026): CBDC settlement timeout sweep-back and reconciliation (UC-CB-03 / ELMS-FS-23 / ELMS-F23)
+  - id: "ELMS-143#1: Timed-out booked CBDC escrow sweeps back atomically and reconciles balanced"
+    origin: MVP-5-ELMS-143
+    tags: ["@ELMS-143", "@timeout-sweep", "@cbdc", "@UC-CB-03", "@happy", "@p0", "@e2e"]
+    file: src/test/resources/features/11_elms_143_settlement_timeout_sweep_back.feature
+    embedded_result: PASS
+  - id: "ELMS-143#2: Sweeping back an unexpired escrow or finalizing an expired escrow fails closed with zero partial state"
+    origin: MVP-5-ELMS-143
+    tags: ["@ELMS-143", "@timeout-sweep", "@cbdc", "@UC-CB-03", "@negative", "@p0", "@security"]
+    file: src/test/resources/features/11_elms_143_settlement_timeout_sweep_back.feature
+    embedded_result: PASS
+  - id: "ELMS-143#3: Re-running timeout sweep-back on an already swept-back escrow does not double-credit the wallet"
+    origin: MVP-5-ELMS-143
+    tags: ["@ELMS-143", "@timeout-sweep", "@cbdc", "@UC-CB-03", "@idempotency", "@p0", "@regression"]
+    file: src/test/resources/features/11_elms_143_settlement_timeout_sweep_back.feature
+    embedded_result: PASS
+  - id: "Elms143SettlementTimeoutSweepBackLockedTest (3/3 locked assertions)"
+    origin: MVP-5-ELMS-143
+    file: src/test/java/locked/Elms143SettlementTimeoutSweepBackLockedTest.java
+    embedded_result: PASS
+  - id: "CbdcSettlementTimeoutServiceAndBudgetTest (2/2 reverse-waterfall sweep-back, reconciliation, and SQL I/O budget assertions)"
+    origin: MVP-5-ELMS-143
+    file: src/test/java/com/amanahfi/cbdc/journeys/timeout/CbdcSettlementTimeoutServiceAndBudgetTest.java
+    embedded_result: PASS
