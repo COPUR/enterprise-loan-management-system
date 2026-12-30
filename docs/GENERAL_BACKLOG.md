@@ -227,6 +227,7 @@ These are dependency-ordered transition increments, not sprint commitments. Team
 | Jenkins and GitLab templates hardened with governance + coverage gates | Done | `ci/templates/microservice/Jenkinsfile`, `ci/templates/microservice/gitlab-ci.yml`, `ci/templates/bounded-context/gitlab-ci.yml` |
 | Open Finance service Jenkinsfiles aligned to hardened baseline | Done | All `services/openfinance-*/Jenkinsfile` include governance stage and strict security tooling checks |
 | Full relocation/archive of deprecated roots | Planned | Archive/remove deprecated roots after two release cycles and migration sign-off |
+| ST-017 duplicate/legacy folder ownership mapping resolved & CI-enforced (`ELMS-10`) | Done | `governance/folder-ownership-mapping.yaml`, `docs/architecture/MODULE_OWNERSHIP_MAP.md`, `.github/CODEOWNERS`, `tools/validation-node/src/bin/folder-ownership-mapping-validator.mjs`, `tools/validation/validate-folder-ownership-mapping.sh`, `docs/audit/ELMS-10-FOLDER-OWNERSHIP-MAPPING-AUDIT.md` |
 
 ## Wave C Execution Status (2026-02-25)
 

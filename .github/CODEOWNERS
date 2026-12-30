@@ -1,29 +1,73 @@
 # Global ownership
 * @COPUR
 
-# Governance and architecture
+# Governance, architecture, and BDD specifications
+/docs/ @COPUR
 /docs/architecture/ @COPUR
 /docs/GENERAL_BACKLOG.md @COPUR
+/governance/ @COPUR
+/features/ @COPUR
+/artifacts/ @COPUR
 
-# Build and CI ownership
+# Build, CI, tooling, and verification assets
 /.github/ @COPUR
+/.githooks/ @COPUR
 /buildSrc/ @COPUR
+/ci/ @COPUR
 /config/ @COPUR
+/gradle/ @COPUR
+/scripts/ @COPUR
+/templates/ @COPUR
+/testing/ @COPUR
+/tools/ @COPUR
 /tools/validation/ @COPUR
 
-# Domain contexts
+# Domain bounded contexts
 /open-finance-context/ @COPUR
 /customer-context/ @COPUR
 /payment-context/ @COPUR
 /loan-context/ @COPUR
 /risk-context/ @COPUR
 /compliance-context/ @COPUR
+/integration-context/ @COPUR
 
-# Service repositories in monorepo
+# Service repositories and platform modules in monorepo
 /services/ @COPUR
 /amanahfi-platform/ @COPUR
 /masrufi-framework/ @COPUR
 
+# Canonical contracts, data fixtures, and contract suites
+/api-contracts/ @COPUR
+/data/ @COPUR
+/postman/ @COPUR
+
+# Infrastructure, runtime operations, and security controls
+/docker/ @COPUR
+/infrastructure/ @COPUR
+/k8s/ @COPUR
+/monitoring/ @COPUR
+/production/ @COPUR
+/security/ @COPUR
+
 # Shared foundations require architecture-level review
+/common/ @COPUR
 /shared-kernel/ @COPUR
 /shared-infrastructure/ @COPUR
+
+# Duplicate / legacy / frozen paths mapped under ST-017 (governance/folder-ownership-mapping.yaml)
+/api/ @COPUR
+/contracts/ @COPUR
+/infra/ @COPUR
+/bankwide/ @COPUR
+/bank-wide-services/ @COPUR
+/loan-service/ @COPUR
+/payment-service/ @COPUR
+/archive/ @COPUR
+/temp-src/ @COPUR
+/src/ @COPUR
+/simple-test/ @COPUR
+/standalone-test/ @COPUR
+/tdd-test/ @COPUR
+/test-plugin-compatibility/ @COPUR
+/.tmp_exec/ @COPUR
+/.tmp_fbx/ @COPUR

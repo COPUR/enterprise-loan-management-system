@@ -6,6 +6,8 @@ Use canonical module locations instead:
 
 1. Domain code: `*-context/`
 2. Deployable runtime services: `services/`
-3. Shared foundations: `shared-kernel/`, `shared-infrastructure/`, `common/`
+3. Shared foundations (canonical target for `bankwide/`): `common/`, `shared-infrastructure/`, `shared-kernel/`
+
+Canonical ownership & resolution record (`ST-017` / `ELMS-10`): owned by **Platform Engineering** (supporting: **Architecture Board**); see `docs/architecture/MODULE_OWNERSHIP_MAP.md` and `governance/folder-ownership-mapping.yaml`.
 
 Any change under `bankwide/` requires explicit architecture approval and migration rationale in the PR.

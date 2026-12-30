@@ -49,6 +49,9 @@ jobs:
       - name: Governance preflight (required files)
         run: bash tools/validation/validate-governance-preflight.sh
 
+      - name: Validate folder ownership mapping (ST-017)
+        run: bash tools/validation/validate-folder-ownership-mapping.sh
+
       - name: Run governance validator TDD suite (90%+ coverage)
         run: npm run test:governance:coverage --prefix tools/validation-node
 
