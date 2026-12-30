@@ -1,0 +1,66 @@
+✖ ELMS-10 (@happy): Gherkin feature, manifest, validator, CODEOWNERS, MODULE_OWNERSHIP_MAP, and audit record resolve all top-level and duplicate/legacy folder mappings (1.562172ms)
+✖ ELMS-10 (@negative): invalid or incomplete folder ownership mapping fails closed without writing partial state (0.447959ms)
+✖ ELMS-10 (@idempotency): re-running folder ownership mapping validation and report generation produces byte-identical results without duplicates (0.168209ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 216.548389
+
+✖ failing tests:
+
+test at tools/validation-node/test/elms-10-folder-ownership-mapping-locked.test.mjs:223:1
+✖ ELMS-10 (@happy): Gherkin feature, manifest, validator, CODEOWNERS, MODULE_OWNERSHIP_MAP, and audit record resolve all top-level and duplicate/legacy folder mappings (1.562172ms)
+  AssertionError [ERR_ASSERTION]: Missing governance/folder-ownership-mapping.yaml
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-10-folder-ownership-mapping-locked.test.mjs:231:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:363:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tools/validation-node/test/elms-10-folder-ownership-mapping-locked.test.mjs:268:1
+✖ ELMS-10 (@negative): invalid or incomplete folder ownership mapping fails closed without writing partial state (0.447959ms)
+  AssertionError [ERR_ASSERTION]: Missing folder-ownership-mapping-validator.mjs
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-10-folder-ownership-mapping-locked.test.mjs:269:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tools/validation-node/test/elms-10-folder-ownership-mapping-locked.test.mjs:330:1
+✖ ELMS-10 (@idempotency): re-running folder ownership mapping validation and report generation produces byte-identical results without duplicates (0.168209ms)
+  AssertionError [ERR_ASSERTION]: Missing folder-ownership-mapping-validator.mjs
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-10-folder-ownership-mapping-locked.test.mjs:331:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+RED_EXIT_CODE=1

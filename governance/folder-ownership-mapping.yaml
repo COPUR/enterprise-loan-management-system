@@ -1,0 +1,379 @@
+schemaVersion: "1.0.0"
+card: ELMS-10
+story: ST-017
+epic: EP-007
+useCaseId: UC-CBDC-BACKLOG
+featureSetId: CBDC-FS-BACKLOG
+featureId: CBDC-F-10
+workflowIdPattern: /cbdc/folder-ownership-mapping/repo-hygiene-governance/mvp-1/duplicate-legacy-resolution/v01/validate-folder-ownership-mapping
+dependencyStories:
+  - ST-016
+ownershipDocument: docs/architecture/MODULE_OWNERSHIP_MAP.md
+codeownersPath: .github/CODEOWNERS
+
+canonicalDirectories:
+  - path: .githooks
+    category: governance-delivery
+    owningStream: DevSecOps Platform
+    supportingOwner: Architecture Board
+    codeownersRule: /.githooks/
+    policy: active-canonical
+  - path: .github
+    category: governance-delivery
+    owningStream: DevSecOps Platform
+    supportingOwner: Architecture Board
+    codeownersRule: /.github/
+    policy: active-canonical
+  - path: amanahfi-platform
+    category: platform-runtime
+    owningStream: AmanahFi & CBDC Stream
+    supportingOwner: Compliance + Security Platform
+    codeownersRule: /amanahfi-platform/
+    policy: active-canonical
+  - path: artifacts
+    category: governance-evidence
+    owningStream: DevSecOps Platform
+    supportingOwner: All Streams
+    codeownersRule: /artifacts/
+    policy: active-canonical
+  - path: buildSrc
+    category: build-and-tooling
+    owningStream: Build Platform
+    supportingOwner: DevSecOps Platform
+    codeownersRule: /buildSrc/
+    policy: active-canonical
+  - path: ci
+    category: governance-delivery
+    owningStream: DevSecOps Platform
+    supportingOwner: Platform Engineering
+    codeownersRule: /ci/
+    policy: active-canonical
+  - path: common
+    category: shared-foundation
+    owningStream: Platform Engineering
+    supportingOwner: Architecture Board
+    codeownersRule: /common/
+    policy: active-canonical
+  - path: compliance-context
+    category: bounded-context
+    owningStream: Compliance Stream
+    supportingOwner: Security Council
+    codeownersRule: /compliance-context/
+    policy: active-canonical
+  - path: config
+    category: governance-delivery
+    owningStream: DevSecOps Platform
+    supportingOwner: Architecture Board
+    codeownersRule: /config/
+    policy: active-canonical
+  - path: customer-context
+    category: bounded-context
+    owningStream: Customer Stream
+    supportingOwner: Compliance Stream
+    codeownersRule: /customer-context/
+    policy: active-canonical
+  - path: data
+    category: data-fixtures
+    owningStream: Data Platform
+    supportingOwner: Domain Streams
+    codeownersRule: /data/
+    policy: active-canonical
+  - path: docker
+    category: infrastructure-ops
+    owningStream: Platform Engineering
+    supportingOwner: DevSecOps Platform
+    codeownersRule: /docker/
+    policy: active-canonical
+  - path: docs
+    category: governance-docs
+    owningStream: Architecture Board
+    supportingOwner: All Streams
+    codeownersRule: /docs/
+    policy: active-canonical
+  - path: features
+    category: bdd-specifications
+    owningStream: Architecture Board + Quality Engineering
+    supportingOwner: All Streams
+    codeownersRule: /features/
+    policy: active-canonical
+  - path: governance
+    category: governance-docs
+    owningStream: Architecture Board
+    supportingOwner: DevSecOps Platform
+    codeownersRule: /governance/
+    policy: active-canonical
+  - path: gradle
+    category: build-and-tooling
+    owningStream: Build Platform
+    supportingOwner: DevSecOps Platform
+    codeownersRule: /gradle/
+    policy: active-canonical
+  - path: integration-context
+    category: bounded-context
+    owningStream: Open Finance & Event Platform Stream
+    supportingOwner: Security Platform
+    codeownersRule: /integration-context/
+    policy: active-canonical
+  - path: k8s
+    category: infrastructure-ops
+    owningStream: Platform Engineering
+    supportingOwner: SRE + Security Platform
+    codeownersRule: /k8s/
+    policy: active-canonical
+  - path: loan-context
+    category: bounded-context
+    owningStream: Lending Stream
+    supportingOwner: Risk + Compliance
+    codeownersRule: /loan-context/
+    policy: active-canonical
+  - path: masrufi-framework
+    category: platform-runtime
+    owningStream: Masrufi Stream
+    supportingOwner: Architecture Board
+    codeownersRule: /masrufi-framework/
+    policy: active-canonical
+  - path: monitoring
+    category: infrastructure-ops
+    owningStream: SRE & Observability Platform
+    supportingOwner: Platform Engineering
+    codeownersRule: /monitoring/
+    policy: active-canonical
+  - path: open-finance-context
+    category: bounded-context
+    owningStream: Open Finance Stream
+    supportingOwner: Security Platform
+    codeownersRule: /open-finance-context/
+    policy: active-canonical
+  - path: payment-context
+    category: bounded-context
+    owningStream: Payments Stream
+    supportingOwner: Security Platform
+    codeownersRule: /payment-context/
+    policy: active-canonical
+  - path: postman
+    category: contract-testing
+    owningStream: API Governance + Quality Engineering
+    supportingOwner: Domain Streams
+    codeownersRule: /postman/
+    policy: active-canonical
+  - path: production
+    category: infrastructure-ops
+    owningStream: SRE & Release Engineering
+    supportingOwner: Platform Engineering
+    codeownersRule: /production/
+    policy: active-canonical
+  - path: risk-context
+    category: bounded-context
+    owningStream: Risk Stream
+    supportingOwner: Lending + Payments
+    codeownersRule: /risk-context/
+    policy: active-canonical
+  - path: scripts
+    category: build-and-tooling
+    owningStream: Platform Engineering
+    supportingOwner: DevSecOps Platform
+    codeownersRule: /scripts/
+    policy: active-canonical
+  - path: security
+    category: security-controls
+    owningStream: Security Platform
+    supportingOwner: Compliance + SRE
+    codeownersRule: /security/
+    policy: active-canonical
+  - path: services
+    category: service-runtime
+    owningStream: Domain Streams (Open Finance & Core Banking)
+    supportingOwner: Platform Engineering
+    codeownersRule: /services/
+    policy: active-canonical
+  - path: shared-infrastructure
+    category: shared-foundation
+    owningStream: Platform Engineering
+    supportingOwner: Security + SRE
+    codeownersRule: /shared-infrastructure/
+    policy: active-canonical
+  - path: shared-kernel
+    category: shared-foundation
+    owningStream: Architecture Board
+    supportingOwner: Domain Streams
+    codeownersRule: /shared-kernel/
+    policy: active-canonical
+  - path: templates
+    category: build-and-tooling
+    owningStream: Platform Engineering
+    supportingOwner: Architecture Board
+    codeownersRule: /templates/
+    policy: active-canonical
+  - path: testing
+    category: build-and-tooling
+    owningStream: Quality Engineering
+    supportingOwner: All Streams
+    codeownersRule: /testing/
+    policy: active-canonical
+  - path: tools
+    category: governance-delivery
+    owningStream: DevSecOps Platform
+    supportingOwner: Architecture Board
+    codeownersRule: /tools/
+    policy: active-canonical
+
+duplicateAndLegacyMappings:
+  - path: bankwide
+    classification: deprecated-duplicate-root
+    owningStream: Platform Engineering
+    supportingOwner: Architecture Board
+    canonicalTarget: common, shared-infrastructure
+    disposition: frozen-readme-only-retire-wave-c
+    codeownersRule: /bankwide/
+    allowResidualFiles:
+      - bankwide/README.md
+  - path: bank-wide-services
+    classification: deprecated-duplicate-root
+    owningStream: Platform Engineering
+    supportingOwner: Architecture Board
+    canonicalTarget: common, shared-infrastructure
+    disposition: frozen-readme-only-retire-wave-c
+    codeownersRule: /bank-wide-services/
+    allowResidualFiles:
+      - bank-wide-services/README.md
+  - path: loan-service
+    classification: deprecated-duplicate-root
+    owningStream: Lending Stream
+    supportingOwner: Architecture Board
+    canonicalTarget: loan-context
+    disposition: frozen-readme-only-retire-wave-c
+    codeownersRule: /loan-service/
+    allowResidualFiles:
+      - loan-service/README.md
+  - path: payment-service
+    classification: deprecated-duplicate-root
+    owningStream: Payments Stream
+    supportingOwner: Architecture Board
+    canonicalTarget: payment-context
+    disposition: frozen-readme-only-retire-wave-c
+    codeownersRule: /payment-service/
+    allowResidualFiles:
+      - payment-service/README.md
+  - path: infra
+    classification: duplicate-iac-root
+    owningStream: Platform Engineering
+    supportingOwner: DevSecOps Platform
+    canonicalTarget: infrastructure
+    disposition: coexisting-service-terraform-consolidate-wave-c
+    codeownersRule: /infra/
+  - path: infrastructure
+    classification: canonical-duplicate-pair-iac-root
+    owningStream: Platform Engineering
+    supportingOwner: DevSecOps Platform
+    canonicalTarget: infrastructure
+    canonicalRole: primary
+    disposition: active-canonical-iac-target-for-infra
+    codeownersRule: /infrastructure/
+  - path: api
+    classification: coexisting-contract-root
+    owningStream: API Governance + Domain Streams
+    supportingOwner: Architecture Board
+    canonicalTarget: api-contracts
+    disposition: active-ci-bound-openapi-converge-to-api-contracts
+    codeownersRule: /api/
+  - path: api-contracts
+    classification: canonical-duplicate-pair-contract-root
+    owningStream: API Governance + Architecture Board
+    supportingOwner: Domain Streams
+    canonicalTarget: api-contracts
+    canonicalRole: primary
+    disposition: active-canonical-openapi31-asyncapi30-target-for-api-and-contracts
+    codeownersRule: /api-contracts/
+  - path: contracts
+    classification: coexisting-event-schema-root
+    owningStream: Open Finance & API Governance Stream
+    supportingOwner: Architecture Board
+    canonicalTarget: api-contracts
+    disposition: active-json-schema-converge-to-api-contracts
+    codeownersRule: /contracts/
+  - path: archive
+    classification: frozen-historical-snapshot
+    owningStream: Architecture Board
+    supportingOwner: DevSecOps Platform
+    canonicalTarget: docs
+    disposition: frozen-read-only-historical-retention
+    codeownersRule: /archive/
+  - path: temp-src
+    classification: frozen-migration-workspace
+    owningStream: Architecture Board
+    supportingOwner: Lending Stream
+    canonicalTarget: loan-context
+    disposition: frozen-no-new-code-retire-wave-c
+    codeownersRule: /temp-src/
+    allowResidualFiles:
+      - temp-src/README.md
+      - temp-src/main/java/com/bank/loanmanagement/TestApplication.java
+  - path: src
+    classification: legacy-monolith-source-root
+    owningStream: Architecture Board
+    supportingOwner: Lending + Customer + Payments + Risk Streams
+    canonicalTarget: loan-context, customer-context, payment-context, risk-context
+    disposition: non-compiled-root-aggregator-extract-to-bounded-contexts
+    codeownersRule: /src/
+  - path: simple-test
+    classification: frozen-legacy-test-root
+    owningStream: Quality Engineering
+    supportingOwner: Lending Stream + Architecture Board
+    canonicalTarget: testing, loan-context
+    disposition: frozen-preserve-tests-never-delete-consolidate-wave-c
+    codeownersRule: /simple-test/
+    allowResidualFiles:
+      - simple-test/README.md
+      - simple-test/SimpleLoanTest.java
+  - path: standalone-test
+    classification: legacy-test-root
+    owningStream: Security Platform + Quality Engineering
+    supportingOwner: Architecture Board
+    canonicalTarget: testing, security
+    disposition: frozen-preserve-tests-never-delete-consolidate-wave-c
+    codeownersRule: /standalone-test/
+    allowResidualFiles:
+      - standalone-test/StandaloneZeroTrustTest.java
+  - path: tdd-test
+    classification: legacy-test-root
+    owningStream: Lending Stream + Quality Engineering
+    supportingOwner: Architecture Board
+    canonicalTarget: testing, loan-context
+    disposition: frozen-preserve-tests-never-delete-consolidate-wave-c
+    codeownersRule: /tdd-test/
+    allowResidualFiles:
+      - tdd-test/TDDLoanDomainTest.java
+      - tdd-test/TDDServiceLayerTest.java
+      - tdd-test/TDDServiceLayerValidation.java
+  - path: test-plugin-compatibility
+    classification: build-convention-verification-module
+    owningStream: Build Platform
+    supportingOwner: Quality Engineering
+    canonicalTarget: buildSrc, testing
+    disposition: active-gradle-plugin-compatibility-harness
+    codeownersRule: /test-plugin-compatibility/
+    allowResidualFiles:
+      - test-plugin-compatibility/build.gradle
+  - path: .tmp_exec
+    classification: legacy-transformation-audit-scratch
+    owningStream: Architecture Board
+    supportingOwner: DevSecOps Platform
+    canonicalTarget: artifacts
+    disposition: frozen-audit-inventory-retire-under-rule-gate-04
+    codeownersRule: /.tmp_exec/
+    allowResidualFiles:
+      - .tmp_exec/all_md_paths.txt
+      - .tmp_exec/md_hash_groups.tsv
+      - .tmp_exec/md_metadata.tsv
+  - path: .tmp_fbx
+    classification: legacy-transformation-audit-scratch
+    owningStream: Architecture Board
+    supportingOwner: DevSecOps Platform
+    canonicalTarget: artifacts
+    disposition: frozen-topology-inventory-retire-under-rule-gate-04
+    codeownersRule: /.tmp_fbx/
+    allowResidualFiles:
+      - .tmp_fbx/arch_doc_inventory.tsv
+      - .tmp_fbx/repo_names.txt
+      - .tmp_fbx/repos_canonical.txt
+      - .tmp_fbx/summary.txt

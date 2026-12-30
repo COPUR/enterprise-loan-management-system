@@ -1,0 +1,102 @@
+
+> @fintechbankx/validation-node@1.0.0 test:governance:coverage
+> node --test --experimental-test-coverage --test-reporter=spec "test/**/*.test.mjs"
+
+✔ archive/temp-files must not retain abandoned vulnerable dependency lockfiles (1.115171ms)
+✔ splitCsvList handles defaults and trimming (1.03342ms)
+✔ parseArgs parses option values and boolean flags (0.204209ms)
+✔ evaluateBranchProtection returns FAIL for unprotected branch (0.291793ms)
+✔ evaluateBranchProtection detects missing strict-mtls where expected (0.076834ms)
+✔ evaluateBranchProtection PASS when policy is satisfied (0.119167ms)
+✔ csv and markdown rendering are stable (0.251501ms)
+✔ yesNo helper (0.100417ms)
+✔ parseArgs supports flag and key-value options (0.669794ms)
+✔ parseCsv parses header and rows (0.813128ms)
+✔ toCsv serializes rows in expected order (0.112292ms)
+✔ hasText and yesNo utility helpers (0.152583ms)
+✔ buildMarkdown renders summary and matrix (0.462919ms)
+✔ all setup-java steps in CI workflows match the configured Java 25 LTS release (55.857172ms)
+✔ root and subproject Gradle builds declare Java 25 LTS toolchains for fallback-free compilation (0.619002ms)
+✔ Dockerfiles target Java 25 LTS runtime base images instead of non-LTS 26 (1.27938ms)
+✔ all GitHub Actions workflow jobs use free visibility-safe runner selection without hardcoded runners (54.305957ms)
+✔ non-reusable GitHub Actions workflows enforce concurrency hygiene (37.446435ms)
+✔ workflow jobs with npm ci or gradlew enable dependency caching (28.162358ms)
+✔ ci.yml oss-vulnerability-scan detects architecture for ARM64 self-hosted runners (0.170668ms)
+✔ ci.yml Gradle jobs write bounded memory settings to GRADLE_USER_HOME/gradle.properties for 3g runners (20.790704ms)
+✔ root build.gradle and openfinance service builds bound forked Test JVM heap, metaspace, and forks for 3g runners (0.442335ms)
+✔ coverage gates and service OpenAPI drift steps run single-worker Gradle (--max-workers=1) for 3g runners (13.381009ms)
+✔ ci.yml enforces CBDC cumulative regression gate, MVP-4 manifest, and locked grader verification (13.1393ms)
+✔ documentation target extraction ignores fenced examples and remote includes (2.072675ms)
+✔ documentation audit detects missing and escaping local targets (0.808211ms)
+✔ current baseline requires repository-contained existing documents (0.668753ms)
+✔ ELMS-10 (@happy): Gherkin feature, manifest, validator, CODEOWNERS, MODULE_OWNERSHIP_MAP, and audit record resolve all top-level and duplicate/legacy folder mappings (155.642178ms)
+✔ ELMS-10 (@negative): invalid or incomplete folder ownership mapping fails closed without writing partial state (96.953787ms)
+✔ ELMS-10 (@idempotency): re-running folder ownership mapping validation and report generation produces byte-identical results without duplicates (159.370192ms)
+✔ ELMS-122: inventory, overlap check, RULE-GATE-04 removal records, and safe cleanup verified (0.688377ms)
+✔ ELMS-122: api-contracts/ contains valid OpenAPI 3.1, AsyncAPI 3.0, and README.md (17.138441ms)
+✔ ELMS-122: readme.md includes Enterprise Architecture Showcase section with BIAN, Mermaid, and contracts (0.159084ms)
+✔ ELMS-180: Gherkin feature exists and preserves ELMS-122 locked test intact (1.046254ms)
+✔ ELMS-180: all workflow jobs use free visibility-safe runner selection (public -> ubuntu-latest, private -> self-hosted) (58.491057ms)
+✔ ELMS-180: ci.yml build-and-test bounds Gradle daemon memory and Trivy scan sets --timeout 15m without weakening gates (22.65167ms)
+✔ ELMS-180: canonical OpenAPI 3.1 and AsyncAPI 3.0 contracts validate structurally (5.305437ms)
+✔ folder-ownership-mapping-validator helpers handle edge cases and CLI options (1.728965ms)
+✔ folder-ownership-mapping-validator handles missing manifest, invalid YAML, and missing docs/dirs cleanly (18.631487ms)
+✔ folder-ownership-mapping-validator main writes JSON report when format=text and --output is provided (4.94431ms)
+✔ canonical topology defines valid DDD repository and deployment boundaries (60.473856ms)
+✔ canonical topology assigns every UAE Open Finance v2 use case exactly once (26.147725ms)
+✔ canonical ADM backlog covers ST-043 through ST-054 with governed project values (1.038795ms)
+✔ program portfolio assigns all canonical epics and stories exactly once (2.091592ms)
+✔ program portfolio validation rejects duplicate epic ownership and unknown status evidence (0.840462ms)
+✔ validation rejects permissive organization and repository governance (27.337312ms)
+✔ validation rejects layer repositories, shared databases, and namespace drift (38.250896ms)
+✔ validation rejects duplicate ownership identities and unsafe source paths (25.782431ms)
+✔ validation rejects extraction inputs that do not exist (14.19497ms)
+✔ wave selection and provisioning plan preserve team ownership (18.457987ms)
+✔ dry plan uses private idempotent repository creation and a portfolio project (20.003535ms)
+✔ repository bootstrap renders ownership and fail-closed governance metadata (15.809561ms)
+✔ organization profile renders the governed catalogue and authority warning (30.176949ms)
+✔ managed-file reconciliation uses canonical Git blob identities (1.935257ms)
+✔ organization plan capability ordering accepts Team and Enterprise (0.101958ms)
+✔ portfolio assignments encode wave, ownership, risk, and target state (20.776496ms)
+✔ argument parser requires explicit apply inputs without changing defaults (0.824503ms)
+✔ parseArgs and helpers (2.067925ms)
+✔ evaluateReleaseGovernance passes for valid Groovy build.gradle release (0.86042ms)
+✔ evaluateReleaseGovernance passes for Kotlin DSL build.gradle.kts release (0.403626ms)
+✔ evaluateReleaseGovernance passes with gradle.properties fallback (0.356584ms)
+✔ evaluateReleaseGovernance fails when tag is missing (0.645419ms)
+✔ evaluateReleaseGovernance fails on invalid tag (0.199084ms)
+✔ evaluateReleaseGovernance fails when build.gradle or CHANGELOG.md is missing (0.34671ms)
+✔ evaluateReleaseGovernance fails when build version cannot be resolved (0.224334ms)
+✔ evaluateReleaseGovernance fails on version mismatch including SNAPSHOT (1.186796ms)
+✔ evaluateReleaseGovernance fails when changelog entry is missing or empty (0.355126ms)
+✔ main supports help, text output, JSON output, and GITHUB_REF_NAME env (0.641544ms)
+✔ CLI and shell wrapper execute cleanly on valid and invalid fixtures (106.117322ms)
+✔ tools/validation/validate-st039-drill-pack.sh does not require ripgrep (11.302293ms)
+✔ tools/validation/validate-cell-a-policy-pack.sh does not require ripgrep (188.318303ms)
+✔ Open Finance service gate uses the repository Gradle wrapper (0.64092ms)
+ℹ tests 72
+ℹ suites 0
+ℹ pass 72
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 850.255707
+ℹ start of coverage report
+ℹ ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ file                                     | line % | branch % | funcs % | uncovered lines
+ℹ ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ src                                      |        |          |         | 
+ℹ  bin                                     |        |          |         | 
+ℹ   branch-protection-matrix-audit.mjs     |  54.21 |    68.89 |   62.50 | 17-18 41-55 65-67 69-87 96 152 154 205-209 223-300 302-337 344-345
+ℹ   ci-docs-steady-state-audit.mjs         |  34.95 |    50.00 |   64.29 | 14-15 28-30 35-36 56-73 75-87 91-92 136-281 288-289
+ℹ   documentation-audit.mjs                |  80.30 |    71.79 |   75.00 | 47-48 105-110 113-128 131-132
+ℹ   folder-ownership-mapping-validator.mjs |  97.45 |    94.12 |  100.00 | 178-179 181-182 205-206 220-221 275-276
+ℹ   github-ddd-topology.mjs                |  48.64 |    55.63 |   62.65 | 64-66 69-70 77 144-145 185-186 226-227 323-324 391-393 465-472 474-478 480-483 485-487 489-500 502-507 509-520 522-534 536-544 546-571 573-587 589-601 664-669 677-710 712-753 755-796 798-806 808-811 839-860 862-881 883-903 905-925 927-939 941-958 961-1014 1017-1030 1033-1047 1050-1078 1092-1114 1117-1125 1128-1204 1207-1213
+ℹ   release-governance-validator.mjs       |  99.07 |    95.38 |  100.00 | 74-75
+ℹ  lib                                     |        |          |         | 
+ℹ   yaml-utils.mjs                         |  36.00 |    50.00 |   50.00 | 6-7 12-25
+ℹ ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ all files                                |  60.79 |    70.03 |   70.20 | 
+ℹ ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ end of coverage report
