@@ -251,7 +251,7 @@ tasks.register('validateBankingTestCoverage') {
         }
 
         BigDecimal ratio = covered.divide(total, 6, java.math.RoundingMode.HALF_UP)
-        BigDecimal minimum = new BigDecimal("0.83")
+        BigDecimal minimum = new BigDecimal("0.85")
         if (ratio < minimum) {
             throw new GradleException("Coverage gate failed for ${coverageProjectPath}: line coverage ${ratio} is below required ${minimum}")
         }
