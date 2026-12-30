@@ -10,7 +10,8 @@ public enum CbdcJourneyCode {
     CB_J4_P2P("CB-J4-P2P"),
     MANDATE("MANDATE"),
     HITL("HITL"),
-    COMPLIANCE("COMPLIANCE");
+    COMPLIANCE("COMPLIANCE"),
+    JISR_KZ("JISR-KZ");
 
     private final String wireCode;
 

@@ -1,5 +1,6 @@
 package com.amanahfi.cbdc.journeys.infrastructure.security;
 
+import com.amanahfi.cbdc.journeys.jisrkz.infrastructure.config.CbdcJisrKazakhstanProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -25,7 +26,11 @@ import java.util.Map;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({CbdcFapi2SecurityProperties.class, CbdcTierLimitsProperties.class})
+@EnableConfigurationProperties({
+        CbdcFapi2SecurityProperties.class,
+        CbdcTierLimitsProperties.class,
+        CbdcJisrKazakhstanProperties.class
+})
 public class CbdcJourneysSecurityConfig {
 
     @Bean

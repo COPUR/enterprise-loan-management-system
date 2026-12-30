@@ -70,7 +70,7 @@ tasks.withType(Test).configureEach {
 
 test {
     useJUnitPlatform()
-    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3 or @mvp4) and @cbdc')
+    systemProperty 'cucumber.filter.tags', System.getProperty('cucumber.filter.tags', '(@mvp or @mvp2 or @mvp3 or @mvp4 or @jisr-kz) and @cbdc')
     finalizedBy jacocoTestReport
 }
 
