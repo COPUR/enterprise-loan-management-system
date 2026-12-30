@@ -10,7 +10,7 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, "../../..");
 const workflowsDir = path.join(repoRoot, ".github", "workflows");
 const EXPECTED_RUNNER_EXPRESSION =
-  "${{ fromJSON(vars.CI_RUNNER_LABELS || '[\"self-hosted\", \"linux\", \"copur-free\"]') }}";
+  "${{ github.event.repository.private && fromJSON(vars.CI_RUNNER_LABELS || '[\"self-hosted\",\"linux\",\"copur-free\"]') || 'ubuntu-latest' }}";
 
 function listWorkflowFiles() {
   const workflowFiles = readdirSync(workflowsDir)
@@ -20,7 +20,7 @@ function listWorkflowFiles() {
   return workflowFiles;
 }
 
-test("all GitHub Actions workflow jobs avoid hardcoded ubuntu-latest and target [self-hosted, linux, copur-free] runners", () => {
+test("all GitHub Actions workflow jobs use free visibility-safe runner selection without hardcoded runners", () => {
   for (const fileName of listWorkflowFiles()) {
     const relPath = `.github/workflows/${fileName}`;
     const raw = readFileSync(path.join(workflowsDir, fileName), "utf8");
@@ -33,15 +33,15 @@ test("all GitHub Actions workflow jobs avoid hardcoded ubuntu-latest and target 
         "ubuntu-latest",
         `${relPath} job '${jobId}' must not hardcode ubuntu-latest`,
       );
-      const validDirect =
-        Array.isArray(job["runs-on"])
-        && job["runs-on"].includes("self-hosted")
-        && job["runs-on"].includes("linux")
-        && job["runs-on"].includes("copur-free");
-      const validExpr = job["runs-on"] === EXPECTED_RUNNER_EXPRESSION;
-      assert.ok(
-        validDirect || validExpr,
-        `${relPath} job '${jobId}' must target [self-hosted, linux, copur-free] or ${EXPECTED_RUNNER_EXPRESSION}, got ${JSON.stringify(job["runs-on"])}`,
+      assert.equal(
+        Array.isArray(job["runs-on"]),
+        false,
+        `${relPath} job '${jobId}' must not hardcode self-hosted runner arrays`,
+      );
+      assert.equal(
+        job["runs-on"],
+        EXPECTED_RUNNER_EXPRESSION,
+        `${relPath} job '${jobId}' must use visibility-safe expression ${EXPECTED_RUNNER_EXPRESSION}, got ${JSON.stringify(job["runs-on"])}`,
       );
     }
   }

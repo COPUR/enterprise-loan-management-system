@@ -22,12 +22,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  JAVA_VERSION: "26"
+  JAVA_VERSION: "25"
 
 jobs:
   lend-nightly-regression:
     name: LEND Nightly LN-J1..J4 Regression (Postgres + Kafka)
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
+    runs-on: ${{ github.event.repository.private && fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","linux","copur-free"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout

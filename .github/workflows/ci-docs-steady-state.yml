@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   ci-docs-steady-state:
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
+    runs-on: ${{ github.event.repository.private && fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","linux","copur-free"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - name: Checkout
