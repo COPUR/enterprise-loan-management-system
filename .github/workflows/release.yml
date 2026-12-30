@@ -20,7 +20,7 @@ env:
 jobs:
   publish:
     name: Publish Release Assets
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted", "linux", "copur-free"]') }}
+    runs-on: ${{ github.event.repository.private && fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","linux","copur-free"]') || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - name: Checkout

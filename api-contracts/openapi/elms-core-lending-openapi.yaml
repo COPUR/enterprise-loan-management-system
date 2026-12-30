@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: Enterprise Loan Management System — Core Lending & Gateway API
+  version: 1.0.0
+  description: Canonical OpenAPI 3.1 contract for ELMS Core Lending, Payment Execution, and FAPI 2.0 DPoP-protected endpoints.
+servers:
+  - url: https://api.elms.example.test
+paths:
+  /api/v1/loans:
+    post:
+      operationId: originateLoan
+      summary: Originate a consumer or Islamic finance loan
+      responses:
+        '201':
+          description: Loan originated
+        '400':
+          description: Validation error (RFC 7807 ProblemDetail)
+        '401':
+          description: Missing or invalid DPoP proof / OAuth 2.1 token
+  /api/v1/payments/{paymentId}:
+    get:
+      operationId: getPaymentStatus
+      summary: Retrieve payment execution status (DPoP-bound)
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Payment execution status
+        '401':
+          description: Invalid or replayed DPoP proof (invalid_dpop_proof)
+  /api/v1/consents:
+    post:
+      operationId: createOpenFinanceConsent
+      summary: Create UAE Open Finance v2 consent
+      responses:
+        '201':
+          description: Consent created
+        '401':
+          description: Unauthorized
