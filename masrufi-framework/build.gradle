@@ -45,7 +45,7 @@ repositories {
 }
 
 ext {
-    springBootVersion = '4.2.0'
+    springBootVersion = '4.2.1'
     springCloudVersion = '2025.1.2'
     mapstructVersion = '1.6.3'
     testcontainersVersion = '2.0.5'
@@ -94,7 +94,7 @@ dependencies {
     implementation 'io.micrometer:micrometer-tracing-bridge-brave'
     
     // API Documentation
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1'
     
     // Financial Standards
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml'

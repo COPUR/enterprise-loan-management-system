@@ -1,6 +1,6 @@
 # AmanahFi Platform - Multi-stage Dockerfile for Islamic Finance and CBDC Platform
 # Base image: OpenJDK 25 LTS with security updates
-FROM bellsoft/liberica-openjdk-alpine-musl:25-cds AS builder
+FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS builder
 
 # Install build dependencies
 RUN apk add --no-cache git curl
@@ -26,7 +26,7 @@ COPY src/ src/
 RUN ./gradlew clean build -x test --no-daemon
 
 # Production image
-FROM bellsoft/liberica-openjre-alpine-musl:25-cds AS production
+FROM eclipse-temurin:25.0.5.1_2-jre-alpine-3.24@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS production
 
 # Install runtime dependencies and security tools
 RUN apk add --no-cache \

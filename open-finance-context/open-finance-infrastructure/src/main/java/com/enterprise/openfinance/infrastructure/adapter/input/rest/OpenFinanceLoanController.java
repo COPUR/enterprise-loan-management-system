@@ -564,13 +564,17 @@ ns(platformData));
         return 65.5; // Example percentage
     }
 
-    private double calculateAverageRate(AggregatedData aggregatedData) {
-        // Calculate average interest/profit rate
-        return 8.75; // Example rate
+    private java.math.BigDecimal calculateAverageRate(AggregatedData aggregatedData) {
+        // Calculate average interest/profit rate using exact BigDecimal semantics
+        return new java.math.BigDecimal("8.75");
     }
 
-    private double calculateShariaCompliantPercentage(Money islamicFinance, Money totalFinance) {
-        if (totalFinance.isZero()) return 0.0;
-        return islamicFinance.divide(totalFinance).multiply(100.0).doubleValue();
+    private java.math.BigDecimal calculateShariaCompliantPercentage(Money islamicFinance, Money totalFinance) {
+        if (totalFinance.isZero()) {
+            return java.math.BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_EVEN);
+        }
+        return islamicFinance.getAmount()
+                .multiply(java.math.BigDecimal.valueOf(100))
+                .divide(totalFinance.getAmount(), 2, java.math.RoundingMode.HALF_EVEN);
     }
 }

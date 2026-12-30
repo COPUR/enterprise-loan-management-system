@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -239,9 +240,12 @@ public class HsaApiAdapter {
             ((Number) data.get("totalAssets")).doubleValue() : 0.0;
     }
     
-    private Double extractZakatAmount(Map<String, Object> data) {
-        return data.containsKey("zakatAmount") ? 
-            ((Number) data.get("zakatAmount")).doubleValue() : 0.0;
+    private BigDecimal extractZakatAmount(Map<String, Object> data) {
+        if (!data.containsKey("zakatAmount") || data.get("zakatAmount") == null) {
+            return BigDecimal.ZERO;
+        }
+        Object raw = data.get("zakatAmount");
+        return raw instanceof BigDecimal bd ? bd : new BigDecimal(raw.toString());
     }
     
     @SuppressWarnings("unchecked")
