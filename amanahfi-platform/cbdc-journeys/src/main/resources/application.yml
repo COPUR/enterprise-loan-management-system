@@ -13,7 +13,7 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
   datasource:
-    url: ${CBDC_JOURNEYS_DATASOURCE_URL:}
+    url: ${CBDC_JOURNEYS_DATASOURCE_URL:jdbc:postgresql://pgbouncer:6432/cbdc_journeys?sslmode=verify-full&prepareThreshold=0}
     driver-class-name: ${CBDC_JOURNEYS_DATASOURCE_DRIVER:org.postgresql.Driver}
     username: ${CBDC_JOURNEYS_DATASOURCE_USERNAME:}
     password: ${CBDC_JOURNEYS_DATASOURCE_PASSWORD:}

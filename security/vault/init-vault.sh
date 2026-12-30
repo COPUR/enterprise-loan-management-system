@@ -157,7 +157,7 @@ setup_database_secrets() {
     # Configure PostgreSQL connection
     vault write banking-db/config/banking-postgresql \
         plugin_name=postgresql-database-plugin \
-        connection_url="postgresql://{{username}}:{{password}}@postgres:5432/banking_db?sslmode=require" \
+        connection_url="postgresql://{{username}}:{{password}}@postgres:5432/banking_db?sslmode=verify-full" \
         allowed_roles="banking-app,banking-readonly,banking-admin" \
         username="vault_admin" \
         password="$VAULT_DB_ADMIN_PASSWORD"

@@ -6,7 +6,7 @@ disable_mlock = false
 
 # Storage backend with encryption
 storage "postgresql" {
-  connection_url = "postgres://vault:${VAULT_DB_PASSWORD}@postgres-vault:5432/vault_db?sslmode=require"
+  connection_url = "postgres://vault:${VAULT_DB_PASSWORD}@postgres-vault:5432/vault_db?sslmode=verify-full"
   table = "vault_kv_store"
   max_parallel = 32
 }

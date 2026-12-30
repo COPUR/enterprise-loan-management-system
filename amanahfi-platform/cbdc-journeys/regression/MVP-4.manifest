@@ -297,3 +297,11 @@ inherited_scenarios_and_tests:
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
     embedded_result: PASS
+  # ELMS-131 (UC-ELMS-23 / ELMS-FS-23 / ELMS-F23): Golden Principles Additions (RULE-DB-14, RULE-DB-07 addendum, RULE-SEC-10, RULE-SEC-11)
+  - id: "ELMS-131#1: FORCE RLS, composite schema, pooling, TLS verify-full, pgAudit/audit hooks, and 403 fail-closed tenant resolution"
+    origin: MVP-5
+    tags: ["@cbdc", "@mvp", "@mvp5", "@UC-ELMS-23", "@ELMS-FS-23", "@ELMS-F23", "@p0", "@regression"]
+    file: src/test/resources/features/cb_golden_principles_additions.feature
+    locked_test: src/test/java/com/amanahfi/cbdc/journeys/acceptance/GoldenPrinciplesAdditionsLockedTest.java
+    sha256: "d3d9c26ded97c4b3f09da60d366b46494f32ab3e6f32cd27227d28dc8b636aeb"
+    embedded_result: PASS
