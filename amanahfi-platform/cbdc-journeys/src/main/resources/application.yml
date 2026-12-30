@@ -87,3 +87,16 @@ amanahfi:
         jti-cache-max-entries: ${CBDC_JOURNEYS_JTI_CACHE_MAX_ENTRIES:10000}
         # Startup refuses missing/invalid security settings (validated in CbdcFapi2SecurityProperties)
         fail-fast-on-missing-config: ${CBDC_JOURNEYS_SECURITY_FAIL_FAST:true}
+      jisr-kz:
+        enabled: ${CBDC_JOURNEYS_JISR_KZ_ENABLED:false}
+        dry-run: ${CBDC_JOURNEYS_JISR_KZ_DRY_RUN:true}
+        governance-status: ${CBDC_JOURNEYS_JISR_KZ_GOVERNANCE_STATUS:AGREEMENT_SIGNED_SPEC_PENDING}
+        fx-rate-bps: ${CBDC_JOURNEYS_JISR_KZ_FX_RATE_BPS:1360000}
+        hitl-amount-threshold-minor: ${CBDC_JOURNEYS_JISR_KZ_HITL_AMOUNT_THRESHOLD_MINOR:1000000}
+        corridor-base-url: ${CBDC_JOURNEYS_JISR_KZ_CORRIDOR_BASE_URL:}
+        mtls-enabled: ${CBDC_JOURNEYS_JISR_KZ_MTLS_ENABLED:false}
+        connect-timeout-ms: ${CBDC_JOURNEYS_JISR_KZ_CONNECT_TIMEOUT_MS:2000}
+        read-timeout-ms: ${CBDC_JOURNEYS_JISR_KZ_READ_TIMEOUT_MS:5000}
+        rollout-percent: ${CBDC_JOURNEYS_JISR_KZ_ROLLOUT_PERCENT:100}
+        onboarded-kazakhstan-banks: ${CBDC_JOURNEYS_JISR_KZ_ONBOARDED_BANKS:KZ-HALYK-01,KZ-KASPI-01,KZ-FORTE-01}
+        sanctioned-participants: ${CBDC_JOURNEYS_JISR_KZ_SANCTIONED_PARTICIPANTS:}

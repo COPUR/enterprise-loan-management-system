@@ -31,6 +31,9 @@ spec:
         - cbdc.p2p.confirmed.v1
         - cbdc.wallet.tier-upgraded.v1
         - cbdc.journey.audit.v1
+        - cbdc.jisr.kz.settled.v1
+        - cbdc.jisr.kz.held.v1
+        - cbdc.jisr.kz.reversed.v1
   journeys:
     - CB-J1
     - CB-J2
@@ -39,6 +42,7 @@ spec:
     - CB-J3-SWEEP
     - CB-J4
     - CB-J4-P2P
+    - JISR-KZ
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]

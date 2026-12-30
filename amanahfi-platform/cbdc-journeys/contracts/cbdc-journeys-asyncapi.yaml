@@ -321,6 +321,50 @@ components:
         occurredAt:
           type: string
           format: date-time
+    JisrKazakhstanSettlementEventPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, settlementId, executionId, corridorId, leadParticipantCbCode, participantBankCode, sourceWalletId, counterpartyWalletRef, sourceAmountMinor, sourceCurrency, targetAmountMinor, targetCurrency, fxRateBps, governanceStatus, controlState, dryRun, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: JISR-KZ
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        corridorId:
+          type: string
+          const: UAE-KZ
+        leadParticipantCbCode:
+          type: string
+          const: NBK
+        participantBankCode:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyWalletRef:
+          type: string
+        sourceAmountMinor:
+          type: string
+        sourceCurrency:
+          type: string
+        targetAmountMinor:
+          type: string
+        targetCurrency:
+          type: string
+        fxRateBps:
+          type: integer
+        governanceStatus:
+          type: string
+        controlState:
+          type: string
+          enum: [INITIATED, BOOKED, SETTLED, REVERSED]
+        dryRun:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -377,6 +421,11 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/WalletTierUpgradedPayload'
+    JisrKazakhstanSettlementEvent:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/JisrKazakhstanSettlementEventPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -433,6 +482,21 @@ channels:
     messages:
       WalletTierUpgraded:
         $ref: '#/components/messages/WalletTierUpgraded'
+  jisrKazakhstanSettled:
+    address: cbdc.jisr.kz.settled.v1
+    messages:
+      JisrKazakhstanSettled:
+        $ref: '#/components/messages/JisrKazakhstanSettlementEvent'
+  jisrKazakhstanHeld:
+    address: cbdc.jisr.kz.held.v1
+    messages:
+      JisrKazakhstanHeld:
+        $ref: '#/components/messages/JisrKazakhstanSettlementEvent'
+  jisrKazakhstanReversed:
+    address: cbdc.jisr.kz.reversed.v1
+    messages:
+      JisrKazakhstanReversed:
+        $ref: '#/components/messages/JisrKazakhstanSettlementEvent'
 operations:
   publishWalletFunded:
     action: send
@@ -478,3 +542,15 @@ operations:
     action: send
     channel:
       $ref: '#/channels/walletTierUpgraded'
+  publishJisrKazakhstanSettled:
+    action: send
+    channel:
+      $ref: '#/channels/jisrKazakhstanSettled'
+  publishJisrKazakhstanHeld:
+    action: send
+    channel:
+      $ref: '#/channels/jisrKazakhstanHeld'
+  publishJisrKazakhstanReversed:
+    action: send
+    channel:
+      $ref: '#/channels/jisrKazakhstanReversed'

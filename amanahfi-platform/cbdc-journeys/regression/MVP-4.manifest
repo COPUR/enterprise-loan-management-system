@@ -297,3 +297,37 @@ inherited_scenarios_and_tests:
     origin: MVP-4
     file: src/test/java/com/amanahfi/cbdc/journeys/domain/CbdcJoseSignatureDerUnitTest.java
     embedded_result: PASS
+  # ELMS-101 (30 Dec 2026): Jisr Kazakhstan corridor (NBK lead participant) multi-CBDC cross-border settlement & governance
+  - id: "ELMS-101#1: UAE LFI settles cross-border AED-to-KZT payment to NBK-onboarded Kazakhstan commercial bank via Jisr"
+    origin: MVP-5-ELMS-101
+    tags: ["@ELMS-101", "@jisr-kz", "@cbdc", "@happy", "@p0", "@e2e"]
+    file: src/test/resources/features/10_elms_101_jisr_kazakhstan_nbk.feature
+    embedded_result: PASS
+  - id: "ELMS-101#2: Invalid governance state, unapproved participant bank, or sanctioned counterparty fails closed with zero partial state"
+    origin: MVP-5-ELMS-101
+    tags: ["@ELMS-101", "@jisr-kz", "@cbdc", "@negative", "@p0", "@security"]
+    file: src/test/resources/features/10_elms_101_jisr_kazakhstan_nbk.feature
+    embedded_result: PASS
+  - id: "ELMS-101#3: Upcoming NBK corridor with technical API specification unratified fails closed with 503 and zero debit"
+    origin: MVP-5-ELMS-101
+    tags: ["@ELMS-101", "@jisr-kz", "@cbdc", "@negative", "@p0", "@governance"]
+    file: src/test/resources/features/10_elms_101_jisr_kazakhstan_nbk.feature
+    embedded_result: PASS
+  - id: "ELMS-101#4: Re-running the same Jisr Kazakhstan settlement returns the original record without duplicate debit or events"
+    origin: MVP-5-ELMS-101
+    tags: ["@ELMS-101", "@jisr-kz", "@cbdc", "@idempotency", "@p0", "@regression"]
+    file: src/test/resources/features/10_elms_101_jisr_kazakhstan_nbk.feature
+    embedded_result: PASS
+  - id: "ELMS-101#5: Sanctions or threshold hold requires maker-checker compliance officer review before booking and settlement"
+    origin: MVP-5-ELMS-101
+    tags: ["@ELMS-101", "@jisr-kz", "@cbdc", "@hitl", "@p0", "@security"]
+    file: src/test/resources/features/10_elms_101_jisr_kazakhstan_nbk.feature
+    embedded_result: PASS
+  - id: "Elms101JisrKazakhstanCorridorLockedTest (3/3 locked assertions)"
+    origin: MVP-5-ELMS-101
+    file: src/test/java/locked/Elms101JisrKazakhstanCorridorLockedTest.java
+    embedded_result: PASS
+  - id: "CbdcJisrKazakhstanServiceAndBudgetTest (3/3 saga compensation, governance, and SQL I/O budget assertions)"
+    origin: MVP-5-ELMS-101
+    file: src/test/java/com/amanahfi/cbdc/journeys/jisrkz/CbdcJisrKazakhstanServiceAndBudgetTest.java
+    embedded_result: PASS

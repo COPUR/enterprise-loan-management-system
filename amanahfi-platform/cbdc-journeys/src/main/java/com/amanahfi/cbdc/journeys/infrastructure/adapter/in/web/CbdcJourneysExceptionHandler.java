@@ -2,6 +2,7 @@ package com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web;
 
 import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProblemDetailsResponse;
+import com.amanahfi.cbdc.journeys.jisrkz.domain.exception.CbdcJisrKazakhstanBusinessException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -21,6 +22,23 @@ public class CbdcJourneysExceptionHandler {
 
     @ExceptionHandler(CbdcJourneyException.class)
     public ResponseEntity<ProblemDetailsResponse> handleDomain(CbdcJourneyException ex, HttpServletRequest request) {
+        return ResponseEntity.status(ex.httpStatus())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(new ProblemDetailsResponse(
+                        "https://amanahfi.internal/problems/" + ex.code(),
+                        HttpStatus.valueOf(ex.httpStatus()).getReasonPhrase(),
+                        ex.httpStatus(),
+                        ex.getMessage(),
+                        ex.code(),
+                        request.getHeader("X-FAPI-Interaction-ID")
+                ));
+    }
+
+    @ExceptionHandler(CbdcJisrKazakhstanBusinessException.class)
+    public ResponseEntity<ProblemDetailsResponse> handleJisrKazakhstanBusiness(
+            CbdcJisrKazakhstanBusinessException ex,
+            HttpServletRequest request
+    ) {
         return ResponseEntity.status(ex.httpStatus())
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(new ProblemDetailsResponse(
