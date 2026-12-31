@@ -1,0 +1,105 @@
+version: "1.0.0"
+story: ST-016
+card: ELMS-9
+useCaseId: UC-ELMS-01
+featureSetId: ELMS-FS-GOV-01
+featureId: ELMS-F-GOV-01
+workflowIdPattern: /lend/repo-structure-policy/repo-hygiene-governance/mvp-1/naming-standards/v01/validate-repo-structure
+policyDocument: docs/governance/REPO_STRUCTURE_POLICY.md
+
+namingRules:
+  topLevelDirectoryPattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+  allowedNonKebabTopLevelDirectories:
+    - buildSrc
+
+approvedTopLevelDirectories:
+  boundedContexts:
+    - compliance-context
+    - customer-context
+    - integration-context
+    - loan-context
+    - open-finance-context
+    - payment-context
+    - risk-context
+  platform:
+    - amanahfi-platform
+    - bank-wide-services
+    - masrufi-framework
+    - services
+  shared:
+    - common
+    - shared-infrastructure
+    - shared-kernel
+  apiAndContracts:
+    - api
+    - contracts
+    - data
+    - postman
+  governanceAndDocs:
+    - artifacts
+    - docs
+    - governance
+  infrastructureAndOps:
+    - ci
+    - config
+    - docker
+    - infrastructure
+    - k8s
+    - monitoring
+    - production
+    - security
+  buildAndTooling:
+    - build
+    - buildSrc
+    - gradle
+    - scripts
+    - templates
+    - testing
+    - tools
+
+legacyDuplicateRegistry:
+  - path: archive
+    canonicalTarget: retire-or-external-archive
+    resolutionStory: ST-017
+  - path: bankwide
+    canonicalTarget: bank-wide-services
+    resolutionStory: ST-017
+  - path: infra
+    canonicalTarget: infrastructure
+    resolutionStory: ST-017
+  - path: loan-service
+    canonicalTarget: loan-context
+    resolutionStory: ST-017
+  - path: payment-service
+    canonicalTarget: payment-context
+    resolutionStory: ST-017
+  - path: simple-test
+    canonicalTarget: testing
+    resolutionStory: ST-017
+  - path: src
+    canonicalTarget: bounded-context-modules
+    resolutionStory: ST-017
+  - path: standalone-test
+    canonicalTarget: testing
+    resolutionStory: ST-017
+  - path: tdd-test
+    canonicalTarget: testing
+    resolutionStory: ST-017
+  - path: temp-src
+    canonicalTarget: bounded-context-modules
+    resolutionStory: ST-017
+  - path: test-plugin-compatibility
+    canonicalTarget: testing
+    resolutionStory: ST-017
+
+prohibitedRootFilePatterns:
+  - "\\.bak$"
+  - "\\.orig$"
+  - "\\.swp$"
+  - "^\\.DS_Store$"
+  - "^Thumbs\\.db$"
+
+ciEnforcement:
+  workflowPath: .github/workflows/ci.yml
+  requiredJobId: repository-governance
+  requiredCommand: test:governance:coverage --prefix tools/validation-node

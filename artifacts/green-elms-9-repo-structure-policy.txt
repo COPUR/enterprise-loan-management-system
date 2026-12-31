@@ -1,0 +1,102 @@
+
+> @fintechbankx/validation-node@1.0.0 test:governance:coverage
+> node --test --experimental-test-coverage --test-reporter=spec "test/**/*.test.mjs"
+
+✔ archive/temp-files must not retain abandoned vulnerable dependency lockfiles (1.276383ms)
+✔ splitCsvList handles defaults and trimming (1.254341ms)
+✔ parseArgs parses option values and boolean flags (0.105542ms)
+✔ evaluateBranchProtection returns FAIL for unprotected branch (0.202543ms)
+✔ evaluateBranchProtection detects missing strict-mtls where expected (0.087459ms)
+✔ evaluateBranchProtection PASS when policy is satisfied (0.061583ms)
+✔ csv and markdown rendering are stable (0.452211ms)
+✔ yesNo helper (0.1195ms)
+✔ parseArgs supports flag and key-value options (0.813422ms)
+✔ parseCsv parses header and rows (0.869963ms)
+✔ toCsv serializes rows in expected order (0.094334ms)
+✔ hasText and yesNo utility helpers (0.103126ms)
+✔ buildMarkdown renders summary and matrix (0.34021ms)
+✔ all setup-java steps in CI workflows match the configured Java 25 LTS release (53.348615ms)
+✔ root and subproject Gradle builds declare Java 25 LTS toolchains for fallback-free compilation (1.208799ms)
+✔ Dockerfiles target Java 25 LTS runtime base images instead of non-LTS 26 (0.868672ms)
+✔ all GitHub Actions workflow jobs avoid hardcoded ubuntu-latest and target [self-hosted, linux, copur-free] runners (84.392512ms)
+✔ non-reusable GitHub Actions workflows enforce concurrency hygiene (34.897086ms)
+✔ workflow jobs with npm ci or gradlew enable dependency caching (26.959414ms)
+✔ ci.yml oss-vulnerability-scan detects architecture for ARM64 self-hosted runners (0.150959ms)
+✔ ci.yml Gradle jobs write bounded memory settings to GRADLE_USER_HOME/gradle.properties for 3g runners (14.858298ms)
+✔ root build.gradle and openfinance service builds bound forked Test JVM heap, metaspace, and forks for 3g runners (0.447628ms)
+✔ coverage gates and service OpenAPI drift steps run single-worker Gradle (--max-workers=1) for 3g runners (15.058883ms)
+✔ ci.yml enforces CBDC cumulative regression gate, MVP-4 manifest, and locked grader verification (13.664666ms)
+✔ documentation target extraction ignores fenced examples and remote includes (1.944512ms)
+✔ documentation audit detects missing and escaping local targets (0.836589ms)
+✔ current baseline requires repository-contained existing documents (1.622094ms)
+✔ canonical topology defines valid DDD repository and deployment boundaries (58.623564ms)
+✔ canonical topology assigns every UAE Open Finance v2 use case exactly once (27.250791ms)
+✔ canonical ADM backlog covers ST-043 through ST-054 with governed project values (0.878005ms)
+✔ program portfolio assigns all canonical epics and stories exactly once (2.46514ms)
+✔ program portfolio validation rejects duplicate epic ownership and unknown status evidence (0.79688ms)
+✔ validation rejects permissive organization and repository governance (26.551161ms)
+✔ validation rejects layer repositories, shared databases, and namespace drift (22.657179ms)
+✔ validation rejects duplicate ownership identities and unsafe source paths (29.482762ms)
+✔ validation rejects extraction inputs that do not exist (16.935311ms)
+✔ wave selection and provisioning plan preserve team ownership (27.322415ms)
+✔ dry plan uses private idempotent repository creation and a portfolio project (17.189854ms)
+✔ repository bootstrap renders ownership and fail-closed governance metadata (27.198123ms)
+✔ organization profile renders the governed catalogue and authority warning (24.996693ms)
+✔ managed-file reconciliation uses canonical Git blob identities (0.644421ms)
+✔ organization plan capability ordering accepts Team and Enterprise (0.066084ms)
+✔ portfolio assignments encode wave, ownership, risk, and target state (15.705262ms)
+✔ argument parser requires explicit apply inputs without changing defaults (0.293377ms)
+✔ parseArgs and helpers (1.531676ms)
+✔ evaluateReleaseGovernance passes for valid Groovy build.gradle release (1.16359ms)
+✔ evaluateReleaseGovernance passes for Kotlin DSL build.gradle.kts release (0.525003ms)
+✔ evaluateReleaseGovernance passes with gradle.properties fallback (0.608545ms)
+✔ evaluateReleaseGovernance fails when tag is missing (0.765797ms)
+✔ evaluateReleaseGovernance fails on invalid tag (0.419544ms)
+✔ evaluateReleaseGovernance fails when build.gradle or CHANGELOG.md is missing (0.53392ms)
+✔ evaluateReleaseGovernance fails when build version cannot be resolved (0.429586ms)
+✔ evaluateReleaseGovernance fails on version mismatch including SNAPSHOT (1.572301ms)
+✔ evaluateReleaseGovernance fails when changelog entry is missing or empty (0.503086ms)
+✔ main supports help, text output, JSON output, and GITHUB_REF_NAME env (0.768546ms)
+✔ CLI and shell wrapper execute cleanly on valid and invalid fixtures (113.716565ms)
+Usage: repo-structure-policy-validator.mjs [--root <dir>] [--policy <yaml>] [--format text|json]
+{
+  "ok": true,
+  "checkedDirectories": 47,
+  "violations": []
+}
+✔ parseArgs parses --root, --policy, --format, and --help flags (0.75938ms)
+✔ current repository passes ELMS-9 / ST-016 structure policy and CI enforcement checks (15.535011ms)
+✔ rejects unapproved top-level directory and non-kebab-case directory names (6.629249ms)
+✔ rejects prohibited root files and missing policy document or CI wiring (4.975863ms)
+✔ loadPolicy throws when manifest is missing and formatReport supports text and json (0.847255ms)
+✔ main supports --help and shell wrapper executes cleanly against repository root (74.635119ms)
+✔ tools/validation/validate-st039-drill-pack.sh does not require ripgrep (13.54904ms)
+✔ tools/validation/validate-cell-a-policy-pack.sh does not require ripgrep (203.202315ms)
+✔ Open Finance service gate uses the repository Gradle wrapper (0.762838ms)
+ℹ tests 65
+ℹ suites 0
+ℹ pass 65
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 648.860642
+ℹ start of coverage report
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ file                                  | line % | branch % | funcs % | uncovered lines
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ src                                   |        |          |         | 
+ℹ  bin                                  |        |          |         | 
+ℹ   branch-protection-matrix-audit.mjs  |  54.21 |    68.89 |   62.50 | 17-18 41-55 65-67 69-87 96 152 154 205-209 223-300 302-337 344-345
+ℹ   ci-docs-steady-state-audit.mjs      |  34.95 |    50.00 |   64.29 | 14-15 28-30 35-36 56-73 75-87 91-92 136-281 288-289
+ℹ   documentation-audit.mjs             |  80.30 |    71.79 |   75.00 | 47-48 105-110 113-128 131-132
+ℹ   github-ddd-topology.mjs             |  48.64 |    55.63 |   62.65 | 64-66 69-70 77 144-145 185-186 226-227 323-324 391-393 465-472 474-478 480-483 485-487 489-500 502-507 509-520 522-534 536-544 546-571 573-587 589-601 664-669 677-710 712-753 755-796 798-806 808-811 839-860 862-881 883-903 905-925 927-939 941-958 961-1014 1017-1030 1033-1047 1050-1078 1092-1114 1117-1125 1128-1204 1207-1213
+ℹ   release-governance-validator.mjs    |  99.07 |    95.38 |  100.00 | 74-75
+ℹ   repo-structure-policy-validator.mjs |  96.34 |    78.18 |   87.50 | 42-43 123 162-165
+ℹ  lib                                  |        |          |         | 
+ℹ   yaml-utils.mjs                      |  36.00 |    50.00 |   50.00 | 6-7 12-25
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ all files                             |  57.66 |    64.73 |   67.61 | 
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ end of coverage report
+PASS: Repository structure policy validated (47 top-level directories checked, 0 violations).
