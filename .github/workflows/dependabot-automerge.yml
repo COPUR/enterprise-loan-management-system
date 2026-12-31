@@ -34,6 +34,7 @@ jobs:
 
     uses: COPUR/flow-engine-port/.github/workflows/reusable-dependabot-automerge.yml@153f31827f7ff6191ec72ea403f88698521cf4aa
     with:
+      runner: ubuntu-latest
       implementation-ref: 153f31827f7ff6191ec72ea403f88698521cf4aa
       required-checks: '["Dependency Review","Repository Governance"]'
       expected-workflows: '["CI","CodeQL"]'
@@ -53,6 +54,7 @@ jobs:
       statuses: write
     uses: COPUR/flow-engine-port/.github/workflows/reusable-dependabot-automerge.yml@153f31827f7ff6191ec72ea403f88698521cf4aa
     with:
+      runner: ubuntu-latest
       implementation-ref: 153f31827f7ff6191ec72ea403f88698521cf4aa
       required-checks: '["Dependency Review","Repository Governance"]'
       expected-workflows: '["CI","CodeQL"]'
