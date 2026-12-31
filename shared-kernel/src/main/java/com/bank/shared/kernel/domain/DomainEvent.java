@@ -13,6 +13,16 @@ import java.util.UUID;
 public interface DomainEvent {
     
     /**
+     * Get the aggregate/record identifier associated with this event when explicitly provided.
+     * Returning null/blank defers extraction to canonical domain ID accessors.
+     *
+     * @return the explicit aggregate identifier, or null if derived from domain fields
+     */
+    default String getAggregateId() {
+        return null;
+    }
+
+    /**
      * Get the unique identifier for this event
      * @return the event identifier
      */

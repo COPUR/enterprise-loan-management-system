@@ -241,8 +241,8 @@ public class DPoPToken {
         String htu = (String) payload.get("htu");
         String jkt = (String) payload.get("jkt");
         String ath = (String) payload.get("ath");
-        Long iat = (Long) payload.get("iat");
-        Long exp = (Long) payload.get("exp");
+        Long iat = toEpochSecond(payload.get("iat"));
+        Long exp = toEpochSecond(payload.get("exp"));
         String nonce = (String) payload.get("nonce");
         
         return DPoPToken.builder()
@@ -259,6 +259,13 @@ public class DPoPToken {
             .tokenId(jti)
             .nonce(nonce)
             .build();
+    }
+
+    private static Long toEpochSecond(Object claim) {
+        if (claim instanceof Number number) {
+            return number.longValue();
+        }
+        return null;
     }
     
     // Helper methods

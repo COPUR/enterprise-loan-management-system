@@ -7,18 +7,39 @@
 
 plugins {
     id 'banking-spring-conventions'
-    id 'banking-security-conventions'
 }
 
 description = 'Shared Infrastructure - Cross-cutting infrastructure concerns'
 
 sourceSets {
     main {
-        java.setSrcDirs([])
+        java {
+            setSrcDirs(['src/main/java'])
+            include 'com/bank/infrastructure/event/EventStore.java'
+            include 'com/bank/infrastructure/event/JpaEventStore.java'
+        }
     }
     test {
-        java.setSrcDirs([])
+        java {
+            setSrcDirs(['src/test/java'])
+            include 'com/bank/infrastructure/event/**'
+        }
     }
+}
+
+bootJar {
+    enabled = false
+}
+
+jar {
+    enabled = true
+}
+
+test {
+    maxParallelForks = 1
+    minHeapSize = '128m'
+    maxHeapSize = '512m'
+    jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:+UseG1GC'
 }
 
 dependencies {
@@ -39,4 +60,12 @@ dependencies {
     api 'io.github.resilience4j:resilience4j-bulkhead:2.4.0'
     api 'io.github.resilience4j:resilience4j-ratelimiter:2.4.0'
     api 'io.github.resilience4j:resilience4j-timelimiter:2.4.0'
+
+    // Pin Bouncy Castle >= 1.85 floor (1.87 stable) against spring-cloud-starter's 1.81.1 transitive (GHSA-9pwp-9qqc-pr26 / GHSA-qp49-qgx5-5m26)
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcutil-jdk18on:1.87'
+
+    testImplementation 'com.h2database:h2'
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.2'
 }

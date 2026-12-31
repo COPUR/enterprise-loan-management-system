@@ -5,9 +5,13 @@ import com.amanahfi.platform.security.port.out.DPoPNonceStore;
 import com.amanahfi.platform.security.port.out.JWKValidationClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Service for validating DPoP (Demonstration of Proof-of-Possession) tokens
@@ -159,12 +163,44 @@ public class DPoPValidationService {
     }
     
     /**
-     * Generate DPoP nonce for challenge-response
+     * Generate user-bound DPoP nonce for the currently authenticated caller (fail-closed if anonymous).
      */
     public String generateDPoPNonce() {
-        String nonce = nonceStore.generateNonce();
-        log.debug("Generated DPoP nonce: {}", nonce);
+        String userId = resolveAuthenticatedUserId()
+                .orElseThrow(() -> new DPoPValidationException(
+                        "Authenticated user required to issue user-bound DPoP nonce"));
+        return generateDPoPNonce(userId);
+    }
+
+    /**
+     * Generate user-bound DPoP nonce for an explicit subject so logout/session revocation invalidates it.
+     */
+    public String generateDPoPNonce(String userId) {
+        if (userId == null || userId.isBlank()) {
+            throw new DPoPValidationException("Non-blank userId required to issue DPoP nonce");
+        }
+        String nonce = nonceStore.generateNonceForUser(userId.trim());
+        log.debug("Generated user-bound DPoP nonce for user {}", userId.trim());
         return nonce;
+    }
+
+    /**
+     * Revoke all active DPoP nonces issued for a user.
+     */
+    public void revokeDPoPNoncesForUser(String userId) {
+        nonceStore.invalidateNoncesForUser(userId);
+    }
+
+    private Optional<String> resolveAuthenticatedUserId() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
+            return Optional.empty();
+        }
+        String name = auth.getName();
+        if (name == null || name.isBlank() || "anonymousUser".equalsIgnoreCase(name)) {
+            return Optional.empty();
+        }
+        return Optional.of(name.trim());
     }
     
     /**
