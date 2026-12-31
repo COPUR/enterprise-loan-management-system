@@ -1,0 +1,282 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: :amanahfi-platform:cbdc-journeys:check
+> Task :buildSrc:extractPluginRequests UP-TO-DATE
+> Task :buildSrc:generatePluginAdapters UP-TO-DATE
+> Task :buildSrc:compileJava UP-TO-DATE
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:compileGroovyPlugins UP-TO-DATE
+> Task :buildSrc:pluginDescriptors UP-TO-DATE
+> Task :buildSrc:processResources UP-TO-DATE
+> Task :buildSrc:classes UP-TO-DATE
+> Task :buildSrc:jar UP-TO-DATE
+> Task :amanahfi-platform:cbdc-journeys:compileJava
+> Task :amanahfi-platform:cbdc-journeys:processResources
+> Task :amanahfi-platform:cbdc-journeys:classes
+> Task :amanahfi-platform:cbdc-journeys:compileTestJava
+> Task :amanahfi-platform:cbdc-journeys:processTestResources UP-TO-DATE
+> Task :amanahfi-platform:cbdc-journeys:testClasses
+
+> Task :amanahfi-platform:cbdc-journeys:test
+
+CbJ1JourneyAcceptanceTest > CB-J1 Citizen Tiered KYC Wallet Onboarding, Reverse Waterfall Funding, and Merchant QR Payment > Citizen opens TIER_2 wallet, funds with reverse waterfall sweep, pays merchant via QR, and verifies balance and audit receipt PASSED
+
+CbJ1JourneyAcceptanceTest > CB-J1 Citizen Tiered KYC Wallet Onboarding, Reverse Waterfall Funding, and Merchant QR Payment > Unauthenticated citizen request without JWT and DPoP proof is rejected with HTTP 401 problem+json PASSED
+
+CbJ1JourneyAcceptanceTest > CB-J1 Citizen Tiered KYC Wallet Onboarding, Reverse Waterfall Funding, and Merchant QR Payment > Merchant QR payment exceeding TIER_2 per-transaction cap is rejected with HTTP 422 and leaves wallet balance unchanged PASSED
+
+CbJ2FundJourneyAcceptanceTest > CB-J2-FUND Citizen Wallet 1:1 Funding from Deposit and Holding Limit Enforcement > Citizen with TIER_1 wallet and deposit balance funds 1:1 within configured holding limit and retries idempotently PASSED
+
+CbJ2FundJourneyAcceptanceTest > CB-J2-FUND Citizen Wallet 1:1 Funding from Deposit and Holding Limit Enforcement > Funding a TIER_1 wallet beyond the configured holding limit is refused and nothing moves PASSED
+
+CbJ2FundJourneyAcceptanceTest > CB-J2-FUND Citizen Wallet 1:1 Funding from Deposit and Holding Limit Enforcement > Direct funding without fund scope and failed-KYC wallet onboarding are denied PASSED
+
+CbJ2FundJourneyAcceptanceTest > CB-J2-FUND Citizen Wallet 1:1 Funding from Deposit and Holding Limit Enforcement > Untrusted request body kycStatus PASSED without a trusted KYC record is rejected PASSED
+
+CbJ3SweepAuditJourneyAcceptanceTest > Holding-limit sweep on incoming transfers and audited compliance freezes > Incoming transfer above the holding limit is swept back PASSED
+
+CbJ3SweepAuditJourneyAcceptanceTest > Holding-limit sweep on incoming transfers and audited compliance freezes > Replaying the same incoming transfer does not sweep twice PASSED
+
+CbJ3SweepAuditJourneyAcceptanceTest > Holding-limit sweep on incoming transfers and audited compliance freezes > Wallet without a linked deposit refuses the part above the limit PASSED
+
+CbJ3SweepAuditJourneyAcceptanceTest > Holding-limit sweep on incoming transfers and audited compliance freezes > Every freeze decision is audited > Examples > Example #1.1 PASSED
+
+CbJ3SweepAuditJourneyAcceptanceTest > Holding-limit sweep on incoming transfers and audited compliance freezes > Every freeze decision is audited > Examples > Example #1.2 PASSED
+
+Elms64IndiaBridgeAcceptanceTest > Bilateral CBDC bridge proof of concept with India (UAE Digital Dirham to RBI Digital Rupee) > Simulated UAE-India cross-border transfer exercises FX quote, compliance screening, and settlement end to end PASSED
+
+Elms64IndiaBridgeAcceptanceTest > Bilateral CBDC bridge proof of concept with India (UAE Digital Dirham to RBI Digital Rupee) > Unonboarded India bank, expired quote, or unratified PoC status fails closed with zero partial state PASSED
+
+Elms64IndiaBridgeAcceptanceTest > Bilateral CBDC bridge proof of concept with India (UAE Digital Dirham to RBI Digital Rupee) > Announced PoC corridor before simulation activation fails closed with 503 and zero debit PASSED
+
+Elms64IndiaBridgeAcceptanceTest > Bilateral CBDC bridge proof of concept with India (UAE Digital Dirham to RBI Digital Rupee) > Re-running the same UAE-India bilateral bridge transfer returns the original record without duplicate debit or events PASSED
+
+Elms64IndiaBridgeAcceptanceTest > Bilateral CBDC bridge proof of concept with India (UAE Digital Dirham to RBI Digital Rupee) > Watchlist or threshold hold requires maker-checker compliance officer review before booking and settlement PASSED
+
+Elms101JisrKazakhstanAcceptanceTest > Jisr Kazakhstan corridor (NBK lead participant) multi-CBDC cross-border settlement and governance > UAE LFI settles cross-border AED-to-KZT payment to NBK-onboarded Kazakhstan commercial bank via Jisr PASSED
+
+Elms101JisrKazakhstanAcceptanceTest > Jisr Kazakhstan corridor (NBK lead participant) multi-CBDC cross-border settlement and governance > Invalid governance state, unapproved participant bank, or sanctioned counterparty fails closed with zero partial state PASSED
+
+Elms101JisrKazakhstanAcceptanceTest > Jisr Kazakhstan corridor (NBK lead participant) multi-CBDC cross-border settlement and governance > Upcoming NBK corridor with technical API specification unratified fails closed with 503 and zero debit PASSED
+
+Elms101JisrKazakhstanAcceptanceTest > Jisr Kazakhstan corridor (NBK lead participant) multi-CBDC cross-border settlement and governance > Re-running the same Jisr Kazakhstan settlement returns the original record without duplicate debit or events PASSED
+
+Elms101JisrKazakhstanAcceptanceTest > Jisr Kazakhstan corridor (NBK lead participant) multi-CBDC cross-border settlement and governance > Sanctions or threshold hold requires maker-checker compliance officer review before booking and settlement PASSED
+
+CbJ4P2pFreezeJourneyAcceptanceTest > Person-to-person Digital Dirham transfer with rules, replay safety and freeze enforcement > Transfer settles, both balances update and the confirmation is recorded PASSED
+
+CbJ4P2pFreezeJourneyAcceptanceTest > Person-to-person Digital Dirham transfer with rules, replay safety and freeze enforcement > Transfer rules are enforced > Examples > Example #1.1 PASSED
+
+CbJ4P2pFreezeJourneyAcceptanceTest > Person-to-person Digital Dirham transfer with rules, replay safety and freeze enforcement > Transfer rules are enforced > Examples > Example #1.2 PASSED
+
+CbJ4P2pFreezeJourneyAcceptanceTest > Person-to-person Digital Dirham transfer with rules, replay safety and freeze enforcement > Transfer rules are enforced > Examples > Example #1.3 PASSED
+
+CbJ4P2pFreezeJourneyAcceptanceTest > Person-to-person Digital Dirham transfer with rules, replay safety and freeze enforcement > Replayed transfer does not move money twice PASSED
+
+CbJ4P2pFreezeJourneyAcceptanceTest > Person-to-person Digital Dirham transfer with rules, replay safety and freeze enforcement > A frozen sender cannot send and the freeze is audited PASSED
+
+CbJ4P2pFreezeJourneyAcceptanceTest > Person-to-person Digital Dirham transfer with rules, replay safety and freeze enforcement > An unfrozen sender can send again PASSED
+
+Elms103MontranRtgsAcceptanceTest > Next-generation RTGS integration (Montran) high-value settlement and CBDC mint/burn readiness > LFI executes DD-01 Digital Dirham mint issuance and burn redemption via Montran RTGS sandbox readiness adapter PASSED
+
+Elms103MontranRtgsAcceptanceTest > Next-generation RTGS integration (Montran) high-value settlement and CBDC mint/burn readiness > Upcoming Montran RTGS platform with unratified technical specification fails closed with 503 and zero balance change PASSED
+
+Elms103MontranRtgsAcceptanceTest > Next-generation RTGS integration (Montran) high-value settlement and CBDC mint/burn readiness > Unonboarded LFI BIC fails closed with 422 and leaves wallet balance unchanged PASSED
+
+Elms103MontranRtgsAcceptanceTest > Next-generation RTGS integration (Montran) high-value settlement and CBDC mint/burn readiness > Re-running the same Montran RTGS mint instruction returns the original record without double-minting PASSED
+
+Elms103MontranRtgsAcceptanceTest > Next-generation RTGS integration (Montran) high-value settlement and CBDC mint/burn readiness > High-value RTGS instruction above dual-control threshold requires distinct compliance officer approval before settlement PASSED
+
+Elms143SettlementTimeoutAcceptanceTest > CBDC settlement timeout sweep-back and reconciliation > Timed-out booked CBDC escrow sweeps back atomically and reconciles balanced PASSED
+
+Elms143SettlementTimeoutAcceptanceTest > CBDC settlement timeout sweep-back and reconciliation > Sweeping back an unexpired escrow or finalizing an expired escrow fails closed with zero partial state PASSED
+
+Elms143SettlementTimeoutAcceptanceTest > CBDC settlement timeout sweep-back and reconciliation > Re-running timeout sweep-back on an already swept-back escrow does not double-credit the wallet PASSED
+
+Elms103MontranRtgsReadinessLockedTest > montranRtgsReadinessStatusFailsClosedWhenSpecPendingAndPropertiesValidateLiveMtlsAndBudgets() PASSED
+
+Elms103MontranRtgsReadinessLockedTest > montranRtgsControlRecordEnforcesExplicitBianStateTransitionsAndLiquidityRailInvariants() PASSED
+
+Elms103MontranRtgsReadinessLockedTest > gherkinSpecificationsAdrAndAuditDocExistForElms103() PASSED
+
+CbdcJoseSignatureDerUnitTest > anySignatureLengthOtherThan64BytesIsRejectedBeforeAnyLengthMath() PASSED
+
+CbdcJoseSignatureDerUnitTest > extremeValuesStayWithinShortFormDerLengths() PASSED
+
+CbdcJoseSignatureDerUnitTest > validSignaturesRoundTripToTheCanonicalDerEncoding() PASSED
+
+CbdcJourneysContractsAndUnitTest > shouldSatisfyOpenApi31AsyncApi30AndInRepoManifest() PASSED
+
+CbdcJourneysContractsAndUnitTest > shouldEnforceDepositAccountLedgerInvariantsTierLimitsConfigAndRateLimiter() PASSED
+
+CbdcJourneysContractsAndUnitTest > shouldEnforceTraceparentHitlDualControlTimeoutAndVerifierFailClosed() PASSED
+
+CbdcKnownRolesUnitTest > principalAnswersRoleQuestionsWithoutNullableCallerChecks() PASSED
+
+CbdcKnownRolesUnitTest > authoritiesForDropsUnknownRolesAndKeepsOrderStable() PASSED
+
+CbdcKnownRolesUnitTest > onlyKnownRolesMapToTheirFixedAuthority() PASSED
+
+CbdcSecurityConfigValidationUnitTest > completeConfigurationPassesAndClientDefaultsToAudience() PASSED
+
+CbdcSecurityConfigValidationUnitTest > applicationRefusesToStartWhenARequiredVariableIsMissing() PASSED
+
+CbdcSecurityConfigValidationUnitTest > invalidValuesAreRejected() PASSED
+
+CbdcSecurityConfigValidationUnitTest > applicationStartsWithCompleteConfigOrWhenFailFastIsExplicitlyDisabled() PASSED
+
+CbdcSecurityConfigValidationUnitTest > missingRequiredVariablesAreNamedByTheirEnvironmentKeys() PASSED
+
+CbdcVerifierCredentialGuardsUnitTest > wellFormedCredentialsReachTokenVerificationAndFailThereNotInTheGuards() PASSED
+
+CbdcVerifierCredentialGuardsUnitTest > everyMissingOrMalformedCredentialIsRejectedWithItsOwnMessage() PASSED
+
+CbdcWalletOwnershipRbacUnitTest > keycloakRoleMapperReadsRealmAndClientRolesOnly() PASSED
+
+CbdcWalletOwnershipRbacUnitTest > walletOwnerValueObjectIsImmutable() PASSED
+
+CbdcWalletOwnershipRbacUnitTest > walletOwnerIsAValueObjectWithEqualityByValueAndRejectsBlankSubjects() PASSED
+
+CbdcWalletOwnershipRbacUnitTest > ownedWalletCannotBeReassignedOrShared() PASSED
+
+CbdcWalletOwnershipRbacUnitTest > assertOwnedByRejectsOtherCallersAndUnboundWalletsFailClosed() PASSED
+
+CbdcWalletOwnershipRbacUnitTest > transferIdPolicyTrimsEdgesButRejectsInternalWhitespaceAndUnsafeCharacters() PASSED
+
+CbdcWalletOwnershipRbacUnitTest > roleNamesAndAuthoritiesAreStable() PASSED
+
+CbdcWalletTierUpgradeAndDailyLimitUnitTest > enforcesDailySpendCapAndResetsOnUtcDayRollover() PASSED
+
+CbdcWalletTierUpgradeAndDailyLimitUnitTest > upgradesTierMonotonicallyAndRejectsInvalidOrFrozenTransitions() PASSED
+
+CbdcWalletTierUpgradeAndDailyLimitUnitTest > sweepsExplicitExcessToLinkedDepositOrFailsClosedWhenUnlinked() PASSED
+
+CbdcIndiaBridgeServiceAndBudgetTest > controllerEndpointsKeysetPaginationAndSqlIoLatencyBudgetsAreEnforced() PASSED
+
+CbdcIndiaBridgeServiceAndBudgetTest > domainValidationFxQuoteAndPropertiesCoverAllGovernanceAndErrorBranches() PASSED
+
+CbdcIndiaBridgeServiceAndBudgetTest > sagaCompensationKillSwitchRolloutExpiredQuoteAndHitlRejectionAreCovered() PASSED
+
+CbdcFlywayBaselineUpgradeTest > shouldBaselineAndMigrateExistingDdlAutoUpdateSchemaUsingApplicationConfig() PASSED
+
+CbdcJourneysIntegrationTest > shouldEnforceVersionOptimisticLockAndPessimisticWriteConcurrency() PASSED
+
+CbdcJourneysIntegrationTest > shouldReportPartialSweepInTransferStatusAndRejectWhitespaceTransferIdBeforeMovingMoney() PASSED
+
+CbdcJourneysIntegrationTest > shouldSweepIncomingExcessOnceConservingBalanceRefuseUnlinkedAndAuditFreezeUnfreeze() PASSED
+
+CbdcJourneysIntegrationTest > shouldInsertIncomingTransferRecordOnceAndNeverOverwriteAnExistingTransferId() PASSED
+
+CbdcJourneysIntegrationTest > shouldBindP2pTransfersToSourceWalletOwnerAndScopeOutboxAndStatusByKeycloakRoles() PASSED
+
+CbdcJourneysIntegrationTest > shouldRejectInvalidJwtDpopReplayAndInsufficientScopes() PASSED
+
+CbdcJourneysIntegrationTest > shouldPreventDoubleDebitCreditOnConcurrentSameIdempotencyKeyFundRequests() PASSED
+
+CbdcJourneysIntegrationTest > shouldInsertP2pTransferRecordOnceAndNeverOverwriteAnExistingTransferId() PASSED
+
+CbdcJourneysIntegrationTest > shouldRejectOnboardingWithBodyKycPassedWhenNoTrustedKycRecordExists() PASSED
+
+CbdcJourneysIntegrationTest > shouldEnforceCbJ2FundHoldingLimitDepositMismatchInsufficientBalanceAndRateLimit() PASSED
+
+CbdcJourneysIntegrationTest > shouldExecuteConcurrentReciprocalP2pDeadlockFreeEnforceScopeAndConflictRecovery() PASSED
+
+CbdcJourneysIntegrationTest > shouldEnforceWalletDailySpendCapKycVerifiedTierUpgradeAndExplicitReverseWaterfallSweep() PASSED
+
+CbdcJourneysIntegrationTest > shouldExecuteBoundedCbJ1ThroughCbJ4AgentJourneysOnSimulatedLedgerWithOutboxRelay() PASSED
+
+CbdcJisrKazakhstanServiceAndBudgetTest > complianceRejectionKillSwitchRolloutFrozenWalletKeysetPaginationAndSqlIoBudgetAreEnforced() PASSED
+
+CbdcJisrKazakhstanServiceAndBudgetTest > gatewayLiveModeFailureAutomaticallyCompensatesBookedDebitBackToWalletAndReversesRecord() PASSED
+
+CbdcJisrKazakhstanServiceAndBudgetTest > domainValidationAndPropertiesCoverAllGovernanceAndErrorBranches() PASSED
+
+CbdcMontranRtgsServiceAndBudgetTest > dd01BurnSagaCompensationMintNoPhantomCreditKillSwitchAndDualControlRejectAreCovered() PASSED
+
+CbdcMontranRtgsServiceAndBudgetTest > domainValidationReadinessStatusesAndPropertiesCoverAllBranches() PASSED
+
+CbdcMontranRtgsServiceAndBudgetTest > controllerEndpointsKeysetPaginationAndSqlIoLatencyBudgetsAreEnforced() PASSED
+
+CbdcSettlementTimeoutServiceAndBudgetTest > finalizeBeforeTimeoutBatchSweepReverseWaterfallAndSqlIoBudgetsHold() PASSED
+
+CbdcSettlementTimeoutServiceAndBudgetTest > failClosedValidationKillSwitchRolloutAndFrozenWalletBranchesAreCovered() PASSED
+
+Elms101JisrKazakhstanCorridorLockedTest > jisrKazakhstanGovernanceStateFailsClosedWhenUpcomingSpecIsPendingAndPropertiesValidateLiveMtls() PASSED
+
+Elms101JisrKazakhstanCorridorLockedTest > jisrKazakhstanControlRecordEnforcesExplicitBianStateTransitionsAndFxConversion() PASSED
+
+Elms101JisrKazakhstanCorridorLockedTest > gherkinSpecificationsAndAdrExistForElms101() PASSED
+
+Elms143SettlementTimeoutSweepBackLockedTest > gherkinFeaturesAndAdrExistForElms143() PASSED
+
+Elms143SettlementTimeoutSweepBackLockedTest > escrowSettlementControlStateEnforcesBianTransitionsFailClosed() PASSED
+
+Elms143SettlementTimeoutSweepBackLockedTest > timeoutSweepPropertiesEnforceBoundedTimeoutBounds() PASSED
+
+Elms64IndiaBilateralBridgePocLockedTest > indiaBridgePocStatusFailsClosedWhenAnnouncedSpecIsPendingAndPropertiesValidateLiveMtlsAndBudgets() PASSED
+
+Elms64IndiaBilateralBridgePocLockedTest > indiaBridgeControlRecordEnforcesExplicitBianStateTransitionsAndFxQuote() PASSED
+
+Elms64IndiaBilateralBridgePocLockedTest > gherkinSpecificationsAndAdrExistForElms64() PASSED
+
+2026-12-31T08:22:00.912+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] o.s.boot.tomcat.GracefulShutdown         : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-31T08:22:00.970+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [tomcat-shutdown] o.s.boot.tomcat.GracefulShutdown         : Graceful shutdown complete
+2026-12-31T08:22:00.982+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:00.984+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown initiated...
+2026-12-31T08:22:00.985+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown completed.
+2026-12-31T08:22:00.994+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] o.s.boot.tomcat.GracefulShutdown         : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-31T08:22:00.995+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [tomcat-shutdown] o.s.boot.tomcat.GracefulShutdown         : Graceful shutdown complete
+2026-12-31T08:22:00.999+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.000+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-2 - Shutdown initiated...
+2026-12-31T08:22:01.001+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-2 - Shutdown completed.
+2026-12-31T08:22:01.004+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] o.s.boot.tomcat.GracefulShutdown         : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-31T08:22:01.005+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [tomcat-shutdown] o.s.boot.tomcat.GracefulShutdown         : Graceful shutdown complete
+2026-12-31T08:22:01.009+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.010+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-3 - Shutdown initiated...
+2026-12-31T08:22:01.010+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-3 - Shutdown completed.
+2026-12-31T08:22:01.013+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] o.s.boot.tomcat.GracefulShutdown         : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-31T08:22:01.014+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [tomcat-shutdown] o.s.boot.tomcat.GracefulShutdown         : Graceful shutdown complete
+2026-12-31T08:22:01.018+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.019+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-4 - Shutdown initiated...
+2026-12-31T08:22:01.019+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-4 - Shutdown completed.
+2026-12-31T08:22:01.022+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] o.s.boot.tomcat.GracefulShutdown         : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-31T08:22:01.022+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [tomcat-shutdown] o.s.boot.tomcat.GracefulShutdown         : Graceful shutdown complete
+2026-12-31T08:22:01.026+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.026+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-5 - Shutdown initiated...
+2026-12-31T08:22:01.027+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-5 - Shutdown completed.
+2026-12-31T08:22:01.029+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] o.s.boot.tomcat.GracefulShutdown         : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-31T08:22:01.029+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [tomcat-shutdown] o.s.boot.tomcat.GracefulShutdown         : Graceful shutdown complete
+2026-12-31T08:22:01.035+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.035+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-6 - Shutdown initiated...
+2026-12-31T08:22:01.036+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-6 - Shutdown completed.
+2026-12-31T08:22:01.040+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.041+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-7 - Shutdown initiated...
+2026-12-31T08:22:01.041+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-7 - Shutdown completed.
+2026-12-31T08:22:01.044+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.045+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-8 - Shutdown initiated...
+2026-12-31T08:22:01.046+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-8 - Shutdown completed.
+2026-12-31T08:22:01.049+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.049+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-9 - Shutdown initiated...
+2026-12-31T08:22:01.050+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-9 - Shutdown completed.
+2026-12-31T08:22:01.054+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.055+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-10 - Shutdown initiated...
+2026-12-31T08:22:01.055+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-10 - Shutdown completed.
+2026-12-31T08:22:01.061+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-31T08:22:01.062+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-11 - Shutdown initiated...
+2026-12-31T08:22:01.063+03:00  INFO 1744612 --- [amanahfi-cbdc-journeys] [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-11 - Shutdown completed.
+
+> Task :amanahfi-platform:cbdc-journeys:jacocoTestReport
+> Task :amanahfi-platform:cbdc-journeys:jacocoTestCoverageVerification
+> Task :amanahfi-platform:cbdc-journeys:check
+
+[Incubating] Problems report is available at: file://<workspace>/enterprise-loan-management-system/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 52s
+14 actionable tasks: 6 executed, 8 up-to-date
+Configuration cache entry stored.

@@ -1540,6 +1540,172 @@ paths:
           $ref: '#/components/responses/ProblemConflict'
         '503':
           $ref: '#/components/responses/ProblemServiceUnavailable'
+  /api/v1/cbdc/digital-dirham/montran-rtgs/readiness:
+    get:
+      tags: [Journeys]
+      operationId: getMontranRtgsReadiness
+      summary: Retrieve CBUAE next-generation Montran RTGS DD-01 mint/burn readiness status and rail configuration
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Montran RTGS readiness view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MontranRtgsReadinessResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/montran-rtgs/instructions:
+    post:
+      tags: [Journeys]
+      operationId: submitMontranRtgsInstruction
+      summary: Submit a DD-01 mint issuance, burn redemption, or high-value liquidity instruction on the Montran RTGS rail
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MontranRtgsInstructionRequest'
+      responses:
+        '200':
+          description: Idempotent replay of existing Montran RTGS instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MontranRtgsInstructionResponse'
+        '201':
+          description: Montran RTGS instruction Control Record initiated or settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MontranRtgsInstructionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
+    get:
+      tags: [Journeys]
+      operationId: listMontranRtgsInstructions
+      summary: Keyset-paginated listing of Montran RTGS DD-01 instructions
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Keyset-paginated Montran RTGS instructions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MontranRtgsPageResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/montran-rtgs/instructions/{instructionId}:
+    get:
+      tags: [Journeys]
+      operationId: getMontranRtgsInstruction
+      summary: Retrieve a single Montran RTGS instruction Control Record
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: instructionId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 128
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Montran RTGS instruction Control Record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MontranRtgsInstructionResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/digital-dirham/montran-rtgs/instructions/{instructionId}/review:
+    post:
+      tags: [Journeys]
+      operationId: reviewMontranRtgsInstruction
+      summary: Compliance officer dual-control review (APPROVE or REJECT) of a held high-value Montran RTGS instruction
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: instructionId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 128
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MontranRtgsReviewRequest'
+      responses:
+        '200':
+          description: Reviewed Montran RTGS instruction Control Record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MontranRtgsInstructionResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -2058,7 +2224,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, JISR_KZ_DEBIT, JISR_KZ_REVERSAL_CREDIT, ESCROW_RESERVE_DEBIT, ESCROW_SWEEP_BACK_CREDIT, INDIA_BRIDGE_DEBIT, INDIA_BRIDGE_REVERSAL_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, JISR_KZ_DEBIT, JISR_KZ_REVERSAL_CREDIT, ESCROW_RESERVE_DEBIT, ESCROW_SWEEP_BACK_CREDIT, INDIA_BRIDGE_DEBIT, INDIA_BRIDGE_REVERSAL_CREDIT, RTGS_MINT_CREDIT, RTGS_BURN_DEBIT, RTGS_REVERSAL_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -2900,6 +3066,134 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/IndiaBridgeSettlementResponse'
+    MontranRtgsReadinessResponse:
+      type: object
+      additionalProperties: false
+      required: [platformCode, centralBankCode, currency, iso20022MessageType, enabled, dryRun, readinessStatus, operationsPermitted, maxSingleOperationMinor, dualControlThresholdMinor, onboardedLfiBics]
+      properties:
+        platformCode:
+          type: string
+        centralBankCode:
+          type: string
+        currency:
+          type: string
+        iso20022MessageType:
+          type: string
+        enabled:
+          type: boolean
+        dryRun:
+          type: boolean
+        readinessStatus:
+          type: string
+        operationsPermitted:
+          type: boolean
+        maxSingleOperationMinor:
+          type: integer
+        dualControlThresholdMinor:
+          type: integer
+        onboardedLfiBics:
+          type: array
+          items:
+            type: string
+    MontranRtgsInstructionRequest:
+      type: object
+      additionalProperties: false
+      required: [platformCode, operationType, lfiBicCode, cbdcWalletId, rtgsReserveAccountRef, amountMinor, currency]
+      properties:
+        platformCode:
+          type: string
+        operationType:
+          type: string
+          enum: [MINT_ISSUANCE, BURN_REDEMPTION, HIGH_VALUE_LIQUIDITY_TRANSFER]
+        lfiBicCode:
+          type: string
+        cbdcWalletId:
+          type: string
+        rtgsReserveAccountRef:
+          type: string
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+    MontranRtgsReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, APPROVED, REJECT, REJECTED]
+        reason:
+          type: ["string", "null"]
+    MontranRtgsInstructionResponse:
+      type: object
+      additionalProperties: false
+      required: [instructionId, executionId, platformCode, operationType, lfiBicCode, cbdcWalletId, rtgsReserveAccountRef, currency, amountMinor, readinessStatus, controlState, dryRun, iso20022MessageType, auditId, traceparent, idempotentReplay, createdAt]
+      properties:
+        instructionId:
+          type: string
+        executionId:
+          type: string
+        platformCode:
+          type: string
+        operationType:
+          type: string
+        lfiBicCode:
+          type: string
+        cbdcWalletId:
+          type: string
+        rtgsReserveAccountRef:
+          type: string
+        currency:
+          type: string
+        amountMinor:
+          type: integer
+        readinessStatus:
+          type: string
+        controlState:
+          type: string
+          enum: [INITIATED, BOOKED, SETTLED, REVERSED]
+        dryRun:
+          type: boolean
+        montranUetr:
+          type: ["string", "null"]
+        iso20022MessageType:
+          type: string
+        holdReason:
+          type: ["string", "null"]
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        bookedAt:
+          type: ["string", "null"]
+        settledAt:
+          type: ["string", "null"]
+        reversedAt:
+          type: ["string", "null"]
+    MontranRtgsPageResponse:
+      type: object
+      additionalProperties: false
+      required: [platformCode, limit, items]
+      properties:
+        platformCode:
+          type: string
+        limit:
+          type: integer
+        nextCursorCreatedAt:
+          type: ["string", "null"]
+        nextCursorInstructionId:
+          type: ["string", "null"]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MontranRtgsInstructionResponse'
   responses:
     ProblemBadRequest:
       description: Bad request

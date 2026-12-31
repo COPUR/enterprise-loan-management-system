@@ -389,3 +389,37 @@ inherited_scenarios_and_tests:
     origin: MVP-5-ELMS-64
     file: src/test/java/com/amanahfi/cbdc/journeys/indiabridge/CbdcIndiaBridgeServiceAndBudgetTest.java
     embedded_result: PASS
+  # ELMS-103 (31 Dec 2026): Next-generation RTGS integration (Montran): high-value settlement & DD-01 CBDC mint/burn readiness
+  - id: "ELMS-103#1: LFI executes DD-01 Digital Dirham mint issuance and burn redemption via Montran RTGS sandbox readiness adapter"
+    origin: MVP-5-ELMS-103
+    tags: ["@ELMS-103", "@montran-rtgs", "@cbdc", "@happy", "@p0", "@e2e"]
+    file: src/test/resources/features/13_elms_103_montran_rtgs_readiness.feature
+    embedded_result: PASS
+  - id: "ELMS-103#2: Upcoming Montran RTGS platform with unratified technical specification fails closed with 503 and zero balance change"
+    origin: MVP-5-ELMS-103
+    tags: ["@ELMS-103", "@montran-rtgs", "@cbdc", "@negative", "@p0", "@governance"]
+    file: src/test/resources/features/13_elms_103_montran_rtgs_readiness.feature
+    embedded_result: PASS
+  - id: "ELMS-103#3: Unonboarded LFI BIC fails closed with 422 and leaves wallet balance unchanged"
+    origin: MVP-5-ELMS-103
+    tags: ["@ELMS-103", "@montran-rtgs", "@cbdc", "@negative", "@p0", "@security"]
+    file: src/test/resources/features/13_elms_103_montran_rtgs_readiness.feature
+    embedded_result: PASS
+  - id: "ELMS-103#4: Re-running the same Montran RTGS mint instruction returns the original record without double-minting"
+    origin: MVP-5-ELMS-103
+    tags: ["@ELMS-103", "@montran-rtgs", "@cbdc", "@idempotency", "@p0", "@regression"]
+    file: src/test/resources/features/13_elms_103_montran_rtgs_readiness.feature
+    embedded_result: PASS
+  - id: "ELMS-103#5: High-value RTGS instruction above dual-control threshold requires distinct compliance officer approval before settlement"
+    origin: MVP-5-ELMS-103
+    tags: ["@ELMS-103", "@montran-rtgs", "@cbdc", "@hitl", "@p0", "@security"]
+    file: src/test/resources/features/13_elms_103_montran_rtgs_readiness.feature
+    embedded_result: PASS
+  - id: "Elms103MontranRtgsReadinessLockedTest (3/3 locked assertions)"
+    origin: MVP-5-ELMS-103
+    file: src/test/java/locked/Elms103MontranRtgsReadinessLockedTest.java
+    embedded_result: PASS
+  - id: "CbdcMontranRtgsServiceAndBudgetTest (3/3 DD-01 mint/burn saga compensation, governance, and SQL I/O budget assertions)"
+    origin: MVP-5-ELMS-103
+    file: src/test/java/com/amanahfi/cbdc/journeys/rtgs/CbdcMontranRtgsServiceAndBudgetTest.java
+    embedded_result: PASS

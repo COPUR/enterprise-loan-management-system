@@ -4,6 +4,7 @@ import com.amanahfi.cbdc.journeys.domain.model.CbdcJourneyException;
 import com.amanahfi.cbdc.journeys.infrastructure.adapter.in.web.CbdcJourneysDtos.ProblemDetailsResponse;
 import com.amanahfi.cbdc.journeys.indiabridge.domain.exception.CbdcIndiaBridgeBusinessException;
 import com.amanahfi.cbdc.journeys.jisrkz.domain.exception.CbdcJisrKazakhstanBusinessException;
+import com.amanahfi.cbdc.journeys.rtgs.domain.exception.CbdcRtgsBusinessException;
 import com.amanahfi.cbdc.journeys.timeout.domain.exception.CbdcTimeoutSweepBusinessException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -73,6 +74,23 @@ public class CbdcJourneysExceptionHandler {
     @ExceptionHandler(CbdcIndiaBridgeBusinessException.class)
     public ResponseEntity<ProblemDetailsResponse> handleIndiaBridgeBusiness(
             CbdcIndiaBridgeBusinessException ex,
+            HttpServletRequest request
+    ) {
+        return ResponseEntity.status(ex.httpStatus())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(new ProblemDetailsResponse(
+                        "https://amanahfi.internal/problems/" + ex.code(),
+                        HttpStatus.valueOf(ex.httpStatus()).getReasonPhrase(),
+                        ex.httpStatus(),
+                        ex.getMessage(),
+                        ex.code(),
+                        request.getHeader("X-FAPI-Interaction-ID")
+                ));
+    }
+
+    @ExceptionHandler(CbdcRtgsBusinessException.class)
+    public ResponseEntity<ProblemDetailsResponse> handleMontranRtgsBusiness(
+            CbdcRtgsBusinessException ex,
             HttpServletRequest request
     ) {
         return ResponseEntity.status(ex.httpStatus())
