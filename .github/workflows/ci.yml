@@ -52,6 +52,9 @@ jobs:
       - name: Validate folder ownership mapping (ST-017)
         run: bash tools/validation/validate-folder-ownership-mapping.sh
 
+      - name: Validate repository classification (ELMS-3)
+        run: bash tools/validation/validate-repository-classification.sh
+
       - name: Run governance validator TDD suite (90%+ coverage)
         run: npm run test:governance:coverage --prefix tools/validation-node
 
