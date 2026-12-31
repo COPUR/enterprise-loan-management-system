@@ -355,3 +355,37 @@ inherited_scenarios_and_tests:
     origin: MVP-5-ELMS-143
     file: src/test/java/com/amanahfi/cbdc/journeys/timeout/CbdcSettlementTimeoutServiceAndBudgetTest.java
     embedded_result: PASS
+  # ELMS-64 (31 Dec 2026): Bilateral CBDC bridge proof of concept with India (CBUAE Digital Dirham <-> RBI Digital Rupee)
+  - id: "ELMS-64#1: Simulated UAE-India cross-border transfer exercises FX quote, compliance screening, and settlement end to end"
+    origin: MVP-5-ELMS-64
+    tags: ["@ELMS-64", "@india-bridge", "@cbdc", "@happy", "@p0", "@e2e"]
+    file: src/test/resources/features/12_elms_64_india_bilateral_bridge_poc.feature
+    embedded_result: PASS
+  - id: "ELMS-64#2: Unonboarded India bank, expired quote, or unratified PoC status fails closed with zero partial state"
+    origin: MVP-5-ELMS-64
+    tags: ["@ELMS-64", "@india-bridge", "@cbdc", "@negative", "@p0", "@security"]
+    file: src/test/resources/features/12_elms_64_india_bilateral_bridge_poc.feature
+    embedded_result: PASS
+  - id: "ELMS-64#3: Announced PoC corridor before simulation activation fails closed with 503 and zero debit"
+    origin: MVP-5-ELMS-64
+    tags: ["@ELMS-64", "@india-bridge", "@cbdc", "@negative", "@p0", "@governance"]
+    file: src/test/resources/features/12_elms_64_india_bilateral_bridge_poc.feature
+    embedded_result: PASS
+  - id: "ELMS-64#4: Re-running the same UAE-India bilateral bridge transfer returns the original record without duplicate debit or events"
+    origin: MVP-5-ELMS-64
+    tags: ["@ELMS-64", "@india-bridge", "@cbdc", "@idempotency", "@p0", "@regression"]
+    file: src/test/resources/features/12_elms_64_india_bilateral_bridge_poc.feature
+    embedded_result: PASS
+  - id: "ELMS-64#5: Watchlist or threshold hold requires maker-checker compliance officer review before booking and settlement"
+    origin: MVP-5-ELMS-64
+    tags: ["@ELMS-64", "@india-bridge", "@cbdc", "@hitl", "@p0", "@security"]
+    file: src/test/resources/features/12_elms_64_india_bilateral_bridge_poc.feature
+    embedded_result: PASS
+  - id: "Elms64IndiaBilateralBridgePocLockedTest (3/3 locked assertions)"
+    origin: MVP-5-ELMS-64
+    file: src/test/java/locked/Elms64IndiaBilateralBridgePocLockedTest.java
+    embedded_result: PASS
+  - id: "CbdcIndiaBridgeServiceAndBudgetTest (3/3 FX quote, saga compensation, governance, and SQL I/O budget assertions)"
+    origin: MVP-5-ELMS-64
+    file: src/test/java/com/amanahfi/cbdc/journeys/indiabridge/CbdcIndiaBridgeServiceAndBudgetTest.java
+    embedded_result: PASS

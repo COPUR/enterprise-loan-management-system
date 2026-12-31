@@ -397,6 +397,54 @@ components:
         occurredAt:
           type: string
           format: date-time
+    IndiaBridgeSettlementEventPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, settlementId, executionId, corridorId, partnerCentralBankCode, participantBankCode, sourceWalletId, counterpartyDigitalRupeeRef, sourceAmountMinor, sourceCurrency, quoteId, targetAmountMinor, targetCurrency, fxRateBps, complianceScreeningStatus, pocStatus, controlState, dryRun, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: INDIA-BRIDGE
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        corridorId:
+          type: string
+          const: UAE-IN
+        partnerCentralBankCode:
+          type: string
+          const: RBI
+        participantBankCode:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyDigitalRupeeRef:
+          type: string
+        sourceAmountMinor:
+          type: string
+        sourceCurrency:
+          type: string
+        quoteId:
+          type: string
+        targetAmountMinor:
+          type: string
+        targetCurrency:
+          type: string
+        fxRateBps:
+          type: integer
+        complianceScreeningStatus:
+          type: string
+        pocStatus:
+          type: string
+        controlState:
+          type: string
+          enum: [INITIATED, BOOKED, SETTLED, REVERSED]
+        dryRun:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -463,6 +511,11 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/EscrowSettlementEventPayload'
+    IndiaBridgeSettlementEvent:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/IndiaBridgeSettlementEventPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -549,6 +602,21 @@ channels:
     messages:
       EscrowSweptBack:
         $ref: '#/components/messages/EscrowSettlementEvent'
+  indiaBridgeSettled:
+    address: cbdc.india.bridge.settled.v1
+    messages:
+      IndiaBridgeSettled:
+        $ref: '#/components/messages/IndiaBridgeSettlementEvent'
+  indiaBridgeHeld:
+    address: cbdc.india.bridge.held.v1
+    messages:
+      IndiaBridgeHeld:
+        $ref: '#/components/messages/IndiaBridgeSettlementEvent'
+  indiaBridgeReversed:
+    address: cbdc.india.bridge.reversed.v1
+    messages:
+      IndiaBridgeReversed:
+        $ref: '#/components/messages/IndiaBridgeSettlementEvent'
 operations:
   publishWalletFunded:
     action: send
@@ -618,3 +686,15 @@ operations:
     action: send
     channel:
       $ref: '#/channels/escrowSweptBack'
+  publishIndiaBridgeSettled:
+    action: send
+    channel:
+      $ref: '#/channels/indiaBridgeSettled'
+  publishIndiaBridgeHeld:
+    action: send
+    channel:
+      $ref: '#/channels/indiaBridgeHeld'
+  publishIndiaBridgeReversed:
+    action: send
+    channel:
+      $ref: '#/channels/indiaBridgeReversed'

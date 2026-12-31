@@ -1,5 +1,6 @@
 package com.amanahfi.cbdc.journeys.infrastructure.security;
 
+import com.amanahfi.cbdc.journeys.indiabridge.infrastructure.config.CbdcIndiaBridgeProperties;
 import com.amanahfi.cbdc.journeys.jisrkz.infrastructure.config.CbdcJisrKazakhstanProperties;
 import com.amanahfi.cbdc.journeys.timeout.infrastructure.config.CbdcTimeoutSweepProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,7 +32,8 @@ import java.util.Map;
         CbdcFapi2SecurityProperties.class,
         CbdcTierLimitsProperties.class,
         CbdcJisrKazakhstanProperties.class,
-        CbdcTimeoutSweepProperties.class
+        CbdcTimeoutSweepProperties.class,
+        CbdcIndiaBridgeProperties.class
 })
 public class CbdcJourneysSecurityConfig {
 
