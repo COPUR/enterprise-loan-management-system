@@ -20,7 +20,9 @@ dependencies {
     // Spring Boot dependencies
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-web'
-    implementation 'org.springframework.boot:spring-boot-restclient'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-restclient'
     
     // API Documentation
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
@@ -35,6 +37,7 @@ dependencies {
     // Test dependencies
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.flywaydb:flyway-core'
     testImplementation 'org.flywaydb:flyway-database-postgresql'
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
@@ -49,7 +52,10 @@ def paymentInfrastructureCoverageIncludes = [
     'com/bank/payment/infrastructure/external/**',
     'com/bank/payment/infrastructure/persistence/InMemoryPaymentRepositoryAdapter*',
     'com/bank/payment/infrastructure/persistence/JpaPaymentRepositoryAdapter*',
-    'com/bank/payment/infrastructure/web/PaymentController*'
+    'com/bank/payment/infrastructure/web/PaymentController*',
+    'com/bank/payment/infrastructure/web/PaymentFapi*',
+    'com/bank/payment/infrastructure/web/PaymentSecurity*',
+    'com/bank/payment/infrastructure/web/PaymentApiException*'
 ]
 
 jacocoTestReport {

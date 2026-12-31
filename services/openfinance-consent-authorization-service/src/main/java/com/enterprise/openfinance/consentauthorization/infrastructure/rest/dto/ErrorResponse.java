@@ -9,6 +9,7 @@ public record ErrorResponse(
         Instant timestamp
 ) {
     public static ErrorResponse of(String code, String message, String interactionId) {
-        return new ErrorResponse(code, message, interactionId, Instant.now());
+        String normalized = (interactionId == null || interactionId.isBlank()) ? "missing" : interactionId;
+        return new ErrorResponse(code, message, normalized, Instant.now());
     }
 }

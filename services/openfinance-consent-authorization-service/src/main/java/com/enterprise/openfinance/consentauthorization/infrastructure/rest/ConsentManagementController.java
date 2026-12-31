@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -33,6 +34,7 @@ public class ConsentManagementController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'TPP', 'ADMIN')")
     public ResponseEntity<ConsentResponse> createConsent(
             @RequestHeader("Authorization") @NotBlank String authorization,
             @RequestHeader("DPoP") @NotBlank String dpop,
@@ -55,6 +57,7 @@ public class ConsentManagementController {
     }
 
     @GetMapping("/{consentId}")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'TPP', 'ADMIN')")
     public ResponseEntity<ConsentResponse> getConsent(
             @RequestHeader("Authorization") @NotBlank String authorization,
             @RequestHeader("DPoP") @NotBlank String dpop,
@@ -68,6 +71,7 @@ public class ConsentManagementController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'TPP', 'ADMIN')")
     public ResponseEntity<List<ConsentResponse>> listConsentsByCustomer(
             @RequestHeader("Authorization") @NotBlank String authorization,
             @RequestHeader("DPoP") @NotBlank String dpop,
@@ -82,6 +86,7 @@ public class ConsentManagementController {
     }
 
     @PostMapping("/{consentId}/authorize")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'TPP', 'ADMIN')")
     public ResponseEntity<ConsentResponse> authorizeConsent(
             @RequestHeader("Authorization") @NotBlank String authorization,
             @RequestHeader("DPoP") @NotBlank String dpop,
@@ -96,6 +101,7 @@ public class ConsentManagementController {
     }
 
     @PatchMapping("/{consentId}/revoke")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'TPP', 'ADMIN')")
     public ResponseEntity<ConsentResponse> revokeConsent(
             @RequestHeader("Authorization") @NotBlank String authorization,
             @RequestHeader("DPoP") @NotBlank String dpop,
