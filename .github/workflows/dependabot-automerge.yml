@@ -1,0 +1,55 @@
+name: dependabot-automerge
+
+# Uses the shared policy implementation from this repository or a pinned shared workflow.
+# Never check out or execute pull request code here.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["CI", "CodeQL", "LEND Nightly Regression"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  classify:
+    if: >-
+      github.event.repository.private == false &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+      checks: read
+      statuses: read
+
+    uses: COPUR/flow-engine-port/.github/workflows/reusable-dependabot-automerge.yml@153f31827f7ff6191ec72ea403f88698521cf4aa
+    with:
+      implementation-ref: 153f31827f7ff6191ec72ea403f88698521cf4aa
+      required-checks: '["Dependency Review","Repository Governance"]'
+      expected-workflows: '["CI","CodeQL"]'
+      strict-branch: false
+  dependabot:
+    if: >-
+      github.event.repository.private == false && (
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'dependabot/') && github.event.workflow_run.head_repository.full_name == github.repository) ||
+      github.event_name == 'workflow_dispatch'
+      )
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      checks: read
+      statuses: write
+    uses: COPUR/flow-engine-port/.github/workflows/reusable-dependabot-automerge.yml@153f31827f7ff6191ec72ea403f88698521cf4aa
+    with:
+      implementation-ref: 153f31827f7ff6191ec72ea403f88698521cf4aa
+      required-checks: '["Dependency Review","Repository Governance"]'
+      expected-workflows: '["CI","CodeQL"]'
+      strict-branch: false
