@@ -135,6 +135,9 @@ public class DPoPTokenValidator {
 
             return Mono.just(DPoPValidationResult.valid(jktThumbprint, claims.getJWTID()));
         } catch (ParseException e) {
+            if (e.getMessage() != null && e.getMessage().toLowerCase(Locale.ROOT).contains("non-public")) {
+                return Mono.just(invalid("DPoP jwk header must not contain private key material"));
+            }
             return Mono.just(invalid("Invalid DPoP proof format"));
         } catch (Exception e) {
             return Mono.just(invalid("Invalid DPoP proof: " + e.getMessage()));
@@ -245,6 +248,9 @@ public class DPoPTokenValidator {
         String htu = getStringClaim(claims, "htu");
         if (htu == null || htu.isBlank()) {
             return invalid("Missing htu claim");
+        }
+        if (htu.indexOf('?') >= 0 || htu.indexOf('#') >= 0) {
+            return invalid("Invalid htu claim: must not contain query or fragment");
         }
         String normalizedHtu = normalizeUri(htu);
         String expectedRequestUri = resolveRequestUri(exchange);

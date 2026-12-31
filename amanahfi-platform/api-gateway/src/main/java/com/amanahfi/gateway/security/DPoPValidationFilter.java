@@ -92,7 +92,18 @@ public class DPoPValidationFilter implements WebFilter {
             return chain.filter(sanitizedExchange);
         }
 
-        String dPoPToken = sanitizedRequest.getHeaders().getFirst(HEADER_DPOP);
+        List<String> dpopHeaders = sanitizedRequest.getHeaders().get(HEADER_DPOP);
+        if (dpopHeaders != null && dpopHeaders.size() > 1) {
+            return rejectRequest(
+                    sanitizedExchange,
+                    normalizedPath,
+                    DPoPTokenValidator.DPoPValidationResult.invalid(
+                            "Multiple DPoP headers are not allowed",
+                            validator.generateDPoPNonce()
+                    )
+            );
+        }
+        String dPoPToken = (dpopHeaders == null || dpopHeaders.isEmpty()) ? null : dpopHeaders.get(0);
         String authorizationHeader = sanitizedRequest.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
 
         return validator.validateDPoPToken(dPoPToken, authorizationHeader, sanitizedExchange)

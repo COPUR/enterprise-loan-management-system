@@ -31,6 +31,8 @@ require_file "governance/folder-ownership-mapping.yaml"
 require_file "tools/validation/validate-repository-classification.sh"
 require_file "tools/validation-node/src/bin/repository-classification-validator.mjs"
 require_file "governance/repository-classification.yaml"
+require_file "tools/validation/validate-dpop-conformance.sh"
+require_file "tools/validation-node/src/bin/dpop-conformance-report.mjs"
 require_file "CHANGELOG.md"
 
 require_file "api/contracts/consumer-provider-core.yaml"
