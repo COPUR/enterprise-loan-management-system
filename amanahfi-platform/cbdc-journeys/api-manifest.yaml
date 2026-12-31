@@ -40,6 +40,9 @@ spec:
         - cbdc.india.bridge.settled.v1
         - cbdc.india.bridge.held.v1
         - cbdc.india.bridge.reversed.v1
+        - cbdc.rtgs.montran.settled.v1
+        - cbdc.rtgs.montran.held.v1
+        - cbdc.rtgs.montran.reversed.v1
   journeys:
     - CB-J1
     - CB-J2
@@ -51,6 +54,7 @@ spec:
     - JISR-KZ
     - TIMEOUT-SWEEP
     - INDIA-BRIDGE
+    - MONTRAN-RTGS
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]

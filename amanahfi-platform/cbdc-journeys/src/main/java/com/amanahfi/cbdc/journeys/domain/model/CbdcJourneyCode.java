@@ -13,7 +13,8 @@ public enum CbdcJourneyCode {
     COMPLIANCE("COMPLIANCE"),
     JISR_KZ("JISR-KZ"),
     TIMEOUT_SWEEP("TIMEOUT-SWEEP"),
-    INDIA_BRIDGE("INDIA-BRIDGE");
+    INDIA_BRIDGE("INDIA-BRIDGE"),
+    MONTRAN_RTGS("MONTRAN-RTGS");
 
     private final String wireCode;
 

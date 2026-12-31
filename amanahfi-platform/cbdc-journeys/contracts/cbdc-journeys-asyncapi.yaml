@@ -445,6 +445,46 @@ components:
         occurredAt:
           type: string
           format: date-time
+    MontranRtgsInstructionEventPayload:
+      type: object
+      additionalProperties: false
+      required: [journeyCode, instructionId, executionId, platformCode, operationType, lfiBicCode, cbdcWalletId, rtgsReserveAccountRef, amountMinor, currency, readinessStatus, controlState, iso20022MessageType, dryRun, occurredAt]
+      properties:
+        journeyCode:
+          type: string
+          const: MONTRAN-RTGS
+        instructionId:
+          type: string
+        executionId:
+          type: string
+        platformCode:
+          type: string
+          const: CBUAE-MONTRAN-RTGS
+        operationType:
+          type: string
+          enum: [MINT_ISSUANCE, BURN_REDEMPTION, HIGH_VALUE_LIQUIDITY_TRANSFER]
+        lfiBicCode:
+          type: string
+        cbdcWalletId:
+          type: string
+        rtgsReserveAccountRef:
+          type: string
+        amountMinor:
+          type: string
+        currency:
+          type: string
+        readinessStatus:
+          type: string
+        controlState:
+          type: string
+          enum: [INITIATED, BOOKED, SETTLED, REVERSED]
+        iso20022MessageType:
+          type: string
+        dryRun:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
   messages:
     WalletFunded:
       headers:
@@ -516,6 +556,11 @@ components:
         $ref: '#/components/schemas/CloudEventsHeaders'
       payload:
         $ref: '#/components/schemas/IndiaBridgeSettlementEventPayload'
+    MontranRtgsInstructionEvent:
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/MontranRtgsInstructionEventPayload'
 channels:
   walletFunded:
     address: cbdc.wallet.funded.v1
@@ -617,6 +662,21 @@ channels:
     messages:
       IndiaBridgeReversed:
         $ref: '#/components/messages/IndiaBridgeSettlementEvent'
+  montranRtgsSettled:
+    address: cbdc.rtgs.montran.settled.v1
+    messages:
+      MontranRtgsSettled:
+        $ref: '#/components/messages/MontranRtgsInstructionEvent'
+  montranRtgsHeld:
+    address: cbdc.rtgs.montran.held.v1
+    messages:
+      MontranRtgsHeld:
+        $ref: '#/components/messages/MontranRtgsInstructionEvent'
+  montranRtgsReversed:
+    address: cbdc.rtgs.montran.reversed.v1
+    messages:
+      MontranRtgsReversed:
+        $ref: '#/components/messages/MontranRtgsInstructionEvent'
 operations:
   publishWalletFunded:
     action: send
@@ -698,3 +758,15 @@ operations:
     action: send
     channel:
       $ref: '#/channels/indiaBridgeReversed'
+  publishMontranRtgsSettled:
+    action: send
+    channel:
+      $ref: '#/channels/montranRtgsSettled'
+  publishMontranRtgsHeld:
+    action: send
+    channel:
+      $ref: '#/channels/montranRtgsHeld'
+  publishMontranRtgsReversed:
+    action: send
+    channel:
+      $ref: '#/channels/montranRtgsReversed'
