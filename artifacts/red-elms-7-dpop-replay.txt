@@ -1,0 +1,104 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: :amanahfi-platform:api-gateway:test --tests com.amanahfi.gateway.security.InMemoryDPoPReplayCacheTest --tests com.amanahfi.gateway.security.DpopReplayProtectionAcceptanceTest
+> Task :buildSrc:extractPluginRequests UP-TO-DATE
+> Task :buildSrc:generatePluginAdapters UP-TO-DATE
+> Task :buildSrc:compileJava UP-TO-DATE
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:compileGroovyPlugins UP-TO-DATE
+> Task :buildSrc:pluginDescriptors UP-TO-DATE
+> Task :buildSrc:processResources UP-TO-DATE
+> Task :buildSrc:classes UP-TO-DATE
+> Task :buildSrc:jar UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:processResources NO-SOURCE
+> Task :amanahfi-platform:api-gateway:processResources UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:compileJava UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:classes UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:jar UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileJava UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:classes UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:processTestResources
+> Task :amanahfi-platform:api-gateway:compileTestJava
+> Task :amanahfi-platform:api-gateway:testClasses
+
+> Task :amanahfi-platform:api-gateway:test
+
+InMemoryDPoPReplayCacheTest > rejectsReplayWithinTtlAndAllowsAgainAtExactExpiryBoundary() PASSED
+
+InMemoryDPoPReplayCacheTest > rejectsInvalidConstructorCapacityAndInvalidInputs() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.InMemoryDPoPReplayCacheTest.rejectsInvalidConstructorCapacityAndInvalidInputs(InMemoryDPoPReplayCacheTest.java:40)
+
+InMemoryDPoPReplayCacheTest > isolatesSameJtiAcrossDifferentKeyThumbprints() PASSED
+
+InMemoryDPoPReplayCacheTest > evictsExpiredFirstAndThenOldestWhenMaxCapacityReached() FAILED
+    org.opentest4j.AssertionFailedError: 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.InMemoryDPoPReplayCacheTest.evictsExpiredFirstAndThenOldestWhenMaxCapacityReached(InMemoryDPoPReplayCacheTest.java:127)
+
+InMemoryDPoPReplayCacheTest > allowsExactlyOneWinnerUnderConcurrentReplayRace() PASSED
+
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by io.netty.util.internal.NativeLibraryUtil in an unnamed module (<gradle-home>/caches/modules-2/files-2.1/io.netty/netty-common/4.2.20.Final/e87b2bbdc7b7ebcb59ab5c29576e40a423e0661b/netty-common-4.2.20.Final.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+2026-12-24 18:11:41,849 [SpringApplicationShutdownHook] INFO  o.s.b.reactor.netty.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-24 18:11:41,890 [netty-shutdown] INFO  o.s.b.reactor.netty.GracefulShutdown - Graceful shutdown complete
+
+> Task :amanahfi-platform:api-gateway:test
+
+DpopReplayProtectionAcceptanceTest > scenarioSameJtiAcrossDifferentKeyThumbprintsIsIsolatedAndAccepted() FAILED
+    java.lang.AssertionError: Status expected:<200 OK> but was:<429 TOO_MANY_REQUESTS>
+        at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+        at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+        at org.springframework.test.web.support.AbstractStatusAssertions.lambda$assertStatusAndReturn$0(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.StatusAssertions.assertWithDiagnostics(StatusAssertions.java:50)
+        at org.springframework.test.web.support.AbstractStatusAssertions.assertStatusAndReturn(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.support.AbstractStatusAssertions.isOk(AbstractStatusAssertions.java:91)
+        at com.amanahfi.gateway.security.DpopReplayProtectionAcceptanceTest.scenarioSameJtiAcrossDifferentKeyThumbprintsIsIsolatedAndAccepted(DpopReplayProtectionAcceptanceTest.java:275)
+
+DpopReplayProtectionAcceptanceTest > scenarioReplayedDpopProofIsRejectedWith401AndEmitsStructuredReplayAuditEvent() FAILED
+    java.lang.AssertionError: Status expected:<401 UNAUTHORIZED> but was:<429 TOO_MANY_REQUESTS>
+        at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+        at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+        at org.springframework.test.web.support.AbstractStatusAssertions.lambda$assertStatusAndReturn$0(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.reactive.server.ExchangeResult.assertWithDiagnostics(ExchangeResult.java:231)
+        at org.springframework.test.web.reactive.server.StatusAssertions.assertWithDiagnostics(StatusAssertions.java:50)
+        at org.springframework.test.web.support.AbstractStatusAssertions.assertStatusAndReturn(AbstractStatusAssertions.java:247)
+        at org.springframework.test.web.support.AbstractStatusAssertions.isUnauthorized(AbstractStatusAssertions.java:161)
+        at com.amanahfi.gateway.security.DpopReplayProtectionAcceptanceTest.scenarioReplayedDpopProofIsRejectedWith401AndEmitsStructuredReplayAuditEvent(DpopReplayProtectionAcceptanceTest.java:162)
+
+DpopReplayProtectionAcceptanceTest > scenarioConcurrentReplayRaceAllowsExactlyOneRequestAndAuditsAllReplays() FAILED
+    java.lang.AssertionError: 
+    Expected size: 7 but was: 0 in:
+    []
+        at com.amanahfi.gateway.security.DpopReplayProtectionAcceptanceTest.scenarioConcurrentReplayRaceAllowsExactlyOneRequestAndAuditsAllReplays(DpopReplayProtectionAcceptanceTest.java:243)
+
+8 tests completed, 5 failed
+
+> Task :amanahfi-platform:api-gateway:test FAILED
+
+[Incubating] Problems report is available at: <repo>/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':amanahfi-platform:api-gateway:test'.
+> There were failing tests. See the report at: <repo>/amanahfi-platform/api-gateway/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 23s
+14 actionable tasks: 3 executed, 11 up-to-date
+Configuration cache entry stored.

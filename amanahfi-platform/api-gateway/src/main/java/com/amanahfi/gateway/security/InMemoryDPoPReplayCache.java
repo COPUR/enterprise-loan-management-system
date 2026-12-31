@@ -34,11 +34,19 @@ public class InMemoryDPoPReplayCache implements DPoPReplayCache {
 
     @Override
     public boolean markIfUnused(String jkt, String jti, Duration ttl, Instant now) {
-        if (jkt == null || jkt.isBlank() || jti == null || jti.isBlank() || ttl == null || now == null) {
+        if (jkt == null || jkt.isBlank()
+                || jti == null || jti.isBlank()
+                || ttl == null || ttl.isZero() || ttl.isNegative()
+                || now == null) {
             return false;
         }
         Instant expiresAt = now.plus(ttl);
         ReplayKey key = new ReplayKey(jkt, jti);
+
+        Instant existing = entries.get(key);
+        if (existing != null && existing.isAfter(now)) {
+            return false;
+        }
 
         if (entries.size() >= maxEntries) {
             evictExpiredOrOldest(now);

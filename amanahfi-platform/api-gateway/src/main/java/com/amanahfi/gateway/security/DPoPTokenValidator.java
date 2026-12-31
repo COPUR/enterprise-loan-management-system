@@ -130,7 +130,11 @@ public class DPoPTokenValidator {
             Instant now = Instant.now(clock);
             Duration replayTtl = properties.getMaxProofAge().plus(properties.getClockSkew());
             if (!replayCache.markIfUnused(jktThumbprint, claims.getJWTID(), replayTtl, now)) {
-                return Mono.just(invalid("DPoP proof replay detected (jti already used)"));
+                return Mono.just(DPoPValidationResult.replayDetected(
+                        "DPoP proof replay detected (jti already used)",
+                        generateDPoPNonce(),
+                        jktThumbprint,
+                        claims.getJWTID()));
             }
 
             return Mono.just(DPoPValidationResult.valid(jktThumbprint, claims.getJWTID()));
@@ -522,6 +526,7 @@ public class DPoPTokenValidator {
     public static class DPoPValidationResult {
         private final boolean valid;
         private final boolean missing;
+        private final boolean replayDetected;
         private final String errorMessage;
         private final String nonce;
         private final String jktThumbprint;
@@ -530,12 +535,14 @@ public class DPoPTokenValidator {
         private DPoPValidationResult(
                 boolean valid,
                 boolean missing,
+                boolean replayDetected,
                 String errorMessage,
                 String nonce,
                 String jktThumbprint,
                 String jti) {
             this.valid = valid;
             this.missing = missing;
+            this.replayDetected = replayDetected;
             this.errorMessage = errorMessage;
             this.nonce = nonce;
             this.jktThumbprint = jktThumbprint;
@@ -543,27 +550,35 @@ public class DPoPTokenValidator {
         }
 
         public static DPoPValidationResult valid() {
-            return new DPoPValidationResult(true, false, null, null, null, null);
+            return new DPoPValidationResult(true, false, false, null, null, null, null);
         }
 
         public static DPoPValidationResult valid(String jktThumbprint, String jti) {
-            return new DPoPValidationResult(true, false, null, null, jktThumbprint, jti);
+            return new DPoPValidationResult(true, false, false, null, null, jktThumbprint, jti);
         }
 
         public static DPoPValidationResult invalid(String errorMessage) {
-            return new DPoPValidationResult(false, false, errorMessage, UUID.randomUUID().toString(), null, null);
+            return new DPoPValidationResult(false, false, false, errorMessage, UUID.randomUUID().toString(), null, null);
         }
 
         public static DPoPValidationResult invalid(String errorMessage, String nonce) {
-            return new DPoPValidationResult(false, false, errorMessage, nonce, null, null);
+            return new DPoPValidationResult(false, false, false, errorMessage, nonce, null, null);
+        }
+
+        public static DPoPValidationResult replayDetected(
+                String errorMessage,
+                String nonce,
+                String jktThumbprint,
+                String jti) {
+            return new DPoPValidationResult(false, false, true, errorMessage, nonce, jktThumbprint, jti);
         }
 
         public static DPoPValidationResult missing() {
-            return new DPoPValidationResult(false, true, "DPoP proof required", UUID.randomUUID().toString(), null, null);
+            return new DPoPValidationResult(false, true, false, "DPoP proof required", UUID.randomUUID().toString(), null, null);
         }
 
         public static DPoPValidationResult missing(String nonce) {
-            return new DPoPValidationResult(false, true, "DPoP proof required", nonce, null, null);
+            return new DPoPValidationResult(false, true, false, "DPoP proof required", nonce, null, null);
         }
 
         public boolean isValid() {
@@ -572,6 +587,10 @@ public class DPoPTokenValidator {
 
         public boolean isMissing() {
             return missing;
+        }
+
+        public boolean isReplayDetected() {
+            return replayDetected;
         }
 
         public String getErrorMessage() {
