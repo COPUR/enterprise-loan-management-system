@@ -107,12 +107,12 @@ sourceSets {
 
 dependencyManagement {
     imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.2.0'
+        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.2.1'
     }
 }
 
 dependencies {
-    implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:4.2.0')
+    implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:4.2.1')
 
     // Internal dependencies
     api project(':open-finance-context:open-finance-application')
@@ -169,7 +169,7 @@ dependencies {
     
     // OpenAPI documentation
     implementation libs.springdoc.openapi.starter.webmvc.ui
-    implementation 'org.springdoc:springdoc-openapi-starter-common:3.2.1'
+    implementation 'org.springdoc:springdoc-openapi-starter-common:3.3.1'
     
     // Lombok
     compileOnly libs.lombok
@@ -190,14 +190,14 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-vault:2.0.5'
     testImplementation 'org.testcontainers:testcontainers-nginx:2.0.5'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-web'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-jpa:4.2.0'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-mongodb:4.2.0'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis:4.2.0'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway:4.2.0'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server:4.2.0'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security:4.2.0'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test:4.2.0'
-    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test:4.2.0'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-jpa:4.2.1'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-mongodb:4.2.1'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis:4.2.1'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway:4.2.1'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server:4.2.1'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security:4.2.1'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test:4.2.1'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test:4.2.1'
     integrationTestImplementation 'org.springframework:spring-web'
     integrationTestImplementation 'org.springframework:spring-jdbc'
     integrationTestImplementation 'com.zaxxer:HikariCP'
