@@ -2,36 +2,38 @@ plugins {
     id 'banking-quality-conventions'
 }
 
+def libsCatalog = extensions.getByType(org.gradle.api.artifacts.VersionCatalogsExtension).named('libs')
+
 // Domain-specific dependencies - High cohesion for domain modeling
 dependencies {
     // Domain modeling essentials
-    api 'org.javamoney:moneta:1.4.2'
-    api 'javax.money:money-api:1.1'
+    api libsCatalog.findLibrary('java-money-ri').get()
+    api libsCatalog.findLibrary('java-money-api').get()
     
     // Jackson for domain events
-    api 'com.fasterxml.jackson.core:jackson-databind:2.21.4'
-    api 'com.fasterxml.jackson.core:jackson-annotations:2.21'
-    api 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.4'
+    api libsCatalog.findLibrary('jackson-databind').get()
+    api libsCatalog.findLibrary('jackson-annotations').get()
+    api libsCatalog.findLibrary('jackson-datatype-jsr310').get()
     
     // Spring context for domain events
-    api 'org.springframework:spring-context:7.0.8'
-    api 'org.springframework:spring-tx:7.0.8'
-    api 'org.springframework.security:spring-security-core:7.1.0'
+    api libsCatalog.findLibrary('spring-context').get()
+    api libsCatalog.findLibrary('spring-tx').get()
+    api libsCatalog.findLibrary('spring-security-core').get()
     
     // Web infrastructure for shared kernel (optional dependency)
-    compileOnly 'jakarta.servlet:jakarta.servlet-api:6.1.0'
+    compileOnly libsCatalog.findLibrary('jakarta-servlet-api').get()
     
     // OpenTelemetry for tracing (shared kernel needs this)
-    api 'io.opentelemetry:opentelemetry-api:1.62.0'
+    api libsCatalog.findLibrary('opentelemetry-api').get()
     
     // Time handling
-    implementation 'org.threeten:threeten-extra:1.7.2'
+    implementation libsCatalog.findLibrary('threeten-extra').get()
     
     // Domain testing
-    testImplementation 'org.mockito:mockito-core:5.23.0'
-    testImplementation 'org.mockito:mockito-junit-jupiter:5.23.0'
-    testImplementation 'net.jqwik:jqwik:1.9.3'
-    testImplementation 'com.tngtech.archunit:archunit-junit5:1.4.2'
+    testImplementation libsCatalog.findLibrary('mockito-core').get()
+    testImplementation libsCatalog.findLibrary('mockito-junit-jupiter').get()
+    testImplementation libsCatalog.findLibrary('jqwik').get()
+    testImplementation libsCatalog.findLibrary('archunit-junit5').get()
 }
 
 // Domain-specific test configuration

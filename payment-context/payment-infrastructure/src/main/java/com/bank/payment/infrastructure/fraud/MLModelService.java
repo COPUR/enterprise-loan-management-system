@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Service
 @Slf4j
+@SuppressWarnings("removal")
 public class MLModelService {
     
     private final RestTemplate restTemplate;
