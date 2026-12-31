@@ -1,0 +1,278 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Reusing configuration cache.
+> Task :amanahfi-platform:shared-kernel:compileJava UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileJava
+> Task :amanahfi-platform:api-gateway:processResources UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:classes
+> Task :amanahfi-platform:api-gateway:compileTestJava UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:processTestResources UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:testClasses UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:processResources NO-SOURCE
+> Task :amanahfi-platform:shared-kernel:classes UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:jar UP-TO-DATE
+
+> Task :amanahfi-platform:api-gateway:test
+
+AuditSecurityEventListenerTest > recordsAuditAndAuthenticationLifecycleEvents() PASSED
+
+AuditSecurityEventListenerTest > recordsTheDeniedResourceAndAuthorizationResult() PASSED
+
+FallbackControllerTest > returnsServiceUnavailableWithComplianceHeadersAcrossAllFallbacks() PASSED
+
+DPoPValidationFilterTest > stripsSpoofedDpopHeadersUnconditionallyAcrossPublicOptionsAndDisabledRoutes() PASSED
+
+SecurityHeadersFilterTest > addsRequiredHeadersBeforeResponseCommit() PASSED
+
+SecurityHeadersFilterTest > preservesAnExistingSecurityHeader() PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects unsigned alg=none DPoP proof PASSED
+
+DPoPTokenValidatorTest > trustsForwardedHeadersOnlyWhenExplicitlyEnabledAndProxyMatchesCidr() PASSED
+
+PkceValidationFilterTest > allowsValidAuthorizeAndNonAuthorizeRequests() PASSED
+
+DPoPTokenValidatorTest > allowsSameJtiAcrossDifferentKeyThumbprints() PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects wrong typ header and private key material in jwk header PASSED
+
+DPoPTokenValidatorTest > rejectsUnsignedAlgNoneAndSymmetricHs256Proofs() PASSED
+
+DPoPTokenValidatorTest > acceptsValidRs256ProofWithBearerSchemeAndMatchingCnfJkt() PASSED
+
+DPoPTokenValidatorTest > rejectsInvalidTypHeaderAndMissingOrPrivateJwk() PASSED
+
+DPoPTokenValidatorTest > rejectsReplayedJtiWithinTtlWindowForSameKeyThumbprint() PASSED
+
+DPoPTokenValidatorTest > rejectsProofSignedByWrongKey() PASSED
+
+PkceValidationFilterTest > rejectsAuthorizeRequestMissingCodeChallengeOrMethod() PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.3(1): rejects request containing more than one DPoP HTTP header PASSED
+
+DPoPTokenValidatorTest > acceptsValidEs256ProofWithDpopSchemeAndMatchingCnfJkt() PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.3(9): normalizes scheme, host case, and default port while ignoring request query PASSED
+
+DPoPTokenValidatorTest > enforcesHmacNonceExpiryAndBoundedReplayCacheTtl() PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects symmetric HS256 DPoP proof PASSED
+
+DPoPValidationFilterTest > publishesAuditApplicationEventAndMetricAndIssuesNonceHeaderWhenRequired() PASSED
+
+DPoPValidationFilterTest > bypassesPublicHealthAndWellKnownRoutes() PASSED
+
+DPoPTokenValidatorTest > rejectsExpiredAndFutureProofsAndMethodOrUriMismatches() PASSED
+
+Fapi2SecurityConfigTest > failsClosedWhenIssuerUriMissingOutsideTestAndLocalProfiles() PASSED
+
+DPoPValidationFilterTest > stripsSpoofedThumbprintHeaderAndPropagatesVerifiedJkt() PASSED
+
+DPoPValidationFilterTest > enforcesDpopOnProtectedAccountsAndLoansRoutes() PASSED
+
+DPoPValidationFilterTest > normalizesPathsBeforeCheckingProtectedPrefixes() PASSED
+
+DPoPValidationFilterTest > bypassesWhenDisabledOrOptionsPreflight() PASSED
+
+DPoPTokenValidatorTest > rejectsMissingClaimsMalformedProofUnsupportedSchemeAndMissingCnf() PASSED
+
+DPoPTokenValidatorTest > rejectsProofWithTamperedSignature() PASSED
+
+DPoPTokenValidatorTest > rejectsWhenCnfJktDoesNotMatchProofThumbprint() PASSED
+
+Fapi2SecurityConfigTest > buildsCorsAndJwtConvertersFromConfiguredProperties() PASSED
+
+DPoPTokenValidatorTest > normalizesDefaultPortsForwardedHeadersAndPublicBaseUrl() PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts ES256, ES384, ES512, RS256, and PS256 asymmetric proofs PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §7.1: rejects missing ath, wrong ath, cnf.jkt mismatch, and Basic auth scheme PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > Defense-in-depth: strips forged X-DPoP-* headers and emits audit event + metric on rejection PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects htu claim containing query string or fragment PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §11: rejects replayed (jkt, jti), expired iat, and future iat proofs PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §9: enforces server-issued DPoP-Nonce challenge and rotates nonce on success PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [5] method = "DELETE" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [1] method = "GET" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [4] method = "PATCH" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [3] method = "PUT" PASSED
+
+Fapi2SecurityConfigTest > storesGatewayRouteAndDpopPropertiesFromConfiguration() PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [2] method = "POST" PASSED
+
+Fapi2SecurityConfigTest > enforcesCsrfProtectionForNonBearerPostAndBypassesForDpopOrBearerRequests() PASSED
+
+Fapi2SecurityConfigTest > extractsAccessTokenFromBothDpopAndBearerAuthorizationSchemes() PASSED
+
+Fapi2SecurityConfigTest > failsClosedWhenGatewayRouteUriIsMissingInsteadOfSilentNoOpFallback() PASSED
+
+
+> Task :amanahfi-platform:api-gateway:test
+
+Fapi2SecurityConfigTest > failsClosedWhenRequireNonceEnabledWithoutNonceSecretOutsideTestAndLocalProfiles() PASSED
+
+
+> Task :amanahfi-platform:api-gateway:test
+
+DpopGatewayAcceptanceTest > scenarioForgedDpopSignatureIsRejectedWith401AndDpopChallenge() PASSED
+
+DpopGatewayAcceptanceTest > scenarioCnfJktMismatchIsRejected() PASSED
+
+DpopGatewayAcceptanceTest > scenarioProtectedAccountsRouteRequiresDpopProof() PASSED
+
+DpopGatewayAcceptanceTest > scenarioRejectionPublishesAuditApplicationEventAndIncrementsMicrometerCounter() PASSED
+
+DpopGatewayAcceptanceTest > scenarioPublicHealthEndpointDoesNotRequireDpop() PASSED
+
+DpopGatewayAcceptanceTest > scenarioHighValuePaymentsEnforceHighValueScopeBeforeGeneralPaymentsRule() PASSED
+
+DpopGatewayAcceptanceTest > scenarioCsrfProtectionRejectsStateChangingRequestWithoutTokenAuthWhileAllowingStatelessDpopPost() PASSED
+
+DpopGatewayAcceptanceTest > scenarioReplayedDpopProofIsRejectedWith401InvalidDpopProof() PASSED
+
+DpopGatewayAcceptanceTest > scenarioValidEs256DpopWithDpopAuthSchemePropagatesVerifiedThumbprint() PASSED
+
+2026-12-31 15:16:50,807 [SpringApplicationShutdownHook] INFO  o.s.b.reactor.netty.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-31 15:16:50,841 [netty-shutdown] INFO  o.s.b.reactor.netty.GracefulShutdown - Graceful shutdown complete
+
+> Task :amanahfi-platform:api-gateway:jacocoTestReport
+> Task :amanahfi-platform:api-gateway:jacocoTestCoverageVerification
+> Task :amanahfi-platform:api-gateway:check
+
+BUILD SUCCESSFUL in 24s
+9 actionable tasks: 4 executed, 5 up-to-date
+Configuration cache entry reused.
+PASS: RFC 9449 DPoP conformance suite verified (16/16 passed, 0 failed, 0 skipped).
+
+> @fintechbankx/validation-node@1.0.0 test:governance:coverage
+> node --test --experimental-test-coverage --test-reporter=spec "test/**/*.test.mjs"
+
+✔ archive/temp-files must not retain abandoned vulnerable dependency lockfiles (1.726795ms)
+✔ splitCsvList handles defaults and trimming (1.195448ms)
+✔ parseArgs parses option values and boolean flags (0.129628ms)
+✔ evaluateBranchProtection returns FAIL for unprotected branch (0.235965ms)
+✔ evaluateBranchProtection detects missing strict-mtls where expected (0.07296ms)
+✔ evaluateBranchProtection PASS when policy is satisfied (0.129295ms)
+✔ csv and markdown rendering are stable (0.3368ms)
+✔ yesNo helper (0.124879ms)
+✔ parseArgs supports flag and key-value options (0.719394ms)
+✔ parseCsv parses header and rows (0.929942ms)
+✔ toCsv serializes rows in expected order (0.491513ms)
+✔ hasText and yesNo utility helpers (1.549832ms)
+✔ buildMarkdown renders summary and matrix (0.371676ms)
+✔ all setup-java steps in CI workflows match the configured Java 25 LTS release (126.025683ms)
+✔ root and subproject Gradle builds declare Java 25 LTS toolchains for fallback-free compilation (2.974537ms)
+✔ Dockerfiles target Java 25 LTS runtime base images instead of non-LTS 26 (3.116624ms)
+✔ all GitHub Actions workflow jobs use free visibility-safe runner selection without hardcoded runners (80.773579ms)
+✔ non-reusable GitHub Actions workflows enforce concurrency hygiene (39.739585ms)
+✔ workflow jobs with npm ci or gradlew enable dependency caching (39.180777ms)
+✔ ci.yml oss-vulnerability-scan detects architecture for ARM64 self-hosted runners (0.309466ms)
+✔ ci.yml Gradle jobs write bounded memory settings to GRADLE_USER_HOME/gradle.properties for 3g runners (37.050138ms)
+✔ root build.gradle and openfinance service builds bound forked Test JVM heap, metaspace, and forks for 3g runners (1.14828ms)
+✔ coverage gates and service OpenAPI drift steps run single-worker Gradle (--max-workers=1) for 3g runners (57.186542ms)
+✔ ci.yml enforces CBDC cumulative regression gate, MVP-4 manifest, and locked grader verification (58.864586ms)
+✔ documentation target extraction ignores fenced examples and remote includes (8.938277ms)
+✔ documentation audit detects missing and escaping local targets (0.804563ms)
+✔ current baseline requires repository-contained existing documents (2.669779ms)
+PASS: RFC 9449 DPoP conformance suite verified (15/15 passed, 0 failed, 0 skipped).
+FAIL: RFC 9449 DPoP conformance gate failed with 1 violation(s):
+  - [RESULTS_DIR_MISSING] JUnit XML results directory does not exist: /tmp/dpop-cli-unit-ZwmRPY/nope
+✔ parseArgs parses valid flags and rejects invalid or missing values (0.916316ms)
+✔ parseJunitXml parses passed, failed, error, and skipped test cases (27.436262ms)
+✔ evaluateConformance rejects empty dir, under-threshold counts, errors, and generates Markdown on pass (2.46644ms)
+✔ runCli and writeIfChangedAtomically support idempotent pass and fail-closed error exit (1.447788ms)
+✔ ELMS-10 (@happy): Gherkin feature, manifest, validator, CODEOWNERS, MODULE_OWNERSHIP_MAP, and audit record resolve all top-level and duplicate/legacy folder mappings (210.787946ms)
+✔ ELMS-10 (@negative): invalid or incomplete folder ownership mapping fails closed without writing partial state (125.308329ms)
+✔ ELMS-10 (@idempotency): re-running folder ownership mapping validation and report generation produces byte-identical results without duplicates (171.193532ms)
+✔ ELMS-122: inventory, overlap check, RULE-GATE-04 removal records, and safe cleanup verified (0.837522ms)
+✔ ELMS-122: api-contracts/ contains valid OpenAPI 3.1, AsyncAPI 3.0, and README.md (17.508584ms)
+✔ ELMS-122: readme.md includes Enterprise Architecture Showcase section with BIAN, Mermaid, and contracts (0.425386ms)
+✔ ELMS-180: Gherkin feature exists and preserves ELMS-122 locked test intact (1.305576ms)
+✔ ELMS-180: all workflow jobs use free visibility-safe runner selection (public -> ubuntu-latest, private -> self-hosted) (74.62629ms)
+✔ ELMS-180: ci.yml build-and-test bounds Gradle daemon memory and Trivy scan sets --timeout 15m without weakening gates (59.53727ms)
+✔ ELMS-180: canonical OpenAPI 3.1 and AsyncAPI 3.0 contracts validate structurally (6.446419ms)
+✔ ELMS-3 @happy: repository classification manifest, validator, shell wrapper, audit doc, and CODEOWNERS are wired and pass (320.821915ms)
+✔ ELMS-3 @negative: invalid or incomplete classification manifest fails closed without writing partial report (109.725586ms)
+✔ ELMS-3 @idempotency: re-running validator with report output is byte-identical and creates no duplicate artifacts (172.432231ms)
+✔ ELMS-8 @happy: CI workflow defines dpop-conformance gate on free visibility-safe runner and wires audit & scripts (73.495761ms)
+✔ ELMS-8 @negative: dpop-conformance-report fails closed on missing, failing, skipped, or under-threshold JUnit XML without writing partial state (111.125623ms)
+✔ ELMS-8 @idempotency: re-running dpop-conformance-report produces byte-identical reports without rewriting unchanged files (75.335184ms)
+✔ folder-ownership-mapping-validator helpers handle edge cases and CLI options (1.480581ms)
+✔ folder-ownership-mapping-validator handles missing manifest, invalid YAML, and missing docs/dirs cleanly (25.888221ms)
+✔ folder-ownership-mapping-validator main writes JSON report when format=text and --output is provided (5.319598ms)
+✔ canonical topology defines valid DDD repository and deployment boundaries (67.560606ms)
+✔ canonical topology assigns every UAE Open Finance v2 use case exactly once (30.172666ms)
+✔ canonical ADM backlog covers ST-043 through ST-054 with governed project values (1.288242ms)
+✔ program portfolio assigns all canonical epics and stories exactly once (2.15814ms)
+✔ program portfolio validation rejects duplicate epic ownership and unknown status evidence (0.9459ms)
+✔ validation rejects permissive organization and repository governance (43.821398ms)
+✔ validation rejects layer repositories, shared databases, and namespace drift (29.849241ms)
+✔ validation rejects duplicate ownership identities and unsafe source paths (25.759716ms)
+✔ validation rejects extraction inputs that do not exist (22.951477ms)
+✔ wave selection and provisioning plan preserve team ownership (33.826095ms)
+✔ dry plan uses private idempotent repository creation and a portfolio project (17.432956ms)
+✔ repository bootstrap renders ownership and fail-closed governance metadata (19.571638ms)
+✔ organization profile renders the governed catalogue and authority warning (24.939528ms)
+✔ managed-file reconciliation uses canonical Git blob identities (0.564057ms)
+✔ organization plan capability ordering accepts Team and Enterprise (0.062377ms)
+✔ portfolio assignments encode wave, ownership, risk, and target state (18.674448ms)
+✔ argument parser requires explicit apply inputs without changing defaults (0.341217ms)
+✔ parseArgs and helpers (1.481623ms)
+✔ evaluateReleaseGovernance passes for valid Groovy build.gradle release (0.726977ms)
+✔ evaluateReleaseGovernance passes for Kotlin DSL build.gradle.kts release (0.38176ms)
+✔ evaluateReleaseGovernance passes with gradle.properties fallback (0.434303ms)
+✔ evaluateReleaseGovernance fails when tag is missing (0.420052ms)
+✔ evaluateReleaseGovernance fails on invalid tag (0.200296ms)
+✔ evaluateReleaseGovernance fails when build.gradle or CHANGELOG.md is missing (0.331425ms)
+✔ evaluateReleaseGovernance fails when build version cannot be resolved (0.250882ms)
+✔ evaluateReleaseGovernance fails on version mismatch including SNAPSHOT (1.469497ms)
+✔ evaluateReleaseGovernance fails when changelog entry is missing or empty (0.860315ms)
+✔ main supports help, text output, JSON output, and GITHUB_REF_NAME env (0.555765ms)
+✔ CLI and shell wrapper execute cleanly on valid and invalid fixtures (139.403781ms)
+PASS: Repository classification validated (enterprise-loan-management-system, family=FinTechBankX Banking, confidence=high, 34 extracted repos, 4 dependency edges, 0 violations).
+FAIL: Repository classification validation failed with 1 violation(s):
+  - [README_MISSING] README file not found: readme.md
+✔ parseArgs parses valid flags and rejects missing values or unknown flags (0.992692ms)
+✔ validateRepositoryClassification handles missing, unparseable, and empty manifests (8.181964ms)
+✔ validateRepositoryClassification flags schema, evidence, anonymity, duplicate edge, and cross-reference errors (25.027448ms)
+✔ validateRepositoryClassification detects anonymity leakage, non-English markers, and missing sections (4.463659ms)
+✔ runCli and writeReportAtomically support human output, JSON output, and idempotent writes (27.59114ms)
+✔ tools/validation/validate-st039-drill-pack.sh does not require ripgrep (15.644702ms)
+✔ tools/validation/validate-cell-a-policy-pack.sh does not require ripgrep (194.191881ms)
+✔ Open Finance service gate uses the repository Gradle wrapper (1.761338ms)
+ℹ tests 87
+ℹ suites 0
+ℹ pass 87
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1648.769748
+ℹ start of coverage report
+ℹ ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ file                                      | line % | branch % | funcs % | uncovered lines
+ℹ ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ src                                       |        |          |         | 
+ℹ  bin                                      |        |          |         | 
+ℹ   branch-protection-matrix-audit.mjs      |  54.21 |    68.89 |   62.50 | 17-18 41-55 65-67 69-87 96 152 154 205-209 223-300 302-337 344-345
+ℹ   ci-docs-steady-state-audit.mjs          |  34.95 |    50.00 |   64.29 | 14-15 28-30 35-36 56-73 75-87 91-92 136-281 288-289
+ℹ   documentation-audit.mjs                 |  80.30 |    71.79 |   75.00 | 47-48 105-110 113-128 131-132
+ℹ   dpop-conformance-report.mjs             |  98.87 |    88.24 |  100.00 | 262-264
+ℹ   folder-ownership-mapping-validator.mjs  |  97.45 |    94.12 |  100.00 | 178-179 181-182 205-206 220-221 275-276
+ℹ   github-ddd-topology.mjs                 |  48.64 |    55.63 |   62.65 | 64-66 69-70 77 144-145 185-186 226-227 323-324 391-393 465-472 474-478 480-483 485-487 489-500 502-507 509-520 522-534 536-544 546-571 573-587 589-601 664-669 677-710 712-753 755-796 798-806 808-811 839-860 862-881 883-903 905-925 927-939 941-958 961-1014 1017-1030 1033-1047 1050-1078 1092-1114 1117-1125 1128-1204 1207-1213
+ℹ   release-governance-validator.mjs        |  99.07 |    95.38 |  100.00 | 74-75
+ℹ   repository-classification-validator.mjs |  95.61 |    87.93 |  100.00 | 93-94 174-178 210 228-230 275 339-341
+ℹ  lib                                      |        |          |         | 
+ℹ   yaml-utils.mjs                          |  36.00 |    50.00 |   50.00 | 6-7 12-25
+ℹ ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ all files                                 |  67.61 |    74.19 |   73.53 | 
+ℹ ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ end of coverage report

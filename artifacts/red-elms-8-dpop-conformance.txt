@@ -1,0 +1,151 @@
+=== RED PHASE 1: JAVA RFC 9449 CONFORMANCE SUITE ===
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Reusing configuration cache.
+> Task :amanahfi-platform:shared-kernel:compileJava UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileJava UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:processResources UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:classes UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:compileTestJava
+> Task :amanahfi-platform:api-gateway:processTestResources UP-TO-DATE
+> Task :amanahfi-platform:api-gateway:testClasses
+> Task :amanahfi-platform:shared-kernel:processResources NO-SOURCE
+> Task :amanahfi-platform:shared-kernel:classes UP-TO-DATE
+> Task :amanahfi-platform:shared-kernel:jar UP-TO-DATE
+
+> Task :amanahfi-platform:api-gateway:test
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects unsigned alg=none DPoP proof PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §7.1: rejects missing ath, wrong ath, cnf.jkt mismatch, and Basic auth scheme PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [5] method = "DELETE" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [4] method = "PATCH" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects htu claim containing query string or fragment FAILED
+    org.opentest4j.AssertionFailedError: [htu=https://gateway.example.test/api/v1/payments/123?page=2 must be rejected] 
+    Expecting value to be false but was true
+        at app//com.amanahfi.gateway.security.DpopRfc9449ConformanceTest.rejectsHtuContainingQueryOrFragment(DpopRfc9449ConformanceTest.java:278)
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects wrong typ header and private key material in jwk header FAILED
+    java.lang.AssertionError: 
+    Expecting actual:
+      "Invalid DPoP proof format"
+    to contain:
+      "private"
+     (ignoring case)
+        at com.amanahfi.gateway.security.DpopRfc9449ConformanceTest.rejectsWrongTypAndPrivateKeyMaterialInJwk(DpopRfc9449ConformanceTest.java:204)
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [1] method = "GET" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [3] method = "PUT" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts matching HTTP method across GET/POST/PUT/PATCH/DELETE > [2] method = "POST" PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §11: rejects replayed (jkt, jti), expired iat, and future iat proofs PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.3(1): rejects request containing more than one DPoP HTTP header FAILED
+    java.lang.AssertionError: Multiple DPoP headers must be rejected
+        at com.amanahfi.gateway.security.DpopRfc9449ConformanceTest.lambda$rejectsMultipleDpopHeaders$0(DpopRfc9449ConformanceTest.java:225)
+        at com.amanahfi.gateway.security.DPoPValidationFilter.lambda$filter$0(DPoPValidationFilter.java:120)
+        at reactor.core.publisher.FluxFlatMap.trySubscribeScalarMap(FluxFlatMap.java:153)
+        at reactor.core.publisher.MonoFlatMap.subscribeOrReturn(MonoFlatMap.java:53)
+        at reactor.core.publisher.Mono.subscribe(Mono.java:4553)
+        at reactor.core.publisher.Mono.block(Mono.java:1772)
+        at com.amanahfi.gateway.security.DpopRfc9449ConformanceTest.rejectsMultipleDpopHeaders(DpopRfc9449ConformanceTest.java:226)
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.3(9): normalizes scheme, host case, and default port while ignoring request query PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: rejects symmetric HS256 DPoP proof PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §4.2: accepts ES256, ES384, ES512, RS256, and PS256 asymmetric proofs PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > RFC 9449 §9: enforces server-issued DPoP-Nonce challenge and rotates nonce on success PASSED
+
+RFC 9449 DPoP Conformance Test Suite (ST-006) > Defense-in-depth: strips forged X-DPoP-* headers and emits audit event + metric on rejection PASSED
+
+16 tests completed, 3 failed
+
+> Task :amanahfi-platform:api-gateway:test FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':amanahfi-platform:api-gateway:test'.
+> There were failing tests. See the report at: file://<workspace>/enterprise-loan-management-system/amanahfi-platform/api-gateway/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 9s
+7 actionable tasks: 2 executed, 5 up-to-date
+Configuration cache entry reused.
+RED_JAVA_EXIT_CODE=1
+=== RED PHASE 2: NODE CI GATE CONTRACT ===
+✖ ELMS-8 @happy: CI workflow defines dpop-conformance gate on free visibility-safe runner and wires audit & scripts (0.966652ms)
+✖ ELMS-8 @negative: dpop-conformance-report fails closed on missing, failing, skipped, or under-threshold JUnit XML without writing partial state (0.154629ms)
+✖ ELMS-8 @idempotency: re-running dpop-conformance-report produces byte-identical reports without rewriting unchanged files (0.120753ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 65.601633
+
+✖ failing tests:
+
+test at tools/validation-node/test/elms-8-dpop-conformance-locked.test.mjs:22:1
+✖ ELMS-8 @happy: CI workflow defines dpop-conformance gate on free visibility-safe runner and wires audit & scripts (0.966652ms)
+  AssertionError [ERR_ASSERTION]: docs/audit/ELMS-8-DPOP-CONFORMANCE-AUDIT.md must exist
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-8-dpop-conformance-locked.test.mjs:24:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:363:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tools/validation-node/test/elms-8-dpop-conformance-locked.test.mjs:53:1
+✖ ELMS-8 @negative: dpop-conformance-report fails closed on missing, failing, skipped, or under-threshold JUnit XML without writing partial state (0.154629ms)
+  AssertionError [ERR_ASSERTION]: dpop-conformance-report.mjs must exist
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-8-dpop-conformance-locked.test.mjs:54:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tools/validation-node/test/elms-8-dpop-conformance-locked.test.mjs:111:1
+✖ ELMS-8 @idempotency: re-running dpop-conformance-report produces byte-identical reports without rewriting unchanged files (0.120753ms)
+  AssertionError [ERR_ASSERTION]: dpop-conformance-report.mjs must exist
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-8-dpop-conformance-locked.test.mjs:112:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+RED_NODE_EXIT_CODE=1
