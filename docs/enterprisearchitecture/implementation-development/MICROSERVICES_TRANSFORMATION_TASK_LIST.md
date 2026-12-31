@@ -9,7 +9,7 @@ This document is migrated from:
 
 ## Slack Linkage
 
-- Slack workspace (Copur): [https://app.slack.com/client/T0AP2SQ0UAK](https://app.slack.com/client/T0AP2SQ0UAK)
+- Slack workspace (the owner): [https://app.slack.com/client/T0AP2SQ0UAK](https://app.slack.com/client/T0AP2SQ0UAK)
 - Suggested execution channel: `#enterprise-architecture-transformation`
 - Suggested reporting channel: `#platform-governance-status`
 - Recommended posting cadence: weekly workstream status + blocker summary

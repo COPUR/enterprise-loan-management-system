@@ -429,7 +429,7 @@ docker-compose up -d
 ## Let's Connect!
 
 **Alex Sample - Principal Enterprise Architect**  
-**LinkedIn**: [linkedin.com/in/acopur](https://linkedin.com/in/acopur)
+**LinkedIn**: [linkedin.com/in/owner](https://linkedin.com/in/owner)
 
 Strategic expertise in Islamic banking technology architecture, CBDC integration frameworks, and enterprise-grade modular design patterns. Available for executive consultations on digital transformation initiatives in Islamic finance and multi-jurisdictional banking architecture.  
 
@@ -442,4 +442,4 @@ Strategic expertise in Islamic banking technology architecture, CBDC integration
 
 ---
 
-*This modular platform exemplifies sophisticated architectural patterns that enable financial institutions to seamlessly configure and deploy Islamic banking solutions at enterprise scale. For strategic discussions on Islamic finance architecture and digital transformation initiatives, connect via [LinkedIn](https://linkedin.com/in/acopur).*
+*This modular platform exemplifies sophisticated architectural patterns that enable financial institutions to seamlessly configure and deploy Islamic banking solutions at enterprise scale. For strategic discussions on Islamic finance architecture and digital transformation initiatives, connect via [LinkedIn](https://linkedin.com/in/owner).*

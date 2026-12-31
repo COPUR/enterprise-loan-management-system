@@ -454,7 +454,7 @@ The framework supports Islamic finance operations across multiple jurisdictions:
 ## 📝 License
 
 This software is proprietary and licensed under the MasruFi Framework License.
-Copyright © 2024 Ali&Co. All rights reserved.
+Copyright © 2024 Owner&Co. All rights reserved.
 
 ## 🤝 Support
 
@@ -475,7 +475,7 @@ Copyright © 2024 Ali&Co. All rights reserved.
 
 ---
 
-## 🏆 About Ali&Co
+## 🏆 About Owner&Co
 
 MasruFi Framework is maintained as an Islamic finance reference implementation for regulated financial institutions. Production claims require independently accepted technical, Sharia, regulatory, and operational evidence.
 
