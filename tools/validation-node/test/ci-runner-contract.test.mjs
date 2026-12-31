@@ -311,4 +311,20 @@ test("ci.yml enforces CBDC cumulative regression gate, MVP-4 manifest, and locke
     /-Djunit\.jupiter\.execution\.parallel\.enabled=false/,
     "validate-coverage-gates.sh must run coverage gate tests serially (-Djunit.jupiter.execution.parallel.enabled=false)",
   );
+
+  const buildAndTestJob = workflow.jobs?.["build-and-test"];
+  assert.ok(buildAndTestJob, "ci.yml must define build-and-test job");
+  const buildAndTestRun = (buildAndTestJob.steps ?? [])
+    .map((s) => s?.run ?? "")
+    .join("\n");
+  assert.match(
+    buildAndTestRun,
+    /-Xmx768m\s+-Xms128m\s+-XX:MaxMetaspaceSize=256m/,
+    "build-and-test must cap single-use daemon heap at -Xmx768m -XX:MaxMetaspaceSize=256m for 3g runners",
+  );
+  assert.match(
+    buildAndTestRun,
+    /-Djunit\.jupiter\.execution\.parallel\.enabled=false/,
+    "build-and-test must disable concurrent JUnit execution (-Djunit.jupiter.execution.parallel.enabled=false) for 3g runners",
+  );
 });
