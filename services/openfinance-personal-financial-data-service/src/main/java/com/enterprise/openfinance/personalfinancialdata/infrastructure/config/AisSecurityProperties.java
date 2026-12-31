@@ -3,6 +3,7 @@ package com.enterprise.openfinance.personalfinancialdata.infrastructure.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.List;
 
 @ConfigurationProperties(prefix = "openfinance.personalfinancialdata.security")
 public class AisSecurityProperties {
@@ -14,6 +15,7 @@ public class AisSecurityProperties {
     private boolean dpopRequired = true;
     private Duration dpopMaxProofAge = Duration.ofMinutes(5);
     private Duration dpopClockSkew = Duration.ofSeconds(30);
+    private List<String> allowedOrigins = List.of();
 
     public String getJwtSecret() {
         return jwtSecret;
@@ -61,5 +63,13 @@ public class AisSecurityProperties {
 
     public void setDpopClockSkew(Duration dpopClockSkew) {
         this.dpopClockSkew = dpopClockSkew;
+    }
+
+    public List<String> getAllowedOrigins() {
+        return allowedOrigins;
+    }
+
+    public void setAllowedOrigins(List<String> allowedOrigins) {
+        this.allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
     }
 }
