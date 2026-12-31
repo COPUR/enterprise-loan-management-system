@@ -12,7 +12,8 @@ public enum CbdcJourneyCode {
     HITL("HITL"),
     COMPLIANCE("COMPLIANCE"),
     JISR_KZ("JISR-KZ"),
-    TIMEOUT_SWEEP("TIMEOUT-SWEEP");
+    TIMEOUT_SWEEP("TIMEOUT-SWEEP"),
+    INDIA_BRIDGE("INDIA-BRIDGE");
 
     private final String wireCode;
 

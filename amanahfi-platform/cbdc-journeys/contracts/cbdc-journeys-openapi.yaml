@@ -1339,6 +1339,207 @@ paths:
           $ref: '#/components/responses/ProblemUnauthorized'
         '403':
           $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/india-bridge/corridor:
+    get:
+      tags: [Journeys]
+      operationId: getIndiaBridgeCorridorModel
+      summary: Retrieve UAE-India (CBUAE-RBI) bilateral CBDC bridge PoC corridor configuration and readiness
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: UAE-India bilateral CBDC bridge PoC corridor model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndiaBridgeCorridorResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+  /api/v1/cbdc/digital-dirham/india-bridge/quotes:
+    post:
+      tags: [Journeys]
+      operationId: requestIndiaBridgeFxQuote
+      summary: Request a bounded-TTL AED-to-INR FX quote for the UAE-India bilateral CBDC bridge PoC
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndiaBridgeQuoteRequest'
+      responses:
+        '201':
+          description: AED-to-INR FX quote issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndiaBridgeQuoteResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
+  /api/v1/cbdc/digital-dirham/india-bridge/settlements:
+    post:
+      tags: [Journeys]
+      operationId: initiateIndiaBridgeSettlement
+      summary: Initiate and settle a simulated AED-to-INR bilateral CBDC bridge transfer with RBI participant banks
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndiaBridgeSettleRequest'
+      responses:
+        '200':
+          description: Idempotent replay of existing UAE-India CBDC bridge settlement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndiaBridgeSettlementResponse'
+        '201':
+          description: UAE-India CBDC bridge settlement Control Record initiated or settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndiaBridgeSettlementResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
+    get:
+      tags: [Journeys]
+      operationId: listIndiaBridgeSettlements
+      summary: Keyset-paginated listing of UAE-India bilateral CBDC bridge PoC settlements
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: Keyset-paginated UAE-India CBDC bridge settlements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndiaBridgePageResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '422':
+          $ref: '#/components/responses/ProblemUnprocessable'
+  /api/v1/cbdc/digital-dirham/india-bridge/settlements/{settlementId}:
+    get:
+      tags: [Journeys]
+      operationId: getIndiaBridgeSettlement
+      summary: Retrieve a single UAE-India bilateral CBDC bridge PoC settlement Control Record
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: settlementId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 128
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+      responses:
+        '200':
+          description: UAE-India CBDC bridge settlement Control Record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndiaBridgeSettlementResponse'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+  /api/v1/cbdc/digital-dirham/india-bridge/settlements/{settlementId}/review:
+    post:
+      tags: [Journeys]
+      operationId: reviewIndiaBridgeSettlement
+      summary: Compliance officer maker-checker review (APPROVE or REJECT) of a held UAE-India CBDC bridge settlement
+      security:
+        - bearerAuth: []
+          dpopAuth: []
+      parameters:
+        - name: settlementId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 128
+        - $ref: '#/components/parameters/DPoP'
+        - $ref: '#/components/parameters/FapiInteractionId'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndiaBridgeReviewRequest'
+      responses:
+        '200':
+          description: Reviewed UAE-India CBDC bridge settlement Control Record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndiaBridgeSettlementResponse'
+        '400':
+          $ref: '#/components/responses/ProblemBadRequest'
+        '401':
+          $ref: '#/components/responses/ProblemUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProblemForbidden'
+        '404':
+          $ref: '#/components/responses/ProblemNotFound'
+        '409':
+          $ref: '#/components/responses/ProblemConflict'
+        '503':
+          $ref: '#/components/responses/ProblemServiceUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -1857,7 +2058,7 @@ components:
           type: string
         entryType:
           type: string
-          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, JISR_KZ_DEBIT, JISR_KZ_REVERSAL_CREDIT, ESCROW_RESERVE_DEBIT, ESCROW_SWEEP_BACK_CREDIT]
+          enum: [DEPOSIT_DEBIT, CBDC_WALLET_CREDIT, INCOMING_TRANSFER_CREDIT, SWEEP_WALLET_DEBIT, SWEEP_DEPOSIT_CREDIT, P2P_DEBIT, P2P_CREDIT, JISR_KZ_DEBIT, JISR_KZ_REVERSAL_CREDIT, ESCROW_RESERVE_DEBIT, ESCROW_SWEEP_BACK_CREDIT, INDIA_BRIDGE_DEBIT, INDIA_BRIDGE_REVERSAL_CREDIT]
         walletId:
           type: string
         depositAccountId:
@@ -2514,6 +2715,191 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/EscrowSettlementResponse'
+    IndiaBridgeCorridorResponse:
+      type: object
+      additionalProperties: false
+      required: [corridorId, homeCentralBankCode, partnerCentralBankCode, sourceCurrency, targetCurrency, fxRateBps, quoteTtlSeconds, enabled, dryRun, pocStatus, simulationPermitted, onboardedIndiaBanks]
+      properties:
+        corridorId:
+          type: string
+        homeCentralBankCode:
+          type: string
+        partnerCentralBankCode:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        fxRateBps:
+          type: integer
+        quoteTtlSeconds:
+          type: integer
+        enabled:
+          type: boolean
+        dryRun:
+          type: boolean
+        pocStatus:
+          type: string
+        simulationPermitted:
+          type: boolean
+        onboardedIndiaBanks:
+          type: array
+          items:
+            type: string
+    IndiaBridgeQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [corridorId, sourceAmountMinor, sourceCurrency, targetCurrency]
+      properties:
+        corridorId:
+          type: string
+        sourceAmountMinor:
+          type: integer
+          minimum: 1
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+    IndiaBridgeQuoteResponse:
+      type: object
+      additionalProperties: false
+      required: [quoteId, corridorId, sourceCurrency, targetCurrency, sourceAmountMinor, fxRateBps, targetAmountMinor, quotedAt, expiresAt]
+      properties:
+        quoteId:
+          type: string
+        corridorId:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        sourceAmountMinor:
+          type: integer
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        quotedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    IndiaBridgeSettleRequest:
+      type: object
+      additionalProperties: false
+      required: [corridorId, partnerCentralBankCode, participantBankCode, sourceWalletId, counterpartyDigitalRupeeRef, sourceAmountMinor, sourceCurrency, targetCurrency]
+      properties:
+        corridorId:
+          type: string
+        partnerCentralBankCode:
+          type: string
+        participantBankCode:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyDigitalRupeeRef:
+          type: string
+        sourceAmountMinor:
+          type: integer
+          minimum: 1
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        quoteId:
+          type: ["string", "null"]
+        quotedFxRateBps:
+          type: ["integer", "null"]
+        quoteExpiresAt:
+          type: ["string", "null"]
+          format: date-time
+    IndiaBridgeReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, APPROVED, REJECT, REJECTED]
+        reason:
+          type: ["string", "null"]
+    IndiaBridgeSettlementResponse:
+      type: object
+      additionalProperties: false
+      required: [settlementId, executionId, corridorId, partnerCentralBankCode, participantBankCode, sourceWalletId, counterpartyDigitalRupeeRef, sourceCurrency, targetCurrency, sourceAmountMinor, quoteId, fxRateBps, targetAmountMinor, complianceScreeningStatus, pocStatus, controlState, dryRun, auditId, traceparent, idempotentReplay, createdAt]
+      properties:
+        settlementId:
+          type: string
+        executionId:
+          type: string
+        corridorId:
+          type: string
+        partnerCentralBankCode:
+          type: string
+        participantBankCode:
+          type: string
+        sourceWalletId:
+          type: string
+        counterpartyDigitalRupeeRef:
+          type: string
+        sourceCurrency:
+          type: string
+        targetCurrency:
+          type: string
+        sourceAmountMinor:
+          type: integer
+        quoteId:
+          type: string
+        fxRateBps:
+          type: integer
+        targetAmountMinor:
+          type: integer
+        complianceScreeningStatus:
+          type: string
+        pocStatus:
+          type: string
+        controlState:
+          type: string
+          enum: [INITIATED, BOOKED, SETTLED, REVERSED]
+        dryRun:
+          type: boolean
+        rbiBridgeRef:
+          type: ["string", "null"]
+        holdReason:
+          type: ["string", "null"]
+        auditId:
+          type: string
+        traceparent:
+          type: string
+        idempotentReplay:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        bookedAt:
+          type: ["string", "null"]
+        settledAt:
+          type: ["string", "null"]
+        reversedAt:
+          type: ["string", "null"]
+    IndiaBridgePageResponse:
+      type: object
+      additionalProperties: false
+      required: [corridorId, limit, items]
+      properties:
+        corridorId:
+          type: string
+        limit:
+          type: integer
+        nextCursorCreatedAt:
+          type: ["string", "null"]
+        nextCursorSettlementId:
+          type: ["string", "null"]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IndiaBridgeSettlementResponse'
   responses:
     ProblemBadRequest:
       description: Bad request

@@ -1,0 +1,69 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: :amanahfi-platform:cbdc-journeys:test --tests locked.Elms64IndiaBilateralBridgePocLockedTest
+> Task :buildSrc:extractPluginRequests FROM-CACHE
+> Task :buildSrc:generatePluginAdapters FROM-CACHE
+> Task :buildSrc:compileJava FROM-CACHE
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:compileGroovyPlugins FROM-CACHE
+> Task :buildSrc:pluginDescriptors
+> Task :buildSrc:processResources
+> Task :buildSrc:classes
+> Task :buildSrc:jar
+> Task :amanahfi-platform:cbdc-journeys:compileJava FROM-CACHE
+> Task :amanahfi-platform:cbdc-journeys:processResources
+> Task :amanahfi-platform:cbdc-journeys:classes
+> Task :amanahfi-platform:cbdc-journeys:compileTestJava
+> Task :amanahfi-platform:cbdc-journeys:processTestResources
+> Task :amanahfi-platform:cbdc-journeys:testClasses
+
+> Task :amanahfi-platform:cbdc-journeys:test
+
+Elms64IndiaBilateralBridgePocLockedTest > indiaBridgePocStatusFailsClosedWhenAnnouncedSpecIsPendingAndPropertiesValidateLiveMtlsAndBudgets() FAILED
+    java.lang.ClassNotFoundException: com.amanahfi.cbdc.journeys.indiabridge.domain.model.CbdcIndiaBridgePocStatus
+        at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:580)
+        at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:490)
+        at java.base/java.lang.Class.forName0(Native Method)
+        at java.base/java.lang.Class.forName(Class.java:467)
+        at java.base/java.lang.Class.forName(Class.java:458)
+        at locked.Elms64IndiaBilateralBridgePocLockedTest.indiaBridgePocStatusFailsClosedWhenAnnouncedSpecIsPendingAndPropertiesValidateLiveMtlsAndBudgets(Elms64IndiaBilateralBridgePocLockedTest.java:97)
+
+Elms64IndiaBilateralBridgePocLockedTest > indiaBridgeControlRecordEnforcesExplicitBianStateTransitionsAndFxQuote() FAILED
+    java.lang.ClassNotFoundException: com.amanahfi.cbdc.journeys.indiabridge.domain.model.CbdcIndiaBridgeControlState
+        at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:580)
+        at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:490)
+        at java.base/java.lang.Class.forName0(Native Method)
+        at java.base/java.lang.Class.forName(Class.java:467)
+        at java.base/java.lang.Class.forName(Class.java:458)
+        at locked.Elms64IndiaBilateralBridgePocLockedTest.indiaBridgeControlRecordEnforcesExplicitBianStateTransitionsAndFxQuote(Elms64IndiaBilateralBridgePocLockedTest.java:58)
+
+Elms64IndiaBilateralBridgePocLockedTest > gherkinSpecificationsAndAdrExistForElms64() FAILED
+    org.opentest4j.AssertionFailedError: [Missing ADR-024 for UAE-India bilateral CBDC bridge PoC] 
+    Expecting value to be true but was false
+        at app//locked.Elms64IndiaBilateralBridgePocLockedTest.gherkinSpecificationsAndAdrExistForElms64(Elms64IndiaBilateralBridgePocLockedTest.java:52)
+
+3 tests completed, 3 failed
+
+> Task :amanahfi-platform:cbdc-journeys:test FAILED
+
+[Incubating] Problems report is available at: file://<workspace>/enterprise-loan-management-system/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':amanahfi-platform:cbdc-journeys:test'.
+> There were failing tests. See the report at: file://<workspace>/enterprise-loan-management-system/amanahfi-platform/cbdc-journeys/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 22s
+12 actionable tasks: 7 executed, 5 from cache
+Configuration cache entry stored.
+RED_EXIT_CODE=1

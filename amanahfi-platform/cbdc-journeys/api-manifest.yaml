@@ -37,6 +37,9 @@ spec:
         - cbdc.escrow.booked.v1
         - cbdc.escrow.settled.v1
         - cbdc.escrow.swept-back.v1
+        - cbdc.india.bridge.settled.v1
+        - cbdc.india.bridge.held.v1
+        - cbdc.india.bridge.reversed.v1
   journeys:
     - CB-J1
     - CB-J2
@@ -47,6 +50,7 @@ spec:
     - CB-J4-P2P
     - JISR-KZ
     - TIMEOUT-SWEEP
+    - INDIA-BRIDGE
   isolation:
     zeroCrossFamilyRuntime: true
     excludedFamilies: [LEND, OPF, EVPNC, DEN, MSF]

@@ -42,6 +42,8 @@ public record CbdcLedgerEntry(
         JISR_KZ_DEBIT,
         JISR_KZ_REVERSAL_CREDIT,
         ESCROW_RESERVE_DEBIT,
-        ESCROW_SWEEP_BACK_CREDIT
+        ESCROW_SWEEP_BACK_CREDIT,
+        INDIA_BRIDGE_DEBIT,
+        INDIA_BRIDGE_REVERSAL_CREDIT
     }
 }
