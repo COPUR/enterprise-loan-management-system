@@ -1,0 +1,60 @@
+schemaVersion: 1
+card: ELMS-3
+useCaseId: UC-CBDC-BACKLOG
+featureSetId: CBDC-FS-BACKLOG
+featureId: CBDC-F-3
+repository:
+  id: owner/enterprise-loan-management-system
+  slug: enterprise-loan-management-system
+  product: Enterprise Loan Management System (ELMS)
+  productFamily: FinTechBankX Banking
+  domains:
+    - Lending
+    - Open Finance
+    - Payments
+    - CBDC
+  confidence: high
+  sourceAuthority: true
+classificationEvidence:
+  readmePath: readme.md
+  readmeHeading: Enterprise Loan Management and Open Finance Platform
+  topologyManifestPath: governance/github/organization-topology.yaml
+  expectedTargetOrg: fintechbankx
+  minimumExtractedRepositories: 34
+  folderOwnershipManifestPath: governance/folder-ownership-mapping.yaml
+  registryDocs:
+    - docs/architecture/GIT_ORGANIZATION_DDD_REPOSITORY_TOPOLOGY.md
+    - governance/github/organization-topology.yaml
+    - governance/folder-ownership-mapping.yaml
+  eaRepository: fintechbankx-ea
+  eaFileTreeOverlap: 0.69
+dependencyEvidence:
+  - direction: inbound
+    targetRepo: MasruFi_Framework
+    edgeType: name-ref
+    status: historical-lineage
+    evidenceRefs:
+      - docs/DEPLOYMENT_GUIDE_COMPREHENSIVE.md
+      - docs/DEVELOPER_GUIDE.md
+  - direction: inbound
+    targetRepo: enhanced-loan-management
+    edgeType: name-ref
+    status: historical-lineage
+    evidenceRefs:
+      - Dockerfile
+      - README.md
+  - direction: outbound
+    targetRepo: MasruFi_Framework
+    edgeType: name-ref
+    status: historical-lineage
+    evidenceRefs:
+      - open-finance-context/open-finance-infrastructure/src/main/java/com/enterprise/openfinance/infrastructure/adapter/input/rest/OpenFinanceAccountsController.java
+  - direction: outbound
+    targetRepo: enhanced-loan-management
+    edgeType: copy-lineage
+    status: historical-lineage
+    evidenceRefs:
+      - enterprise-loan-management-system
+crossReferences:
+  auditDocPath: docs/audit/ELMS-3-REPOSITORY-CLASSIFICATION-AUDIT.md
+  codeownersPath: .github/CODEOWNERS

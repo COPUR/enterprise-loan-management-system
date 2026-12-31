@@ -1,0 +1,66 @@
+✖ ELMS-3 @happy: repository classification manifest, validator, shell wrapper, audit doc, and CODEOWNERS are wired and pass (0.859802ms)
+✖ ELMS-3 @negative: invalid or incomplete classification manifest fails closed without writing partial report (0.142668ms)
+✖ ELMS-3 @idempotency: re-running validator with report output is byte-identical and creates no duplicate artifacts (0.101626ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 53.726659
+
+✖ failing tests:
+
+test at tools/validation-node/test/elms-3-repository-classification-locked.test.mjs:151:1
+✖ ELMS-3 @happy: repository classification manifest, validator, shell wrapper, audit doc, and CODEOWNERS are wired and pass (0.859802ms)
+  AssertionError [ERR_ASSERTION]: governance/repository-classification.yaml must exist
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-3-repository-classification-locked.test.mjs:153:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:363:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tools/validation-node/test/elms-3-repository-classification-locked.test.mjs:196:1
+✖ ELMS-3 @negative: invalid or incomplete classification manifest fails closed without writing partial report (0.142668ms)
+  AssertionError [ERR_ASSERTION]: Validator script must exist
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-3-repository-classification-locked.test.mjs:197:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tools/validation-node/test/elms-3-repository-classification-locked.test.mjs:224:1
+✖ ELMS-3 @idempotency: re-running validator with report output is byte-identical and creates no duplicate artifacts (0.101626ms)
+  AssertionError [ERR_ASSERTION]: Validator script must exist
+      at TestContext.<anonymous> (file://<workspace>/enterprise-loan-management-system/tools/validation-node/test/elms-3-repository-classification-locked.test.mjs:225:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+RED_EXIT_CODE=1
